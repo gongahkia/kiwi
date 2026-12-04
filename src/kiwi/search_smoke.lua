@@ -5,13 +5,13 @@ local Search = require("kiwi.input.search")
 local Utf8 = require("kiwi.terminal.utf8")
 local gtk = os.getenv("KIWI_HOST") == "gtk"
 local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
 assert(Host.presentation_backend ~= "gtk-gl", "this controller fixture requires WGPU")
 local keys = Host.keymap
 local capture, config = os.tmpname(), os.tmpname()
 local file = assert(io.open(config, "w")); file:write("scrollback-limit = 2000\nlive-config-reload = false\n"); file:close()
-local live, dispatcher, title, last_action
-local terminal_new, dispatcher_new, set_title, await = Terminal.new, Dispatcher.new, Window.set_title, Host.await_events
+local live, dispatcher, last_action
+local terminal_new, dispatcher_new, await = Terminal.new, Dispatcher.new, Host.await_events
+local find_status, stop_probe = require("tests.fixtures.find_presentation")()
 Terminal.new = function(...) live = terminal_new(...); return live end
 Dispatcher.new = function(...)
   dispatcher = dispatcher_new(...)
@@ -19,7 +19,6 @@ Dispatcher.new = function(...)
   dispatcher.handle = function(self, action) last_action = action; return handle(self, action) end
   return dispatcher
 end
-Window.set_title = function(self, text) title = text; return set_title(self, text) end
 local function read_capture()
   local stream = assert(io.open(capture, "rb")); local bytes = stream:read("*a"); stream:close(); return bytes
 end
@@ -62,19 +61,17 @@ Host.await_events = function(application, window, timeout)
     stage = 1
   elseif stage == 1 then
     steps = steps + 1
-    if not state:search_pending() then
+    if not state:search_pending() and find_status():find("1/1", 1, true) then
       local view = state:search_view()
       assert(view.status == "matches" and view.match_count == 1)
       assert(view.current.start_column == 0 and view.current.finish_column == 17)
-      assert(title:find("1/1", 1, true), "Find progress did not become a result count")
       assert(read_capture() == "", "Find query or Enter release reached the child: " .. read_capture():gsub(".", function(byte) return string.format("%02x ", byte:byte()) end))
       assert(dispatcher:handle("search-regex")); type_query(window, "[")
       key(window, keys.key_enter, keys.press); key(window, keys.key_enter, keys.release)
       assert(state:search_view().editing and state:search_view().status == "invalid-pattern")
       stage = 2
     end
-  elseif stage == 2 then
-    assert(title:find("unclosed", 1, true), "invalid regex did not reach the title")
+  elseif stage == 2 and find_status():find("unclosed", 1, true) then
     key(window, keys.key_backspace, keys.press); key(window, keys.key_backspace, keys.release)
     type_query(window, "a+z")
     key(window, keys.key_enter, keys.press); key(window, keys.key_enter, keys.release)
@@ -99,7 +96,8 @@ Host.await_events = function(application, window, timeout)
 end
 arg = { "--config", config, "--no-restore-layout", "--no-extensions", "--", "python3", "src/tests/fixtures/search_input_child.py", capture }
 local ok, message = xpcall(function() require("kiwi.app.main") end, debug.traceback)
-Terminal.new, Dispatcher.new, Window.set_title, Host.await_events = terminal_new, dispatcher_new, set_title, await
+Terminal.new, Dispatcher.new, Host.await_events = terminal_new, dispatcher_new, await
+stop_probe()
 os.remove(capture); os.remove(config)
 assert(ok, message); assert(stage == 4, "search fixture ended before all stages completed")
 print(string.format("Search smoke passed: real PTY input isolation with Kitty flags=%d, Unicode regex, incremental history (%d ticks, at most %d operations/tick), visible errors, cancellation and subsequent input.", keyboard_flags, steps, max_step_work))

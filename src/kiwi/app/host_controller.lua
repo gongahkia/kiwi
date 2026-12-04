@@ -14,6 +14,7 @@ local Hyperlink = require("kiwi.input.hyperlink")
 local HyperlinkPointer = require("kiwi.input.hyperlink_pointer")
 local Keyboard = require("kiwi.input.keyboard")
 local Search = require("kiwi.input.search")
+local Vi = require("kiwi.input.vi")
 local ModalInput = require("kiwi.input.modal_input")
 local Metrics = require("kiwi.diagnostics.metrics")
 local Mouse = require("kiwi.input.mouse")
@@ -1026,7 +1027,8 @@ function Controller.run(window, host, options)
 
     local function update_search_title()
       local fallback = state.title or default_title
-      local title = FindBar.visible(state:search_view(true), state.columns, state.rows) and fallback or ModalInput.title(state, fallback)
+      local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
+      local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
       if title ~= last_title then
         window:set_title(title)
@@ -1518,8 +1520,9 @@ function Controller.run(window, host, options)
       end
       if find.viewport and event.kind == "button" and event.button == 0 and event.action == "press" then
         local scale = font.content_scale or 1
-        local x, y = event.x * scale - find.viewport.x, event.y * scale - find.viewport.y
-        if x >= 0 and x < find.viewport.width and y >= 0 and y < find.viewport.height then
+        local x, y = event.x * scale, event.y * scale
+        if PaneLayout.contains(find.viewport, x, y) then
+          x, y = x - find.viewport.x, y - find.viewport.y
           local action = FindBar.action(find.model.columns, math.floor(y / font.cell_height), math.floor(x / font.cell_width))
           if action == "close" then state:clear_search()
           elseif action == "mode" then state:search_toggle_mode()

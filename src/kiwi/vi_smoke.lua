@@ -14,6 +14,7 @@ local file = assert(io.open(config, "w")); file:write("scrollback-limit = 2000\n
 local live, dispatcher, title, last_action, copied
 local terminal_new, dispatcher_new, clipboard_new = Terminal.new, Dispatcher.new, Clipboard.new
 local set_title, await = Window.set_title, Host.await_events
+local find_status, stop_probe = require("tests.fixtures.find_presentation")()
 Terminal.new = function(...) live = terminal_new(...); return live end
 Clipboard.new = function() return clipboard_new({ clipboard_read = function() return "clipboard" end,
   clipboard_write = function(_, text) copied = text; return true end }) end
@@ -65,9 +66,9 @@ Host.await_events = function(application, window, timeout)
     assert(state:search_pending()); stage = 1
   elseif stage == 1 then
     steps = steps + 1
-    if not state:search_pending() then
+    if not state:search_pending() and find_status():find("1/1", 1, true) then
       assert(state:vi_view().line_id == state:search_view().current.line_id)
-      assert(title:find("Vi", 1, true) and title:find("match 1/1", 1, true))
+      assert(title:find("Vi", 1, true))
       assert(received() == "", "vi/search input reached the child")
       -- A long logical word forces the navigation loop to yield and resume.
       live:write("\r\n")
@@ -106,6 +107,7 @@ arg = { "--config", config, "--no-restore-layout", "--no-extensions", "--", "pyt
 local ok, message = xpcall(function() require("kiwi.app.main") end, debug.traceback)
 Terminal.new, Dispatcher.new, Clipboard.new = terminal_new, dispatcher_new, clipboard_new
 Window.set_title, Host.await_events = set_title, await
+stop_probe()
 os.remove(capture); os.remove(config)
 assert(ok, message); assert(stage == 4, "vi fixture ended before completion")
 print(string.format("Vi smoke passed: default shortcut, global action, private copy, Unicode regex, bounded navigation (%d ticks, max %d operations), Kitty flags=%d input isolation and return to shell.", steps, maximum, flags))
