@@ -24,11 +24,14 @@ local function row_cache_entries(layout)
   return count
 end
 
-local function line(index)
+local function line(index, repetitions)
   local box = Utf8.encode(0x2500 + (index - 1) % 128)
   local cjk = Utf8.encode(index % 2 == 0 and 0x4e2d or 0x6587)
   local emoji = Utf8.encode(index % 3 == 0 and 0x1f680 or 0x1f469)
-  return string.format("%05d Cafe%s %s %s %s\r\n", index, Utf8.encode(0x0301), cjk, emoji, box)
+  local accent = Utf8.encode(0x0301)
+  if repetitions == 1 then return string.format("%05d Cafe%s %s %s %s\r\n", index, accent, cjk, emoji, box) end
+  local fragment = string.format(" Cafe%s %s %s %s", accent, cjk, emoji, box)
+  return string.format("%05d", index) .. string.rep(fragment, repetitions) .. "\r\n"
 end
 
 local function fragmented_update(parser, columns, rows, batch)
@@ -56,6 +59,8 @@ function Longrun.run(options)
   options = options or {}
   local columns = options.columns or 80
   local rows = options.rows or 24
+  local narrow_columns = options.narrow_columns or columns - 1
+  local line_repetitions = options.line_repetitions or 1
   local history_limit = options.history_limit or 4096
   local history_lines = options.history_lines or 8192
   local batch_lines = options.batch_lines or 64
@@ -64,9 +69,15 @@ function Longrun.run(options)
   local lifecycle_iterations = options.lifecycle_iterations or 32
   local navigation_rounds = options.navigation_rounds or 8
   local rss_limit_kib = options.rss_limit_kib or 384 * 1024
-  for name, value in pairs({ columns = columns, rows = rows, history_limit = history_limit, history_lines = history_lines, batch_lines = batch_lines, atlas_entries = atlas_entries, text_rounds = text_rounds, lifecycle_iterations = lifecycle_iterations, navigation_rounds = navigation_rounds, rss_limit_kib = rss_limit_kib }) do
+  for name, value in pairs({
+    columns = columns, rows = rows, narrow_columns = narrow_columns, line_repetitions = line_repetitions,
+    history_limit = history_limit, history_lines = history_lines, batch_lines = batch_lines,
+    atlas_entries = atlas_entries, text_rounds = text_rounds, lifecycle_iterations = lifecycle_iterations,
+    navigation_rounds = navigation_rounds, rss_limit_kib = rss_limit_kib,
+  }) do
     assert(type(value) == "number" and value >= 1 and value % 1 == 0, "long-run " .. name .. " must be a positive integer")
   end
+  assert(narrow_columns < columns, "long-run narrow_columns must be smaller than columns")
   assert(history_lines >= history_limit + rows, "long-run history_lines must fill the configured history limit")
 
   local system = FontSystem.new({
@@ -88,7 +99,18 @@ function Longrun.run(options)
   local layout_total = { cache_hits = 0, cache_misses = 0, glyphs_produced = 0, rows_invalidated = 0, rows_reshaped = 0, runs_reshaped = 0, shaping_cpu_ms = 0 }
   local fragmented_cells = 0
   local dirty_ranges = 0
-  local resize_count = 0
+  local resize_events, full_history_resize_events = {}, {}
+  local peak_history_rows = 0
+  local function resize(width)
+    local history_full = state.scrollback:size() == history_limit
+    local started = os.clock()
+    state:resize(width, rows)
+    layout:invalidate_all()
+    local elapsed_ms = (os.clock() - started) * 1000
+    resize_events[#resize_events + 1] = elapsed_ms
+    if history_full then full_history_resize_events[#full_history_resize_events + 1] = elapsed_ms end
+    peak_history_rows = math.max(peak_history_rows, state.scrollback:size())
+  end
   local written = 0
   collectgarbage("collect")
   local heap_before = collectgarbage("count")
@@ -102,8 +124,9 @@ function Longrun.run(options)
     local phase_started = os.clock()
     for _ = 1, math.min(batch_lines, history_lines - written) do
       written = written + 1
-      parser:feed(line(written))
+      parser:feed(line(written, line_repetitions))
     end
+    peak_history_rows = math.max(peak_history_rows, state.scrollback:size())
     phases.input_parser_cpu_ms[#phases.input_parser_cpu_ms + 1] = (os.clock() - phase_started) * 1000
     phase_started = os.clock()
     fragmented_cells = fragmented_cells + fragmented_update(parser, state.columns, state.rows, batch)
@@ -111,13 +134,9 @@ function Longrun.run(options)
     phases.fragmented_update_cpu_ms[#phases.fragmented_update_cpu_ms + 1] = (os.clock() - phase_started) * 1000
     phase_started = os.clock()
     if batch % 5 == 0 then
-      state:resize(columns - 1, rows)
-      layout:invalidate_all()
-      resize_count = resize_count + 1
+      resize(narrow_columns)
     elseif batch % 5 == 1 and state.columns ~= columns then
-      state:resize(columns, rows)
-      layout:invalidate_all()
-      resize_count = resize_count + 1
+      resize(columns)
     end
     phases.resize_cpu_ms[#phases.resize_cpu_ms + 1] = (os.clock() - phase_started) * 1000
     phase_started = os.clock()
@@ -132,12 +151,11 @@ function Longrun.run(options)
     peak_heap = math.max(peak_heap, collectgarbage("count"))
   end
   parser:finish()
-  assert(state.scrollback:size() == history_limit, "long-run history did not reach its configured capacity")
-
-  if state.columns ~= columns - 1 then
-    state:resize(columns - 1, rows)
-    layout:invalidate_all()
-    resize_count = resize_count + 1
+  if state.columns ~= narrow_columns then resize(narrow_columns) end
+  assert(peak_history_rows == history_limit, "long-run history did not reach its configured capacity")
+  local wrapped_history_rows = 0
+  for index = 1, state.scrollback:size() do
+    if state.scrollback:peek(index).wrapped then wrapped_history_rows = wrapped_history_rows + 1 end
   end
   local navigation = {}
   local navigation_phases = { layout_cpu_ms = {}, scroll_cpu_ms = {} }
@@ -178,10 +196,14 @@ function Longrun.run(options)
       retained_heap_kib_delta = heap_after - heap_before,
       rss_kib_delta = rss_before and rss_after and rss_after - rss_before or nil,
     },
-    resize_count = resize_count,
+    resize_count = #resize_events,
+    resize_event_cpu_ms = Stats.summary(resize_events),
+    full_history_resize_cpu_ms = #full_history_resize_events > 0 and Stats.summary(full_history_resize_events) or nil,
+    wrapped_history_rows = wrapped_history_rows,
     navigation_rounds = navigation_rounds,
     scrollback_limit = history_limit,
     scrollback_lines = state.scrollback:size(),
+    peak_scrollback_lines = peak_history_rows,
     shape_cache_rows = row_cache_entries(layout),
     navigation_phases = {
       layout_cpu_ms = Stats.summary(navigation_phases.layout_cpu_ms),
@@ -206,6 +228,8 @@ function Longrun.run(options)
       atlas_entries = atlas_entries,
       batch_lines = batch_lines,
       columns = columns,
+      narrow_columns = narrow_columns ~= columns - 1 and narrow_columns or nil,
+      line_repetitions = line_repetitions ~= 1 and line_repetitions or nil,
       history_limit = history_limit,
       history_lines = history_lines,
       lifecycle_iterations = lifecycle_iterations,
@@ -227,6 +251,10 @@ function Longrun.main()
   local result = Longrun.run({
     atlas_entries = number_from_env("KIWI_LONGRUN_ATLAS_ENTRIES", 96),
     batch_lines = number_from_env("KIWI_LONGRUN_BATCH_LINES", 64),
+    columns = number_from_env("KIWI_LONGRUN_COLUMNS", 80),
+    rows = number_from_env("KIWI_LONGRUN_ROWS", 24),
+    narrow_columns = number_from_env("KIWI_LONGRUN_NARROW_COLUMNS"),
+    line_repetitions = number_from_env("KIWI_LONGRUN_LINE_REPETITIONS", 1),
     history_limit = number_from_env("KIWI_LONGRUN_HISTORY_LIMIT", 4096),
     history_lines = number_from_env("KIWI_LONGRUN_HISTORY_LINES", 8192),
     lifecycle_iterations = number_from_env("KIWI_LONGRUN_LIFECYCLES", 32),

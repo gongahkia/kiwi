@@ -42,6 +42,8 @@ jq -n --slurpfile baseline "$1" --slurpfile candidate "$2" '
     history_input_parser_p95_ms: comparison($baseline[0].result.history.phases.input_parser_cpu_ms.p95; $candidate[0].result.history.phases.input_parser_cpu_ms.p95),
     history_fragmented_update_p95_ms: comparison($baseline[0].result.history.phases.fragmented_update_cpu_ms.p95; $candidate[0].result.history.phases.fragmented_update_cpu_ms.p95),
     history_resize_p95_ms: comparison($baseline[0].result.history.phases.resize_cpu_ms.p95; $candidate[0].result.history.phases.resize_cpu_ms.p95),
+    history_resize_event_p95_ms: comparison($baseline[0].result.history.resize_event_cpu_ms.p95; $candidate[0].result.history.resize_event_cpu_ms.p95),
+    history_full_resize_p95_ms: comparison($baseline[0].result.history.full_history_resize_cpu_ms.p95; $candidate[0].result.history.full_history_resize_cpu_ms.p95),
     history_layout_p95_ms: comparison($baseline[0].result.history.phases.layout_cpu_ms.p95; $candidate[0].result.history.phases.layout_cpu_ms.p95),
     history_damage_p95_ms: comparison($baseline[0].result.history.phases.damage_cpu_ms.p95; $candidate[0].result.history.phases.damage_cpu_ms.p95),
     history_navigation_p95_ms: comparison($baseline[0].result.history.history_navigation_cpu_ms.p95; $candidate[0].result.history.history_navigation_cpu_ms.p95),

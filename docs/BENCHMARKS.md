@@ -206,6 +206,28 @@ remap. Row-count changes and all other column changes use the established full r
 same-machine CPU evidence, not a comparison with the Fedora baseline or an
 end-to-end terminal latency claim.
 
+### Wrapped Unicode reflow
+
+Set `KIWI_LONGRUN_COLUMNS`, `KIWI_LONGRUN_NARROW_COLUMNS`,
+`KIWI_LONGRUN_ROWS`, and `KIWI_LONGRUN_LINE_REPETITIONS` to exercise a distinct
+resize workload. This example uses 10,000 retained rows and narrows a 120×80
+grid to 96 columns. Combining text, CJK and emoji cross the new wrap boundary.
+
+```sh
+KIWI_LONGRUN_COLUMNS=120 KIWI_LONGRUN_NARROW_COLUMNS=96 KIWI_LONGRUN_ROWS=80 \
+  KIWI_LONGRUN_HISTORY_LIMIT=10000 KIWI_LONGRUN_HISTORY_LINES=11000 \
+  KIWI_LONGRUN_BATCH_LINES=2048 KIWI_LONGRUN_LINE_REPETITIONS=8 \
+  KIWI_LONGRUN_MAX_RSS_KIB=1572864 make bench-longrun
+```
+
+`history.resize_event_cpu_ms` counts actual resize and layout invalidation
+events. `history.full_history_resize_cpu_ms` is present when a resize began
+with a full history ring. The per-batch `history.phases.resize_cpu_ms` still
+includes batches without a resize. The report records peak retained rows,
+final retained rows, and the number of wrapped rows after the last resize.
+Widening can consolidate wrapped rows and shrink the retained row count.
+The larger RSS limit in this example applies to the diagnostic workload.
+
 ### Baseline finding and narrow repros
 
 Measured on the Fedora 43 primary Linux host on 2026-08-10 with the then-
