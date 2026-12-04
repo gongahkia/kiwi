@@ -242,15 +242,15 @@ function Search:navigate(direction, generation, scope)
   self.current = direction == "forward" and self.current % #self.matches + 1 or (self.current - 2) % #self.matches + 1
   return copy_match(self.matches[self.current]), self.status
 end
-function Search:view(generation, visible_scope)
+function Search:view(generation, visible_scope, summary)
   local active = self.status ~= "inactive"
   local stale = active and self.generation ~= nil and self.generation ~= generation
   local matches = {}
-  if not stale then for index, match in ipairs(self.matches) do matches[index] = copy_match(match) end end
+  if not stale and not summary then for index, match in ipairs(self.matches) do matches[index] = copy_match(match) end end
   return { active = active, visible = active and self.scope == visible_scope,
     current = not stale and self.matches[self.current] and copy_match(self.matches[self.current]) or nil,
     current_index = stale and 0 or self.current, editing = self.editing, generation = self.generation,
-    match_count = #matches, matches = matches, query = self.query, scope = self.scope,
+    match_count = stale and 0 or #self.matches, matches = matches, query = self.query, scope = self.scope,
     status = stale and "stale" or self.status, mode = self.mode, error = self.error,
     truncated = self.truncated, scanned_rows = self.scanned_rows, work = self.work }
 end

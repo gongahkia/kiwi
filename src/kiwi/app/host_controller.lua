@@ -23,6 +23,7 @@ local ShellIntegration = require("kiwi.process.shell_integration")
 local Compositor = require("kiwi.renderer.compositor")
 local Renderer = require("kiwi.renderer.renderer")
 local Workspace = require("kiwi.session.workspace")
+local FindBar = require("kiwi.app.find_bar")
 local TextLab = require("kiwi.text.lab")
 local Utf8 = require("kiwi.terminal.utf8")
 local Terminal = require("kiwi.session.terminal")
@@ -206,6 +207,7 @@ function Controller.run(window, host, options)
   local accessibility
   local workspace
   local panel = {}
+  local find = {}
   local destroy_session
   local primary_selection = PrimarySelection.new(window)
   local ok, result = xpcall(function()
@@ -746,6 +748,8 @@ function Controller.run(window, host, options)
     function panel.release()
       if panel.renderer then panel.renderer:destroy(); panel.renderer = nil end
       if panel.view then panel.view.model = nil end
+      if find.renderer then find.renderer:destroy(); find.renderer = nil end
+      find.model, find.viewport, find.signature = nil, nil, nil
     end
 
     function panel.close()
@@ -755,7 +759,36 @@ function Controller.run(window, host, options)
     end
 
     function panel.entries()
-      if not panel.view then return pane_entries end
+      if not panel.view then
+        local search = state:search_view(true)
+        local active = workspace:active_pane()
+        local placement = active and pane_layouts[active.id]
+        if not placement or not FindBar.visible(search, state.columns, state.rows) then
+          if find.viewport and renderer then renderer:invalidate("search") end
+          find.viewport = nil
+          return pane_entries
+        end
+        local columns = math.min(68, state.columns)
+        local signature = table.concat({ search.query, search.mode, FindBar.status(search), tostring(search.editing) }, "\0")
+        if not find.model or find.model.columns ~= columns or find.font ~= font then
+          if find.renderer then find.renderer:destroy() end
+          find.model = FindBar.model(columns, configuration)
+          find.renderer = Renderer.new(context, font, find.model, { extensions_enabled = false, scrollbar_policy = "never" })
+          find.font, find.signature = font, nil
+        end
+        local pane = placement.viewport
+        local width = columns * font.cell_width
+        local x = pane.x + pane.width - width
+        if find.signature ~= signature or not find.viewport or x ~= find.viewport.x or pane.y ~= find.viewport.y then
+          FindBar.draw(find.model, search)
+          find.renderer:invalidate("search")
+          find.signature = signature
+        end
+        find.viewport = { x = x, y = pane.y, width = width, height = 2 * font.cell_height }
+        local entries = { unpack(pane_entries) }
+        entries[#entries + 1] = { model = find.model, renderer = find.renderer, viewport = find.viewport }
+        return entries
+      end
       if panel.owner ~= active_session then panel.close(); return pane_entries end
       local view = panel.view
       if panel.renderer and (panel.columns ~= state.columns or panel.rows ~= state.rows) then panel.release() end
@@ -920,7 +953,8 @@ function Controller.run(window, host, options)
 
     local function update_preedit_overlay(update)
       local preedit = update.preedit
-      local target = panel.view and panel.view.model or state
+      local find_editing = not panel.view and find.viewport and state.search.editing
+      local target = panel.view and panel.view.model or find_editing and find.model or state
       if preedit.text == "" then
         target.ime_preedit = nil
       else
@@ -932,7 +966,7 @@ function Controller.run(window, host, options)
           text = preedit.text,
         }
       end
-      (panel.renderer or renderer):invalidate("terminal")
+      (panel.renderer or find_editing and find.renderer or renderer):invalidate("terminal")
     end
 
     local function apply_preedit(text, selection_start, selection_end)
@@ -961,7 +995,8 @@ function Controller.run(window, host, options)
     end
 
     local function update_search_title()
-      local title = ModalInput.title(state, state.title or default_title)
+      local fallback = state.title or default_title
+      local title = FindBar.visible(state:search_view(true), state.columns, state.rows) and fallback or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
       if title ~= last_title then
         window:set_title(title)
@@ -1207,7 +1242,7 @@ function Controller.run(window, host, options)
       cwd_smoke_stage = "local"
     end
 
-    local pointer_pane_id
+    local pointer_pane_id, find_pointer
     local function pointer_pane(event)
       local pane
       local placement
@@ -1354,6 +1389,27 @@ function Controller.run(window, host, options)
         end
         return
       end
+      if find_pointer and event.kind == "button" and event.button == 0 and event.action == "release" then
+        find_pointer = nil
+        return
+      end
+      if find.viewport and event.kind == "button" and event.button == 0 and event.action == "press" then
+        local scale = font.content_scale or 1
+        local x, y = event.x * scale - find.viewport.x, event.y * scale - find.viewport.y
+        if x >= 0 and x < find.viewport.width and y >= 0 and y < find.viewport.height then
+          local action = FindBar.action(find.model.columns, math.floor(y / font.cell_height), math.floor(x / font.cell_width))
+          if action == "close" then state:clear_search()
+          elseif action == "mode" then state:search_toggle_mode()
+          elseif action == "edit" then state.search.editing = true
+          else
+            local direction = action == "next" and "forward" or "backward"
+            if state.search.editing then state:search_submit(direction) else state:search_navigate(direction) end
+          end
+          find_pointer = true
+          renderer:invalidate("search")
+          return
+        end
+      end
       local pane = pointer_pane(event)
       if pane == nil then return end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
@@ -1403,6 +1459,7 @@ function Controller.run(window, host, options)
         scrollback_wheel.scrollbar_pointer:reset()
         state.ime_preedit = nil
         if panel.view and panel.view.model then panel.view.model.ime_preedit = nil end
+        if find.model then find.model.ime_preedit = nil; find.renderer:invalidate("terminal") end
         composition:leave()
         if renderer then renderer:invalidate("terminal") end
       else
@@ -1424,6 +1481,13 @@ function Controller.run(window, host, options)
       local layout = pane and pane_layouts[pane.id]
       if layout == nil then return end
       local scale = font.content_scale or 1
+      if find.viewport and not panel.view and state.search.editing and host.set_text_input_caret then
+        local caret = find.model.cursor
+        host.set_text_input_caret(window, (find.viewport.x + caret.column * font.cell_width) / scale,
+          (find.viewport.y + caret.row * font.cell_height) / scale,
+          math.max(1, font.cell_width / scale), math.max(1, font.cell_height / scale))
+        return
+      end
       local cursor = panel.view and panel.view.model and panel.view.model.cursor or state.cursor
       if not host.set_text_input_caret then return end
       host.set_text_input_caret(window,

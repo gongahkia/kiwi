@@ -973,8 +973,8 @@ function State:search_navigate(direction)
   return match, status
 end
 
-function State:search_view()
-  return self.search:view(self.search_generation, self:selection_scope())
+function State:search_view(summary)
+  return self.search:view(self.search_generation, self:selection_scope(), summary)
 end
 
 function State:cell_at_index(index)
