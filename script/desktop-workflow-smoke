@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Exercise Kiwi's Cocoa desktop workflows with live PTYs and presented frames."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def wait_for(predicate, description, seconds=8):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.02)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+class Kiwi:
+    def __init__(self, root, work, artifacts, name):
+        self.work = work
+        for file in ("request", "reply", "reply.tmp"):
+            (work / file).unlink(missing_ok=True)
+        env = dict(os.environ, KIWI_ROOT=str(root), KIWI_DESKTOP_WORKFLOW=str(work),
+                   KIWI_LAYOUT_PATH=str(work / "layout.json"), KIWI_LAYOUT_PERSISTENCE="1",
+                   KIWI_LAYOUT_RESTORE="1", KIWI_MAX_SECONDS="90", KIWI_MAX_FRAMES="0",
+                   KIWI_HOST="glfw", LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/zsh",
+                   HOME=str(work), ZDOTDIR=str(work), XDG_CONFIG_HOME=str(work),
+                   XDG_STATE_HOME=str(work))
+        with (artifacts / f"{name}.log").open("w") as log:
+            self.process = subprocess.Popen(
+                [os.environ.get("LUAJIT", "luajit"), "src/tests/fixtures/desktop_workflow.lua"],
+                cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *_):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=5)
+
+    def send(self, window, command):
+        if self.process.poll() is not None:
+            raise AssertionError(f"Kiwi exited with {self.process.returncode} before {command}")
+        target = self.work / "reply"
+        target.unlink(missing_ok=True)
+        temporary = self.work / "request.tmp"
+        temporary.write_text(f"{window} {command}\n")
+        temporary.replace(self.work / "request")
+        wait_for(target.exists, command, seconds=20)
+        reply = json.loads(target.read_text())
+        if reply.get("error"):
+            raise AssertionError(f"{command}: {reply['error']}")
+        return reply["windows"]
+
+    def until(self, window, predicate, description):
+        def observe():
+            entries = self.send(0, "status")
+            candidate = entries.get(str(window))
+            return candidate if candidate and predicate(candidate) else None
+        return wait_for(observe, description)
+
+    def file(self, name, expected=None):
+        path = self.work / name
+        return wait_for(lambda: path.read_text() if path.exists()
+                        and (expected is None or path.read_text() == expected) else None, name)
+
+    def label(self, window, prefix):
+        return self.until(window, lambda view: any(label.startswith(prefix) for label in view["labels"]),
+                          f"presented {prefix}")
+
+    def quit(self, window=1):
+        self.send(window, "quit")
+        status = self.process.wait(timeout=15)
+        if status:
+            raise AssertionError(f"Kiwi quit with status {status}")
+
+
+def pane_identity(tree):
+    return tree.get("pane_id") or [pane_identity(tree["first"]), pane_identity(tree["second"])]
+
+
+def exercise(kiwi):
+    kiwi.file("ready", "yes")
+    kiwi.send(1, "shell printf 'kiwi-e2e-match kiwi-e2e-match\\n'")
+    kiwi.send(1, "action search")
+    kiwi.send(1, "text kiwi-e2e-match")
+    kiwi.label(1, " Find")
+    kiwi.send(1, "enter")
+    first_match = kiwi.until(1, lambda v: "1/" in v["details"][-1], "first Find match")
+    kiwi.send(1, "next-match")
+    result = kiwi.until(1, lambda v: "2/" in v["details"][-1], "next Find match")
+    assert result["frame"] >= first_match["frame"]
+    kiwi.send(1, "escape")
+
+    kiwi.send(1, "action compose-command")
+    kiwi.label(1, "Compose Command")
+    kiwi.send(1, "text printf draft-ok > ~/draft")
+    kiwi.send(1, "run-draft")
+    kiwi.file("draft", "draft-ok")
+    kiwi.send(1, "action browse-command-blocks")
+    kiwi.label(1, "Command Blocks")
+    kiwi.send(1, "enter")
+    kiwi.label(1, "Command Output")
+    kiwi.send(1, "escape")
+    kiwi.send(1, "shell make -s -C \"$KIWI_ROOT\" table < ~/result.tsv")
+    time.sleep(0.3)
+    kiwi.send(1, "action open-result-table")
+    kiwi.label(1, "Result Table")
+    kiwi.send(1, "text ready")
+    kiwi.label(1, "Result Table  1/2")
+    kiwi.send(1, "escape")
+
+    kiwi.send(1, "action new-tab")
+    kiwi.until(2, lambda v: v.get("count") == 2, "first native tab group")
+    kiwi.send(2, "shell export KIWI_SWAP_TOKEN=first")
+    kiwi.send(2, "action split-right")
+    before = kiwi.until(2, lambda v: v["tree"]["kind"] == "split" and len(v["labels"]) == 2, "rendered split")
+    kiwi.send(2, "shell export KIWI_SWAP_TOKEN=second")
+    kiwi.send(2, "cancel-drag")
+    cancelled = kiwi.send(0, "status")["2"]
+    assert pane_identity(cancelled["tree"]) == pane_identity(before["tree"])
+    kiwi.send(2, "drag")
+    swapped = kiwi.send(0, "status")["2"]
+    assert pane_identity(swapped["tree"]) == list(reversed(pane_identity(before["tree"])))
+    kiwi.send(2, "divider")
+    resized = kiwi.send(0, "status")["2"]
+    assert resized["tree"]["ratio"] > swapped["tree"]["ratio"]
+    kiwi.send(2, "shell printf %s \"$KIWI_SWAP_TOKEN\" > ~/swap-token")
+    kiwi.file("swap-token", "first")
+    kiwi.send(2, "detach")
+    kiwi.until(2, lambda v: "group" not in v, "detached split")
+    kiwi.send(2, "attach 1")
+    kiwi.until(2, lambda v: v.get("count") == 2, "reattached split")
+    kiwi.send(2, "shell printf %s \"$KIWI_SWAP_TOKEN\" > ~/reattached-token")
+    kiwi.file("reattached-token", "first")
+
+    times, latency, generations = [], [], []
+    for index in range(8):
+        before_frame = kiwi.send(0, "status")["2"]["frame"]
+        width, height = 916 + index * 16, 569 + index * 9
+        kiwi.send(2, f"resize {width} {height}")
+        rendered = kiwi.until(2, lambda v: v["frame"] > before_frame
+                              and v["geometry"]["width"] == width
+                              and v["geometry"]["height"] == height, "frame at the requested size")
+        times.append(rendered["time"])
+        latency.append(round((rendered["time"] - rendered["resize_requested"]) * 1000, 2))
+        generations.append(tuple(rendered["renderers"]))
+    gaps = [round((last - first) * 1000, 2) for first, last in zip(times, times[1:])]
+    assert all(0 < gap < 750 for gap in gaps), gaps
+    assert all(0 < delay < 750 for delay in latency), latency
+    assert any(first == second for first, second in zip(generations, generations[1:])), generations
+    kiwi.send(2, "shell stty size > ~/resize-grid")
+    grid = [int(value) for value in kiwi.file("resize-grid").split()]
+    assert all(value > 0 for value in grid)
+
+    kiwi.send(2, "action new-window")
+    kiwi.until(3, lambda v: "group" not in v, "independent window")
+    kiwi.send(3, "action new-tab")
+    kiwi.until(4, lambda v: v.get("count") == 2, "second native tab group")
+    kiwi.send(4, "action new-tab")
+    kiwi.until(5, lambda v: v.get("count") == 3, "third tab in the second group")
+    kiwi.send(5, "detach")
+    kiwi.until(5, lambda v: "group" not in v, "independent detached window")
+    kiwi.send(4, "select 1")
+    kiwi.send(2, "select 2")
+    before_quit = kiwi.send(0, "status")
+    assert before_quit["2"]["selected"] and before_quit["3"]["selected"]
+    kiwi.quit(2)
+    return {"resize_frame_gaps_ms": gaps, "resize_request_to_present_ms": latency,
+            "resize_renderer_reuse": sum(a == b for a, b in zip(generations, generations[1:])),
+            "pty_rows": grid[0], "pty_columns": grid[1]}
+
+
+def restore(kiwi):
+    kiwi.until(5, lambda _: True, "five restored windows")
+    entries = list(kiwi.send(0, "status").values())
+    groups = {}
+    separate = 0
+    for entry in entries:
+        if "group" not in entry:
+            separate += 1
+        else:
+            groups.setdefault(entry["group"], []).append(entry)
+    assert sorted(len(group) for group in groups.values()) == [2, 2], groups
+    assert sorted(item["index"] for group in groups.values() for item in group if item["selected"]) == [1, 2]
+    assert separate == 1
+    assert sum(entry["tree"]["kind"] == "split" for entry in entries) == 1
+    kiwi.send(1, "action command-palette")
+    kiwi.send(1, "palette-select")
+    kiwi.until(6, lambda v: v.get("count") == 3, "native palette dispatch")
+    kiwi.quit()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("the Cocoa desktop workflow requires macOS")
+    root = Path(__file__).resolve().parent.parent
+    report = args.report.resolve()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="kiwi-desktop-workflow-") as directory:
+        work = Path(directory)
+        (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\nprintf yes > ~/ready\n")
+        (work / "kiwi.conf").write_text("live-config-reload = false\nfont-size = 14\n")
+        (work / "result.tsv").write_text("Status\tKind\nready\tDesktop\npending\tOther\n")
+        with Kiwi(root, work, report.parent, "first-launch") as kiwi:
+            evidence = exercise(kiwi)
+        saved = json.loads((work / "layout.json").read_text())
+        assert saved["schema_version"] == 3 and len(saved["windows"]) == 5
+        assert sorted((len(group["windows"]), group["selected"]) for group in saved["native_groups"]) == [(2, 1), (2, 2)]
+        with Kiwi(root, work, report.parent, "restored-launch") as kiwi:
+            restore(kiwi)
+    evidence.update(status="passed", native_tab_groups=2, restored_windows=5,
+                    resize_scope="programmatic resizes with real WGPU presents")
+    report.write_text(json.dumps(evidence, indent=2) + "\n")
+    print("Desktop workflow passed: Find, command tools, divider and pane drop, tab detach and restart, palette dispatch, and resize. " + str(report))
+
+
+if __name__ == "__main__":
+    main()

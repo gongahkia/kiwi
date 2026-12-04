@@ -113,6 +113,10 @@ table:
 command-tools-smoke: native terminfo
 	KIWI_COMMAND_TOOLS_SMOKE=1 KIWI_LIFECYCLE_REPORT=1 KIWI_MAX_SECONDS=10 $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /bin/sleep 20
 
+.PHONY: desktop-workflow-smoke
+desktop-workflow-smoke: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --report .build/desktop-workflow/report.json
+
 bench-command-tools: native
 	@$(LUAJIT) src/kiwi/bench/command_tools.lua
 

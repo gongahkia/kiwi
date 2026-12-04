@@ -282,6 +282,12 @@ detach/transfer, persistence, manager `host-tab` lifecycle, or graphical Linux
 qualification. Session movement to an already open target and a restored
 multi-tab workspace still use the existing custom workspace topology.
 
+In WGPU windows, drag a divider to resize its two sides. Hold **Option+Command**
+on macOS or **Alt+Ctrl** on Linux and drag a pane onto another pane in the
+current tab to exchange their positions. The highlighted outline marks the drop
+target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
+gesture and applies the new geometry when you release the pointer.
+
 Use up to 64 bounded `keybind` directives to replace that map. A directive has
 the form `keybind = chord = action`, or a sequence such as
 `keybind = ctrl+a > n = new-window`. A sequence has two or three chords;
@@ -313,8 +319,8 @@ and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
 Down, Commands, and Settings), and a searchable AppKit palette. On Linux,
 `KIWI_HOST=gtk` exposes the same actions through the GTK application menu,
 resolving each `win.*` action against the active window, and opens the palette
-in a searchable GTK dialog. The palette has 38 default built-in entries,
-matches title and description text case-insensitively, and accepts up to 64
+in a searchable GTK dialog. The palette shows current keyboard shortcuts and
+matches title and description text case-insensitively. It accepts up to 64
 total entries after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
@@ -325,8 +331,8 @@ bytes. Up to 128 directives are retained while the final catalogue is capped at
 and custom entries before later entries are applied. An entry may invoke only the
 documented workspace actions except `command-palette` itself, so it cannot
 recurse, execute a command, send text, or emit terminal control bytes. These
-menus deliberately define no keyboard equivalents: the configured key map
-remains the only local accelerator policy. Selecting a menu item is an explicit
+menus use the configured key map for terminal action shortcuts. Quit Kiwi also
+supports the standard macOS Command+Q menu shortcut. Selecting a menu item is an explicit
 host command and is therefore available even while Kitty keyboard flag 8
 reserves physical keyboard input for the terminal. `make cocoa-palette-smoke`
 opens the Cocoa palette and selects `New Tab` through the live host tab
@@ -350,18 +356,18 @@ that sends an automation request. `make cocoa-automation-smoke` validates the
 bundle definition and its bounded in-process dispatch, but does not request or
 qualify that permission.
 
-Kiwi attempts to persist bounded window geometry plus tab/split topology and
-the active tab/pane on normal live-session changes, reporting an I/O failure to
+Kiwi persists bounded window geometry, split topology, AppKit tab order and
+selection, and the active pane on normal live-session changes. Quit Kiwi saves
+the complete window arrangement before closing the windows. Kiwi reports I/O failures to
 stderr. Successful updates use a temporary file and same-directory rename. It
 restores that topology with one fresh default shell per pane at the next launch;
 terminal text, scrollback, running processes, command arguments, clipboard
-data, and environment values are never written. The current schema is v2 and
+data, and environment values are excluded. The current schema is v3 and
 the default path is `~/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json`
 on macOS and `$XDG_STATE_HOME/kiwi/workspace-v2.json` (or
 `~/.local/state/kiwi/workspace-v2.json`) on Linux. On the default path, Kiwi
-also reads one valid v1 file, drops its process-local controller IDs, and
-atomically writes v2 on the next persistence update. An explicit
-`KIWI_LAYOUT_PATH` migrates valid v1 content in place. Set
+also reads valid v1 and v2 content and upgrades it on the next persistence
+update. An explicit `KIWI_LAYOUT_PATH` also supports these migrations. Set
 `KIWI_LAYOUT_PERSISTENCE=0` or
 `KIWI_LAYOUT_RESTORE=0` to disable one direction, or pass
 `--no-restore-layout` to disable both. Malformed, oversized, and future-schema
@@ -610,8 +616,11 @@ Expression** palette action, Ctrl+Shift+Alt+F, or Command+Option+F on macOS to
 start a regex query. Alt+R toggles literal/regex mode while editing and preserves
 the query. Enter searches forward; Shift+Enter searches backward. Escape clears
 Find and cancels pending work. Clipboard paste goes into the query while editing.
-The title shows the mode, progress, result count, invalid expression, or limit
-reached. Output or resizing invalidates results; restart Find to search new text.
+In WGPU windows, the Find bar shows the query, mode, progress, and result count.
+Click the query to edit, the heading to switch modes, the arrows to navigate,
+or the close button to dismiss. Very small panes and the experimental GtkGLArea
+host show Find status in the window title. Restart Find after output or resizing
+invalidates the results.
 
 Matching is case-sensitive over Unicode scalars, without normalization or case
 folding. Soft-wrapped rows form one logical line; hard newlines separate searches.

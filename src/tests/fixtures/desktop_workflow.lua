@@ -1,0 +1,154 @@
+-- Drive input through real window callbacks without posting global mouse events.
+local Host = require("kiwi.app.glfw_host")
+local Manager = require("kiwi.app.window_manager")
+local Compositor = require("kiwi.renderer.compositor")
+local Utf8 = require("kiwi.terminal.utf8")
+local Json = require("kiwi.bench.json")
+local keys = Host.keymap
+local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
+local windows, handlers, frames, resize_requests = {}, {}, {}, {}
+local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
+  Manager.await_events, Compositor.render, Host.run
+
+function Host.run(options, title, controller)
+  options.geometry = options.geometry or { x = 100, y = 100, width = 900, height = 560 }
+  return run(options, title, controller)
+end
+
+function Host.present_window(window, options, native_tabs)
+  local ok, reason = present(window, options, native_tabs)
+  if ok then windows[options.controller_id] = window end
+  return ok, reason
+end
+
+function Host.set_product_action_handler(window, callback)
+  handlers[window] = callback
+  return handler(window, callback)
+end
+
+function Compositor:render(entries, now, dirty, boundaries, rectangles)
+  local ok, reason = render(self, entries, now, dirty, boundaries, rectangles)
+  if ok then
+    local window = self.context.window
+    local previous = frames[window]
+    frames[window] = { entries = entries, count = previous and previous.count + 1 or 1, time = window:time(),
+      geometry = window:geometry() }
+  end
+  return ok, reason
+end
+
+local function status(manager)
+  local result = { windows = {} }
+  for id, window in pairs(windows) do
+    if window.handle ~= nil then
+      local group, index, count, selected = window:cocoa_tab_membership()
+      local controller, frame = manager:controller(id), frames[window]
+      if controller and controller.adapter then
+        local workspace = controller.adapter.snapshot().workspace
+        local labels, details, renderers = {}, {}, {}
+        for entry_index, entry in ipairs(frame and frame.entries or {}) do
+          local model, label, detail = entry.model, {}, {}
+          for column = 0, math.min(model.columns, 80) - 1 do
+            label[#label + 1] = model:get(column, 0).glyph
+            if model.rows > 1 then detail[#detail + 1] = model:get(column, 1).glyph end
+          end
+          labels[entry_index] = table.concat(label)
+          details[entry_index] = table.concat(detail)
+          renderers[entry_index] = entry.renderer.resource_registry.generation
+        end
+        result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
+          tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
+          geometry = frame and frame.geometry, resize_requested = resize_requests[window],
+          labels = labels, details = details, renderers = renderers }
+      end
+    end
+  end
+  return result
+end
+
+local function key(window, code, modifiers)
+  window.on_key(code, keys.press, modifiers or 0)
+  window.on_key(code, keys.release, modifiers or 0)
+end
+
+local function enter_text(window, value)
+  local points = {}
+  local decoder = Utf8.Decoder.new(function(point) points[#points + 1] = point end)
+  for index = 1, #value do decoder:feed_byte(value:byte(index)) end
+  decoder:finish()
+  window.on_text(points)
+end
+
+local function point(window, viewport, fx, fy)
+  local scale = window:content_scale()
+  return (viewport.x + viewport.width * fx) / scale, (viewport.y + viewport.height * fy) / scale
+end
+
+local function button(window, action, x, y, modifiers)
+  window.on_pointer({ kind = "button", button = 0, action = action, x = x, y = y,
+    modifiers = modifiers or 0, time = window:time() })
+end
+
+local function drag(window, verb)
+  local entries = assert(frames[window]).entries
+  local first, second = entries[1].viewport, entries[2].viewport
+  local x, y = point(window, first, 0.5, 0.5)
+  local target, target_y = point(window, second, 0.5, 0.5)
+  local modifiers = keys.mod_alt + keys.mod_super
+  if verb == "divider" then
+    local scale = window:content_scale()
+    x = (first.x + first.width + second.x) / (2 * scale)
+    target, target_y, modifiers = x + 84, y, 0
+  end
+  button(window, "press", x, y, modifiers)
+  window.on_pointer({ kind = "motion", x = target, y = target_y, modifiers = modifiers })
+  if verb == "cancel-drag" then key(window, keys.key_escape) end
+  button(window, "release", target, target_y, modifiers)
+end
+
+local function dispatch(line)
+  local id, verb, value = line:match("^(%d+) (%S+) ?(.*)$")
+  if verb == "status" then return end
+  local window = assert(windows[tonumber(id)])
+  if verb == "shell" then enter_text(window, value); key(window, keys.key_enter)
+  elseif verb == "text" then enter_text(window, value)
+  elseif verb == "enter" then key(window, keys.key_enter)
+  elseif verb == "escape" then key(window, keys.key_escape)
+  elseif verb == "run-draft" then key(window, keys.key_enter, keys.mod_super + keys.mod_shift)
+  elseif verb == "action" then assert(handlers[window](value))
+  elseif verb == "detach" then assert(window:cocoa_detach_tab())
+  elseif verb == "attach" then assert(window:cocoa_present(assert(windows[tonumber(value)]), true))
+  elseif verb == "select" then window:cocoa_select_window_tab(assert(tonumber(value)))
+  elseif verb == "drag" or verb == "cancel-drag" or verb == "divider" then drag(window, verb)
+  elseif verb == "next-match" then
+    local viewport = assert(frames[window]).entries[#frames[window].entries].viewport
+    local x, y = point(window, viewport, 0.90, 0.25)
+    button(window, "press", x, y); button(window, "release", x, y)
+  elseif verb == "resize" then
+    local width, height = value:match("^(%d+) (%d+)$")
+    resize_requests[window] = window:time()
+    window:set_size(tonumber(width), tonumber(height))
+  elseif verb == "quit" then assert(Host.invoke_product_action_smoke(window, "quit-application"))
+  elseif verb == "palette-select" then assert(Host.invoke_command_palette_smoke(window))
+  else error("unknown workflow command: " .. tostring(verb)) end
+end
+
+function Manager:await_events(window, timeout)
+  local request = io.open(directory .. "/request", "r")
+  if request then
+    local line = request:read("*l")
+    request:close()
+    os.remove(directory .. "/request")
+    local ok, problem = pcall(dispatch, line)
+    local result = status(self)
+    if not ok then result.error = tostring(problem) end
+    local reply = assert(io.open(directory .. "/reply.tmp", "w"))
+    assert(reply:write(Json.encode(result)))
+    assert(reply:close())
+    assert(os.rename(directory .. "/reply.tmp", directory .. "/reply"))
+  end
+  return wait(self, window, math.min(0.016, timeout))
+end
+
+arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
+dofile("src/kiwi/app/main.lua")
