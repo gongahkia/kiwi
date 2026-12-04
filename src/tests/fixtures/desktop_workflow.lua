@@ -45,21 +45,24 @@ local function status(manager)
       local controller, frame = manager:controller(id), frames[window]
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
-        local labels, details, renderers = {}, {}, {}
+        local labels, details, previews, renderers = {}, {}, {}, {}
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
-          local model, label, detail = entry.model, {}, {}
-          for column = 0, math.min(model.columns, 80) - 1 do
-            label[#label + 1] = model:get(column, 0).glyph
-            if model.rows > 1 then detail[#detail + 1] = model:get(column, 1).glyph end
+          local model, preview = entry.model, {}
+          for row = 0, math.min(model.rows, 6) - 1 do
+            local glyphs = {}
+            for column = 0, math.min(model.columns, 80) - 1 do
+              glyphs[#glyphs + 1] = model:get(column, row).glyph
+            end
+            preview[row + 1] = table.concat(glyphs)
           end
-          labels[entry_index] = table.concat(label)
-          details[entry_index] = table.concat(detail)
+          labels[entry_index], details[entry_index] = preview[1], preview[2] or ""
+          previews[entry_index] = preview
           renderers[entry_index] = entry.renderer.resource_registry.generation
         end
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
-          labels = labels, details = details, renderers = renderers }
+          labels = labels, details = details, previews = previews, renderers = renderers }
       end
     end
   end

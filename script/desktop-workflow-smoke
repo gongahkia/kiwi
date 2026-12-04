@@ -64,11 +64,17 @@ class Kiwi:
         return reply["windows"]
 
     def until(self, window, predicate, description):
+        candidate = None
+
         def observe():
-            entries = self.send(0, "status")
-            candidate = entries.get(str(window))
+            nonlocal candidate
+            candidate = self.send(0, "status").get(str(window))
             return candidate if candidate and predicate(candidate) else None
-        return wait_for(observe, description)
+
+        try:
+            return wait_for(observe, description)
+        except AssertionError as error:
+            raise AssertionError(f"{error}. Last window state: {candidate}") from error
 
     def file(self, name, expected=None):
         path = self.work / name
@@ -92,14 +98,19 @@ def pane_identity(tree):
 
 def exercise(kiwi):
     kiwi.file("ready", "yes")
-    kiwi.send(1, "shell printf 'kiwi-e2e-match kiwi-e2e-match\\n'")
+    kiwi.label(1, "Kiwi ❯")
+    kiwi.send(1, "shell printf '%s %s\\n' kiwi-e2e-''match kiwi-e2e-''match")
+    kiwi.until(1, lambda v: any(output.strip() == "kiwi-e2e-match kiwi-e2e-match"
+                              and prompt.strip() == "Kiwi ❯"
+                              for preview in v["previews"] for output, prompt in zip(preview, preview[1:])),
+               "shell output and prompt presented before Find")
     kiwi.send(1, "action search")
     kiwi.send(1, "text kiwi-e2e-match")
     kiwi.label(1, " Find")
     kiwi.send(1, "enter")
-    first_match = kiwi.until(1, lambda v: "1/" in v["details"][-1], "first Find match")
+    first_match = kiwi.until(1, lambda v: "1/2" in v["details"][-1], "first Find match")
     kiwi.send(1, "next-match")
-    result = kiwi.until(1, lambda v: "2/" in v["details"][-1], "next Find match")
+    result = kiwi.until(1, lambda v: "2/2" in v["details"][-1], "next Find match")
     assert result["frame"] >= first_match["frame"]
     kiwi.send(1, "escape")
 
