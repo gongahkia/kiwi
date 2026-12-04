@@ -7,13 +7,11 @@ local Width = require("kiwi.terminal.width")
 local FindBar = {}
 local navigation = { "previous", "next", "close" }
 
-local function fit(text, limit, policy)
-  local parts, points, glyphs, used = {}, {}, {}, 0
+local function fit(text, limit, policy, tail)
+  local parts, widths, points, glyphs = {}, {}, {}, {}
   local function emit()
     if #points == 0 then return end
-    local width = Width.columns(points, policy)
-    used = used + width
-    if used <= limit then parts[#parts + 1] = table.concat(glyphs) end
+    parts[#parts + 1], widths[#widths + 1] = table.concat(glyphs), Width.columns(points, policy)
     points, glyphs = {}, {}
   end
   local decoder = Utf8.Decoder.new(function(point, glyph)
@@ -24,7 +22,21 @@ local function fit(text, limit, policy)
   for index = 1, #text do decoder:feed_byte(text:byte(index)) end
   decoder:finish()
   emit()
-  return table.concat(parts), math.min(used, limit)
+  local used = 0
+  if tail then
+    local first = #parts + 1
+    while first > 1 and used + widths[first - 1] <= limit do
+      first = first - 1
+      used = used + widths[first]
+    end
+    return table.concat(parts, "", first), used
+  end
+  local last = 0
+  while last < #parts and used + widths[last + 1] <= limit do
+    last = last + 1
+    used = used + widths[last]
+  end
+  return table.concat(parts, "", 1, last), used
 end
 
 function FindBar.visible(view, columns, rows)
@@ -61,7 +73,7 @@ function FindBar.draw(model, view)
   local heading = Chrome.tint(base, ink, 0.16)
   local query = Chrome.tint(base, ink, view.editing and 0.09 or 0.05)
   local status, width = fit(FindBar.status(view), math.floor(columns / 2), policy)
-  local text, query_width = fit(view.query, columns - width - 3, policy)
+  local text, query_width = fit(view.query, columns - width - 3, policy, view.editing)
   local title = columns >= 30 and (" Find · " .. (view.mode == "regex" and "Regex" or "Literal")) or " Find"
   Chrome.write(model, 0, 0, fit(title, columns - 12, policy), heading, true)
   Chrome.write(model, 0, columns - 12, "  ‹   ›   × ", heading, true)

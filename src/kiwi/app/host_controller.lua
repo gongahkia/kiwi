@@ -749,9 +749,12 @@ function Controller.run(window, host, options)
 
     local function sync_accessibility()
       if accessibility == nil then return end
-      local visible = panel.view and panel.view.model or Terminal.state(active_session.terminal)
+      local editing_find = not panel.view and find.viewport and state.search.editing
+      local visible = panel.view and panel.view.model or editing_find and find.model or Terminal.state(active_session.terminal)
       local projection = accessibility_projection:project(visible)
-      local updated, reason = accessibility:update(projection, last_title or default_title, window_focused)
+      local title = last_title or default_title
+      if editing_find then title = "Find · " .. title end
+      local updated, reason = accessibility:update(projection, title, window_focused)
       if updated then
         accessibility:poll()
         return

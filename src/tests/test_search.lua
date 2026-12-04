@@ -41,6 +41,9 @@ return {
     Assert.equal(FindBar.action(24, 1, 1), "edit")
     Assert.equal(FindBar.status(view), "1/2")
     Assert.equal(state:get(1, 0).glyph, "b")
+    view.query, view.editing = string.rep("a", 32) .. "界", true
+    FindBar.draw(model, view)
+    Assert.equal(model:get(model.cursor.column - 2, 1).glyph, "界")
   end,
   regex_search_joins_soft_wraps_and_maps_combining_and_wide_cells = function()
     local terminal = Terminal.new({ columns = 5, rows = 3 })
