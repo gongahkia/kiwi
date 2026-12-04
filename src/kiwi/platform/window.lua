@@ -520,7 +520,7 @@ function Window:cocoa_tab_membership()
   local probe = self.tab_probe
   local id = native.kiwi_cocoa_window_tab_membership(self.handle, probe.index, probe.count, probe.selected)
   if id == 0 then return nil end
-  return tonumber(id), tonumber(probe.index[0]), tonumber(probe.count[0]), probe.selected[0] ~= 0
+  return tostring(id), tonumber(probe.index[0]), tonumber(probe.count[0]), probe.selected[0] ~= 0
 end
 
 function Window:has_transparent_framebuffer()
