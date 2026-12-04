@@ -272,6 +272,19 @@ local function workflow(s, multiplexed, include_vim)
     "mouse_tracking", "mouse_protocol", "bracketed_paste", "focus_reporting", "synchronized_output" }) do
     modes[key] = s.state.modes[key]
   end
+  local function reset_shell_grid()
+    if s.state.columns == 80 and s.state.rows == 24 then return end
+    local checkpoint = tostring(s.resize_count)
+    local rows = multiplexed and 23 or 24
+    -- Keep Readline out of the foreground while SSH and tmux propagate SIGWINCH.
+    -- A fresh prompt after stty observes the new grid gates the next application.
+    s:command(("printf 'KIWI-RESIZE-%%s\\n' ready-%s; while [ \"$(stty size)\" != '%d 80' ]; do sleep .02; done;"
+      .. " printf 'KIWI-RESIZE-%%s\\n' done-%s"):format(checkpoint, rows, checkpoint))
+    s:expect("KIWI-RESIZE-ready-" .. checkpoint)
+    s:resize(80, 24)
+    s:expect("KIWI-RESIZE-done-" .. checkpoint)
+    s:prompt()
+  end
   local function restored(label)
     s:wait(label, function()
       if (s.state.active_screen == s.state.alternate) ~= alternate then return false end
@@ -294,14 +307,14 @@ local function workflow(s, multiplexed, include_vim)
     assert(s.state.modes.keyboard_flags == modes.keyboard_flags, "query probe leaked keyboard mode")
   end
   for _, application in ipairs(include_vim and { "nvim", "vim" } or { "nvim" }) do
-    s:resize(80, 24)
+    reset_shell_grid()
     s.active_application.name = application
     s:command(quote(application == "vim" and vim_command or application)
       .. " -N -u NONE -i NONE -n --noplugin -c 'set noswapfile showmode' -c \"echo join(['KIWI', 'READY'], '-')\"")
     editor(s, s.name .. "-" .. application, multiplexed, true)
     s.active_application.name = s.name
     restored(application)
-    s:resize(80, 24)
+    reset_shell_grid()
     prepare_pager()
     s:command("less -R -S pager.txt")
     pager(s, multiplexed, true)
