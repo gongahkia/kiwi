@@ -50,6 +50,7 @@ local function validate_snapshot(snapshot, schema_version)
   end
   local window_ids = {}
   for _, window in ipairs(snapshot.windows) do
+    if type(window) ~= "table" then return nil, "invalid-layout" end
     local geometry = window.geometry
     local workspace = window.workspace
     local valid_window = schema_version == 1

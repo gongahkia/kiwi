@@ -15,6 +15,9 @@ return {
     layout.native_groups[2] = nil
     layout.native_groups[1].selected = 3
     Assert.equal(Store.validate(layout), nil)
+    layout.native_groups = nil
+    layout.windows[1] = false
+    Assert.equal(Store.validate(layout), nil)
   end,
   named_workspaces_isolate_saved_topology_and_validate_explicit_startup_tabs = function()
     local environment = function(key) if key == "HOME" then return "/tmp/kiwi-test" end end

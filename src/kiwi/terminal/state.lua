@@ -819,7 +819,8 @@ function State:command_blocks()
           if finish > command.column then
             label = self:range_text({ scope = "primary", start = { row_index = command_row, column = command.column },
               finish = { row_index = command_row, column = math.min(finish, command.column + 96) } }, 512)
-            label = label and label:gsub("[%c]", " "):match("^%s*(.-)%s*$")
+            label = label and label:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
+              :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
           end
         end
         local fields = { label and label ~= "" and label or ("#" .. region.id),
