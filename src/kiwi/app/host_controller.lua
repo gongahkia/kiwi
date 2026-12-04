@@ -1773,6 +1773,47 @@ function Controller.run(window, host, options)
         enqueue_input("power-synthetic-input\n", true)
       end
 
+      -- Apply the drawable geometry before consuming PTY output. Grid reflow
+      -- drops image placements, so a resize from the first native event must
+      -- precede the first batch of shell output.
+      do
+        local scale_changed = math.abs(content_scale(window) - font.content_scale) > 0.001
+        local drawable_width, drawable_height = window:drawable_size()
+        local surface_size_changed = drawable_width > 0 and drawable_height > 0
+          and (drawable_width ~= context.width or drawable_height ~= context.height)
+        local previous_font
+        if scale_changed then
+          previous_font = font
+          font = new_font(window, configuration)
+          window.resized = true
+          for _, pane in pairs(workspace.panes) do
+            local session = pane.session
+            session.metrics.font = font
+            if session.renderer then
+              session.renderer:destroy()
+              session.renderer = nil
+            end
+          end
+        end
+        local new_columns, new_rows, padding = dimensions(window, font)
+        if (window.resized or surface_size_changed) and not context:configure_surface() then
+          if previous_font then
+            previous_font:destroy()
+            previous_font = nil
+          end
+        elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows or inset ~= padding) then
+          assert(refresh_workspace_layout())
+          if previous_font then
+            previous_font:destroy()
+            previous_font = nil
+          end
+        elseif previous_font then
+          assert(refresh_workspace_layout())
+          previous_font:destroy()
+          previous_font = nil
+        end
+      end
+
       local function consume_session_output(session, output)
         if #output == 0 then return end
         if session == active_session then
@@ -1894,41 +1935,6 @@ function Controller.run(window, host, options)
       end
 
       do
-        local scale_changed = math.abs(content_scale(window) - font.content_scale) > 0.001
-        local drawable_width, drawable_height = window:drawable_size()
-        local surface_size_changed = drawable_width > 0 and drawable_height > 0
-          and (drawable_width ~= context.width or drawable_height ~= context.height)
-        local previous_font
-        if scale_changed then
-          previous_font = font
-          font = new_font(window, configuration)
-          window.resized = true
-          for _, pane in pairs(workspace.panes) do
-            local session = pane.session
-            session.metrics.font = font
-            if session.renderer then
-              session.renderer:destroy()
-              session.renderer = nil
-            end
-          end
-        end
-        local new_columns, new_rows, padding = dimensions(window, font)
-        if (window.resized or surface_size_changed) and not context:configure_surface() then
-          if previous_font then
-            previous_font:destroy()
-            previous_font = nil
-          end
-        elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows or inset ~= padding) then
-          assert(refresh_workspace_layout())
-          if previous_font then
-            previous_font:destroy()
-            previous_font = nil
-          end
-        elseif previous_font then
-          assert(refresh_workspace_layout())
-          previous_font:destroy()
-          previous_font = nil
-        end
         if not window.minimized then
           if window:take_shader_reload_request() then
             for _, entry in ipairs(pane_entries) do
