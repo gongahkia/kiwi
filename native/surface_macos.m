@@ -23,11 +23,6 @@ typedef struct KiwiCocoaCommandPaletteEntry {
   const char *description;
 } KiwiCocoaCommandPaletteEntry;
 
-typedef struct KiwiCocoaStandaloneWindow {
-  NSWindow *window;
-  struct KiwiCocoaStandaloneWindow *next;
-} KiwiCocoaStandaloneWindow;
-
 enum {
   KIWI_COCOA_MENU_NEW_TAB = 1,
   KIWI_COCOA_MENU_NEW_WINDOW = 2,
@@ -114,8 +109,7 @@ static KiwiCocoaAutomationRegistration *kiwi_cocoa_active_automation_registratio
 static NSMutableDictionary *kiwi_cocoa_notification_registrations;
 static NSMutableDictionary *kiwi_cocoa_progress_registrations;
 static NSMutableDictionary *kiwi_cocoa_command_palette_registrations;
-static NSWindow *kiwi_cocoa_tab_group_leader;
-static KiwiCocoaStandaloneWindow *kiwi_cocoa_standalone_windows;
+static NSString *const KIWI_COCOA_TABBING_IDENTIFIER = @"io.github.gongahkia.kiwi";
 static NSUInteger kiwi_cocoa_next_notification_identifier;
 
 enum {
@@ -175,7 +169,15 @@ int kiwi_cocoa_key_variants(int scancode, uint32_t *layout_key, uint32_t *shifte
 }
 
 static BOOL kiwi_cocoa_menu_action_is_valid(uint32_t action) {
-  return action >= KIWI_COCOA_MENU_NEW_TAB && action <= KIWI_ACTION_PASTE_PRIMARY;
+  if (action >= KIWI_COCOA_MENU_NEW_TAB && action <= KIWI_COCOA_MENU_SESSION_TARGET_15) return YES;
+  switch (action) {
+#define KIWI_INTERACTION_ACTION(id, name, slug) case KIWI_ACTION_##name:
+#include "interaction_actions.def"
+#undef KIWI_INTERACTION_ACTION
+      return YES;
+    default:
+      return NO;
+  }
 }
 
 static NSValue *kiwi_cocoa_menu_window_key(GLFWwindow *window) {
@@ -308,35 +310,6 @@ int kiwi_cocoa_notify(GLFWwindow *window, const char *title, const char *body) {
     [content release];
     return 1;
   }
-}
-
-static BOOL kiwi_cocoa_window_is_registered_standalone(NSWindow *window) {
-  for (KiwiCocoaStandaloneWindow *entry = kiwi_cocoa_standalone_windows; entry != NULL; entry = entry->next) {
-    if (entry->window == window) return YES;
-  }
-  return NO;
-}
-
-static BOOL kiwi_cocoa_set_window_standalone(NSWindow *window, BOOL standalone) {
-  KiwiCocoaStandaloneWindow **link = &kiwi_cocoa_standalone_windows;
-  while (*link != NULL) {
-    KiwiCocoaStandaloneWindow *entry = *link;
-    if (entry->window != window) {
-      link = &entry->next;
-      continue;
-    }
-    if (standalone) return YES;
-    *link = entry->next;
-    free(entry);
-    return YES;
-  }
-  if (!standalone) return YES;
-  KiwiCocoaStandaloneWindow *entry = calloc(1, sizeof(*entry));
-  if (entry == NULL) return NO;
-  entry->window = window;
-  entry->next = kiwi_cocoa_standalone_windows;
-  kiwi_cocoa_standalone_windows = entry;
-  return YES;
 }
 
 enum {
@@ -718,6 +691,17 @@ static NSString *kiwi_cocoa_toolbar_label(uint32_t action) {
   }
 }
 
+static NSString *kiwi_cocoa_toolbar_symbol(uint32_t action) {
+  switch (action) {
+    case KIWI_COCOA_MENU_NEW_TAB: return @"plus";
+    case KIWI_COCOA_MENU_SPLIT_RIGHT: return @"rectangle.split.2x1";
+    case KIWI_COCOA_MENU_SPLIT_DOWN: return @"rectangle.split.1x2";
+    case KIWI_COCOA_MENU_COMMAND_PALETTE: return @"command";
+    case KIWI_COCOA_MENU_OPEN_CONFIGURATION: return @"gearshape";
+    default: return nil;
+  }
+}
+
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(notification.object);
@@ -774,6 +758,10 @@ willBeInsertedIntoToolbar:(BOOL)willBeInserted {
   item.label = label;
   item.paletteLabel = label;
   item.toolTip = label;
+  if (@available(macOS 11.0, *)) {
+    item.image = [NSImage imageWithSystemSymbolName:kiwi_cocoa_toolbar_symbol(action)
+                          accessibilityDescription:label];
+  }
   item.tag = (NSInteger)action;
   item.target = self;
   item.action = @selector(invokeAction:);
@@ -895,7 +883,8 @@ static void kiwi_cocoa_install_window_toolbar(NSWindow *window) {
   toolbar.delegate = kiwi_cocoa_menu_dispatcher;
   toolbar.allowsUserCustomization = NO;
   toolbar.autosavesConfiguration = NO;
-  toolbar.displayMode = NSToolbarDisplayModeIconAndLabel;
+  if (@available(macOS 11.0, *)) toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+  else toolbar.displayMode = NSToolbarDisplayModeLabelOnly;
   window.toolbar = toolbar;
   if ([window respondsToSelector:@selector(setToolbarStyle:)]) {
     window.toolbarStyle = NSWindowToolbarStyleUnified;
@@ -960,6 +949,9 @@ static void kiwi_cocoa_install_main_menu(void) {
 
   NSMenuItem *window_item = [[[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""] autorelease];
   NSMenu *window_menu = [[NSMenu alloc] initWithTitle:@"Window"];
+  [window_menu addItemWithTitle:@"Show Tab Bar" action:@selector(toggleTabBar:) keyEquivalent:@""];
+  [window_menu addItemWithTitle:@"Move Tab to New Window" action:@selector(moveTabToNewWindow:) keyEquivalent:@""];
+  [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Next Tab", KIWI_COCOA_MENU_NEXT_TAB)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Previous Tab", KIWI_ACTION_PREVIOUS_TAB)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Next Pane", KIWI_ACTION_NEXT_PANE)];
@@ -1219,42 +1211,32 @@ int kiwi_cocoa_menu_invoke_smoke(GLFWwindow *window, uint32_t action) {
   }
 }
 
-static void kiwi_cocoa_configure_window_tabs(NSWindow *window) {
-  if (window == nil) return;
-  if (kiwi_cocoa_window_is_registered_standalone(window)) return;
-  window.tabbingIdentifier = @"io.github.gongahkia.kiwi";
-  window.tabbingMode = NSWindowTabbingModePreferred;
-  if (kiwi_cocoa_tab_group_leader == nil) {
-    kiwi_cocoa_tab_group_leader = window;
-    return;
-  }
-  if (kiwi_cocoa_tab_group_leader == window) return;
-  if (![kiwi_cocoa_tab_group_leader.tabbedWindows containsObject:window]) {
-    [kiwi_cocoa_tab_group_leader addTabbedWindow:window ordered:NSWindowAbove];
-  }
-}
-
-int kiwi_cocoa_window_set_tab_grouping(GLFWwindow *window, int grouped) {
+int kiwi_cocoa_window_present(GLFWwindow *window, GLFWwindow *source, int tabs_enabled) {
   @autoreleasepool {
-    if (![NSThread isMainThread]) {
-      kiwi_surface_set_error("Cocoa window-tab configuration needs the main thread");
-      return 0;
-    }
     NSWindow *native_window = kiwi_cocoa_native_window(window);
-    if (native_window == nil) {
-      kiwi_surface_set_error("Cocoa window-tab configuration needs a native window");
+    if (![NSThread isMainThread] || native_window == nil) {
+      kiwi_surface_set_error("Cocoa window presentation needs a main-thread window");
       return 0;
     }
-    if (grouped != 0) {
-      kiwi_cocoa_set_window_standalone(native_window, NO);
-      native_window.tabbingMode = NSWindowTabbingModePreferred;
-      kiwi_cocoa_configure_window_tabs(native_window);
-    } else {
-      if (!kiwi_cocoa_set_window_standalone(native_window, YES)) {
-        kiwi_surface_set_error("Cocoa standalone-window registry allocation failed");
-        return 0;
-      }
+    // AppKit owns tab membership, including pointer-driven detachment and reattachment.
+    // New Window always starts independent. New Tab joins only its originating window.
+    NSWindow.allowsAutomaticWindowTabbing = NO;
+    native_window.tabbingIdentifier = KIWI_COCOA_TABBING_IDENTIFIER;
+    native_window.tabbingMode = tabs_enabled ? NSWindowTabbingModePreferred : NSWindowTabbingModeDisallowed;
+    NSWindow *source_window = kiwi_cocoa_native_window(source);
+    BOOL joining = tabs_enabled && source_window != nil && source_window != native_window &&
+        source_window.tabbingMode != NSWindowTabbingModeDisallowed &&
+        [source_window.tabbingIdentifier isEqualToString:KIWI_COCOA_TABBING_IDENTIFIER];
+    NSWindowAnimationBehavior behavior = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
+        ? NSWindowAnimationBehaviorNone : NSWindowAnimationBehaviorDefault;
+    native_window.animationBehavior = joining ? NSWindowAnimationBehaviorNone : behavior;
+    if (joining) {
+      [source_window addTabbedWindow:native_window ordered:NSWindowAbove];
+      native_window.tabGroup.selectedWindow = native_window;
     }
+    if (![NSApp isActive]) [NSApp activateIgnoringOtherApps:YES];
+    [native_window makeKeyAndOrderFront:nil];
+    native_window.animationBehavior = behavior;
     return 1;
   }
 }
@@ -1270,8 +1252,8 @@ int kiwi_cocoa_window_tabs_round_trip(GLFWwindow *first, GLFWwindow *second) {
     NSWindow *first_window = kiwi_cocoa_native_window(first);
     NSWindow *second_window = kiwi_cocoa_native_window(second);
     if (first_window == nil || second_window == nil || first_window == second_window ||
-        ![first_window.tabbingIdentifier isEqualToString:@"io.github.gongahkia.kiwi"] ||
-        ![second_window.tabbingIdentifier isEqualToString:@"io.github.gongahkia.kiwi"] ||
+        ![first_window.tabbingIdentifier isEqualToString:KIWI_COCOA_TABBING_IDENTIFIER] ||
+        ![second_window.tabbingIdentifier isEqualToString:KIWI_COCOA_TABBING_IDENTIFIER] ||
         ![first_window.tabbedWindows containsObject:second_window]) {
       kiwi_surface_set_error("Cocoa native windows did not join Kiwi's tab group");
       return 0;
@@ -1295,12 +1277,19 @@ int kiwi_cocoa_window_is_standalone(GLFWwindow *window) {
       return 0;
     }
     NSWindow *native_window = kiwi_cocoa_native_window(window);
-    if (native_window == nil || !kiwi_cocoa_window_is_registered_standalone(native_window) ||
-        native_window.tabbingMode != NSWindowTabbingModeDisallowed ||
-        native_window.tabbedWindows.count > 1) {
-      kiwi_surface_set_error("Cocoa window was not configured as a standalone window");
+    if (native_window == nil || native_window.tabbedWindows.count > 1) {
+      kiwi_surface_set_error("Cocoa window belongs to a group with multiple tabs");
       return 0;
     }
+    return 1;
+  }
+}
+
+int kiwi_cocoa_window_detach_tab(GLFWwindow *window) {
+  @autoreleasepool {
+    NSWindow *native_window = kiwi_cocoa_native_window(window);
+    if (![NSThread isMainThread] || native_window == nil || native_window.tabbedWindows.count < 2) return 0;
+    [native_window moveTabToNewWindow:nil];
     return 1;
   }
 }
@@ -1355,22 +1344,6 @@ int kiwi_cocoa_window_select_previous_tab(GLFWwindow *window) {
   }
 }
 
-void kiwi_cocoa_window_tabs_remove_bridge(GLFWwindow *window) {
-  @autoreleasepool {
-    NSWindow *native_window = kiwi_cocoa_native_window(window);
-    kiwi_cocoa_set_window_standalone(native_window, NO);
-    if (native_window == kiwi_cocoa_tab_group_leader) {
-      kiwi_cocoa_tab_group_leader = nil;
-      for (NSWindow *candidate in native_window.tabbedWindows) {
-        if (candidate != native_window) {
-          kiwi_cocoa_tab_group_leader = candidate;
-          break;
-        }
-      }
-    }
-  }
-}
-
 WGPUSurface kiwi_surface_from_glfw(WGPUInstance instance, GLFWwindow *window) {
   @autoreleasepool {
     if (![NSThread isMainThread]) {
@@ -1383,8 +1356,6 @@ WGPUSurface kiwi_surface_from_glfw(WGPUInstance instance, GLFWwindow *window) {
       kiwi_surface_set_error("GLFW did not expose a Cocoa content view");
       return NULL;
     }
-    kiwi_cocoa_configure_window_tabs(view.window);
-
     CAMetalLayer *layer = nil;
     if ([view.layer isKindOfClass:[CAMetalLayer class]]) {
       layer = (CAMetalLayer *)view.layer;

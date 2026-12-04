@@ -60,6 +60,26 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 68, action = "paste-primary", kind = "terminal", title = "Paste Primary Selection",
   description = "Paste X11 PRIMARY asynchronously into the active terminal.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 69, action = "copy-command-output", kind = "terminal", title = "Copy Command Output",
+  description = "Copy the selected or most recent completed command's retained output.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 70, action = "page-command-output", kind = "panel", title = "Page Command Output",
+  description = "Read and copy the selected or most recent completed command's output.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 71, action = "compose-command", kind = "panel", title = "Compose Command",
+  description = "Edit a multiline command before sending it to the shell prompt.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 72, action = "open-result-table", kind = "panel", title = "Open Result Table",
+  description = "Filter, sort, and copy fields from the latest result in this pane.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 73, action = "browse-command-blocks", kind = "panel", title = "Browse Command Blocks",
+  description = "Find completed commands by output and open the selected block.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured)
@@ -105,6 +125,12 @@ function Interaction.terminal(action, state, clipboard, enqueue, primary, primar
   if action == "copy" then
     if state.hints and state.hints.active then return HintsInput.activate(state, clipboard, nil, "copy") end
     return clipboard:copy(state)
+  end
+  if action == "copy-command-output" then
+    local text, reason = state:command_output(clipboard.maximum_bytes)
+    if text == nil then return nil, reason end
+    local copied, status = clipboard:copy_text(text)
+    return copied or nil, status
   end
   if action == "paste" then
     if state.hints and state.hints.active then return nil, "hints-active" end

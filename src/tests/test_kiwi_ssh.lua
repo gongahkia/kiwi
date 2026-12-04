@@ -122,4 +122,37 @@ return {
   kiwi_ssh_rejects_a_probe_without_the_private_terminfo_setup = function()
     Assert.truthy(not execute("./script/kiwi-ssh --no-terminfo --probe -- user@example.test >/dev/null 2>&1"))
   end,
+  kiwi_ssh_attaches_to_named_remote_sessions_with_or_without_terminfo_setup = function()
+    local temporary = temporary_directory()
+    local log = temporary .. "/calls"
+    local stub = root .. "/src/tests/fixtures/ssh-client-stub.sh"
+    local setup = "ln -s " .. shell_quote(stub) .. " " .. shell_quote(temporary .. "/ssh") .. " && ln -s " .. shell_quote(stub) .. " " .. shell_quote(temporary .. "/scp")
+    assert(execute(setup), "could not prepare SSH client stubs")
+    local command = "KIWI_SSH_BIN=" .. shell_quote(temporary .. "/ssh") .. " KIWI_SSH_TEST_LOG=" .. shell_quote(log)
+      .. " KIWI_TERMINFO=" .. shell_quote(root .. "/src/tests/fixtures/terminfo")
+    local script = shell_quote(root .. "/script/kiwi-ssh")
+    local arguments = " --session project-2_dev -- user@example.test"
+    local ok, message = xpcall(function()
+      Assert.truthy(execute(command .. " KIWI_SCP_BIN=" .. shell_quote(temporary .. "/scp") .. " " .. script .. arguments))
+      Assert.truthy(execute(command .. " KIWI_SCP_BIN=" .. shell_quote(temporary .. "/missing-scp") .. " " .. script .. " --no-terminfo" .. arguments))
+      local handle = assert(io.open(log, "rb"))
+      local calls = handle:read("*a")
+      handle:close()
+      local remote = "unset TMUX; exec tmux -L kiwi new-session -A -s 'project-2_dev'"
+      Assert.truthy(calls:find('TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor; export TERM TERMINFO COLORTERM; ' .. remote, 1, true))
+      Assert.truthy(calls:find("ssh|-tt|user@example.test|" .. remote, 1, true))
+    end, debug.traceback)
+    os.remove(temporary .. "/ssh")
+    os.remove(temporary .. "/scp")
+    os.remove(log)
+    assert(execute("rmdir " .. shell_quote(temporary)))
+    assert(ok, message)
+  end,
+  kiwi_ssh_rejects_unsafe_or_conflicting_remote_session_arguments = function()
+    for _, arguments in ipairs({ "--session", "--session '-name' -- host", "--session 'a;echo' -- host",
+      "--session 'a.b' -- host", "--session 'á' -- host", "--session a --session b -- host",
+      "--probe --session name -- host", "--session " .. string.rep("a", 65) .. " -- host" }) do
+      Assert.truthy(not execute("./script/kiwi-ssh " .. arguments .. " >/dev/null 2>&1"))
+    end
+  end,
 }

@@ -1,11 +1,15 @@
 require("kiwi.runtime")
 local Build = require("kiwi.build")
 local Options = require("kiwi.app.options")
-local Replay = require("kiwi.terminal.replay")
-local Snapshot = require("kiwi.terminal.snapshot")
-local State = require("kiwi.terminal.state")
-
+local lifecycle
+if os.getenv("KIWI_LIFECYCLE_REPORT") == "1" then
+  local clock = require("kiwi.bench.process_metrics").monotonic_seconds
+  lifecycle = { clock = clock, started = clock() }
+end
 local function run_replay(path)
+  local Replay = require("kiwi.terminal.replay")
+  local Snapshot = require("kiwi.terminal.snapshot")
+  local State = require("kiwi.terminal.state")
   local state = State.new(80, 24)
   local stats = Replay.apply_file(state, path)
   io.stdout:write(Snapshot.encode(state), "\n")
@@ -21,6 +25,14 @@ if options.help then
   io.stdout:write(Options.help)
 elseif options.version then
   io.stdout:write(Build.format(Build.info()), "\n")
+elseif options.command_table then
+  require("kiwi.app.table_cli").run()
+elseif options.list_sessions then
+  local ffi = require("ffi")
+  ffi.cdef[[int execvp(const char *file, const char *const argv[]);]]
+  ffi.C.execvp("tmux", ffi.new("const char *[7]", { "tmux", "-L", "kiwi", "list-sessions", "-F", "#{session_name}" }))
+  io.stderr:write("Kiwi could not launch tmux for session discovery\n")
+  os.exit(127)
 elseif options.release_mode and options.demo then
   error("--demo is unavailable in release mode")
 elseif options.replay then
@@ -28,6 +40,11 @@ elseif options.replay then
 elseif options.demo then
   require("kiwi.app.demo").run()
 else
+  options.lifecycle = lifecycle
+  if os.getenv("KIWI_COMMAND_TOOLS_SMOKE") == "1" then
+    options.command_tools_smoke = true
+    options.layout_restore, options.layout_persistence = false, false
+  end
   local HostController = require("kiwi.app.host_controller")
   local LayoutStore = require("kiwi.session.layout_store")
   local LiveWindowManager = require("kiwi.app.window_manager")
@@ -41,16 +58,23 @@ else
     error("KIWI_HOST must be glfw or gtk")
   end
   if Host.presentation_backend == "gtk-gl" then
+    if options.workspace_name or options.workspace_file then error("workspace launches require the WGPU presenter") end
     -- The experimental GtkGLArea path is one terminal surface. It must not
     -- restore or overwrite the multi-pane WGPU workspace snapshot.
     options.layout_persistence = false
     options.layout_restore = false
   end
+  if options.workspace_file then
+    local tabs, reason = LayoutStore.load_template(options.workspace_file)
+    if not tabs then io.stderr:write("Kiwi workspace: ", reason, "\n"); os.exit(2) end
+    options.startup_tabs = tabs
+    options.command, options.initial_cwd = tabs[1].command, tabs[1].directory
+  end
   LiveWindowManager.new(function(controller_options)
     return Host.run(controller_options, "Kiwi M2 terminal", HostController.run)
   end, options, {
-    legacy_layout_path = os.getenv("KIWI_LAYOUT_PATH") and nil or LayoutStore.legacy_path(),
-    layout_path = os.getenv("KIWI_LAYOUT_PATH") or LayoutStore.path(),
+    legacy_layout_path = not options.workspace_name and not os.getenv("KIWI_LAYOUT_PATH") and LayoutStore.legacy_path() or nil,
+    layout_path = options.workspace_name and LayoutStore.named_path(options.workspace_name) or os.getenv("KIWI_LAYOUT_PATH") or LayoutStore.path(),
     layout_store = LayoutStore,
     window_api = Host.window_api,
   }):run()

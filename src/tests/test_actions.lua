@@ -104,7 +104,7 @@ return {
   end,
   product_action_palette_is_bounded_detached_and_excludes_the_palette_opener = function()
     local entries = Actions.palette_entries()
-    Assert.equal(#entries, 43)
+    Assert.equal(#entries, 48)
     Assert.equal(entries[1].action, "new-tab")
     Assert.truthy(entries[1].title ~= "")
     Assert.truthy(entries[1].description ~= "")
@@ -120,7 +120,7 @@ return {
   product_action_palette_accepts_bounded_custom_entries_and_clear = function()
     local custom = Actions.parse_palette_entry([[title:"Reload, safely", description:"Reload the trusted \"theme\".", action:reload-config]], "test")
     local entries = Actions.palette_entries({ custom })
-    Assert.equal(#entries, 44)
+    Assert.equal(#entries, #Actions.palette_entries() + 1)
     Assert.equal(entries[#entries].title, "Reload, safely")
     Assert.equal(entries[#entries].description, [[Reload the trusted "theme".]])
     entries = Actions.palette_entries({ Actions.parse_palette_entry("", "test"), custom })

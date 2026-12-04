@@ -14,6 +14,7 @@ local function copy_options(options)
 end
 
 local function clear_one_shot_smokes(options)
+  options.startup_tabs = nil
   options.automation_smoke = false
   options.cwd_smoke = false
   options.key_sequence_smoke = false

@@ -3,7 +3,7 @@ set -eu
 
 usage() {
   cat <<'EOF'
-usage: kiwi-ssh [--no-terminfo] [--strict] [--probe] [--ssh-option NAME=VALUE]... -- host
+usage: kiwi-ssh [--no-terminfo] [--strict] [--probe | --session NAME | --list-sessions] [--ssh-option NAME=VALUE]... -- host
 
 Install Kiwi's compiled terminfo entry in ~/.cache/kiwi/terminfo on the named
 remote host, then open an interactive login shell with TERM=xterm-kiwi. If setup
@@ -12,6 +12,8 @@ fails, the default behavior warns and falls back to TERM=xterm-256color.
 --no-terminfo  skip remote setup and use the xterm-256color fallback
 --strict       fail instead of falling back when remote setup fails
 --probe        after setup, verify the remote private entry and print a fixed result
+--session      attach to or create a named persistent tmux session on the host
+--list-sessions list Kiwi tmux sessions over SSH
 --ssh-option   pass one OpenSSH configuration assignment to setup, transfer,
                and login. Repeat as needed, for example:
                --ssh-option Port=2222 --ssh-option IdentityFile=/path/to/key
@@ -40,6 +42,8 @@ scp_bin=${KIWI_SCP_BIN:-scp}
 setup=true
 strict=false
 probe=false
+list_sessions=false
+session_name=''
 ssh_options=''
 
 append_ssh_option() {
@@ -69,6 +73,25 @@ while [ "$#" -gt 0 ]; do
     --no-terminfo) setup=false ;;
     --strict) strict=true ;;
     --probe) probe=true ;;
+    --list-sessions) list_sessions=true; setup=false ;;
+    --session)
+      shift
+      if [ -n "$session_name" ]; then
+        printf '%s\n' "kiwi-ssh: --session may be given once" >&2
+        exit 2
+      fi
+      session_name=${1:-}
+      case "$session_name" in
+        ''|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*)
+          printf '%s\n' "kiwi-ssh: --session needs an ASCII name beginning with a letter or digit; use only letters, digits, underscores and hyphens" >&2
+          exit 2
+          ;;
+      esac
+      if [ "${#session_name}" -gt 64 ]; then
+        printf '%s\n' "kiwi-ssh: --session name is limited to 64 characters" >&2
+        exit 2
+      fi
+      ;;
     --ssh-option)
       shift
       if [ "$#" -eq 0 ]; then
@@ -88,6 +111,14 @@ if [ "$probe" = true ] && [ "$setup" = false ]; then
   printf '%s\n' "kiwi-ssh: --probe requires remote terminfo setup" >&2
   exit 2
 fi
+if [ "$probe" = true ] && [ -n "$session_name" ]; then
+  printf '%s\n' "kiwi-ssh: --probe and --session are mutually exclusive" >&2
+  exit 2
+fi
+if [ "$list_sessions" = true ] && [ -n "$session_name" ]; then
+  printf '%s\n' "kiwi-ssh: --list-sessions and --session are mutually exclusive" >&2
+  exit 2
+fi
 
 if [ "$#" -ne 1 ]; then
   printf '%s\n' "kiwi-ssh: exactly one host is required after --" >&2
@@ -105,7 +136,7 @@ if ! command -v "$ssh_bin" >/dev/null 2>&1; then
   printf '%s\n' "kiwi-ssh: SSH client is unavailable: $ssh_bin" >&2
   exit 127
 fi
-if ! command -v "$scp_bin" >/dev/null 2>&1; then
+if [ "$setup" = true ] && ! command -v "$scp_bin" >/dev/null 2>&1; then
   printf '%s\n' "kiwi-ssh: SCP client is unavailable: $scp_bin" >&2
   exit 127
 fi
@@ -125,6 +156,11 @@ ssh_with_options() {
   "$ssh_bin" "$@" "$host" "$command"
 }
 
+if [ "$list_sessions" = true ]; then
+  ssh_with_options 'exec tmux -L kiwi list-sessions -F "#{session_name}"'
+  exit 0
+fi
+
 scp_with_options() {
   set --
   if [ -n "$ssh_options" ]; then
@@ -139,8 +175,9 @@ scp_with_options() {
   "$scp_bin" "$@" "$terminfo_entry" "$host:.cache/kiwi/terminfo/$terminfo_relative"
 }
 
-fallback() {
-  printf '%s\n' "kiwi-ssh: remote Kiwi terminfo setup failed; falling back to TERM=xterm-256color" >&2
+login() {
+  terminal_type=$1
+  remote_command=${2:-}
   set --
   if [ -n "$ssh_options" ]; then
     saved_ifs=$IFS
@@ -151,21 +188,26 @@ fallback() {
     set +f
     IFS=$saved_ifs
   fi
-  exec env TERM=xterm-256color COLORTERM=truecolor "$ssh_bin" "$@" -tt "$host"
+  if [ -n "$remote_command" ]; then
+    set -- "$@" -tt "$host" "$remote_command"
+  else
+    set -- "$@" -tt "$host"
+  fi
+  exec env TERM="$terminal_type" COLORTERM=truecolor "$ssh_bin" "$@"
+}
+
+session_command=''
+if [ -n "$session_name" ]; then
+  session_command="unset TMUX; exec tmux -L kiwi new-session -A -s '$session_name'"
+fi
+
+fallback() {
+  printf '%s\n' "kiwi-ssh: remote Kiwi terminfo setup failed; falling back to TERM=xterm-256color" >&2
+  login xterm-256color "$session_command"
 }
 
 if [ "$setup" = false ]; then
-  set --
-  if [ -n "$ssh_options" ]; then
-    saved_ifs=$IFS
-    IFS='
-'
-    set -f
-    set -- $ssh_options
-    set +f
-    IFS=$saved_ifs
-  fi
-  exec env TERM=xterm-256color COLORTERM=truecolor "$ssh_bin" "$@" -tt "$host"
+  login xterm-256color "$session_command"
 fi
 if [ -z "$terminfo_entry" ] || [ ! -f "$terminfo_entry" ]; then
   printf '%s\n' "kiwi-ssh: missing compiled terminfo at $terminfo_entry; run make terminfo" >&2
@@ -180,17 +222,10 @@ if ! scp_with_options; then
   if [ "$strict" = true ]; then exit 1; fi
   fallback
 fi
-set --
-if [ -n "$ssh_options" ]; then
-  saved_ifs=$IFS
-  IFS='
-'
-  set -f
-  set -- $ssh_options
-  set +f
-  IFS=$saved_ifs
-fi
 if [ "$probe" = true ]; then
-  exec env TERM=xterm-kiwi COLORTERM=truecolor "$ssh_bin" "$@" -tt "$host" 'TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor; export TERM TERMINFO COLORTERM; infocmp -x xterm-kiwi >/dev/null && [ "$(tput colors)" = 256 ] && tput setrgbf 1 2 3 >/dev/null && printf "%s\n" "kiwi-ssh probe: terminfo=xterm-kiwi colors=256 truecolor=true"'
+  login xterm-kiwi 'TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor; export TERM TERMINFO COLORTERM; infocmp -x xterm-kiwi >/dev/null && [ "$(tput colors)" = 256 ] && tput setrgbf 1 2 3 >/dev/null && printf "%s\n" "kiwi-ssh probe: terminfo=xterm-kiwi colors=256 truecolor=true"'
 fi
-exec env TERM=xterm-kiwi COLORTERM=truecolor "$ssh_bin" "$@" -tt "$host" 'TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor exec "${SHELL:-/bin/sh}" -l'
+if [ -n "$session_command" ]; then
+  login xterm-kiwi 'TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor; export TERM TERMINFO COLORTERM; '"$session_command"
+fi
+login xterm-kiwi 'TERM=xterm-kiwi TERMINFO="$HOME/.cache/kiwi/terminfo" COLORTERM=truecolor exec "${SHELL:-/bin/sh}" -l'

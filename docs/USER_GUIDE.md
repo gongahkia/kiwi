@@ -265,13 +265,16 @@ most 16 rows. Wheel input over an inactive custom-workspace pane first makes
 that pane active. Kiwi does not steal application mouse reports or alternate
 screen alternate-scroll input.
 
-On macOS, `Ctrl+Shift+T` / `New Tab` creates a new GLFW/Cocoa controller and
-joins it to Kiwi's AppKit tab group; `Ctrl+Tab` selects the next AppKit tab.
-`Ctrl+Shift+N` / `New Window`, restored windows, and a session moved to a new
-window explicitly stay outside that group. Each native tab has its own WGPU
-surface, custom split workspace, and PTY set. Normal macOS tab creation is
-therefore host-owned, but Kiwi has not implemented native split content. On
-Linux, the default GTK route likewise keeps renderer-workspace tabs; the
+On macOS, New Tab opens in the active window's AppKit tab group. New Window
+starts a separate group. Drag an AppKit tab out of its tab bar to create an
+independent Kiwi window, or use **Window → Move Tab to New Window**. To group
+windows again, drag the tab into the destination's tab bar. Use
+**Window → Show Tab Bar** if the destination has a single tab and the bar is
+hidden. The tab keeps its split layout, running shells, and scrollback. Use
+**Move Session to New Window** to move only the active pane. AppKit manages
+window movement and transitions, and Kiwi follows the system Reduce Motion
+setting when presenting a window. On Linux, the default GTK route keeps
+renderer-workspace tabs; the
 separately gated `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` route has
 experimental libadwaita pages with independent VT/PTY sessions. That prototype
 supports New Tab, Next Tab, and non-final-page Close Pane: it has no splits,
@@ -741,6 +744,42 @@ ends while preserving printed spaces and Unicode grapheme text.
 font reset, and search through the native action bridge. It requires a graphical
 session and always disables layout restore and persistence.
 
+## Command tools
+
+These actions are available through the command palette on the WGPU terminal.
+Use Command in place of Ctrl for the default macOS shortcuts.
+
+- **Compose Command** (`Ctrl+Shift+E`) opens a multiline editor for the current
+  shell prompt. Type or paste a draft, use arrow keys, Home and End, or click
+  to move the caret. Enter adds a new line. Ctrl+Enter inserts the draft into
+  the shell's current input for review. Ctrl+Shift+Enter inserts it and sends
+  Enter. Escape closes the editor. The same foreground prompt and bracketed
+  paste mode are required at submission. Use a fresh prompt to run a draft by
+  itself. The editor retains up to 8 KiB while open.
+- **Copy Command Output** (`Ctrl+Shift+Y`) copies output from the most recent
+  completed command or the command selected with the existing prompt/output
+  navigation shortcuts. **Page Command Output** (`Ctrl+Shift+Alt+Y`) opens a
+  read-only view. Page Up and Page Down move through the output, Left and Right
+  reveal long lines, and Ctrl+C copies the complete view. The actions read
+  retained primary-screen text between OSC 133 markers. Copy allows 1 MiB and
+  the pager allows 256 KiB.
+- **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
+  their exit status and a retained output preview. Type to filter, use Up and
+  Down to select a block, and press Enter to open its output.
+- **Open Result Table** (`Ctrl+Shift+B`) inspects the latest table in the pane.
+  Type to filter, use Up and Down to select a row, and use Left and Right or
+  click to select a column. Ctrl+S sorts by that column as text. Ctrl+C copies
+  its value and Ctrl+Shift+C copies the entire selected row as TSV.
+
+Send an opt-in result from a program that produces TSV with a header row.
+From an installed Kiwi shell, use `producer | kiwi --table`. From a checkout,
+use `producer | make -s table` with Make pointed at the project directory.
+For example, `printf 'File\tStatus\nREADME.md\tmodified\n' | make -s table`.
+Results arrive as rows are produced and stay in the pane's memory. Each pane
+keeps the latest result, up to 16 columns, 4,096 rows and 1 MiB. Fields are
+UTF-8 text. For full detail on a truncated cell, copy the field. A direct
+Kiwi terminal session is the supported route for the table control sequence.
+
 ## Explicit launches
 
 `kiwi --working-directory /absolute/path -- command args...` starts that command
@@ -754,6 +793,58 @@ An explicit command or working directory disables saved-layout restore and
 persistence for that launch, so saved shells cannot replace the requested work
 and a temporary command cannot overwrite the user's normal workspace topology.
 Omit both to retain the normal restore behavior.
+
+### Persistent tmux sessions
+
+Use `kiwi --session project` to attach to a named session, or create it on first
+launch. A source checkout can use `make run ARGS='--session project'`. For a
+remote session, run `kiwi-ssh --session project -- user@host` from Kiwi, or
+`make kiwi-ssh SSH_ARGS='--session project -- user@host'` from the checkout.
+Install tmux on the machine that owns the session. Kiwi uses tmux's `kiwi`
+server name, which gives these sessions their own socket alongside the default
+tmux server.
+
+To detach, close the Kiwi pane or use the tmux detach binding (normally `Ctrl+B`
+then `D`). Run the same launch again to return to the running shell and jobs.
+List sessions with `tmux -L kiwi list-sessions` on the machine that owns them.
+`kiwi --list-sessions` lists the local names and `kiwi-ssh --list-sessions --
+user@host` lists remote names before connecting. Pass a name to `--session` to
+reattach.
+Exiting the last shell in a session ends it under tmux's default settings.
+Sessions depend on the tmux server staying alive and end when that machine
+reboots. tmux configuration can change detachment behavior.
+
+Names use up to 64 ASCII letters, digits, underscores or hyphens and start with
+a letter or digit. The local flag applies to the initial pane and bypasses
+Kiwi's normal workspace restore. A working directory applies to the tmux
+client launch, which uses it when starting a session. The running shell keeps
+its existing directory on reattach. See [SSH terminfo setup](SHELL_INTEGRATION.md#ssh-terminfo-setup)
+for the SSH connection options and fallback behavior.
+
+### Named workspaces and startup templates
+
+`kiwi --workspace project` maintains a separate saved window and split layout
+that opens with fresh shells. Use `kiwi --workspace-file project.json` to open
+an explicit reusable startup template. A template has 1–16 tabs and accepts
+an absolute `directory` plus an optional `command` argument array per tab.
+Omit `command` to start the default shell. Kiwi launches the argument array
+directly, so shell syntax needs an explicit shell in the array.
+
+```json
+{
+  "version": 1,
+  "tabs": [
+    {"directory": "/absolute/path/to/project"},
+    {"directory": "/absolute/path/to/project", "command": ["git", "status", "--short"]}
+  ]
+}
+```
+
+The template opens in one WGPU window with the first tab active. Use the
+normal next and previous tab actions to move through it. The file stays
+reusable across launches and is supplied explicitly because it can start
+commands. Named layout restore and saved tmux sessions are separate launch
+options.
 
 ## Background transparency
 

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import pwd
+import select
 import shlex
 import shutil
 import socket
@@ -23,6 +24,47 @@ def binary(name):
     return value
 
 
+def verify_reattach(work, client, tmux):
+    command = [str(ROOT / "script/kiwi-ssh"), "--no-terminfo", "--session", "reattach", "--", "127.0.0.1"]
+    environment = dict(os.environ, KIWI_SSH_BIN=str(client))
+
+    def interact(shell_command, expected):
+        with subprocess.Popen(command, env=environment, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as connection:
+            try:
+                def expect(token):
+                    deadline = time.monotonic() + 8
+                    output = bytearray()
+                    while token not in output:
+                        timeout = max(0, deadline - time.monotonic())
+                        if len(output) >= 65536 or not select.select([connection.stdout], [], [], timeout)[0]:
+                            raise AssertionError(f"Timed out waiting for {token!r}: {output!r}")
+                        chunk = os.read(connection.stdout.fileno(), 4096)
+                        if not chunk:
+                            raise AssertionError(f"SSH closed before {token!r}: {output!r}")
+                        output.extend(chunk)
+
+                expect(b"KIWI-REMOTE-PROMPT")
+                connection.stdin.write(shell_command + b"\n")
+                connection.stdin.flush()
+                expect(expected)
+            finally:
+                if connection.poll() is None:
+                    connection.kill()
+                connection.wait(timeout=5)
+
+    try:
+        interact(b"marker=persistent; printf 'KIWI-%s\\n' assigned", b"KIWI-assigned")
+        listing = subprocess.run([str(ROOT / "script/kiwi-ssh"), "--list-sessions", "--", "127.0.0.1"],
+                                 env=environment, capture_output=True, check=True, timeout=8)
+        assert b"reattach" in listing.stdout.splitlines(), listing.stdout
+        interact(b"printf 'KIWI-%s\\n' \"$marker\"", b"KIWI-persistent")
+    finally:
+        subprocess.run([tmux, "-L", "kiwi", "kill-server"], env=dict(os.environ, TMUX_TMPDIR=str(work)),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    print("PASS kiwi-ssh named session retains the remote shell after disconnect", flush=True)
+
+
 def main():
     executables = {name: binary(name) for name in ("sshd", "ssh", "ssh-keygen", "bash", "nvim", "tmux", "luajit", "less")}
     artifacts = Path(os.environ.get("KIWI_INTERACTIVE_ARTIFACTS", ROOT / ".build/ssh-application-evidence")).resolve()
@@ -40,6 +82,7 @@ def main():
         known_hosts = work / "known_hosts"
         known_hosts.write_text(f"[127.0.0.1]:{port} " + (work / "host.pub").read_text())
         (work / "tmux.conf").write_text('set -g status-left ""\nset -g status-right ""\n')
+        (work / ".tmux.conf").write_text('set -g default-command "env PS1=KIWI-REMOTE-PROMPT /bin/sh -i"\nset -g status off\n')
         (work / "hangup.py").write_text("""import pathlib, signal
 def closed(*args):
     pathlib.Path('ssh-closed.txt').write_text('remote-hangup\\n')
@@ -51,6 +94,7 @@ while True:
     signal.pause()
 """)
         q = shlex.quote
+        reattach_command = "unset TMUX; exec tmux -L kiwi new-session -A -s 'reattach'"
         editor = " ".join(q(value) for value in [executables["nvim"], "-N", "-u", "NONE", "-i", "NONE", "-n", "--noplugin",
             "-c", "set noswapfile showmode", "-c", "echo 'KIWI-READY'"])
         child = work / "child.sh"
@@ -64,6 +108,8 @@ case "$SSH_ORIGINAL_COMMAND" in
   tmux-workflow) exec {q(executables['tmux'])} -S {q(str(work / 'ssh-tmux.sock'))} -f {q(str(work / 'tmux.conf'))} new-session -s kiwi-ssh {q(executables['bash'])} --noprofile --norc -i ;;
   tmux-nvim) exec {q(executables['tmux'])} -S {q(str(work / 'ssh-tmux.sock'))} -f {q(str(work / 'tmux.conf'))} new-session -s kiwi-ssh {editor} ;;
   hangup) exec {q(binary('python3'))} {q(str(work / 'hangup.py'))} ;;
+  {q(reattach_command)}) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
+  'exec tmux -L kiwi list-sessions -F "#{{session_name}}"') exec {q(executables['tmux'])} -L kiwi list-sessions -F '#{{session_name}}' ;;
   *) exit 64 ;;
 esac
 """)
@@ -72,6 +118,7 @@ esac
             "XDG_DATA_HOME": str(work), "XDG_STATE_HOME": str(work), "XDG_CACHE_HOME": str(work),
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HISTFILE": "/dev/null", "INPUTRC": "/dev/null",
             "TERMINFO": str(ROOT / ".build/terminfo"), "COLORTERM": "truecolor", "PS1": "KIWI> ",
+            "TMUX_TMPDIR": str(work),
             "LC_ALL": "en_US.UTF-8" if os.uname().sysname == "Darwin" else "C.UTF-8",
             "BASH_SILENCE_DEPRECATION_WARNING": "1",
         }
@@ -111,6 +158,9 @@ ForceCommand /bin/sh {q(str(child))}
         wrapper = work / "ssh-client"
         wrapper.write_text("#!/bin/sh\nexec " + " ".join(q(value) for value in ssh) + ' "$@"\n')
         wrapper.chmod(0o700)
+        session_client = work / "session-client"
+        session_client.write_text("#!/bin/sh\nexec " + " ".join(q(value) for value in ssh[:-1]) + ' "$@"\n')
+        session_client.chmod(0o700)
         with (work / "server.log").open("w+") as log:
             server = subprocess.Popen([executables["sshd"], "-D", "-e", "-f", str(config)], stdout=log, stderr=log)
             try:
@@ -124,6 +174,7 @@ ForceCommand /bin/sh {q(str(child))}
                             break
                     except OSError:
                         time.sleep(0.02)
+                verify_reattach(work, session_client, executables["tmux"])
                 version = subprocess.run([executables["ssh"], "-V"], capture_output=True, text=True, check=True)
                 env = dict(os.environ, KIWI_ROOT=str(ROOT), KIWI_INTERACTIVE_WORK=str(work),
                     KIWI_INTERACTIVE_ARTIFACTS=str(artifacts), KIWI_INTERACTIVE_SSH=str(wrapper),

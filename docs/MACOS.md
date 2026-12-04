@@ -63,15 +63,15 @@ tab/split topology with fresh shells, resizes the primary drawable after the
 second window closes, then stages and launches the project-local `Kiwi-dev.app`.
 `make cocoa-menu-smoke` additionally sends the `New Tab` menu action through
 that native bridge and verifies the live host tab controller schedules a second
-Cocoa window. On macOS that controller explicitly joins Kiwi's AppKit tab group;
-`New Window` opts out of the group. `make cocoa-toolbar-smoke` dispatches `New
+Cocoa window. That controller joins the source window's AppKit tab group.
+`New Window` starts an independent window whose tab can join another group.
+`make cocoa-toolbar-smoke` dispatches `New
 Tab` from the actual AppKit toolbar item. `make cocoa-palette-smoke` opens the
 searchable native palette and programmatically selects `New Tab` through the
-same controller. `make cocoa-smoke` directly verifies the group, invokes
-AppKit next-tab selection, and verifies an explicitly standalone Cocoa window.
-Those checks do not qualify interactive filtering,
-toolbar/menu selection, keyboard navigation, tab tearing/off switching, or
-native split content.
+same controller. `make cocoa-smoke` verifies AppKit selection, detachment,
+creation in a second group, and reattachment. Physical mouse gestures,
+interactive filtering, keyboard navigation, and native split content have
+separate qualification requirements.
 
 The OSC 7 bridge does not stat, resolve, or automatically open a path. It is a
 titlebar proxy affordance for the active local shell only; remote and absent

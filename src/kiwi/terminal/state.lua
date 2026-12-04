@@ -442,10 +442,10 @@ function State:navigation_step(budget)
   end
 end
 
-function State:shell_position()
+function State:shell_position(use_gap)
   local cursor = self.active_screen.cursor
   return {
-    column = cursor.column,
+    column = use_gap and cursor.pending_wrap and cursor.column + 1 or cursor.column,
     line_id = self.active_screen.rows[cursor.row].line_id,
     scope = self:selection_scope(),
   }
@@ -763,6 +763,64 @@ function State:selection_text(maximum_bytes)
   assert(type(maximum_bytes) == "number" and maximum_bytes >= 0 and maximum_bytes % 1 == 0, "selection text limit must be a non-negative integer")
   local view = self:selection_view()
   if not view.active or not view.visible or view.empty then return nil, "no-selection" end
+  return self:range_text(view, maximum_bytes)
+end
+
+function State:command_output(maximum_bytes, region_id)
+  if self.active_screen ~= self.primary then return nil, "alternate-screen" end
+  local document = self:document("primary")
+  local region
+  if region_id then
+    region = self.command_regions.by_id[region_id]
+  elseif self.command_region_navigation then
+    region = self.command_regions.by_id[self.command_region_navigation.id]
+  else
+    local regions = self.command_regions.regions
+    for index = #regions, 1, -1 do
+      local candidate = regions[index]
+      if candidate.scope == "primary" and candidate.state == "completed" then region = candidate; break end
+    end
+  end
+  if not region or region.state ~= "completed" or not region.output_start or not region.finish then
+    return nil, "no-completed-output"
+  end
+  local start, finish = region.output_start, region.finish
+  local first, last = document:position(start.line_id), document:position(finish.line_id)
+  if not first or not last or last < first or (first == last and finish.column < start.column) then
+    return nil, "output-no-longer-retained"
+  end
+  return self:range_text({ scope = "primary", start = { row_index = first, column = start.column },
+    finish = { row_index = last, column = finish.column } }, maximum_bytes)
+end
+
+function State:command_blocks()
+  if self.active_screen ~= self.primary then return nil, "alternate-screen" end
+  local document, regions = self:document("primary"), self.command_regions.regions
+  local blocks = { columns = { "Command", "Exit", "Output preview" }, rows = {}, region_ids = {}, finished = true }
+  for index = #regions, 1, -1 do
+    local region = regions[index]
+    if region.scope == "primary" and region.state == "completed" and region.output_start and region.finish then
+      local first = document:position(region.output_start.line_id)
+      local last = document:position(region.finish.line_id)
+      if first and last and first <= last then
+        local preview = ""
+        for row = first, math.min(last, first + 2) do
+          local start = row == first and region.output_start.column or 0
+          local finish = math.min(start + 80, row == last and region.finish.column or self.columns)
+          preview = self:range_text({ scope = "primary", start = { row_index = row, column = start },
+            finish = { row_index = row, column = finish } }, 4096) or ""
+          if preview:find("%S") then break end
+        end
+        local fields = { "#" .. region.id, region.exit_status == nil and "—" or tostring(region.exit_status), preview }
+        blocks.rows[#blocks.rows + 1], blocks.region_ids[fields] = fields, region.id
+      end
+    end
+  end
+  if #blocks.rows == 0 then return nil, "no-completed-output" end
+  return blocks
+end
+
+function State:range_text(view, maximum_bytes)
   local document = self:document(view.scope)
   local first = view.start.row_index
   local last = view.finish.row_index
@@ -1781,14 +1839,15 @@ function State:switch_alternate(enable, save_cursor)
 end
 
 function State:scroll_history(lines)
-  if self.active_screen ~= self.primary then
-    return
-  end
-  self.history_offset = clamp(self.history_offset + lines, 0, self.scrollback:size())
+  if self.active_screen ~= self.primary then return false end
+  local offset = clamp(self.history_offset + lines, 0, self.scrollback:size())
+  if offset == self.history_offset then return false end
+  self.history_offset = offset
   self.command_region_navigation = nil
   self:sync_cursor_visibility()
   self.damage:mark_all()
   self.text_damage:mark_all()
+  return true
 end
 
 function State:pop_responses()
@@ -1820,6 +1879,7 @@ function State:record_unknown(family, detail)
 end
 
 function State:reset()
+  self.command_table = nil
   self:clear_grapheme_context()
   self.kitty_placements:clear()
   self.kitty_graphics:clear()
@@ -3623,7 +3683,7 @@ function State:apply_osc(action)
       self:emit_effect("palette_changed", { reset = channel })
     end
   elseif action.command == 133 then
-    local event = self.shell:apply_marker(action.payload, self:shell_position())
+    local event = self.shell:apply_marker(action.payload, self:shell_position(true))
     if event then
       local region = self.command_regions:apply(event)
       if region then self:attach_command_region(self.active_screen.rows[self.active_screen.cursor.row], region.id) end
@@ -3702,6 +3762,8 @@ function State:apply(action)
     self:apply_osc(action)
   elseif action.kind == "apc" then
     self:apply_apc(action)
+  elseif action.kind == "command_table" then
+    self.command_table = require("kiwi.terminal.command_table").apply(self.command_table, action.payload)
   elseif action.kind == "dcs" then
     self:apply_dcs(action)
   elseif action.kind == "xtgettcap" then

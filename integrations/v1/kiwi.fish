@@ -9,6 +9,18 @@ if test "$TERM" != xterm-kiwi; or test "$KIWI_SHELL_INTEGRATION" != 1
     return
 end
 
+# Fish 4.0 added built-in markers. Releases before 4.0.6 had no toggle.
+status test-feature mark-prompt 2>/dev/null
+set -l mark_prompt $status
+if test $mark_prompt -eq 0; or begin
+    test $mark_prompt -eq 2; and string match -qr '^[4-9][0-9]*\.' -- "$version"
+end
+    function kiwi_shell_integration_uninstall
+        functions -e kiwi_shell_integration_uninstall
+    end
+    return
+end
+
 functions -q __kiwi_fish_prompt; and return
 
 function __kiwi_fish_marker
@@ -19,7 +31,7 @@ function __kiwi_fish_cwd
     if not string match -q '/*' -- "$PWD"
         return
     end
-    if test (string length --bytes -- "$PWD") -gt 2048
+    if test (string length -- "$PWD") -gt 2048
         return
     end
     set -l path (string escape --style=url -- "$PWD")
@@ -28,7 +40,8 @@ function __kiwi_fish_cwd
         set host "$HOSTNAME"
     end
     set -l uri "file://$host$path"
-    if test (string length --bytes -- "$host") -gt 255; or test (string length --bytes -- "$uri") -gt 2048
+    # URL encoding makes the path ASCII, so the URI character count is its byte count.
+    if test (string length -- "$host") -gt 255; or test (string length -- "$uri") -gt 2048
         return
     end
     printf '\e]7;%s\a' "$uri"

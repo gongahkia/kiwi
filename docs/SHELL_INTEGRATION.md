@@ -2,7 +2,8 @@
 
 Kiwi can consume advisory OSC 7 current-directory records and OSC 133 prompt,
 command, output, and completion markers. The versioned scripts in
-`integrations/v1/` emit those sequences for Bash, Zsh, fish, and Nushell. Kiwi injects
+`integrations/v1/` provide those sequences for Bash, Zsh, fish, and Nushell
+when a shell does not already provide them. Kiwi injects
 the relevant script into its **initial default shell** without editing a
 dotfile: Bash first sources the usual `.bashrc`, Zsh restores the user's
 `ZDOTDIR` before sourcing `.zshrc`, fish evaluates its normal configuration
@@ -72,13 +73,16 @@ again after activation.
 
 ## Behavior and limits
 
-At the first prompt each script emits a bounded `OSC 7;file://… BEL` record
+At the first prompt the fallback hooks emit a bounded `OSC 7;file://… BEL` record
 followed by `OSC 133;A BEL`. Before each command it emits `OSC 133;B BEL` and
 `OSC 133;C BEL`; after it finishes it emits `OSC 133;D;<status> BEL`, then the
 next prompt emits current-directory and `A` again. Bash uses `PROMPT_COMMAND`
 at the prompt and `PS0` before commands on Bash 4.4 and later. Zsh, fish, and
-Nushell use their native pre-command and prompt hooks. Nushell's `pre_prompt` hook reads the bounded `LAST_EXIT_CODE`
-value before it writes the next prompt lifecycle record.
+Nushell use their native pre-command and prompt hooks. Nushell's `pre_prompt`
+hook reads the bounded `LAST_EXIT_CODE` value before it writes the next prompt
+lifecycle record. When fish or Nushell already emits OSC 133, Kiwi consumes those
+markers directly. Their `B` marker can arrive while the shell is still taking
+input, so the composer accepts it until the command starts at `C`.
 
 The current directory is URI-percent-encoded and emitted only when it is an
 absolute path at most 2,048 bytes. A hostname is included only when it is
@@ -136,6 +140,14 @@ to `xterm-256color` after a failed remote mkdir/upload, and prints that
 downgrade to stderr. A successful local stub test proves argument and transfer
 ordering only; it does not certify a particular real host, credential policy,
 or remote terminal library.
+
+Add `--session NAME` to attach to or create a named tmux session on the remote
+host. This requires tmux in the remote account's command search path. The same
+name reattaches after an SSH disconnect while the remote server is running.
+Both the private terminfo and `--no-terminfo` routes support named sessions.
+Use `kiwi-ssh --list-sessions -- user@host` to discover the remote names over
+the same OpenSSH connection options without allocating a remote PTY.
+See the [persistent session guide](USER_GUIDE.md#persistent-tmux-sessions).
 
 ## Verification
 

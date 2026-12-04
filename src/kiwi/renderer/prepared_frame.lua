@@ -84,10 +84,10 @@ function PreparedFrame.pack_cell(packer, model, index)
   end
 end
 
-function PreparedFrame.pack_shaped_glyph(packer, glyph, index)
+function PreparedFrame.pack_shaped_glyph(packer, glyph, index, row_offset)
   local instance = packer.glyphs[index]
   instance.x = glyph.x
-  instance.y = glyph.y
+  instance.y = glyph.y + (row_offset or 0)
   instance.width = glyph.width
   instance.height = glyph.height
   instance.u0 = glyph.u0
@@ -195,7 +195,7 @@ function PreparedFrame:prepare_model(model)
   local preedit = preedit_signature(model)
   local preedit_changed = self.preedit_signature ~= preedit
   self.preedit_signature = preedit
-  local shaped_glyphs = self.text_backend:update(model)
+  local shaped_glyphs, row_offsets = self.text_backend:update(model, true)
   local hint_glyphs, hint_revision = Hints.glyphs(model)
   local hints_changed = self.hint_revision ~= hint_revision
   local ranges = self.force_full_upload and {
@@ -214,10 +214,10 @@ function PreparedFrame:prepare_model(model)
     }
   end
   local glyph_update
-  if self.layout.stats.rows_reshaped > 0 or preedit_changed or hints_changed or self.force_full_upload then
+  if self.layout.stats.rows_reshaped > 0 or (self.layout.stats.rows_reused_on_scroll or 0) > 0 or preedit_changed or hints_changed or self.force_full_upload then
     local first = math.min(#shaped_glyphs, self.glyph_capacity - #hint_glyphs)
     local glyph_count = first + #hint_glyphs
-    for index = 1, first do PreparedFrame.pack_shaped_glyph(self, shaped_glyphs[index], index - 1) end
+    for index = 1, first do PreparedFrame.pack_shaped_glyph(self, shaped_glyphs[index], index - 1, row_offsets[index]) end
     for index, glyph in ipairs(hint_glyphs) do PreparedFrame.pack_shaped_glyph(self, glyph, first + index - 1) end
     glyph_update = {
       byte_count = glyph_count * Packing.text_glyph_instance_size,
@@ -254,6 +254,7 @@ function PreparedFrame:prepare_model(model)
       glyph_instances_uploaded = glyph_update and glyph_update.count or 0,
       glyphs_produced = self.layout.stats.glyphs_produced,
       rows_reshaped = self.layout.stats.rows_reshaped,
+      rows_reused_on_scroll = self.layout.stats.rows_reused_on_scroll,
       runs_reshaped = self.layout.stats.runs_reshaped,
       run_shape_cache_hits = self.layout.stats.run_cache_hits,
       shape_cache_hits = self.layout.stats.cache_hits,

@@ -34,13 +34,13 @@ int kiwi_cocoa_window_represented_directory_matches(void* window, const char* pa
 int kiwi_cocoa_automation_install(void* window, KiwiCocoaAutomationCallback callback, void* userdata);
 void kiwi_cocoa_automation_remove(void* window);
 int kiwi_cocoa_automation_invoke_smoke(void* window, uint32_t action);
-int kiwi_cocoa_window_set_tab_grouping(void* window, int grouped);
+int kiwi_cocoa_window_present(void* window, void* source, int tabs_enabled);
 int kiwi_cocoa_window_tabs_round_trip(void* first, void* second);
 int kiwi_cocoa_window_is_standalone(void* window);
+int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
 int kiwi_cocoa_window_select_next_tab(void* window);
 int kiwi_cocoa_window_select_previous_tab(void* window);
-void kiwi_cocoa_window_tabs_remove_bridge(void* window);
 int kiwi_cocoa_command_palette_show(void* window, const KiwiCocoaCommandPaletteEntry* entries, size_t count, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_command_palette_remove(void* window);
 int kiwi_cocoa_command_palette_invoke_smoke(void* window);
@@ -494,10 +494,9 @@ function Window:cocoa_window_tabs_round_trip(peer)
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
-function Window:cocoa_set_window_tab_grouping(grouped)
+function Window:cocoa_present(source, tabs_enabled)
   if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
-  assert(type(grouped) == "boolean", "Cocoa window-tab grouping needs a boolean")
-  if native.kiwi_cocoa_window_set_tab_grouping(self.handle, grouped and 1 or 0) ~= 0 then return true end
+  if native.kiwi_cocoa_window_present(self.handle, source and source.handle, tabs_enabled and 1 or 0) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
@@ -505,6 +504,11 @@ function Window:cocoa_window_is_standalone()
   if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if native.kiwi_cocoa_window_is_standalone(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
+end
+
+function Window:cocoa_detach_tab()
+  assert(ffi.os == "OSX" and self.handle ~= nil, "detaching a tab needs a live Cocoa window")
+  return native.kiwi_cocoa_window_detach_tab(self.handle) ~= 0
 end
 
 function Window:has_transparent_framebuffer()
@@ -749,7 +753,6 @@ function Window:destroy()
       glfw.lib.glfwDestroyCursor(cursor)
       self.cursors[shape] = nil
     end
-    if ffi.os == "OSX" then native.kiwi_cocoa_window_tabs_remove_bridge(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_notification_remove_bridge(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_command_palette_remove(self.handle) end

@@ -62,6 +62,7 @@ end
 function Layout:begin_frame()
   self.stats = {
     rows_invalidated = 0,
+    rows_reused_on_scroll = 0,
     rows_reshaped = 0,
     runs_reshaped = 0,
     runs_built = 0,
@@ -79,9 +80,10 @@ function Layout:begin_frame()
   }
 end
 
-function Layout:row_is_dirty(state, row)
+function Layout:row_is_dirty(state, row, remapped)
   if self.rows[row] == nil or self.rows[row].generation ~= self.generation or self.rows[row].text_generation ~= self.font_system.text_generation then return true end
   if self.rows[row].capacity_limited and self.rows[row].availability_generation ~= self.font_system.glyph_cache.availability_generation then return true end
+  if remapped then return false end
   local damage = state.text_damage or state.damage
   if damage.full then return true end
   for _, range in ipairs(damage:ranges()) do
@@ -90,6 +92,34 @@ function Layout:row_is_dirty(state, row)
     if row >= first_row and row <= last_row then return true end
   end
   return false
+end
+
+-- A viewport-only history scroll changes row positions but leaves shaped cells
+-- intact. Drop anything whose document identity or presentation inputs changed.
+function Layout:remap_scrolled_rows(state)
+  if not state.visible_row or state.history_offset == nil then return false end
+  local previous = self.viewport
+  self.viewport = {
+    state = state, screen = state.active_screen, generation = state.search_generation,
+    offset = state.history_offset, palette = state.palette_generation, columns = state.columns, rows = state.rows,
+    reverse = state.modes.reverse_video, width_policy = state.width_policy,
+  }
+  if not previous or previous.state ~= state or previous.screen ~= state.active_screen
+    or previous.generation ~= state.search_generation or previous.palette ~= state.palette_generation
+    or previous.reverse ~= state.modes.reverse_video or previous.width_policy ~= state.width_policy
+    or previous.columns ~= state.columns or previous.rows ~= state.rows then return false end
+  local shift = state.history_offset - previous.offset
+  if shift == 0 or math.abs(shift) >= state.rows then return false end
+  local moved = {}
+  for row = 0, state.rows - 1 do
+    local candidate = self.rows[row - shift]
+    local visible = state:visible_row(row)
+    if candidate and visible and candidate.line_id == visible.line_id then
+      moved[row] = candidate
+    end
+  end
+  self.rows = moved
+  return true
 end
 
 function Layout:append_glyph(state, output, face, shaped, column, row, cell, pen_x)
@@ -290,23 +320,25 @@ function Layout:append_preedit(state, output)
   end
 end
 
-function Layout:update(state)
+function Layout:update(state, pack_offsets)
   self:begin_frame()
   if self.shape_generation ~= self.font_system.text_generation then
     self.shape_cache:clear()
     self.shape_generation = self.font_system.text_generation
   end
   local cache = self.font_system.glyph_cache
+  local remapped = self:remap_scrolled_rows(state)
   local dirty, retained = {}, {}
   for row = 0, state.rows - 1 do
-    dirty[row] = self:row_is_dirty(state, row)
+    dirty[row] = self:row_is_dirty(state, row, remapped)
     if not dirty[row] then
+      if remapped then self.stats.rows_reused_on_scroll = self.stats.rows_reused_on_scroll + 1 end
       for _, glyph in ipairs(self.rows[row].glyphs) do retained[#retained + 1] = glyph end
     end
   end
   cache:retain(self, retained)
   for row in pairs(self.rows) do if row >= state.rows then self.rows[row] = nil end end
-  local glyphs = {}
+  local glyphs, offsets = {}, pack_offsets and {} or nil
   for row = 0, state.rows - 1 do
     if dirty[row] then
       self.stats.rows_invalidated = self.stats.rows_invalidated + 1
@@ -314,10 +346,13 @@ function Layout:update(state)
       local runs_before = self.stats.runs_built
       local failures_before = cache.stats.capacity_failures
       local glyphs = self:shape_row(state, row)
+      local visible = state.visible_row and state:visible_row(row)
       self.rows[row] = {
         generation = self.generation,
         text_generation = self.font_system.text_generation,
         glyphs = glyphs,
+        line_id = visible and visible.line_id,
+        shaped_row = row,
         runs = self.stats.runs_built - runs_before,
         capacity_limited = cache.stats.capacity_failures > failures_before,
         availability_generation = cache.availability_generation,
@@ -326,13 +361,26 @@ function Layout:update(state)
     else
       self.stats.cache_hits = self.stats.cache_hits + 1
     end
-    self.stats.visible_runs = self.stats.visible_runs + self.rows[row].runs
-    for _, glyph in ipairs(self.rows[row].glyphs) do glyphs[#glyphs + 1] = glyph end
+    local entry = self.rows[row]
+    self.stats.visible_runs = self.stats.visible_runs + entry.runs
+    local shift = row - entry.shaped_row
+    for _, glyph in ipairs(entry.glyphs) do
+      local index = #glyphs + 1
+      if shift == 0 then glyphs[index] = glyph
+      elseif offsets then
+        glyphs[index], offsets[index] = glyph, shift
+      else
+        local shifted = {}
+        for key, value in pairs(glyph) do shifted[key] = value end
+        shifted.y, shifted.row = glyph.y + shift, row
+        glyphs[index] = shifted
+      end
+    end
   end
   self:append_preedit(state, glyphs)
   self.stats.visible_glyphs = #glyphs
   if state.text_damage then state.text_damage:clear() end
-  return glyphs
+  return glyphs, offsets
 end
 
 return Layout

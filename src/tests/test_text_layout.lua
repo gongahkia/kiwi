@@ -17,6 +17,33 @@ local function text_system()
 end
 
 return {
+  viewport_only_scrolling_reuses_shaped_rows_without_reassigning_old_glyphs = function()
+    local system = text_system()
+    local layout, reference = Layout.new(system), Layout.new(system)
+    local state, other = State.new(32, 6), State.new(32, 6)
+    local output = string.rep("\27[4mtext é 中\27[0m\r\n", 18)
+    Parser.new(state):feed(output)
+    Parser.new(other):feed(output)
+    local prior = layout:update(state)
+    local previous_y = prior[1].y
+    Assert.truthy(state:scroll_history(1))
+    Assert.truthy(other:scroll_history(1))
+    local actual, expected = layout:update(state), reference:update(other)
+    Assert.equal(layout.stats.rows_reused_on_scroll, 5)
+    Assert.equal(layout.stats.rows_reshaped, 1)
+    Assert.equal(prior[1].y, previous_y)
+    Assert.equal(#actual, #expected)
+    for index, glyph in ipairs(expected) do
+      Assert.equal(actual[index].glyph_id, glyph.glyph_id)
+      Assert.equal(actual[index].row, glyph.row)
+      Assert.truthy(math.abs(actual[index].y - glyph.y) < 1e-9)
+    end
+    Assert.truthy(state:scroll_history(1))
+    Parser.new(state):feed("\27[?5h changed")
+    layout:update(state)
+    Assert.equal(layout.stats.rows_reused_on_scroll, 0)
+    layout:destroy(); reference:destroy(); system:destroy()
+  end,
   cached_runs_match_uncached_layout_across_scroll_colour_and_font_changes = function()
     local system = text_system()
     local cached, reference = Layout.new(system), Layout.new(system)

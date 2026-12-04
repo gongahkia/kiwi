@@ -210,7 +210,7 @@ function Controller.run_native_tabs(window, host, options)
 
   local function create_tab()
     local page = window:new_native_tab("Kiwi GTK GL terminal")
-    create_session(page, options.command, active_working_directory())
+    create_session(page, not options.initial_session and options.command or nil, active_working_directory())
     return true
   end
 

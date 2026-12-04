@@ -17,6 +17,11 @@ Without a command, Kiwi starts your default shell.
   --scrollback-limit ROWS     Set retained history size
   --scrollbar POLICY          always or never
   --shell-integration MODE    auto or none
+  --session NAME              Attach to or create a persistent tmux session
+  --list-sessions             List local Kiwi tmux sessions
+  --workspace NAME            Save and restore a separate named workspace
+  --workspace-file PATH       Open tabs from an explicit JSON template
+  --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
   --no-extensions             Disable trusted local renderer extensions
   --record PATH               Record this terminal session for replay
@@ -52,6 +57,11 @@ local function option_value(arguments, index, option)
   return value
 end
 
+local function validate_name(value, label)
+  assert(#value <= 64 and value:match("^[A-Za-z0-9][A-Za-z0-9_-]*$"),
+    label .. " needs a name of up to 64 ASCII letters, digits, underscores or hyphens, starting with a letter or digit")
+end
+
 function Options.parse(arguments, environment, release_mode)
   assert(type(arguments) == "table", "application arguments must be a table")
   environment = environment or os.getenv
@@ -62,6 +72,7 @@ function Options.parse(arguments, environment, release_mode)
     layout_restore = environment("KIWI_LAYOUT_RESTORE") ~= "0",
     release_mode = release_mode == true,
   }
+  local session_name
   local index = 1
   while index <= #arguments do
     local value = arguments[index]
@@ -74,6 +85,8 @@ function Options.parse(arguments, environment, release_mode)
       index = index + 1
     elseif value == "--demo" then
       options.demo = true
+    elseif value == "--table" then
+      options.command_table = true
     elseif value == "--version" then
       options.version = true
     elseif value == "--help" or value == "-h" then
@@ -81,6 +94,20 @@ function Options.parse(arguments, environment, release_mode)
     elseif value == "--working-directory" then
       options.initial_cwd = option_value(arguments, index, value)
       assert(options.initial_cwd:sub(1, 1) == "/" and #options.initial_cwd <= 2048, "--working-directory needs an absolute path of at most 2048 bytes")
+      index = index + 1
+    elseif value == "--session" then
+      assert(session_name == nil, "--session may be given once")
+      session_name = option_value(arguments, index, value)
+      validate_name(session_name, value)
+      index = index + 1
+    elseif value == "--list-sessions" then
+      options.list_sessions = true
+    elseif value == "--workspace" then
+      options.workspace_name = option_value(arguments, index, value)
+      validate_name(options.workspace_name, value)
+      index = index + 1
+    elseif value == "--workspace-file" then
+      options.workspace_file = option_value(arguments, index, value)
       index = index + 1
     elseif value == "--no-extensions" then
       options.no_extensions = true
@@ -137,8 +164,22 @@ function Options.parse(arguments, environment, release_mode)
     end
     index = index + 1
   end
+  if session_name then
+    assert(not options.command and not options.replay and not options.demo, "--session cannot be combined with an explicit command, --replay or demo mode")
+    options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "new-session", "-A", "-s", session_name }
+    options.initial_session = true
+  end
+  assert(not options.command_table or not (options.command or options.replay or options.record or options.demo),
+    "--table cannot be combined with a command, recording, replay or demo")
+  local utility = options.command_table or options.list_sessions or options.replay or options.demo
+  assert(not options.list_sessions or not (options.command_table or options.command or options.replay or options.record or options.demo),
+    "--list-sessions must be used as a standalone command")
+  assert(not (options.workspace_name and options.workspace_file), "choose either --workspace or --workspace-file")
+  if options.workspace_name or options.workspace_file then
+    assert(not (utility or options.command or options.record or options.initial_cwd), "workspace options cannot be combined with another launch mode")
+  end
   -- An explicit launch intent must never silently restore unrelated shells.
-  if options.command or options.initial_cwd then
+  if options.command or options.initial_cwd or options.workspace_file then
     options.layout_restore = false
     options.layout_persistence = false
   end

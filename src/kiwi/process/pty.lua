@@ -12,6 +12,7 @@ int gethostname(char* name, unsigned long length);
 long read(int fd, void* buffer, unsigned long count);
 long write(int fd, const void* buffer, unsigned long count);
 int waitpid(int pid, int* status, int options);
+int tcgetpgrp(int fd);
 int kill(int pid, int sig);
 extern char **environ;
 int usleep(unsigned int usec);
@@ -348,6 +349,10 @@ function Pty:poll_exit()
   return self.exit_status
 end
 
+function Pty:is_foreground()
+  return self.fd ~= nil and not self.eof and not self.exited and ffi.C.tcgetpgrp(self.fd) == self.pid
+end
+
 local function signal_child_and_group(pty, signal)
   -- interactive shells can put themselves in a different foreground process
   -- group. Signal the group first for its jobs, then the direct child so an
@@ -356,38 +361,37 @@ local function signal_child_and_group(pty, signal)
   ffi.C.kill(pty.pid, signal)
 end
 
-local function reap_for(pty, attempts, delay_microseconds)
-  for _ = 1, attempts do
-    if pty:poll_exit() then return true end
-    ffi.C.usleep(delay_microseconds)
+function Pty.shutdown_all(ptys)
+  local running = {}
+  for _, pty in ipairs(ptys) do
+    if pty.pid ~= nil and not pty.exited then running[#running + 1] = pty end
   end
-  return false
+  for _, signal in ipairs({ constants.sighup, constants.sigterm, constants.sigkill }) do
+    if #running == 0 then break end
+    for _, pty in ipairs(running) do signal_child_and_group(pty, signal) end
+    for _ = 1, 25 do
+      for index = #running, 1, -1 do if running[index]:poll_exit() then table.remove(running, index) end end
+      if #running == 0 then break end
+      ffi.C.usleep(10000)
+    end
+  end
+  for _, pty in ipairs(ptys) do
+    if pty.pid ~= nil and not pty.exited and not pty:poll_exit() then
+      -- SIGKILL was delivered to the direct child, but a pathological kernel
+      -- reaping delay must not block the terminal's window teardown forever.
+      pty.exited = true
+      pty.exit_status = { kind = "unknown" }
+    end
+    close_exit_watch(pty)
+    if pty.fd ~= nil then
+      ffi.C.close(pty.fd)
+      pty.fd = nil
+    end
+  end
 end
 
 function Pty:shutdown()
-  if self.pid ~= nil and not self.exited then
-    signal_child_and_group(self, constants.sighup)
-    reap_for(self, 25, 10000)
-    if not self.exited then
-      signal_child_and_group(self, constants.sigterm)
-      reap_for(self, 25, 10000)
-    end
-    if not self.exited then
-      signal_child_and_group(self, constants.sigkill)
-      reap_for(self, 25, 10000)
-    end
-    if not self.exited then
-      -- SIGKILL was delivered to the direct child, but a pathological kernel
-      -- reaping delay must not block the terminal's window teardown forever.
-      self.exited = true
-      self.exit_status = { kind = "unknown" }
-    end
-  end
-  close_exit_watch(self)
-  if self.fd ~= nil then
-    ffi.C.close(self.fd)
-    self.fd = nil
-  end
+  Pty.shutdown_all({ self })
 end
 
 return Pty

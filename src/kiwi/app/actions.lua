@@ -88,6 +88,11 @@ local default_specs = {
   "ctrl+shift+u=open-url-hints",
   "ctrl+shift+alt+u=copy-url-hints",
   "ctrl+shift+alt+f=search-regex",
+  "ctrl+shift+e=compose-command",
+  "ctrl+shift+y=copy-command-output",
+  "ctrl+shift+alt+y=page-command-output",
+  "ctrl+shift+b=open-result-table",
+  "ctrl+shift+alt+b=browse-command-blocks",
   "f6=reload-config",
 }
 
@@ -409,6 +414,9 @@ function Actions.new(configured, keymap, platform)
       "cmd+g=search-next", "cmd+shift+g=search-previous", "cmd+k=clear-scrollback",
       "cmd+equal=increase-font-size", "cmd+shift+equal=increase-font-size",
       "cmd+minus=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration",
+      "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
+      "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
+      "cmd+shift+alt+b=browse-command-blocks",
     }) do apply(specification, "macOS default") end
     for index = 1, 9 do apply("cmd+" .. index .. "=goto-tab-" .. index, "macOS default") end
   end

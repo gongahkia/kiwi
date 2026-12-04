@@ -46,6 +46,7 @@ def --env __kiwi_nu_enable [] {
   if ($env.__kiwi_nu_active? | default false) { return }
 
   let config = ($env.config? | default {})
+  if ($config.shell_integration.osc133? | default false) { return }
   let hooks = ($config.hooks? | default {})
   let prompt_hooks = ($hooks.pre_prompt? | default [])
   let execution_hooks = ($hooks.pre_execution? | default [])

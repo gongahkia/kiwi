@@ -12,22 +12,14 @@ local Host = {
   platform = ffi.os,
 }
 
-function Host.new(geometry, title, options)
+function Host.new(geometry, title, options, hidden)
   options = options or {}
-  local window = Window.new(
+  return Window.new(
     geometry and geometry.width or 1600,
     geometry and geometry.height or 960,
     title,
-    { release_mode = options.release_mode }
+    { release_mode = options.release_mode, visible = not hidden }
   )
-  if ffi.os == "OSX" and options.host_tab ~= nil then
-    local configured, reason = window:cocoa_set_window_tab_grouping(options.host_tab)
-    if not configured then
-      window:destroy()
-      error("Unable to configure Cocoa window tabs: " .. tostring(reason))
-    end
-  end
-  return window
 end
 
 function Host.await_events(application, window, timeout)
@@ -51,6 +43,11 @@ function Host.surface_error()
 end
 
 if ffi.os == "OSX" then
+  function Host.present_window(window, options, native_tabs)
+    local source = options.host_tab_source_id and options.application:controller(options.host_tab_source_id)
+    return window:cocoa_present(source and source.window, native_tabs)
+  end
+
   function Host.enable_text_input(window, on_preedit, on_commit)
     return window:enable_cocoa_text_input(on_preedit, on_commit)
   end
@@ -152,7 +149,7 @@ end
 
 function Host.run(options, title, controller)
   assert(type(controller) == "function", "GLFW host needs a controller")
-  local window = Host.new(options.geometry, title, options)
+  local window = Host.new(options.geometry, title, options, ffi.os == "OSX")
   return controller(window, Host, options)
 end
 

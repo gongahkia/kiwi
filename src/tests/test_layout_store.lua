@@ -2,6 +2,28 @@ local Assert = require("tests.assert")
 local Store = require("kiwi.session.layout_store")
 
 return {
+  named_workspaces_isolate_saved_topology_and_validate_explicit_startup_tabs = function()
+    local environment = function(key) if key == "HOME" then return "/tmp/kiwi-test" end end
+    Assert.equal(Store.named_path("project-one", environment, "Linux"), "/tmp/kiwi-test/.local/state/kiwi/workspaces/project-one.json")
+    Assert.equal(pcall(Store.named_path, "../escape", environment, "Linux"), false)
+    local path = os.tmpname()
+    local function load(text)
+      local file = assert(io.open(path, "wb"))
+      file:write(text); file:close()
+      return Store.load_template(path)
+    end
+    local tabs = assert(load([[{"version":1,"tabs":[{"directory":"/tmp/a dir","command":["printf","%s",""]},{}]}]]))
+    Assert.equal(#tabs, 2)
+    Assert.equal(tabs[1].command[3], "")
+    Assert.equal(tabs[1].directory, "/tmp/a dir")
+    for _, payload in ipairs({
+      [[{"version":1,"tabs":[{"directory":"relative"}]}]],
+      [[{"version":1,"tabs":[{"command":["sh",null,"-i"]}]}]],
+      [[{"version":1,"tabs":[{"command":["\u0000"]}]}]],
+      [[{"version":1,"tabs":[{"command":[]}]}]],
+    }) do Assert.equal(load(payload), nil) end
+    os.remove(path)
+  end,
   layout_store_accepts_only_bounded_non_sensitive_topology = function()
     local snapshot = {
       schema_version = 2,

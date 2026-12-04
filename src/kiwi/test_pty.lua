@@ -6,6 +6,18 @@ local State = require("kiwi.terminal.state")
 local OutputService = require("kiwi.process.output_service")
 local Metrics = require("kiwi.bench.process_metrics")
 
+local function wait_for_output(pty, token)
+  local output = ""
+  local deadline = Metrics.monotonic_seconds() + 5
+  while Metrics.monotonic_seconds() < deadline do
+    output = output .. pty:read_available(4096)
+    if output:find(token, 1, true) then return true, output end
+    if pty.eof then break end
+    ffi.C.usleep(5000)
+  end
+  return false, output
+end
+
 local function pump(command, columns, rows, on_responses, environment, options)
   local pty = Pty.spawn(command, columns, rows, environment or { TERM = "xterm-kiwi", COLORTERM = "truecolor" }, options)
   local state = State.new(columns, rows)
@@ -183,8 +195,8 @@ test("terminal_application_theme_and_version_replies_reach_the_child", function(
   Assert.equal(status.code, 0)
 end)
 
-test("pty_interactive_shell_accepts_input_and_exits", function()
-  local pty = Pty.spawn({ "/bin/sh" }, 20, 4, { TERM = "xterm-kiwi" })
+test("pty_unintegrated_shell_accepts_input_without_enabling_the_composer", function()
+  local pty = Pty.spawn({ "/bin/sh", "-i" }, 80, 4, { TERM = "xterm-kiwi", ENV = false, BASH_ENV = false, PS1 = "KIWI> " })
   pty:enqueue("printf 'typed-from-pty\\n'\nexit\n")
   pty:flush()
   local transcript = ""
@@ -198,7 +210,10 @@ test("pty_interactive_shell_accepts_input_and_exits", function()
     ffi.C.usleep(5000)
   end
   pty:shutdown()
-  Assert.truthy(transcript:find("typed-from-pty", 1, true) ~= nil)
+  Assert.truthy(transcript:find("typed-from-pty\r\n", 1, true) ~= nil)
+  local state = State.new(80, 4)
+  Parser.new(state):feed(transcript)
+  Assert.equal(require("kiwi.app.command_panel").prompt(state, true), nil)
   Assert.equal(status.kind, "exit")
   Assert.equal(status.code, 0)
 end)
@@ -257,8 +272,11 @@ test("pty_preserves_unread_final_output_after_an_injected_write_EIO", function()
 end)
 
 test("pty_ctrl_c_reaches_the_foreground_process_group", function()
-  local pty = Pty.spawn({ "/bin/sh", "-c", "trap 'printf caught-int; exit 0' INT; while :; do sleep 1; done" }, 20, 4, { TERM = "xterm-kiwi" })
-  ffi.C.usleep(20000)
+  local pty = Pty.spawn({ "/bin/sh", "-c", "trap 'printf caught-int; exit 0' INT; printf ready; while :; do sleep 1; done" }, 20, 4, { TERM = "xterm-kiwi" })
+  if not wait_for_output(pty, "ready") then
+    pty:shutdown()
+    error("PTY did not install its INT handler")
+  end
   pty:enqueue("\3")
   pty:flush()
   local transcript = ""
@@ -278,9 +296,10 @@ test("pty_ctrl_c_reaches_the_foreground_process_group", function()
 end)
 
 test("pty_shutdown_reaps_a_hup_and_term_resistant_child", function()
-  local pty = Pty.spawn({ "/bin/sh", "-c", "trap '' HUP TERM; while :; do sleep 1; done" }, 20, 4, { TERM = "xterm-kiwi" })
-  ffi.C.usleep(20000)
+  local pty = Pty.spawn({ "/bin/sh", "-c", "trap '' HUP TERM; printf ready; while :; do sleep 1; done" }, 20, 4, { TERM = "xterm-kiwi" })
+  local ready = wait_for_output(pty, "ready")
   pty:shutdown()
+  Assert.truthy(ready, "PTY did not install its HUP and TERM handlers")
   Assert.truthy(pty.exited)
   Assert.equal(pty.exit_status.kind, "signal")
   Assert.equal(pty.exit_status.signal, 9)
@@ -359,5 +378,264 @@ test("pty_cooperative_service_preserves_flood_output_and_another_child_reply", f
   for _, target in ipairs(sessions) do target.pty:shutdown() end
   assert(ok, message)
 end)
+
+test("composer_runs_multiline_text_through_a_real_shell_prompt", function()
+  local Terminal = require("kiwi.session.terminal")
+  local Panel = require("kiwi.app.command_panel")
+  local terminal = Terminal.new({ columns = 80, rows = 10 })
+  local child = Pty.spawn({ "zsh", "-f", "-i" }, 80, 10, {
+    TERM = "xterm-256color", PS1 = "%{\27]133;A\7%}KIWI> ", RPROMPT = "", ZDOTDIR = "/nonexistent-kiwi-test-dir",
+  })
+  local function until_state(predicate)
+    local deadline = Metrics.monotonic_seconds() + 5
+    repeat
+      terminal:write(child:read_available(4096))
+      if predicate() then return true end
+      if child.eof then break end
+      ffi.C.usleep(5000)
+    until Metrics.monotonic_seconds() >= deadline
+    return false
+  end
+  local ok, message = xpcall(function()
+    local state = Terminal.state(terminal)
+    Assert.truthy(until_state(function()
+      return state.command_regions.open and state.modes.bracketed_paste
+    end), "expected Zsh prompt and bracketed paste mode")
+    local editor = Panel.new("edit")
+    editor:insert("printf '%s%s\\n' KIWI- FIRST\nprintf '%s%s\\n' KIWI- SECOND")
+    local input = assert(editor:submission(state, state.command_regions.open, child:is_foreground(), true))
+    child:enqueue(input)
+    child:flush()
+    Assert.truthy(until_state(function()
+      state:select_all()
+      local text = state:selection_text(65536) or ""
+      return text:find("KIWI-FIRST", 1, true) and text:find("KIWI-SECOND", 1, true)
+    end), "the shell did not run both lines")
+  end, debug.traceback)
+  child:shutdown()
+  terminal:close()
+  assert(ok, message)
+end)
+
+local function command_path(name)
+  local lookup = assert(io.popen("command -v " .. name .. " 2>/dev/null"))
+  local path = lookup:read("*l")
+  lookup:close()
+  return path
+end
+
+local function shell_quote(value)
+  return "'" .. value:gsub("'", "'\\''") .. "'"
+end
+
+local function read_file(path)
+  local file = io.open(path, "rb")
+  if not file then return nil end
+  local bytes = file:read("*a")
+  file:close()
+  return bytes
+end
+
+local function verify_integrated_composer(shell, executable, legacy_bash)
+  local Terminal = require("kiwi.session.terminal")
+  local Panel = require("kiwi.app.command_panel")
+  local Integration = require("kiwi.process.shell_integration")
+  local root = assert(os.getenv("KIWI_ROOT"))
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-shell.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local terminal, child
+  local result_path = directory .. "/composer-output.txt"
+  local ok, problem = xpcall(function()
+    if shell == "zsh" then
+      local zshrc = assert(io.open(directory .. "/.zshrc", "wb"))
+      assert(zshrc:write("unset HISTFILE\n"))
+      assert(zshrc:close())
+    end
+    local inputrc = assert(io.open(directory .. "/inputrc", "wb"))
+    assert(inputrc:write(legacy_bash and "" or "set enable-bracketed-paste on\n"))
+    assert(inputrc:close())
+    local environment = require("kiwi.process.environment").terminal(root .. "/.build/terminfo")
+    for name, value in pairs({ HOME = directory, ZDOTDIR = directory, XDG_CONFIG_HOME = directory,
+      XDG_DATA_HOME = directory, XDG_STATE_HOME = directory, XDG_CACHE_HOME = directory,
+      INPUTRC = directory .. "/inputrc", HISTFILE = "/dev/null", ENV = false, BASH_ENV = false, fish_features = false,
+      PROMPT_COMMAND = false, PS0 = false, PS1 = "KIWI> ", RPROMPT = "", TMUX = false, TMUX_PANE = false,
+      BASH_SILENCE_DEPRECATION_WARNING = "1", LESS = false, LESSOPEN = false, LESSCLOSE = false, LESSHISTFILE = "-",
+      LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }) do environment[name] = value end
+    local command, additions, reason = Integration.prepare({ executable }, root .. "/integrations/v1", function(name) return environment[name] end)
+    assert(additions.KIWI_SHELL_INTEGRATION, reason)
+    for name, value in pairs(additions) do environment[name] = value end
+    terminal = Terminal.new({ columns = 100, rows = 24 })
+    local state = Terminal.state(terminal)
+    child = Pty.spawn(command, 100, 24, environment, { cwd = directory })
+
+    local function wait(label, predicate)
+      local deadline = Metrics.monotonic_seconds() + 8
+      local observed = ""
+      repeat
+        local output = child:read_available(4096)
+        observed = (observed .. output):sub(-4096)
+        terminal:write(output)
+        local responses = table.concat(terminal:pop_responses())
+        if responses ~= "" then child:enqueue(responses) end
+        child:flush()
+        if predicate() then return end
+        if child.eof then break end
+        ffi.C.usleep(5000)
+      until Metrics.monotonic_seconds() >= deadline
+      error(shell .. " did not reach " .. label .. ": " .. string.format("%q", observed))
+    end
+
+    local function prompt()
+      return Panel.prompt(state, child:is_foreground())
+    end
+
+    wait("the integrated prompt", function() return prompt() and (legacy_bash or state.modes.bracketed_paste) end)
+    local original = prompt()
+    local draft = Panel.new("edit")
+    local contents = "界 é\nsecond line\n"
+    assert(draft:insert("/usr/bin/printf '%s\\n' '界 é\nsecond line' | /usr/bin/tee composer-output.txt"))
+    local input, submission_reason = draft:submission(state, original, child:is_foreground(), false)
+    if legacy_bash then
+      Assert.equal(input, nil)
+      Assert.equal(submission_reason, "Shell needs bracketed paste")
+      return
+    end
+    assert(input, submission_reason)
+    child:enqueue(input)
+    wait("the editable draft", function()
+      state:select_all()
+      local text = state:selection_text(65536) or ""
+      state.selection:clear()
+      return text:find("composer-output.txt", 1, true)
+    end)
+    Assert.equal(read_file(result_path), nil, "inserting the draft executed it")
+    local edited = assert(prompt(), "the shell did not return to editable input")
+    if shell ~= "nu" then Assert.equal(edited, original, "insertion unexpectedly replaced the prompt") end
+    child:enqueue("\r")
+    wait("the completed command and next prompt", function() return prompt() and prompt() ~= edited and read_file(result_path) == contents end)
+    local blocks = assert(state:command_blocks())
+    Assert.equal(blocks.rows[1][2], "0")
+    local output = assert(state:command_output(4096, blocks.region_ids[blocks.rows[1]]))
+    Assert.equal(output, contents, "completed block must contain the exact command output")
+
+    if shell == "zsh" and command_path("less") then
+      local idle = prompt()
+      child:enqueue("less composer-output.txt\r")
+      wait("less on the alternate screen", function() return state.active_screen == state.alternate and not child:is_foreground() end)
+      Assert.equal(draft:submission(state, idle, child:is_foreground(), true), nil)
+      child:enqueue("q")
+      wait("the returned shell prompt", function() return state.active_screen == state.primary and prompt() and prompt() ~= idle end)
+    end
+  end, debug.traceback)
+  if child then child:shutdown() end
+  if terminal then terminal:close() end
+  local cleanup = os.execute("rm -rf -- " .. shell_quote(directory))
+  assert(ok, problem)
+  Assert.equal(cleanup, 0, "failed to clean up the shell fixture")
+end
+
+local function has_legacy_readline(bash)
+  local process = assert(io.popen(shell_quote(bash) .. " --version"))
+  local major, minor = assert(process:read("*l")):match("version (%d+)%.(%d+)")
+  process:close()
+  major, minor = assert(tonumber(major)), assert(tonumber(minor))
+  return major < 4 or (major == 4 and minor < 4)
+end
+
+local function test_composer(shell, path, legacy_bash)
+  local scenario = legacy_bash and "rejects_insert_without_bracketed_paste" or "inserts_runs_and_captures_multiline_output"
+  test("integrated_" .. shell .. "_" .. scenario, function() verify_integrated_composer(shell, path, legacy_bash) end)
+end
+
+local required_shells = {}
+for name in (os.getenv("KIWI_REQUIRE_SHELLS") or ""):gmatch("[^,]+") do required_shells[name] = true end
+for _, shell in ipairs({ "bash", "zsh", "fish", "nu" }) do
+  local path = command_path(shell)
+  if path then
+    local legacy_bash = shell == "bash" and has_legacy_readline(path)
+    test_composer(shell, path, legacy_bash)
+    if shell == "bash" and not legacy_bash and ffi.os == "OSX" and has_legacy_readline("/bin/bash") then
+      test_composer(shell, "/bin/bash", true)
+    end
+  elseif required_shells[shell] then error("required PTY shell is unavailable: " .. shell)
+  else io.stdout:write("SKIP integrated composer PTY check (", shell, " unavailable).\n") end
+end
+
+test("table_cli_streams_text_fields_through_a_real_pty", function()
+  local transcript, state, status = pump({ "/bin/sh", "-c", [[printf 'Path\tStatus\nalpha\t\nbeta\tfailed' | "$1" src/kiwi/app/main.lua --table]],
+    "table-test", arg[-1] or "luajit" }, 80, 10)
+  Assert.equal(status.code, 0, transcript)
+  Assert.truthy(state.command_table.finished)
+  Assert.equal(#state.command_table.rows, 2)
+  Assert.equal(state.command_table.rows[1][2], "")
+  Assert.equal(state.command_table.rows[2][2], "failed")
+  Assert.truthy(transcript:find("2 rows ready", 1, true))
+end)
+
+test("a_window_of_resistant_children_uses_one_shutdown_grace_period", function()
+  local children = {}
+  local ok, message = xpcall(function()
+    for index = 1, 4 do
+      children[index] = Pty.spawn({ "/bin/sh", "-c", "trap '' HUP TERM; printf ready; while :; do sleep 1; done" }, 20, 4)
+      Assert.truthy(wait_for_output(children[index], "ready"))
+    end
+    local start = Metrics.monotonic_seconds()
+    Pty.shutdown_all(children)
+    Assert.truthy(Metrics.monotonic_seconds() - start < 1.4, "window close waited for each child in sequence")
+    for _, child in ipairs(children) do
+      Assert.equal(child.exit_status.signal, 9)
+      Assert.equal(child.fd, nil)
+      Assert.equal(child.exit_fd, nil)
+    end
+  end, debug.traceback)
+  Pty.shutdown_all(children)
+  assert(ok, message)
+end)
+
+local tmux_path = command_path("tmux")
+if tmux_path then
+  test("named_tmux_session_retains_the_shell_after_the_kiwi_pty_closes", function()
+    local temporary = assert(io.popen("mktemp -d /tmp/kiwi-session.XXXXXX"))
+    local directory = assert(temporary:read("*l"))
+    temporary:close()
+    local config = assert(io.open(directory .. "/.tmux.conf", "w"))
+    config:write('set -g default-command "env PS1=KIWI-SESSION-PROMPT /bin/sh -i"\nset -g status off\n')
+    config:close()
+    local environment = { ENV = "/dev/null", HOME = directory, SHELL = "/bin/sh", TERM = "xterm-256color",
+      TMUX = "inherited-client", TMUX_TMPDIR = directory, XDG_CONFIG_HOME = directory }
+    local options = require("kiwi.app.options").parse({ "--session", "keep-shell" })
+    local client
+    local function wait_for(needle)
+      local observed, output = wait_for_output(client, needle)
+      assert(observed, "tmux client did not print " .. needle .. ": " .. output)
+    end
+    local ok, message = xpcall(function()
+      client = Pty.spawn(options.command, 80, 24, environment, { cwd = directory })
+      wait_for("KIWI-SESSION-PROMPT")
+      client:enqueue("marker=persistent; printf 'KIWI-%s\\n' assigned\n")
+      client:flush()
+      wait_for("KIWI-assigned")
+      client:shutdown()
+      client = Pty.spawn(options.command, 80, 24, environment, { cwd = directory })
+      wait_for("KIWI-SESSION-PROMPT")
+      client:enqueue("printf 'KIWI-%s\\n' \"$marker\"\n")
+      client:flush()
+      wait_for("KIWI-persistent")
+    end, debug.traceback)
+    if client then client:shutdown() end
+    local cleanup = { HOME = directory, TMUX = false, TMUX_TMPDIR = directory, XDG_CONFIG_HOME = directory }
+    pump({ tmux_path, "-L", "kiwi", "kill-server" }, 80, 24, nil, cleanup)
+    local uid_command = assert(io.popen("id -u"))
+    local uid = assert(uid_command:read("*l"))
+    uid_command:close()
+    os.remove(directory .. "/tmux-" .. uid)
+    os.remove(directory .. "/.tmux.conf")
+    os.remove(directory)
+    assert(ok, message)
+  end)
+else
+  io.stdout:write("SKIP named tmux session PTY test (tmux unavailable).\n")
+end
 
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))

@@ -17,6 +17,52 @@ longer load/soak tests with useful regression thresholds, and the remaining
 combined application workflows. macOS signing comes last, after those areas;
 do not let signing qualification interrupt progress on these priorities.
 
+## Feature parity on current platforms
+
+Prioritize features and reliability on the existing Linux and macOS targets.
+New platform ports can follow later. See the [Warp comparison](PRODUCT_PARITY.md#warp-terminal-workflows)
+for additional workflow references.
+
+- [ ] Complete native tab and split workflows, including drag to reorder,
+      divider dragging, moving a tab between windows, and preserving focus
+      and the live PTY across those operations.
+- [ ] Extend VT coverage from real failures in shells, editors, pagers and
+      multiplexers. Record minimized replay fixtures and verify any corresponding
+      terminfo change with the applications that depend on it.
+- [ ] Improve SSH setup with reuse of configured OpenSSH connections, avoid
+      repeat uploads when the remote private terminfo is current, and exercise
+      strict setup, fallback, and remote shell metadata on representative hosts.
+- [x] Attach to or create named tmux-backed sessions locally and via `kiwi-ssh`.
+      Keep the session in tmux when the Kiwi client disconnects.
+- [x] List persistent sessions locally and through SSH and reconnect by name.
+- [ ] Add a session chooser in the window. Verify resize on reattach,
+      simultaneous clients, explicit termination, and errors when the server is
+      unavailable. Evaluate Kiwi-owned multiplexing as a separate step.
+- [x] Accept bounded direct Kitty RGB/RGBA transfers and the standard graphics
+      probe. Preserve exact alpha and validate payload length before caching.
+- [ ] Extend Kitty graphics from representative client captures. Start with
+      transmit-and-display, quiet replies, and relative placement. Verify
+      response ordering, clipping, scrolling, deletion, and framebuffer output.
+- [ ] Qualify Kitty keyboard alternate-key reporting with non-US layouts,
+      modifiers, repeat/release, and IME on Cocoa and GTK. Exercise Neovim and
+      tmux through the same input path before expanding host capability claims.
+- [x] Browse, filter, copy and page retained command output using OSC 133
+      boundaries.
+- [x] Add a multiline command editor with guarded shell submission, and a
+      streaming result table with text filters, column sorting and clipboard copy.
+- [x] Save separate named workspace layouts and launch reusable tab templates
+      with explicit working directories and argument arrays.
+- [ ] Expand companion tools around explicit user actions. Evaluate a local control interface for
+      listing and focusing tabs or panes through the existing action dispatcher.
+      Define caller permissions before adding actions that can affect sessions.
+
+Intel macOS `make check` passed 715 Lua tests and 20 PTY tests, including local
+reattachment. The authenticated loopback suite also reattached through the
+SSH helper's `--no-terminfo` path and verified that the original shell variable
+survived. SSH stub tests cover the private-terminfo command construction.
+Graphics tests cover ordered probe replies, exact channel bytes and invalid
+payloads. Native display and broader host qualification remain open.
+
 ## Text rendering
 
 - [x] Recover bounded glyph storage after saturation without corrupting cached
@@ -73,6 +119,24 @@ and PRIMARY support remain open; the qualified GTK paths do not close them.
 ## Performance and power
 
 - [ ] Measure startup, input latency, throughput, memory and idle wakeups.
+- [x] Reuse shaped text when the viewport moves over unchanged rows and skip
+      wheel redraw at history limits. Measure the layout path with reuse on and off.
+- [x] Defer replay and diagnostics modules on ordinary launches. Share child
+      shutdown grace periods across panes when closing a tab or window.
+- [ ] Measure pixel-level scroll cadence, cold startup, and physical close
+      feedback on supported displays. Compare on matched hardware and workloads
+      before making performance claims against other terminals.
+- [ ] Attribute input delays under ASCII, styled Unicode, CSI and image bursts
+      to PTY reads, parsing, state updates, or presentation. Compare bounded
+      native PTY read-ahead and parser batching against the current scheduler.
+      Verify byte order, fairness across panes, backpressure, and EOF cleanup.
+- [ ] Add replay and live tmux/editor cases for grapheme-width disagreements,
+      mixed-font baselines, multiline prompt redraw, and IME commits near the
+      right edge. Keep real candidate placement and focus return in host checks.
+- [ ] Soak history eviction and repeated resize/font reload with mixed emoji,
+      styled text, hyperlinks, and multiple panes. Track live heap, peak RSS,
+      same-size resize and reflow latency, and ensure retained row references
+      are released after evictions and pane closure.
 - [x] Establish fresh-process startup and numbered callback/PTY/presentation
       baselines under idle and saturated output on macOS and Linux WGPU hosts;
       keep physical-input/display and cold-cache exclusions explicit.

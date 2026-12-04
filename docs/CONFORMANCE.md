@@ -187,7 +187,10 @@ Links draw an underline from the read-only `terminal.hyperlinks` resource throug
 
 Kiwi accepts an OSC 7 `file://host/absolute-path` current-directory advisory
 value and OSC 133 `A`, `B`, `C`, `D`, or `D;<0..255>` markers, each terminated
-by BEL or ST. OSC 7 is ASCII/UTF-8 validated, limited to 2,048 bytes, and
+by BEL or ST. It also recognizes the initial-prompt forms `A;click_events=1`,
+`A;k=i`, and `A;k=i;click_events=1`, and the output marker `C;cmdline_url=…`.
+These map to the existing lifecycle without storing the command line or enabling
+prompt click handling. OSC 7 is ASCII/UTF-8 validated, limited to 2,048 bytes, and
 rejects non-`file` schemes, controls, spaces, NUL, query, and fragment
 components. Kiwi does not stat, resolve, or automatically open it. A fresh
 tab, split, duplicate, or window receives a percent-decoded initial directory
@@ -252,11 +255,23 @@ viewport, each only `{ row, column, role }`; it omits opaque region IDs, row
 IDs, command/output text, CWD data, statuses, recovery, timestamps, and
 offscreen regions. A descriptor change requests a `command_regions`
 invalidation. `KIWI_COMMAND_REGIONS=1` adds an opt-in command/output separator
-pass; extension API v1 can observe the descriptor but cannot draw. There is no
-persistent store, shell installer, command execution, or command UI. [ADR 0028](adr/0028-stable-command-region-lifecycle.md),
+pass that extension API v1 can observe. The WGPU command tools resolve
+retained primary-screen output from completed regions and allow an explicit
+copy or page action. An end marker at a pending wrap denotes the gap after the
+last written cell. See the [command tools guide](USER_GUIDE.md#command-tools).
+[ADR 0028](adr/0028-stable-command-region-lifecycle.md),
 [ADR 0029](adr/0029-command-region-retention-and-snapshot-boundary.md), and
 [ADR 0032](adr/0032-bounded-command-region-render-resource.md) define the
 boundaries.
+
+Kiwi's optional result viewer accepts an application-specific `KiwiTable1;`
+APC prefix through the existing bounded string parser. Records carry a
+16-digit hexadecimal stream ID, a begin/row/end/partial kind and Base64 TSV
+fields. The terminal retains at most one result per pane, caps it at 4,096
+rows, 16 columns and 1 MiB, and rejects malformed field text. The user opens
+the viewer explicitly. Result contents remain pane-local presentation data
+and are excluded from ordinary snapshots and layout files. Explicit raw PTY
+recording retains the original escape bytes as it does for other protocols.
 
 ## Command-region navigation
 
@@ -695,7 +710,7 @@ gates, font-format limits and memory measurements.
 
 ## Known unsupported/deferred behavior
 
-M2 does not provide bidi/reordering, a Unicode line-break algorithm, COLRv1 paint or OpenType SVG composition, full private-use font coverage guarantees, touch or gesture mouse protocols, OSC hyperlink previews, file/custom-scheme activation, OSC shell integration UI, Sixel, video, broader Kitty graphics support, or exhaustive DEC private mode behavior. Kitty alternate-key flag 4 is partial on Cocoa and qualifying GTK hosts; it still needs graphical backend, interactive modified-key, and representative non-US-layout qualification. Linux GLFW deliberately remains on the 1/2/8/16 mask. RQM/DECRQM replies are limited to Kiwi's implemented IRM and DEC modes; an unrecognized mode reports status `0`, and no reply implies support for any omitted mode. Primary column resize reflows bounded soft-wrapped text, but it does not implement bidi or Unicode line breaking and releases fixed Kitty placement anchors rather than distorting their geometry. Kitty flags 1, 2, 8, and 16 are negotiated and encoded through the GLFW and public host paths: disambiguation, press/repeat/release for non-text keys, all-key escape-code reporting, and bounded associated text. OSC 4/10/11/12/104/110/111/112 palette, default-colour, and cursor-colour changes are supported with bounded `#RRGGBB` and `rgb:` values, including queries and updates to retained palette/default cells. Kitty OSC 21 adds the same bounded values for numeric palette entries and foreground/background/cursor in one all-or-nothing request; it does not implement its empty dynamic assignments or selection-colour keys. Remaining OSC colour controls are not supported. The bounded PNG/APNG/GIF Kitty APC-G transfer/cache, explicit cell-placement, and fixed image-composition subset is specified in [KITTY_GRAPHICS.md](KITTY_GRAPHICS.md). Italic and bold select styled faces with FreeType synthesis when a style is unavailable. Unknown sequences increment counters and retain at most 16 structured samples; control-string payloads are not logged.
+M2 does not provide bidi/reordering, a Unicode line-break algorithm, COLRv1 paint or OpenType SVG composition, full private-use font coverage guarantees, touch or gesture mouse protocols, OSC hyperlink previews, file/custom-scheme activation, Sixel, video, broader Kitty graphics support, or exhaustive DEC private mode behavior. Kitty alternate-key flag 4 is partial on Cocoa and qualifying GTK hosts; it still needs graphical backend, interactive modified-key, and representative non-US-layout qualification. Linux GLFW deliberately remains on the 1/2/8/16 mask. RQM/DECRQM replies are limited to Kiwi's implemented IRM and DEC modes; an unrecognized mode reports status `0`, and no reply implies support for any omitted mode. Primary column resize reflows bounded soft-wrapped text, but it does not implement bidi or Unicode line breaking and releases fixed Kitty placement anchors rather than distorting their geometry. Kitty flags 1, 2, 8, and 16 are negotiated and encoded through the GLFW and public host paths: disambiguation, press/repeat/release for non-text keys, all-key escape-code reporting, and bounded associated text. OSC 4/10/11/12/104/110/111/112 palette, default-colour, and cursor-colour changes are supported with bounded `#RRGGBB` and `rgb:` values, including queries and updates to retained palette/default cells. Kitty OSC 21 adds the same bounded values for numeric palette entries and foreground/background/cursor in one all-or-nothing request; it does not implement its empty dynamic assignments or selection-colour keys. Remaining OSC colour controls are not supported. The bounded RGB/RGBA/PNG/APNG/GIF Kitty APC-G transfer/cache, explicit cell-placement, and fixed image-composition subset is specified in [KITTY_GRAPHICS.md](KITTY_GRAPHICS.md). Italic and bold select styled faces with FreeType synthesis when a style is unavailable. Unknown sequences increment counters and retain at most 16 structured samples; control-string payloads are not logged.
 
 ## VTTEST workflow
 

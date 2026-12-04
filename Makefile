@@ -106,6 +106,16 @@ doctor:
 run: native terminfo
 	$(LUAJIT) src/kiwi/app/main.lua $(ARGS)
 
+.PHONY: table command-tools-smoke bench-command-tools
+table:
+	@$(LUAJIT) src/kiwi/app/main.lua --table
+
+command-tools-smoke: native terminfo
+	KIWI_COMMAND_TOOLS_SMOKE=1 KIWI_LIFECYCLE_REPORT=1 KIWI_MAX_SECONDS=10 $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /bin/sleep 20
+
+bench-command-tools: native
+	@$(LUAJIT) src/kiwi/bench/command_tools.lua
+
 demo: native
 	KIWI_DEMO=1 $(LUAJIT) src/kiwi/app/main.lua
 
@@ -288,7 +298,7 @@ test-unicode:
 generate-unicode:
 	./script/generate-unicode
 
-test-pty: native
+test-pty: native terminfo
 	$(LUAJIT) src/kiwi/test_pty.lua
 
 .PHONY: test-applications

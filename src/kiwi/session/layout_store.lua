@@ -125,6 +125,12 @@ function Store.legacy_path(environment, platform)
   return (environment("XDG_STATE_HOME") or home .. "/.local/state") .. "/kiwi/workspace-v1.json"
 end
 
+function Store.named_path(name, environment, platform)
+  assert(type(name) == "string" and #name <= 64 and name:match("^[A-Za-z0-9][A-Za-z0-9_-]*$"), "invalid workspace name")
+  local directory = assert(Store.path(environment, platform):match("^(.+)/[^/]+$"))
+  return directory .. "/workspaces/" .. name .. ".json"
+end
+
 function Store.encode(snapshot)
   assert(Store.validate(snapshot))
   return Json.encode(snapshot)
@@ -137,7 +143,7 @@ local function utf8(codepoint)
   return string.char(0xf0 + math.floor(codepoint / 0x40000), 0x80 + math.floor(codepoint / 0x1000) % 0x40, 0x80 + math.floor(codepoint / 0x40) % 0x40, 0x80 + codepoint % 0x40)
 end
 
-local function decode(text)
+local function decode(text, reject_null)
   local index = 1
   local length = #text
   local function skip_space()
@@ -233,7 +239,11 @@ local function decode(text)
     if start == "{" then return parse_object(depth) end
     if text:sub(index, index + 3) == "true" then index = index + 4; return true end
     if text:sub(index, index + 4) == "false" then index = index + 5; return false end
-    if text:sub(index, index + 3) == "null" then index = index + 4; return nil end
+    if text:sub(index, index + 3) == "null" then
+      assert(not reject_null, "null is unavailable in workspace templates")
+      index = index + 4
+      return nil
+    end
     local first = index
     if text:sub(index, index) == "-" then index = index + 1 end
     local digit = text:sub(index, index)
@@ -289,6 +299,33 @@ function Store.load(path)
   local migrated, migration_or_reason = Store.migrate(decoded_or_error)
   if migrated == nil then return nil, migration_or_reason end
   return migrated, nil, migration_or_reason
+end
+
+function Store.load_template(path)
+  local file, reason = io.open(path, "rb")
+  if not file then return nil, reason end
+  local text = file:read(65537)
+  file:close()
+  if not text or #text > 65536 then return nil, "workspace template must be under 64 KiB" end
+  local ok, template = pcall(decode, text, true)
+  if not ok or not exact_keys(template, { version = true, tabs = true }) or template.version ~= 1
+    or not array(template.tabs) or #template.tabs < 1 or #template.tabs > 16 then
+    return nil, "expected a version 1 workspace template with 1 to 16 tabs"
+  end
+  for index, tab in ipairs(template.tabs) do
+    if not exact_keys(tab, { directory = true, command = true }) then return nil, "invalid workspace tab " .. index end
+    local directory, command = tab.directory, tab.command
+    if directory ~= nil and (type(directory) ~= "string" or #directory > 2048 or directory:sub(1, 1) ~= "/" or directory:find("%c")) then
+      return nil, "invalid absolute directory for workspace tab " .. index
+    end
+    if command ~= nil then
+      if not array(command) or #command == 0 or #command > 64 or command[1] == "" then return nil, "invalid command for workspace tab " .. index end
+      for _, argument in ipairs(command) do
+        if type(argument) ~= "string" or #argument > 4096 or argument:find("\0", 1, true) then return nil, "invalid argument for workspace tab " .. index end
+      end
+    end
+  end
+  return template.tabs
 end
 
 function Store.write(path, snapshot)

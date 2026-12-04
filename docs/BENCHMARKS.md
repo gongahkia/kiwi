@@ -582,6 +582,39 @@ not establish a consistent latency improvement. Neither report measures GPU
 staging, displayed latency or competitor performance. Incremental replacement
 and cheaper retained-history storage remain performance work.
 
+## Command tools and viewport layout
+
+`make bench-command-tools` exercises the command result encoder, parser and
+viewer in one process. The first-row sample includes creation of the in-memory
+viewport. The full 4,000-row stream records CPU, wall time and retained Lua
+heap after collection. The filter-and-copy check finds one failed row and
+copies its exact path through a test clipboard bridge. These measurements end
+before GPU presentation, the platform clipboard and human interaction.
+
+The same command compares 180 one-line moves through an unchanged 100×36
+viewport with styled Unicode history. Both runs use the renderer's row-offset
+layout path. The reference disables reuse. On Intel macOS, an observed run
+reshaped 36 rows per move without reuse and one row per move with it. The
+layout p95 CPU time changed from 19.56 ms to 0.83 ms. This benchmark excludes
+cell packing, GPU uploads, compositor scheduling and display scan-out.
+
+The same run prepared the first result row in 37.7 ms, streamed all rows in
+239 ms CPU and 244 ms wall time, and retained about 2.64 MiB for the result and
+view. Filtering, building the new viewport and copying the matching path took
+4.0 ms. A timed task with a person driving the viewer remains to be measured.
+
+For lifecycle instrumentation on the WGPU presenter, set
+`KIWI_LIFECYCLE_REPORT=1 KIWI_MAX_FRAMES=1` and launch one explicit child.
+The report measures startup from the Lua entry point's timer to the first
+successful presentation return and teardown from controller cleanup through
+native window destruction. Three ordinary, warm-cache Intel macOS launches
+with `/bin/sleep` measured 558–660 ms to first presentation and 29–33 ms
+teardown. These samples exclude an outer process-launch measurement, shell
+readiness, and device-to-display latency. `make command-tools-smoke` presents
+the block browser, pager, result table and editor, then returns to the live
+pane. On the same Mac, the smoke's single-row table took 45.3 ms from synthetic
+input to successful presentation return while switching from an open pager.
+
 ## Fresh-process startup and acknowledged interaction
 
 `make bench-interactive` runs three fresh processes per mode, with five warmup

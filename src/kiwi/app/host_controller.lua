@@ -24,7 +24,6 @@ local Compositor = require("kiwi.renderer.compositor")
 local Renderer = require("kiwi.renderer.renderer")
 local Workspace = require("kiwi.session.workspace")
 local TextLab = require("kiwi.text.lab")
-local Replay = require("kiwi.terminal.replay")
 local Utf8 = require("kiwi.terminal.utf8")
 local Terminal = require("kiwi.session.terminal")
 
@@ -199,7 +198,6 @@ function Controller.run(window, host, options)
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
-  local compositor
   local renderer
   local font
   local pty
@@ -207,17 +205,10 @@ function Controller.run(window, host, options)
   local terminal
   local accessibility
   local workspace
-  local pane_entries = {}
-  local pane_layouts = {}
-  local workspace_columns
-  local workspace_rows
+  local panel = {}
   local destroy_session
   local primary_selection = PrimarySelection.new(window)
   local ok, result = xpcall(function()
-    local DeviceSoak = require("kiwi.bench.device_soak")
-    local Pacing = require("kiwi.bench.pacing")
-    local Power = require("kiwi.bench.power")
-    local TextInspector = require("kiwi.diagnostics.text_inspector")
     local PollSchedule = require("kiwi.app.poll_schedule")
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
@@ -229,7 +220,10 @@ function Controller.run(window, host, options)
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
     }
     context = Context.new(host, window, context_options)
-    compositor = Compositor.new(context)
+    local compositor = Compositor.new(context)
+    local native_tabs = host.native_tabs and not options.startup_tabs
+      and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
+    local pane_entries, pane_layouts = {}, {}
     if os.getenv("KIWI_TIMESTAMP_PROBE") == "1" then
       local probe_ok, probe_message = context:probe_timestamp_queries()
       io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
@@ -237,8 +231,7 @@ function Controller.run(window, host, options)
     font = new_font(window, configuration)
     local columns, rows = dimensions(window, font)
     assert(columns ~= nil, "window has no drawable size")
-    workspace_columns = columns
-    workspace_rows = rows
+    local workspace_columns, workspace_rows = columns, rows
     local function new_terminal(child_columns, child_rows)
       return Terminal.new({
         columns = child_columns,
@@ -342,7 +335,7 @@ function Controller.run(window, host, options)
       }
     end
     if options.record then
-      recorder = Replay.Recorder.new(options.record)
+      recorder = require("kiwi.terminal.replay").Recorder.new(options.record)
       recorder:resize(columns, rows, font.cell_width, font.cell_height)
     end
     local last_title
@@ -351,7 +344,7 @@ function Controller.run(window, host, options)
     local simulated_device_loss_frame = number_from_env("KIWI_SIMULATE_DEVICE_LOSS_FRAME", 0)
     local simulated_device_loss = false
     local soak_seconds = number_from_env("KIWI_DEVICE_SOAK_SECONDS", 0)
-    local soak = soak_seconds > 0 and DeviceSoak.Lifecycle.new(window, { seconds = soak_seconds }) or nil
+    local soak = soak_seconds > 0 and require("kiwi.bench.device_soak").Lifecycle.new(window, { seconds = soak_seconds }) or nil
     local pty_read_budget = number_from_env("KIWI_PTY_READ_BUDGET", OutputService.default_max_bytes)
     local output_service = OutputService.new({ max_bytes = pty_read_budget, clock = function() return window:time() end })
     local kitty_transfer_read_budget = number_from_env("KIWI_KITTY_TRANSFER_READ_BUDGET", 256 * 1024)
@@ -360,13 +353,13 @@ function Controller.run(window, host, options)
     local kitty_first_visible_at
     local kitty_first_visible_frame
     local pacing_report = os.getenv("KIWI_PACING_REPORT")
-    local pacing = pacing_report and Pacing.new({
+    local pacing = pacing_report and require("kiwi.bench.pacing").new({
       sample_limit = number_from_env("KIWI_PACING_SAMPLES", 240),
       warmup_frames = number_from_env("KIWI_PACING_WARMUP_FRAMES", 30),
       pty_read_budget = pty_read_budget,
     }) or nil
     local power_report = os.getenv("KIWI_POWER_REPORT")
-    local power = power_report and Power.new({ event_driven = true, active_poll_seconds = 0.050, minimized_poll_seconds = 0.250 }) or nil
+    local power = power_report and require("kiwi.bench.power").new({ event_driven = true, active_poll_seconds = 0.050, minimized_poll_seconds = 0.250 }) or nil
     local power_synthetic_input = power and os.getenv("KIWI_POWER_SYNTHETIC_INPUT") == "1"
     local synthetic_input_sent = false
     local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw)
@@ -512,7 +505,11 @@ function Controller.run(window, host, options)
     local function new_session(columns, rows, command, cwd)
       local session_terminal = new_terminal(columns, rows)
       local new_state = Terminal.state(session_terminal)
-      local new_pty = spawn_child(command == false and nil or command or options.command, columns, rows, cwd or (command ~= false and active_working_directory() or nil))
+      local initial_command = not options.initial_session and not options.startup_tabs and options.command or nil
+      local selected_command = command
+      if command == false then selected_command = nil
+      elseif command == nil then selected_command = initial_command end
+      local new_pty = spawn_child(selected_command, columns, rows, cwd or (command ~= false and active_working_directory() or nil))
       local new_recovery = Recovery.new()
       return {
         metrics = Metrics.new(context, font, new_state, { clipboard = clipboard, pty = new_pty, parser = Terminal.parser(session_terminal), recovery = new_recovery }),
@@ -537,9 +534,19 @@ function Controller.run(window, host, options)
         return new_session(columns, rows, false)
       end)
     end
+    if options.startup_tabs then
+      local first_id = workspace.active_tab_id
+      for index = 2, #options.startup_tabs do
+        local tab = options.startup_tabs[index]
+        local session = new_session(columns, rows, tab.command or false, tab.directory)
+        local pane, reason = workspace:new_tab(session)
+        if not pane then destroy_session(session); error(reason) end
+      end
+      workspace:focus_tab(first_id)
+    end
 
     local function focus_next_tab()
-      if host.native_tabs then
+      if native_tabs then
         if type(host.select_next_window_tab) ~= "function" then return false end
         return host.select_next_window_tab(window) == true
       end
@@ -558,7 +565,7 @@ function Controller.run(window, host, options)
 
     local function create_tab()
       if recorder then return nil, "tabs are unavailable while --record is active" end
-      if host.native_tabs then
+      if native_tabs then
         return options.application:request_window(configuration_path, {
           initial_cwd = active_working_directory(),
           kind = "host-tab",
@@ -595,11 +602,15 @@ function Controller.run(window, host, options)
         return true
       end
       local tab = assert(workspace:active_tab())
-      local closing = {}
+      local closing, children = {}, {}
       for _, pane in pairs(workspace.panes) do
-        if pane.tab_id == tab.id then closing[#closing + 1] = pane.session end
+        if pane.tab_id == tab.id then
+          closing[#closing + 1] = pane.session
+          children[#children + 1] = pane.session.pty
+        end
       end
       assert(workspace:close_tab(tab.id))
+      Pty.shutdown_all(children)
       for _, session in ipairs(closing) do destroy_session(session) end
       assert(refresh_workspace_layout())
       return activate_pane(assert(workspace:active_pane()).id)
@@ -718,7 +729,8 @@ function Controller.run(window, host, options)
 
     local function sync_accessibility()
       if accessibility == nil then return end
-      local projection = accessibility_projection:project(Terminal.state(active_session.terminal))
+      local visible = panel.view and panel.view.model or Terminal.state(active_session.terminal)
+      local projection = accessibility_projection:project(visible)
       local updated, reason = accessibility:update(projection, last_title or default_title, window_focused)
       if updated then
         accessibility:poll()
@@ -729,6 +741,61 @@ function Controller.run(window, host, options)
       if os.getenv("KIWI_ACCESSIBILITY_DIAGNOSTICS") == "1" then
         io.stderr:write("Kiwi accessibility: disabled after provider failure: ", reason, "\n")
       end
+    end
+
+    function panel.release()
+      if panel.renderer then panel.renderer:destroy(); panel.renderer = nil end
+      if panel.view then panel.view.model = nil end
+    end
+
+    function panel.close()
+      panel.release()
+      panel.view, panel.owner, panel.prompt = nil, nil, nil
+      if renderer then renderer:invalidate("terminal") end
+    end
+
+    function panel.entries()
+      if not panel.view then return pane_entries end
+      if panel.owner ~= active_session then panel.close(); return pane_entries end
+      local view = panel.view
+      if panel.renderer and (panel.columns ~= state.columns or panel.rows ~= state.rows) then panel.release() end
+      if view.model and (view.model.columns ~= state.columns or view.model.rows ~= state.rows) then panel.release() end
+      if not view.model or view.dirty then view:draw(state, configuration) end
+      if not panel.renderer then
+        local panel_options = { extensions_enabled = false, scrollbar_policy = "never" }
+        panel.renderer = Renderer.new(context, font, view.model, panel_options)
+        panel.columns, panel.rows = state.columns, state.rows
+      end
+      if view.model.damage.dirty_count > 0 then panel.renderer:invalidate("terminal") end
+      local entries = {}
+      for index, entry in ipairs(pane_entries) do
+        entries[index] = entry.renderer == renderer and { model = view.model, renderer = panel.renderer, viewport = entry.viewport } or entry
+      end
+      return entries
+    end
+
+    function panel.open(action, region_id)
+      local Panel = require("kiwi.app.command_panel")
+      local kind, value, reason
+      if action == "compose-command" then
+        kind = "edit"
+        if not Panel.prompt(state, pty:is_foreground()) then return nil, "an interactive shell prompt is required" end
+      elseif action == "open-result-table" then
+        kind, value = "table", state.command_table
+        if not value then return nil, "no result table in this pane" end
+      elseif action == "page-command-output" then
+        kind = "output"
+        value, reason = state:command_output(Panel.output_limit, region_id)
+        if value == nil then return nil, reason end
+      elseif action == "browse-command-blocks" then
+        kind = "table"
+        value, reason = state:command_blocks()
+        if value == nil then return nil, reason end
+      else return nil, "unknown panel action" end
+      panel.view, panel.owner, panel.prompt = Panel.new(kind, value), active_session, state.command_regions.open
+      primary_selection:cancel()
+      state.ime_preedit = nil
+      return true
     end
 
     local update_automation_action_handler
@@ -758,6 +825,7 @@ function Controller.run(window, host, options)
       end
       local effect_ok, effect = pcall(context.prepare_effects, context, reloaded)
       if not effect_ok then plan:abort(); return nil, tostring(effect) end
+      panel.release()
       plan:activate()
       context:set_effects(effect)
       context_options.background_opacity = reloaded.background_opacity
@@ -791,6 +859,7 @@ function Controller.run(window, host, options)
     end
 
     local function recreate_gpu()
+      panel.release()
       for _, pane in pairs(workspace.panes) do
         local session = pane.session
         if session.renderer then
@@ -851,18 +920,19 @@ function Controller.run(window, host, options)
 
     local function update_preedit_overlay(update)
       local preedit = update.preedit
+      local target = panel.view and panel.view.model or state
       if preedit.text == "" then
-        state.ime_preedit = nil
+        target.ime_preedit = nil
       else
-        state.ime_preedit = {
-          column = state.cursor.column,
+        target.ime_preedit = {
+          column = target.cursor.column,
           cursor_begin = preedit.cursor_begin,
           cursor_end = preedit.cursor_end,
-          row = state.cursor.row,
+          row = target.cursor.row,
           text = preedit.text,
         }
       end
-      renderer:invalidate("terminal")
+      (panel.renderer or renderer):invalidate("terminal")
     end
 
     local function apply_preedit(text, selection_start, selection_end)
@@ -901,6 +971,7 @@ function Controller.run(window, host, options)
 
     local function handle_committed_text(text)
       if text == nil or #text == 0 then return end
+      if panel.view then panel.view:insert(text); return end
       local captured, status = ModalInput.commit(state, text, clipboard, hyperlink)
       if captured then
         if status and status ~= "query" then report_search_status(status) end
@@ -920,11 +991,11 @@ function Controller.run(window, host, options)
 
     local function perform_workspace_action(action)
       local tab_index = Interaction.tab_index(action)
-      if tab_index and host.native_tabs then
+      if tab_index and native_tabs then
         if host.select_window_tab then return host.select_window_tab(window, tab_index) end
         return nil, "native tab selection is unavailable"
       end
-      if action == "previous-tab" and host.native_tabs then
+      if action == "previous-tab" and native_tabs then
         if host.select_previous_window_tab then return host.select_previous_window_tab(window) end
         return nil, "previous native tab is unavailable"
       end
@@ -961,10 +1032,15 @@ function Controller.run(window, host, options)
       perform_workspace_action = perform_workspace_action,
       perform_font_action = perform_font_action,
       perform_terminal_action = function(action)
+        if panel.view and (action == "copy" or action == "paste") then
+          panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
+          return true
+        end
         local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection, configuration.primary_selection)
         if changed then renderer:invalidate("terminal") end
         return changed, reason
       end,
+      perform_panel_action = panel.open,
       host = host,
       initial_working_directory = active_working_directory,
       report = function(message) io.stderr:write(message, "\n") end,
@@ -1019,6 +1095,7 @@ function Controller.run(window, host, options)
       return automation_action_handler_enabled
     end
     update_automation_action_handler()
+    if host.present_window then assert(host.present_window(window, options, native_tabs)) end
 
     if options.interaction_smoke then
       local function invoke(action)
@@ -1087,31 +1164,31 @@ function Controller.run(window, host, options)
     end
     if options.menu_smoke then
       assert(product_action_handler_enabled and host.invoke_product_action_smoke, "--menu-smoke needs the native product-action bridge")
-      local tabs_before = host.native_tabs and options.application:window_count() or workspace:tab_count()
+      local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
       local invoked, reason = host.invoke_product_action_smoke(window, "new-tab")
       assert(invoked, "native product-menu smoke could not invoke New Tab: " .. tostring(reason))
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native product-menu smoke did not create a tab through the host controller")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native product-menu smoke did not create a tab through the host controller")
       options.application.menu_smoke_reported = true
     end
     if options.toolbar_smoke then
       assert(product_action_handler_enabled and host.invoke_toolbar_action_smoke, "--toolbar-smoke needs the native titlebar toolbar bridge")
-      local tabs_before = host.native_tabs and options.application:window_count() or workspace:tab_count()
+      local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
       local invoked, reason = host.invoke_toolbar_action_smoke(window, "new-tab")
       assert(invoked, "native toolbar smoke could not invoke New Tab: " .. tostring(reason))
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native toolbar smoke did not create a tab through the live workspace controller")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native toolbar smoke did not create a tab through the live workspace controller")
       options.application.toolbar_smoke_reported = true
     end
     if options.automation_smoke then
       assert(automation_action_handler_enabled and host.invoke_automation_action_smoke, "--automation-smoke needs the native Apple-event action bridge")
-      local tabs_before = host.native_tabs and options.application:window_count() or workspace:tab_count()
+      local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
       local invoked, reason = host.invoke_automation_action_smoke(window, "new-tab")
       assert(invoked, "native Apple-event smoke could not invoke New Tab: " .. tostring(reason))
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native Apple-event smoke did not create a tab through the live controller")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native Apple-event smoke did not create a tab through the live controller")
       options.application.automation_smoke_reported = true
     end
     if options.palette_smoke then
       assert(host.show_command_palette and host.invoke_command_palette_smoke, "--palette-smoke needs the native command-palette bridge")
-      local tabs_before = host.native_tabs and options.application:window_count() or workspace:tab_count()
+      local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
       local palette_modifiers = (host.platform == "OSX" and glfw.mod_super or glfw.mod_control) + glfw.mod_shift
       local palette_action = product_actions:lookup(string.byte("P"), palette_modifiers)
       assert(palette_action == "command-palette", "default palette shortcut is unavailable")
@@ -1119,7 +1196,7 @@ function Controller.run(window, host, options)
       assert(palette_handled)
       local invoked, reason = host.invoke_command_palette_smoke(window)
       assert(invoked, "native command-palette smoke could not select its first action: " .. tostring(reason))
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native command-palette smoke did not create a tab through the live controller")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "native command-palette smoke did not create a tab through the live controller")
       options.application.palette_smoke_reported = true
     end
 
@@ -1164,6 +1241,10 @@ function Controller.run(window, host, options)
     end
 
     window:set_input_handlers(function(codepoints, key_event)
+      if panel.view then
+        handle_committed_text(Keyboard.text_sequence(codepoints, {}))
+        return
+      end
       local captured, status = ModalInput.text(state, codepoints, clipboard, hyperlink)
       if captured then
         apply_commit("")
@@ -1186,6 +1267,22 @@ function Controller.run(window, host, options)
       local text = Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state))
       handle_committed_text(text)
     end, function(key, action, modifiers, variants)
+      if panel.view then
+        if action == glfw.press or action == glfw.repeat_action then
+          local result, region_id = panel.view:key(key, modifiers, glfw, clipboard)
+          if result == "close" then panel.close()
+          elseif result == "open-block" and action == glfw.press then
+            local opened, reason = panel.open("page-command-output", region_id)
+            if not opened then panel.view.status, panel.view.dirty = reason, true end
+          elseif (result == "insert" or result == "run") and action == glfw.press then
+            local bytes, reason = panel.view:submission(state, panel.prompt, pty:is_foreground(), result == "run")
+            if bytes then panel.close(); enqueue_input(bytes)
+            else panel.view.status, panel.view.dirty = reason, true end
+          end
+        end
+        local suppress_text = key < 32 or key >= 256 or bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0
+        return { handled = true, suppress_text = suppress_text }
+      end
       if handle_workspace_key(key, action, modifiers) then
         modal_input:claim(key)
         options.application:mark_layout_dirty()
@@ -1201,11 +1298,9 @@ function Controller.run(window, host, options)
         return nil
       end
       if encoded.local_action == "scroll_up" then
-        state:scroll_history(math.max(1, state.rows - 1))
-        renderer:invalidate("terminal")
+        if state:scroll_history(math.max(1, state.rows - 1)) then renderer:invalidate("terminal") end
       elseif encoded.local_action == "scroll_down" then
-        state:scroll_history(-math.max(1, state.rows - 1))
-        renderer:invalidate("terminal")
+        if state:scroll_history(-math.max(1, state.rows - 1)) then renderer:invalidate("terminal") end
       elseif encoded.local_action and encoded.local_action:match("^region_") then
         local direction, role = encoded.local_action:match("^region_([^_]+)_([^_]+)$")
         local _, status = state:navigate_command_region(role, direction == "next" and "forward" or "backward")
@@ -1243,6 +1338,22 @@ function Controller.run(window, host, options)
       end
       return { handled = true, suppress_text = encoded.suppress_text }
     end, function(event)
+      if panel.view then
+        local active = workspace:active_pane()
+        local placement = active and pane_layouts[active.id]
+        if not placement then return end
+        local grid = placement.grid
+        local scale = font.content_scale or 1
+        local column = math.floor(event.x * scale / font.cell_width) - grid.x
+        local row = math.floor(event.y * scale / font.cell_height) - grid.y
+        if event.kind == "button" and event.button == 0 and event.action == "press" then
+          if row >= 0 and row < grid.height and column >= 0 and column < grid.width then panel.view:pointer(row, column)
+          else panel.close() end
+        elseif event.kind == "wheel" then
+          panel.view:scroll_wheel(event)
+        end
+        return
+      end
       local pane = pointer_pane(event)
       if pane == nil then return end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
@@ -1275,8 +1386,7 @@ function Controller.run(window, host, options)
       elseif not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "wheel" then
         local history_lines = scrollback_wheel:consume(event, state:input_modes())
         if history_lines ~= nil then
-          state:scroll_history(history_lines)
-          renderer:invalidate("terminal")
+          if state:scroll_history(history_lines) then renderer:invalidate("terminal") end
         else
           encoded = mouse:wheel(event, state:input_modes())
         end
@@ -1292,6 +1402,7 @@ function Controller.run(window, host, options)
         selection_pointer:reset()
         scrollback_wheel.scrollbar_pointer:reset()
         state.ime_preedit = nil
+        if panel.view and panel.view.model then panel.view.model.ime_preedit = nil end
         composition:leave()
         if renderer then renderer:invalidate("terminal") end
       else
@@ -1304,7 +1415,7 @@ function Controller.run(window, host, options)
       local enabled, reason = host.enable_text_input(window, apply_preedit, function(text)
         local committed = apply_commit(text)
         local codepoints = codepoints_from_utf8(committed)
-        handle_committed_text(codepoints and Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state)) or nil)
+        handle_committed_text(codepoints and Keyboard.text_sequence(codepoints, panel.view and {} or ModalInput.encoding_modes(state)) or nil)
       end)
       if not enabled then io.stderr:write("Kiwi IME: unavailable: ", reason, "\n") end
     end
@@ -1313,7 +1424,7 @@ function Controller.run(window, host, options)
       local layout = pane and pane_layouts[pane.id]
       if layout == nil then return end
       local scale = font.content_scale or 1
-      local cursor = state.cursor
+      local cursor = panel.view and panel.view.model and panel.view.model.cursor or state.cursor
       if not host.set_text_input_caret then return end
       host.set_text_input_caret(window,
         (layout.grid.x + cursor.column) * font.cell_width / scale,
@@ -1338,12 +1449,12 @@ function Controller.run(window, host, options)
       assert(handle_workspace_key(string.byte("M"), glfw.press, glfw.mod_control + glfw.mod_shift))
     end
     if options.key_sequence_smoke then
-      local tabs_before = host.native_tabs and options.application:window_count() or workspace:tab_count()
+      local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
       assert(handle_workspace_key(string.byte("A"), glfw.press, glfw.mod_control), "key-sequence smoke did not consume the configured prefix")
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before, "key-sequence smoke ran an action before the sequence completed")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before, "key-sequence smoke ran an action before the sequence completed")
       assert(not handle_workspace_key(string.byte("A"), glfw.release, glfw.mod_control), "key-sequence smoke treated a key release as a workspace action")
       assert(handle_workspace_key(string.byte("N"), glfw.press, 0), "key-sequence smoke did not complete the configured sequence")
-      assert((host.native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "key-sequence smoke did not create a tab through the live controller")
+      assert((native_tabs and options.application:window_count() or workspace:tab_count()) == tabs_before + 1, "key-sequence smoke did not create a tab through the live controller")
       options.application.key_sequence_smoke_reported = true
     end
 
@@ -1367,11 +1478,18 @@ function Controller.run(window, host, options)
     if options.key_sequence_smoke and options.application.key_sequence_smoke_reported then
       io.stdout:write("Kiwi key-sequence smoke passed: a press/release prefix created a tab through the host tab controller.\n")
     end
+    if options.command_tools_smoke then
+      terminal:write("\27]133;A\7\27]133;B\7\27]133;C\7PAGER-READY\27]133;D;0\7")
+      assert(handle_product_action("browse-command-blocks"))
+      assert(panel.view and panel.view.result.rows[1][3] == "PAGER-READY")
+      panel.smoke = "blocks"
+    end
     while not window:should_close() do
       local now = window:time()
       if max_seconds > 0 and now - started_at >= max_seconds then break end
-      local deadline = compositor:next_render_deadline(pane_entries)
-      if compositor:can_present(pane_entries) and compositor:needs_render(pane_entries, now) then deadline = now end
+      local shown = panel.entries()
+      local deadline = compositor:next_render_deadline(shown)
+      if compositor:can_present(shown) and compositor:needs_render(shown, now) then deadline = now end
       local budget_exhausted = output_service.pending
       local watched_ptys, pending_navigation = {}, {}
       for _, pane in pairs(workspace.panes) do
@@ -1494,6 +1612,16 @@ function Controller.run(window, host, options)
       -- Protocol responses produced below are flushed after parsing as usual.
       for _, session in ipairs(sessions) do session.pty:flush() end
       output_service:drain(sessions, consume_session_output)
+      if panel.view and panel.view.kind == "table" and not panel.view.result.region_ids then
+        local current = state.command_table
+        local view = panel.view
+        if current and current.id == view.result.id then view.result = current end
+        local result = view.result
+        if view.observed_rows ~= #result.rows or view.observed_finished ~= result.finished or view.observed_partial ~= result.truncated then
+          view.observed_rows, view.observed_finished, view.observed_partial = #result.rows, result.finished, result.truncated
+          view.dirty = true
+        end
+      end
 
       local per_session_kitty_transfer_budget = math.max(1, math.floor(kitty_transfer_read_budget / math.max(1, #sessions)))
       for _, session in ipairs(sessions) do
@@ -1622,19 +1750,53 @@ function Controller.run(window, host, options)
             end
           end
         end
-        if compositor:needs_render(pane_entries, now) and compositor:can_present(pane_entries) then
+        shown = panel.entries()
+        if compositor:needs_render(shown, now) and compositor:can_present(shown) then
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil
           local prepare_start = window:time()
-          compositor:update_models(pane_entries)
+          compositor:update_models(shown)
           local prepare_elapsed = window:time() - prepare_start
-          local rendered, reason = compositor:render(pane_entries, now, window.debug_dirty, window.debug_boundaries)
+          local rendered, reason = compositor:render(shown, now, window.debug_dirty, window.debug_boundaries)
           if rendered and not simulated_device_loss and simulated_device_loss_frame > 0 and metrics.frame_number + 1 >= simulated_device_loss_frame then
             simulated_device_loss = true
             rendered, reason = false, "native GPU error: simulated device loss"
           end
           if not rendered and reason ~= "zero-sized drawable" and reason ~= "surface occluded" then handle_render_failure(reason) end
           local frame_completed = window:time()
+          if rendered and options.lifecycle and not options.lifecycle.first_present then
+            options.lifecycle.first_present = options.lifecycle.clock()
+          end
+          if rendered and panel.smoke == "blocks" then
+            window.on_key(glfw.key_enter, glfw.press, 0)
+            assert(panel.view and panel.view.output == "PAGER-READY")
+            panel.smoke = "pager"
+          elseif rendered and panel.smoke == "pager" then
+            assert(panel.view.model:get(0, 2).glyph == "P", "pager did not present its command output")
+            panel.smoke_table_started = window:time()
+            terminal:write("\27_KiwiTable1;0123456789abcdef;b;U3RhdHVz\27\\\27_KiwiTable1;0123456789abcdef;r;cmVhZHk=\27\\\27_KiwiTable1;0123456789abcdef;e;\27\\")
+            assert(handle_product_action("open-result-table"))
+            assert(panel.view and panel.view.result.rows[1][1] == "ready")
+            panel.smoke = "table"
+          elseif rendered and panel.smoke == "table" then
+            assert(panel.view.model:get(0, 2).glyph == "r", "table did not present its first result row")
+            io.stdout:write(string.format("Kiwi result table smoke: first-row-present-ms=%.3f\n", (frame_completed - panel.smoke_table_started) * 1000))
+            terminal:write("\27]133;A\7")
+            assert(handle_product_action("compose-command"))
+            assert(panel.view and panel.view.kind == "edit")
+            window.on_text({ string.byte("a") })
+            window.on_key(glfw.key_enter, glfw.press, 0)
+            window.on_text({ string.byte("b") })
+            panel.smoke = "editor"
+          elseif rendered and panel.smoke == "editor" then
+            assert(panel.view.text == "a\nb" and panel.view.model:get(0, 3).glyph == "b", "composer did not present edited text")
+            window.on_key(glfw.key_escape, glfw.press, 0)
+            panel.smoke = "return"
+          elseif rendered and panel.smoke == "return" then
+            panel.smoke = "complete"
+            io.stdout:write("Kiwi command tools smoke passed: blocks, pager, result table, editor and live pane presented.\n")
+            window:request_close()
+          end
           if rendered and kitty_graphics_report and kitty_first_visible_at == nil then
             for _, entry in ipairs(pane_entries) do
               local images = entry.renderer.diagnostics.kitty_images or {}
@@ -1659,6 +1821,7 @@ function Controller.run(window, host, options)
       end
     end
     if terminal and (transferred_away == nil or terminal ~= transferred_away.terminal) then terminal:finish() end
+    if options.command_tools_smoke then assert(panel.smoke == "complete", "command tools smoke did not complete") end
     if kitty_graphics_report then
       if kitty_first_visible_at then
         local transfer_to_present_ms = kitty_transfer_started_at and (kitty_first_visible_at - kitty_transfer_started_at) * 1000 or -1
@@ -1678,17 +1841,18 @@ function Controller.run(window, host, options)
       ))
     end
     if pacing then
-      local path = Pacing.write_report(root, pacing_report, pacing, renderer)
+      local path = require("kiwi.bench.pacing").write_report(root, pacing_report, pacing, renderer)
       io.stdout:write("Kiwi pacing report: ", path, "\n")
     end
     if power then
-      local path = Power.write_report(root, power_report, power, window:time())
+      local path = require("kiwi.bench.power").write_report(root, power_report, power, window:time())
       io.stdout:write("Kiwi power report: ", path, "\n")
     end
     if renderer and not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS_REPORT") == "1" then report_gpu_timing(renderer) end
     if renderer and not options.release_mode and os.getenv("KIWI_PASS_BUDGETS_REPORT") == "1" then report_pass_budgets(renderer) end
     if os.getenv("KIWI_FRAMEBUFFER_CAPTURE_REPORT") == "1" then report_framebuffer_capture(context) end
     if options.inspect then
+      local TextInspector = require("kiwi.diagnostics.text_inspector")
       local column = options.inspect.column or state.cursor.column
       local row = options.inspect.row or state.cursor.row
       assert(column >= 0 and column < state.columns and row >= 0 and row < state.rows, "--inspect coordinates are outside the terminal grid")
@@ -1696,18 +1860,26 @@ function Controller.run(window, host, options)
     end
   end, debug.traceback)
 
+  local lifecycle = options.lifecycle
+  local close_started = lifecycle and lifecycle.clock()
   if window.clear_input_handlers then
     window:clear_input_handlers()
   elseif window.set_input_handlers then
     window:set_input_handlers(nil, nil, nil, nil)
   end
   if options.application then options.application:unregister_controller(options.controller_id) end
+  if panel.release then panel.release() end
   local preserve_transferred_session = options.moved_session ~= nil and not options.transfer_confirmed
   if preserve_transferred_session and options.moved_session.renderer then
     options.moved_session.renderer:destroy()
     options.moved_session.renderer = nil
   end
   if workspace and destroy_session then
+    local closing = {}
+    for _, pane in pairs(workspace.panes) do
+      if not (preserve_transferred_session and pane.session == options.moved_session) then closing[#closing + 1] = pane.session.pty end
+    end
+    Pty.shutdown_all(closing)
     for _, pane in pairs(workspace.panes) do
       if not (preserve_transferred_session and pane.session == options.moved_session) then destroy_session(pane.session) end
     end
@@ -1732,6 +1904,10 @@ function Controller.run(window, host, options)
   if context then context:destroy() end
   primary_selection:destroy()
   window:destroy()
+  if lifecycle and lifecycle.first_present then
+    io.stdout:write(string.format("Kiwi lifecycle: first-present-ms=%.3f teardown-ms=%.3f\n",
+      (lifecycle.first_present - lifecycle.started) * 1000, (lifecycle.clock() - close_started) * 1000))
+  end
   if not ok then error(result) end
 end
 

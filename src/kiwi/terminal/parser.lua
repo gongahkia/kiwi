@@ -136,6 +136,8 @@ function Parser:finish_apc()
     self:emit_action(Actions.ignore("apc", "payload limit"))
   elseif payload:sub(1, 1) == "G" then
     self:emit_action(Actions.apc(payload:sub(2)))
+  elseif payload:sub(1, 11) == "KiwiTable1;" then
+    self:emit_action({ kind = "command_table", payload = payload:sub(12) })
   else
     self.stats.ignored = self.stats.ignored + 1
     self:emit_action(Actions.ignore("apc", "unsupported"))

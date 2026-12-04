@@ -26,6 +26,20 @@ return {
     Assert.equal(Options.parse({ "-h" }).help, true)
     Assert.equal(Options.parse({ "--help" }).help, true)
   end,
+  persistent_session_uses_an_explicit_tmux_client_without_restoring_layout = function()
+    local options = Options.parse({ "--session", "project-2_dev", "--working-directory", "/tmp/work dir" })
+    Assert.equal(table.concat(options.command, " "), "/usr/bin/env -u TMUX tmux -L kiwi new-session -A -s project-2_dev")
+    Assert.equal(options.initial_cwd, "/tmp/work dir")
+    Assert.equal(options.layout_restore, false)
+    Assert.equal(options.layout_persistence, false)
+    for _, arguments in ipairs({
+      { "--session" }, { "--session", "-bad" }, { "--session", "a.b" }, { "--session", "bad name" },
+      { "--session", "a'" }, { "--session", string.rep("a", 65) }, { "--session", "one", "--session", "two" },
+      { "--session", "one", "--replay", "log.jsonl" }, { "--session", "one", "--", "sh" },
+    }) do
+      Assert.equal(pcall(Options.parse, arguments), false)
+    end
+  end,
   application_options_map_only_the_documented_configuration_flags = function()
     local options = Options.parse({
       "--theme", "dracula",

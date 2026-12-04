@@ -193,14 +193,14 @@ else
 fi
 
 if (( $+commands[fish] )); then
-  fish_output=$(TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 KIWI_COMPAT_SHELL_SCRIPT="$ROOT/integrations/v1/kiwi.fish" HOSTNAME=kiwi.example fish --no-config -ic 'source $KIWI_COMPAT_SHELL_SCRIPT; cd /tmp; emit fish_prompt' 2>/dev/null) || fish_output=""
+  fish_output=$(TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 KIWI_COMPAT_SHELL_SCRIPT="$ROOT/integrations/v1/kiwi.fish" HOSTNAME=kiwi.example fish_features=no-mark-prompt fish --no-config -ic 'source $KIWI_COMPAT_SHELL_SCRIPT; cd /tmp; emit fish_prompt' 2>/dev/null) || fish_output=""
   shell_probe fish "$fish_output"
 else
   record_result shell-fish skipped "fish is not installed"
 fi
 
 if (( $+commands[nu] )); then
-  nu_output=$(TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 HOSTNAME=kiwi.example nu --no-config-file -i -c 'source integrations/v1/kiwi.nu; cd /tmp; __kiwi_nu_prompt' 2>/dev/null) || nu_output=""
+  nu_output=$(TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 HOSTNAME=kiwi.example nu --no-config-file -i -c '$env.config.shell_integration.osc133 = false; source integrations/v1/kiwi.nu; cd /tmp; __kiwi_nu_prompt' 2>/dev/null) || nu_output=""
   shell_probe nu "$nu_output"
 else
   record_result shell-nu skipped "Nushell is not installed"

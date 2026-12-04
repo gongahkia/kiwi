@@ -81,6 +81,8 @@ function ShellIntegration.parse_marker(value)
   if type(value) ~= "string" then return nil, "invalid-marker" end
   local kind = marker_kinds[value]
   if kind then return { kind = kind } end
+  if value == "A;click_events=1" or value == "A;k=i" or value == "A;k=i;click_events=1" then return { kind = "prompt" } end
+  if value:match("^C;cmdline_url=") then return { kind = "command_executed" } end
   if value == "D" then return { kind = "command_finished" } end
   local status = value:match("^D;(%d+)$")
   if status == nil then

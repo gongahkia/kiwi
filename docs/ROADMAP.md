@@ -6,6 +6,10 @@ records the work sequence toward a dependable everyday terminal. The
 identifies current gaps and ranks their engineering complexity. The standalone
 terminal SDK has been removed; the application is the product.
 
+Feature parity and reliability on Linux and macOS take priority over new ports.
+The [implementation tracker](IMPLEMENTATION_TRACKER.md#feature-parity-on-current-platforms)
+records concrete work and verification gates.
+
 ## Foundations — complete
 
 M0 through M2.5 delivered the renderer laboratory, PTY-backed terminal kernel,

@@ -23,9 +23,9 @@ function Atlas:layout()
   return self.layout_engine
 end
 
-function Atlas:update(state)
+function Atlas:update(state, pack_offsets)
   assert(not self.destroyed, "text backend is destroyed")
-  return self.layout_engine:update(state)
+  return self.layout_engine:update(state, pack_offsets)
 end
 
 function Atlas:descriptor()

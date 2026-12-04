@@ -13,7 +13,10 @@ exercise internal models, native boundaries and user-visible behavior.
 | `./script/gtk-ime-wayland-smoke --report /tmp/ime.json` | Linux GTK, Sway, wtype, IBus/libpinyin and D-Bus | Real composition/commit/cancel, Kitty encoding, Find and focus-return checks with exact PTY bytes. Add `--presenter gl` for GL. Uses the unmodified system engine resource, owns its service process group and cleans up only its private portal mounts. |
 | `./script/gtk-atspi-smoke --backend x11 --orca --report /tmp/orca.json` | Above Python/native dependencies, Orca 46 or 51, Xvfb, xauth, Openbox and xdotool | Real Orca reading commands and generated speech for a Unicode terminal line, palette focus and exact vi selection, on a private X11 desktop. Detects the supported Orca CLI and configures a private profile. Add `--presenter gl` for GL. Excludes audio, braille, flat-review geometry and physical keyboard qualification. |
 | `make test-applications` | Native build, Python 3, Bash, Zsh, fish, Vim, Neovim, tmux, less, system top | Eleven real-program workflows, independent saved-file assertions, job control, resize, parser diagnostics and chunk-invariant replay. Optional explicit Nushell case; no display is needed. |
-| `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup and replay. |
+| `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup, replay, and reattachment to the same shell through `kiwi-ssh --no-terminfo --session`. |
+| `make test-pty` | Native build, terminfo, Bash/Zsh/fish/Nushell and tmux optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. With tmux installed, verifies that closing and reopening the named client preserves live shell state. |
+| `make command-tools-smoke` | Native WGPU host and desktop | Presents command output, a result table, and the original live pane in sequence. Reports first presentation and teardown timing. |
+| `make bench-command-tools` | Native clock and fonts | Measures result streaming, time to the first in-memory view, filter and copy, retained Lua heap, and one-line scroll layout CPU with row reuse on and off. |
 | `make test-pty-watch` | C17 compiler, POSIX pthreads | One-shot notifications, no byte consumption, rearm, descriptor replacement, EOF and worker shutdown. |
 | `make interaction-smoke` | Native build and a graphical desktop | Live splits, directional focus, divider resize, zoom, font reset, search and close through native action dispatch. |
 | `make pty-wake-smoke` | Native build and a graphical desktop | Readable child output wakes the host before a deliberately long event timeout. |
@@ -35,13 +38,22 @@ the run and returns nonzero. Unknown suite names are errors. The core target
 is a fast subset; image decoding, font shaping and native hosts still require
 the complete suite.
 
-Shell-script tests report explicit skips for missing optional shells. CI installs
-Bash, Zsh and fish and sets `KIWI_REQUIRE_SHELLS=bash,zsh,fish` in the primary
-Linux/macOS checks. A required missing shell fails. Both macOS CI jobs additionally
-install and require Nushell for scripts and interactive workflows. Test subprocesses
-record and validate exit status independently of LuaJIT's `io.popen():close()`
-behavior. SSH helper tests use explicit local stubs and cannot fall back to the
-user's real SSH client.
+Shell-script and PTY tests report explicit skips for missing optional shells.
+Linux CI requires Bash, Zsh and fish through `KIWI_REQUIRE_SHELLS`. Both macOS
+jobs also require Nushell, run the bracketed-paste test with Homebrew Bash, and
+exercise the guard with the system's older Bash. A required missing shell fails.
+Test subprocesses record and validate exit status independently of LuaJIT's
+`io.popen():close()` behavior.
+SSH helper tests use explicit local stubs and cannot fall back to the user's real
+SSH client.
+
+The command composer PTY tests launch each supported shell through Kiwi's normal
+shell integration in an isolated configuration directory. They paste a Unicode
+multiline draft, verify it stays unexecuted until Enter, check the resulting file
+byte for byte, and read the completed command region. Bash before 4.4 exercises
+the guard for shells without bracketed paste. The Zsh case also checks that a
+foreground `less` session prevents submission and that quitting restores the
+prompt. A separate PTY case streams `kiwi --table` through the terminal parser.
 
 Graphical smokes are bounded and use controlled workloads. The new interaction
 smoke disables saved-layout restore and persistence. The layout-restore smoke

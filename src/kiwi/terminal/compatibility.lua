@@ -22,6 +22,7 @@ local Compatibility = {
     "xtshiftescape-host-selection-policy",
     "kitty-keyboard-flags-1-2-8-16",
     "bounded-kitty-png-apng-gif",
+    "bounded-kitty-direct-rgb-rgba",
   },
   partial = {
     "xterm-private-mode-surface",

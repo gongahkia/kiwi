@@ -1,0 +1,354 @@
+local bit = require("bit")
+local Clipboard = require("kiwi.input.clipboard")
+local Grapheme = require("kiwi.unicode.grapheme")
+local State = require("kiwi.terminal.state")
+local Wheel = require("kiwi.input.scrollback_wheel")
+local Utf8 = require("kiwi.terminal.utf8")
+local Width = require("kiwi.terminal.width")
+
+local Panel = { edit_limit = 8192, output_limit = 256 * 1024 }
+Panel.__index = Panel
+
+local function clusters(text)
+  local output, tail = {}, {}
+  local byte = 1
+  local decoder = Utf8.Decoder.new(function(point, glyph)
+    if Grapheme.should_break(tail, point) then
+      tail = {}
+      output[#output + 1] = { codepoints = tail, start = byte, finish = byte - 1 }
+    end
+    tail[#tail + 1] = point
+    byte = byte + #glyph
+    output[#output].finish = byte - 1
+  end)
+  for index = 1, #text do decoder:feed_byte(text:byte(index)) end
+  decoder:finish()
+  return output
+end
+
+local function grapheme_gap(text, gap)
+  if gap <= 1 or gap > #text then return gap end
+  for _, cluster in ipairs(clusters(text)) do
+    if cluster.start >= gap then break end
+    if cluster.finish >= gap then return cluster.finish + 1 end
+  end
+  return gap
+end
+
+local function clip(text, columns, policy, offset)
+  offset = offset or 0
+  if offset > 0 then
+    if not text:find("[\128-\255]") then text = text:sub(offset + 1)
+    else
+      local skip = 0
+      local start = #text + 1
+      for _, cluster in ipairs(clusters(text)) do
+        if skip >= offset then start = cluster.start; break end
+        skip = skip + Width.columns(cluster.codepoints, policy)
+      end
+      text = text:sub(start)
+    end
+  end
+  if not text:find("[\128-\255]") then
+    return text:sub(1, columns):gsub("%c", " "), math.min(#text, columns)
+  end
+  local parts, width = {}, 0
+  for _, cluster in ipairs(clusters(text)) do
+    local size = Width.columns(cluster.codepoints, policy)
+    if width + size > columns then break end
+    local point = cluster.codepoints[1]
+    parts[#parts + 1] = (point < 32 or (point >= 127 and point <= 159)) and " " or text:sub(cluster.start, cluster.finish)
+    width = width + size
+  end
+  return table.concat(parts), width
+end
+
+function Panel.new(kind, value)
+  local panel = setmetatable({ kind = kind, text = "", gap = 1, offset = 0, index = 1, column = 1, dirty = true, wheel = Wheel.new() }, Panel)
+  if kind == "output" then
+    panel.output, panel.lines = value, {}
+    for line in (value .. "\n"):gmatch("([^\n]*)\n") do panel.lines[#panel.lines + 1] = line end
+  elseif kind == "table" then
+    panel.result = value
+  end
+  return panel
+end
+
+function Panel:insert(text)
+  text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
+  if self.kind == "table" then text = text:gsub("[\n\t]", " ") end
+  local limit = self.kind == "edit" and Panel.edit_limit or 256
+  if self.kind == "output" or #self.text + #text > limit or text:find("[%z\1-\8\11-\31\127]")
+    or text:find("\194[\128-\159]") or not Clipboard.valid_utf8(text) then return false end
+  self.text = self.text:sub(1, self.gap - 1) .. text .. self.text:sub(self.gap)
+  self.gap = grapheme_gap(self.text, self.gap + #text)
+  self.dirty = true
+  if self.kind == "table" then self.index, self.offset, self.filtered = 1, 0, nil end
+  return true
+end
+
+function Panel.prompt(state, foreground)
+  if state.active_screen ~= state.primary or state.history_offset ~= 0 or not foreground then return nil end
+  local region = state.command_regions.open
+  -- Some shells mark the input boundary as soon as they display the prompt.
+  if region and (region.state == "prompt" or (region.state == "command" and region.prompt_start)) then return region end
+end
+
+function Panel:submission(state, prompt, foreground, run)
+  if self.kind ~= "edit" or not prompt or Panel.prompt(state, foreground) ~= prompt then return nil, "Prompt changed" end
+  if not state.modes.bracketed_paste then return nil, "Shell needs bracketed paste" end
+  local paste, reason = Clipboard.prepare_paste(self.text, state.modes, Panel.edit_limit)
+  if not paste then return nil, reason == "empty" and "Enter a command" or "Invalid command text" end
+  return run and paste .. "\r" or paste
+end
+
+function Panel:table_rows()
+  local source = self.result.rows
+  if self.filtered and self.source == source and self.count == #source then return self.filtered end
+  local first, result = 1, {}
+  if not self.sort and self.filtered and self.source == source then first, result = self.count + 1, self.filtered end
+  local query = self.text:lower()
+  for index = first, #source do
+    local row = source[index]
+    for _, field in ipairs(row) do
+      if query == "" or field:lower():find(query, 1, true) then result[#result + 1] = row; break end
+    end
+  end
+  local sort = self.sort
+  if sort then
+    local order, keys = {}, {}
+    for index, row in ipairs(result) do order[row], keys[row] = index, row[sort]:lower() end
+    table.sort(result, function(a, b)
+      local left, right = keys[a], keys[b]
+      if left == right then return order[a] < order[b] end
+      return left < right
+    end)
+  end
+  self.filtered, self.source, self.count = result, source, #source
+  return result
+end
+
+function Panel:copy_text(whole)
+  if self.kind == "output" then return self.output end
+  if self.kind == "edit" then return self.text end
+  local row = self:table_rows()[self.index]
+  if row then return whole and table.concat(row, "\t") or row[self.column] end
+end
+
+function Panel:edit_grid(columns, policy)
+  local lines, positions = { "" }, {}
+  local row, column = 1, 0
+  local parts = {}
+  local function next_line()
+    lines[row], row, column, parts = table.concat(parts), row + 1, 0, {}
+  end
+  for _, cluster in ipairs(clusters(self.text)) do
+    local glyph = self.text:sub(cluster.start, cluster.finish)
+    local size = Width.columns(cluster.codepoints, policy)
+    if glyph ~= "\n" and column + size > columns and column > 0 then next_line() end
+    positions[#positions + 1] = { row = row, column = column, gap = cluster.start }
+    if glyph == "\n" then next_line()
+    else parts[#parts + 1] = glyph; column = column + size end
+  end
+  positions[#positions + 1] = { row = row, column = column, gap = #self.text + 1 }
+  lines[row] = table.concat(parts)
+  return lines, positions
+end
+
+local function closest(positions, row, column)
+  local best, distance
+  for _, position in ipairs(positions) do
+    if position.row == row then
+      local delta = math.abs(position.column - column)
+      if not distance or delta < distance then best, distance = position, delta end
+    end
+  end
+  return best
+end
+
+function Panel:pointer(row, column)
+  if self.kind == "edit" and self.positions then
+    local position = closest(self.positions, row - 1 + self.offset, column)
+    if position then self.gap, self.dirty = position.gap, true end
+  elseif self.kind == "table" and row >= 2 and row < self.model.rows - 1 then
+    self.index = math.max(1, math.min(#self:table_rows(), self.offset + row - 1))
+    if self.visible_columns then
+      for index, field in ipairs(self.visible_columns) do
+        self.column = field
+        column = column - self.column_widths[index]
+        if column < 0 then break end
+      end
+    end
+    self.dirty = true
+  end
+end
+
+function Panel:scroll(lines)
+  local page = self.page or 1
+  if self.kind == "table" then
+    self.index = math.max(1, math.min(#self:table_rows(), self.index + lines))
+  elseif self.kind == "output" then
+    self.offset = math.max(0, math.min(math.max(0, #self.lines - page), self.offset + lines))
+  end
+  self.dirty = true
+end
+
+function Panel:scroll_wheel(event)
+  local lines = self.wheel:consume(event, { mouse_tracking = "none" })
+  if lines then self:scroll(-lines) end
+end
+
+function Panel:key(key, modifiers, keys, clipboard)
+  local command = bit.band(modifiers, bit.bor(keys.mod_control, keys.mod_super)) ~= 0
+  local shift = bit.band(modifiers, keys.mod_shift) ~= 0
+  if key == keys.key_escape then return "close" end
+  if command and key == string.byte("C") then
+    local text = self:copy_text(shift)
+    self.status = text and clipboard:copy_text(text) and "Copied" or "Nothing copied"
+  elseif command and key == string.byte("V") and self.kind ~= "output" then
+    local text = clipboard.bridge:clipboard_read()
+    if type(text) == "string" and self:insert(text) then self.status = nil
+    else self.status = "Clipboard text unavailable or too large" end
+  elseif self.kind == "edit" and key == keys.key_enter then
+    if command then return shift and "run" or "insert" end
+    self:insert("\n")
+  elseif self.kind == "table" and self.result.region_ids and key == keys.key_enter then
+    local selected = self:table_rows()[self.index]
+    if selected then return "open-block", self.result.region_ids[selected] end
+  elseif self.kind ~= "output" and (key == keys.key_left or key == keys.key_right or key == keys.key_backspace or key == keys.key_delete) then
+    if self.kind == "table" and (key == keys.key_left or key == keys.key_right) then
+      self.column = math.max(1, math.min(#self.result.columns, self.column + (key == keys.key_left and -1 or 1)))
+    else
+      local before, after = 1, #self.text + 1
+      for _, cluster in ipairs(clusters(self.text)) do
+        if cluster.start < self.gap then before = cluster.start end
+        if cluster.finish + 1 > self.gap then after = cluster.finish + 1; break end
+      end
+      if key == keys.key_left then self.gap = before
+      elseif key == keys.key_right then self.gap = after
+      else
+        local start, finish = self.gap, after
+        if key == keys.key_backspace then start, finish = before, self.gap end
+        self.text = self.text:sub(1, start - 1) .. self.text:sub(finish)
+        self.gap = grapheme_gap(self.text, start)
+        self.filtered, self.index, self.offset = nil, 1, 0
+      end
+    end
+  elseif self.kind == "edit" and self.positions then
+    local current = self.caret
+    if not current then return end
+    local candidate
+    if key == keys.key_up or key == keys.key_down then
+      candidate = closest(self.positions, current.row + (key == keys.key_up and -1 or 1), current.column)
+    elseif key == keys.key_home or key == keys.key_end then
+      candidate = closest(self.positions, current.row, key == keys.key_home and 0 or math.huge)
+      if key == keys.key_end then
+        for _, item in ipairs(self.positions) do if item.row == current.row then candidate = item end end
+      end
+    end
+    if candidate then self.gap = candidate.gap end
+  elseif self.kind == "table" and command and key == string.byte("S") then
+    self.sort, self.filtered, self.index, self.offset = self.column, nil, 1, 0
+  elseif self.kind == "output" and (key == keys.key_left or key == keys.key_right or key == keys.key_home) then
+    local step = key == keys.key_left and -8 or 8
+    self.horizontal = key == keys.key_home and 0 or math.max(0, math.min(65535, (self.horizontal or 0) + step))
+  elseif key == keys.key_up or key == keys.key_down or key == keys.key_page_up or key == keys.key_page_down then
+    local page = (key == keys.key_page_up or key == keys.key_page_down) and (self.page or 1) or 1
+    self:scroll((key == keys.key_up or key == keys.key_page_up) and -page or page)
+  else return end
+  self.dirty = true
+end
+
+function Panel:layout(columns, rows, policy)
+  local lines, caret = {}, nil
+  self.page = math.max(1, rows - 3)
+  if self.kind == "edit" then
+    local content, positions = self:edit_grid(columns, policy)
+    self.positions = positions
+    for _, position in ipairs(positions) do if position.gap <= self.gap then caret = position end end
+    self.caret = caret
+    self.offset = math.max(0, math.min(self.offset, caret.row - 1))
+    self.offset = math.max(self.offset, caret.row - self.page)
+    lines[1], lines[2] = "Compose Command", "Enter  New line   Ctrl+Enter  Insert   Ctrl+Shift+Enter  Insert and run"
+    for index = 1, rows - 3 do lines[index + 2] = content[self.offset + index] end
+  elseif self.kind == "output" then
+    lines[1], lines[2] = "Command Output", "Page Up / Page Down   Ctrl+C  Copy output"
+    for index = 1, rows - 3 do
+      local text = self.lines[self.offset + index]
+      if text then lines[index + 2] = clip(text, columns, policy, self.horizontal) end
+    end
+  else
+    local view, labels = self:table_rows(), self.result.columns
+    local shown = math.max(1, math.min(#labels, math.floor(columns / 12)))
+    local first = math.max(1, self.column - shown + 1)
+    self.visible_columns, self.column_widths = {}, {}
+    for index = first, math.min(#labels, first + shown - 1) do
+      self.visible_columns[#self.visible_columns + 1] = index
+      self.column_widths[#self.column_widths + 1] = math.floor(columns / shown)
+    end
+    if self.result.region_ids and #self.visible_columns == 3 then self.column_widths = { 12, 8, columns - 20 } end
+    local function row_text(row)
+      local parts = {}
+      for column, index in ipairs(self.visible_columns) do
+        local allocated = self.column_widths[column]
+        local text, width = clip(row[index], allocated - 1, policy)
+        parts[#parts + 1] = text .. string.rep(" ", allocated - width)
+      end
+      return table.concat(parts)
+    end
+    self.index = math.max(1, math.min(self.index, #view))
+    self.offset = math.max(0, math.min(self.offset, self.index - 1), self.index - self.page)
+    local status = self.result.finished and "" or "  Streaming"
+    if self.result.truncated then status = status .. "  Partial" end
+    local title = self.result.region_ids and "Command Blocks" or "Result Table"
+    lines[1] = string.format("%s  %d/%d  Filter %s%s", title, #view, #self.result.rows, self.text, status)
+    lines[2] = row_text(labels)
+    for index = 1, rows - 3 do
+      local row = view[self.offset + index]
+      if row then lines[index + 2] = row_text(row) end
+    end
+  end
+  if rows >= 3 then
+    local help = "Esc  Close"
+    if self.kind == "table" then
+      help = self.result.region_ids and "Esc  Close   Enter  Page selected output"
+        or ("Esc  Close   Ctrl+C  Copy " .. self.result.columns[self.column] .. "   Ctrl+S  Sort")
+    end
+    lines[rows] = self.status or help
+  end
+  return lines, caret
+end
+
+function Panel:draw(source, configuration)
+  local model = self.model
+  if not model or model.columns ~= source.columns or model.rows ~= source.rows then
+    model = State.new(source.columns, source.rows, { scrollback_limit = 0, ambiguous_width = configuration.ambiguous_width,
+      colors = { foreground = configuration.foreground, background = configuration.background, palette = configuration.palette } })
+    self.model, self.previous = model, {}
+    model.modes.autowrap = false
+  end
+  local policy = model.width_policy
+  local lines, caret = self:layout(model.columns, model.rows, policy)
+  for index = 1, model.rows do
+    local text = lines[index] or ""
+    local selected = self.kind == "table" and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
+    local signature = (selected and "1" or "0") .. text
+    if self.previous[index] ~= signature then
+      local attributes = model.active_screen.attributes
+      model:set_cursor(0, index - 1)
+      attributes.inverse, attributes.bold = selected, index == 1
+      model:erase_in_line(2)
+      local clipped = clip(text, model.columns, policy)
+      local decoder = Utf8.Decoder.new(function(point, glyph) model:write_codepoint(glyph, point) end)
+      for byte = 1, #clipped do decoder:feed_byte(clipped:byte(byte)) end
+      decoder:finish()
+      self.previous[index] = signature
+    end
+  end
+  model.modes.cursor_visible = caret ~= nil and model.rows >= 4
+  model:set_cursor(caret and caret.column or 0, caret and caret.row - self.offset + 1 or 0)
+  self.dirty = false
+  return model
+end
+
+return Panel

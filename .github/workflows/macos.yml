@@ -20,10 +20,12 @@ jobs:
       - name: verify runner architecture
         run: test "$(uname -m)" = arm64
       - name: install build dependencies
-        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses ripgrep fish nushell tmux neovim
+        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses ripgrep bash fish nushell tmux neovim
       - name: deterministic and PTY application checks
         timeout-minutes: 10
-        run: make check test-applications test-ssh-applications
+        run: |
+          export PATH="$(brew --prefix bash)/bin:$PATH"
+          make check test-applications test-ssh-applications
       - name: Cocoa smoke checks
         timeout-minutes: 6
         run: make cocoa-smoke
@@ -58,10 +60,12 @@ jobs:
       - name: verify runner architecture
         run: test "$(uname -m)" = x86_64
       - name: install compatibility dependencies
-        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses ripgrep tmux neovim fish nushell
+        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses ripgrep tmux neovim bash fish nushell
       - name: deterministic and PTY application checks
         timeout-minutes: 10
-        run: make check test-applications test-ssh-applications
+        run: |
+          export PATH="$(brew --prefix bash)/bin:$PATH"
+          make check test-applications test-ssh-applications
       - name: Cocoa smoke checks
         timeout-minutes: 6
         run: make cocoa-smoke
