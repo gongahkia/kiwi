@@ -811,7 +811,19 @@ function State:command_blocks()
             finish = { row_index = row, column = finish } }, 4096) or ""
           if preview:find("%S") then break end
         end
-        local fields = { "#" .. region.id, region.exit_status == nil and "—" or tostring(region.exit_status), preview }
+        local label
+        local command = region.command_start
+        local command_row = command and document:position(command.line_id)
+        if command_row and command_row <= first then
+          local finish = command_row == first and region.output_start.column or self.columns
+          if finish > command.column then
+            label = self:range_text({ scope = "primary", start = { row_index = command_row, column = command.column },
+              finish = { row_index = command_row, column = math.min(finish, command.column + 96) } }, 512)
+            label = label and label:gsub("[%c]", " "):match("^%s*(.-)%s*$")
+          end
+        end
+        local fields = { label and label ~= "" and label or ("#" .. region.id),
+          region.exit_status == nil and "—" or tostring(region.exit_status), preview }
         blocks.rows[#blocks.rows + 1], blocks.region_ids[fields] = fields, region.id
       end
     end

@@ -1,5 +1,6 @@
 local bit = require("bit")
 local Clipboard = require("kiwi.input.clipboard")
+local Chrome = require("kiwi.app.chrome")
 local Grapheme = require("kiwi.unicode.grapheme")
 local State = require("kiwi.terminal.state")
 local Wheel = require("kiwi.input.scrollback_wheel")
@@ -259,8 +260,30 @@ function Panel:key(key, modifiers, keys, clipboard)
   self.dirty = true
 end
 
-function Panel:layout(columns, rows, policy)
+local function table_columns(panel, columns, policy)
+  local labels = panel.result.columns
+  local shown = math.max(1, math.min(#labels, math.floor(columns / 12)))
+  local first = math.max(1, panel.column - shown + 1)
+  local fields, widths = {}, {}
+  local remaining = columns
+  for field = first, first + shown - 1 do
+    local _, width = clip(labels[field], 40, policy)
+    for index = 1, math.min(#panel.result.rows, 32) do
+      local _, sample_width = clip(panel.result.rows[index][field], 40, policy)
+      width = math.max(width, sample_width)
+    end
+    local available = remaining - (first + shown - 1 - field) * 10
+    local allocated = field == first + shown - 1 and available or math.min(available, math.max(10, width + 3))
+    fields[#fields + 1], widths[#widths + 1] = field, allocated
+    remaining = remaining - allocated
+  end
+  return fields, widths
+end
+
+function Panel:layout(columns, rows, policy, platform)
   local lines, caret = {}, nil
+  local modifier, enter, shift = "Ctrl+", "Enter", "Shift+"
+  if platform == "OSX" then modifier, enter, shift = "⌘", "↩", "⇧" end
   self.page = math.max(1, rows - 3)
   if self.kind == "edit" then
     local content, positions = self:edit_grid(columns, policy)
@@ -269,24 +292,18 @@ function Panel:layout(columns, rows, policy)
     self.caret = caret
     self.offset = math.max(0, math.min(self.offset, caret.row - 1))
     self.offset = math.max(self.offset, caret.row - self.page)
-    lines[1], lines[2] = "Compose Command", "Enter  New line   Ctrl+Enter  Insert   Ctrl+Shift+Enter  Insert and run"
+    lines[1] = "Compose Command"
+    lines[2] = self.status or (enter .. " New line   " .. modifier .. enter .. " Insert   " .. modifier .. shift .. enter .. " Run")
     for index = 1, rows - 3 do lines[index + 2] = content[self.offset + index] end
   elseif self.kind == "output" then
-    lines[1], lines[2] = "Command Output", "Page Up / Page Down   Ctrl+C  Copy output"
+    lines[1], lines[2] = "Command Output", "Page Up / Down   " .. modifier .. "C  Copy output"
     for index = 1, rows - 3 do
       local text = self.lines[self.offset + index]
       if text then lines[index + 2] = clip(text, columns, policy, self.horizontal) end
     end
   else
     local view, labels = self:table_rows(), self.result.columns
-    local shown = math.max(1, math.min(#labels, math.floor(columns / 12)))
-    local first = math.max(1, self.column - shown + 1)
-    self.visible_columns, self.column_widths = {}, {}
-    for index = first, math.min(#labels, first + shown - 1) do
-      self.visible_columns[#self.visible_columns + 1] = index
-      self.column_widths[#self.column_widths + 1] = math.floor(columns / shown)
-    end
-    if self.result.region_ids and #self.visible_columns == 3 then self.column_widths = { 12, 8, columns - 20 } end
+    self.visible_columns, self.column_widths = table_columns(self, columns, policy)
     local function row_text(row)
       local parts = {}
       for column, index in ipairs(self.visible_columns) do
@@ -311,15 +328,17 @@ function Panel:layout(columns, rows, policy)
   if rows >= 3 then
     local help = "Esc  Close"
     if self.kind == "table" then
-      help = self.result.region_ids and "Esc  Close   Enter  Page selected output"
-        or ("Esc  Close   Ctrl+C  Copy " .. self.result.columns[self.column] .. "   Ctrl+S  Sort")
+      local selected = self:table_rows()[self.index]
+      local region = selected and self.result.region_ids and self.result.region_ids[selected]
+      help = region and ("Esc  Close   " .. enter .. " Page output   ·   Block #" .. region)
+        or ("Esc  Close   " .. modifier .. "C  Copy " .. self.result.columns[self.column] .. "   " .. modifier .. "S  Sort")
     end
-    lines[rows] = self.status or help
+    lines[rows] = self.kind ~= "edit" and self.status or help
   end
   return lines, caret
 end
 
-function Panel:draw(source, configuration)
+function Panel:draw(source, configuration, platform)
   local model = self.model
   if not model or model.columns ~= source.columns or model.rows ~= source.rows then
     model = State.new(source.columns, source.rows, { scrollback_limit = 0, ambiguous_width = configuration.ambiguous_width,
@@ -328,20 +347,36 @@ function Panel:draw(source, configuration)
     model.modes.autowrap = false
   end
   local policy = model.width_policy
-  local lines, caret = self:layout(model.columns, model.rows, policy)
+  local lines, caret = self:layout(model.columns, model.rows, policy, platform)
+  local background, foreground = model.colors.background, model.colors.foreground
+  local heading, footer = Chrome.tint(background, foreground, 0.12), Chrome.tint(background, foreground, 0.07)
+  local selection, field = Chrome.tint(background, foreground, 0.14), Chrome.tint(background, foreground, 0.30)
   for index = 1, model.rows do
     local text = lines[index] or ""
     local selected = self.kind == "table" and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
-    local signature = (selected and "1" or "0") .. text
+    local active_field = selected and self.column or 0
+    local signature = active_field .. ":" .. text
     if self.previous[index] ~= signature then
-      local attributes = model.active_screen.attributes
-      model:set_cursor(0, index - 1)
-      attributes.inverse, attributes.bold = selected, index == 1
-      model:erase_in_line(2)
-      local clipped = clip(text, model.columns, policy)
-      local decoder = Utf8.Decoder.new(function(point, glyph) model:write_codepoint(glyph, point) end)
-      for byte = 1, #clipped do decoder:feed_byte(clipped:byte(byte)) end
-      decoder:finish()
+      local band = selected and selection or index == 1 and heading or (index == 2 or index == model.rows) and footer
+      Chrome.write(model, index - 1, 0, clip(text, model.columns, policy), band or nil, index == 1)
+      if selected then
+        local start = 0
+        local row = self:table_rows()[self.index]
+        for slot, column in ipairs(self.visible_columns) do
+          local allocated = self.column_widths[slot]
+          if column == self.column then
+            local value, width = clip(row[column], allocated - 1, policy)
+            if start > 0 then
+              Chrome.write(model, index - 1, start, value .. string.rep(" ", allocated - width), field)
+            else
+              Chrome.write(model, index - 1, 0, value .. string.rep(" ", allocated - width), field)
+              Chrome.write(model, index - 1, allocated, clip(text, model.columns - allocated, policy, allocated), selection)
+            end
+            break
+          end
+          start = start + allocated
+        end
+      end
       self.previous[index] = signature
     end
   end

@@ -760,7 +760,7 @@ function Controller.run(window, host, options)
       local view = panel.view
       if panel.renderer and (panel.columns ~= state.columns or panel.rows ~= state.rows) then panel.release() end
       if view.model and (view.model.columns ~= state.columns or view.model.rows ~= state.rows) then panel.release() end
-      if not view.model or view.dirty then view:draw(state, configuration) end
+      if not view.model or view.dirty then view:draw(state, configuration, host.platform) end
       if not panel.renderer then
         local panel_options = { extensions_enabled = false, scrollbar_policy = "never" }
         panel.renderer = Renderer.new(context, font, view.model, panel_options)

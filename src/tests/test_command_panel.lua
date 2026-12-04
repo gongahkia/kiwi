@@ -10,6 +10,22 @@ local Base64 = require("kiwi.terminal.base64")
 local function marker(value) return "\27]133;" .. value .. "\7" end
 
 return {
+  uses_retained_input_as_the_block_label_and_marks_the_active_field = function()
+    local state = State.new(60, 8)
+    Parser.new(state):feed(marker("A") .. "fish> " .. marker("B") .. "printf ready" .. marker("C")
+      .. "\r\nready" .. marker("D;0"))
+    local blocks = assert(state:command_blocks())
+    Assert.equal(blocks.rows[1][1], "printf ready")
+    local panel = Panel.new("table", blocks)
+    local model = panel:draw(state, {}, "OSX")
+    local first = model:get(0, 2).bg
+    local after_first = panel.column_widths[1]
+    Assert.truthy(first ~= model:get(after_first, 2).bg)
+    panel.column = 2
+    panel:draw(state, {}, "OSX")
+    Assert.equal(model:get(after_first, 2).bg, first)
+    Assert.truthy(model:get(0, 2).bg ~= first)
+  end,
   opens_a_filtered_older_command_block_by_its_retained_identity = function()
     local state = State.new(40, 5)
     Parser.new(state):feed(marker("A") .. marker("C") .. "compile failed" .. marker("D;2") .. "\r\n"
