@@ -24,7 +24,7 @@ typedef void (*KiwiGtkFocusCallback)(void* userdata, int focused);
 typedef void (*KiwiGtkResizeCallback)(void* userdata, int width, int height, double scale);
 typedef void (*KiwiGtkProductActionCallback)(void* userdata, uint32_t action);
 typedef int (*KiwiGtkNativeTabCloseCallback)(void* userdata, KiwiGtkTerminalPresentation* presentation);
-typedef struct KiwiGtkCommandPaletteEntry { uint32_t action; const char* title; const char* description; } KiwiGtkCommandPaletteEntry;
+typedef struct KiwiGtkCommandPaletteEntry { uint32_t action; const char* title; const char* description; const char* shortcut; } KiwiGtkCommandPaletteEntry;
 typedef struct KiwiGtkGlCellUpdate {
   const KiwiGlyphInstance* cells;
   uint32_t first_cell;
@@ -475,6 +475,7 @@ local function command_palette_entries(entries)
     values[index - 1].action = action
     values[index - 1].title = entry.title
     values[index - 1].description = entry.description
+    values[index - 1].shortcut = entry.shortcut or ""
   end
   return values
 end

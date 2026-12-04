@@ -243,6 +243,7 @@ function Controller.run_native_tabs(window, host, options)
   end
 
   action_dispatcher = ProductActionDispatcher.new({
+    shortcut_labels = function() return product_actions:shortcut_labels() end,
     active_session = function() return action_dispatcher and action_dispatcher.current_session or sessions[1] end,
     application = options.application,
     close_active_pane = function()
@@ -612,7 +613,7 @@ function Controller.run(window, host, options)
 
     local function show_terminal_palette()
       local entries = {}
-      for _, entry in ipairs(ProductActions.palette_entries(configuration.command_palette_entries)) do
+      for _, entry in ipairs(ProductActions.palette_entries(configuration.command_palette_entries, product_actions:shortcut_labels())) do
         -- The single-session GL controller exposes only actions it can execute.
         if entry.action == "reload-config" or Interaction.kinds[entry.action] == "terminal" then
           entries[#entries + 1] = entry

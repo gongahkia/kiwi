@@ -1087,6 +1087,7 @@ function Controller.run(window, host, options)
       configuration_path = function() return configuration_path end,
       controller_id = options.controller_id,
       create_split = create_split,
+      shortcut_labels = function() return product_actions:shortcut_labels() end,
       create_tab = create_tab,
       explicit_configuration_path = options.config,
       focus_next_tab = focus_next_tab,

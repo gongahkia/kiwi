@@ -17,7 +17,7 @@ typedef struct KiwiCocoaTextInput KiwiCocoaTextInput;
 typedef void (*KiwiCocoaTextInputCallback)(void* userdata, const char* text, size_t text_bytes, int32_t selection_start, int32_t selection_end);
 typedef void (*KiwiCocoaMenuCallback)(void* userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void* userdata, uint32_t action);
-typedef struct KiwiCocoaCommandPaletteEntry { uint32_t action; const char* title; const char* description; } KiwiCocoaCommandPaletteEntry;
+typedef struct KiwiCocoaCommandPaletteEntry { uint32_t action; const char* title; const char* description; const char* shortcut; } KiwiCocoaCommandPaletteEntry;
 KiwiCocoaTextInput* kiwi_cocoa_text_input_new(void* window, KiwiCocoaTextInputCallback preedit, KiwiCocoaTextInputCallback commit, void* userdata);
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput* adapter);
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, double y, double width, double height);
@@ -559,6 +559,7 @@ local function command_palette_entries(entries)
     values[index - 1].action = action
     values[index - 1].title = entry.title
     values[index - 1].description = entry.description
+    values[index - 1].shortcut = entry.shortcut or ""
   end
   return values
 end

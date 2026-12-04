@@ -61,7 +61,9 @@ function Dispatcher:handle(action)
       report(context, "Kiwi command palette unavailable: this host has no native palette bridge")
       return true, false
     end
-    local opened, reason = host.show_command_palette(context.window, Actions.palette_entries(configuration().command_palette_entries), function(selected)
+    local shortcuts = context.shortcut_labels and context.shortcut_labels()
+    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts)
+    local opened, reason = host.show_command_palette(context.window, entries, function(selected)
       local handled, layout_changed = self:handle(selected)
       if handled and layout_changed then mark_layout_dirty(application) end
     end)

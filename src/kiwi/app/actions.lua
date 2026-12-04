@@ -398,6 +398,8 @@ function Actions.new(configured, keymap, platform)
         end
       end
       node.action = parsed.action
+      node.shortcut = parsed.steps
+      node.configured = line:match("^keybind ") ~= nil
     end
   end
   for _, specification in ipairs(default_specs) do apply(specification, "default") end
@@ -422,7 +424,7 @@ function Actions.new(configured, keymap, platform)
   end
   if #configured > Actions.maximum_bindings then error("configured keybindings exceed " .. Actions.maximum_bindings) end
   for index, specification in ipairs(configured) do apply(specification, "keybind " .. index) end
-  return setmetatable({ known_modifier_mask = known_modifier_mask, root = root }, { __index = Actions })
+  return setmetatable({ known_modifier_mask = known_modifier_mask, root = root, platform = platform }, { __index = Actions })
 end
 
 function Actions:reset_sequence()
@@ -479,7 +481,46 @@ function Actions.names()
   return names
 end
 
-function Actions.palette_entries(configured)
+local mac_keys = { left = "←", right = "→", up = "↑", down = "↓", backspace = "⌫", delete = "⌦",
+  escape = "⎋", tab = "⇥", enter = "↩", page_up = "⇞", page_down = "⇟", equal = "=", minus = "-", comma = "," }
+local modifiers = { "control", "alt", "shift", "super" }
+local mac_modifiers = { control = "⌃", alt = "⌥", shift = "⇧", super = "⌘" }
+local other_modifiers = { control = "Ctrl", alt = "Alt", shift = "Shift", super = "Super" }
+
+function Actions:shortcut_labels()
+  local labels, priorities = {}, {}
+  local mac = self.platform == "OSX"
+  local function visit(node)
+    if node.action then
+      local steps, score = {}, (node.configured and 0 or 1000) + #node.shortcut * 16
+      local primary = false
+      for index, step in ipairs(node.shortcut) do
+        local parts = {}
+        for _, modifier in ipairs(modifiers) do
+          if step.modifiers[modifier] then
+            parts[#parts + 1] = (mac and mac_modifiers or other_modifiers)[modifier]
+            score = score + 1
+          end
+        end
+        if mac and step.modifiers.super then primary = true end
+        local key = mac and mac_keys[step.key] or nil
+        parts[#parts + 1] = key or (#step.key == 1 and step.key:upper() or step.key:gsub("_", " "):gsub("^%l", string.upper))
+        steps[index] = table.concat(parts, mac and "" or "+")
+      end
+      if primary then score = score - 8 end
+      local label = table.concat(steps, "  ›  ")
+      local previous = priorities[node.action]
+      if not previous or score < previous or (score == previous and label < labels[node.action]) then
+        labels[node.action], priorities[node.action] = label, score
+      end
+    end
+    for _, child in pairs(node.children) do visit(child) end
+  end
+  visit(self.root)
+  return labels
+end
+
+function Actions.palette_entries(configured, shortcuts)
   configured = configured or {}
   assert(type(configured) == "table", "configured command-palette entries must be a table")
   local entries = {}
@@ -505,6 +546,9 @@ function Actions.palette_entries(configured)
         title = entry.title,
       }
     end
+  end
+  if shortcuts then
+    for _, entry in ipairs(entries) do entry.shortcut = shortcuts[entry.action] end
   end
   return entries
 end

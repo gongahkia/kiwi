@@ -3,6 +3,15 @@ local Actions = require("kiwi.app.actions")
 local glfw = require("kiwi.ffi.glfw").constants
 
 return {
+  palette_shortcuts_reflect_current_platform_bindings_and_removed_defaults = function()
+    local mac = Actions.new({}, glfw, "OSX")
+    assert(mac:shortcut_labels()["new-tab"] == "⌘T")
+    local custom = Actions.new({ "clear", "cmd+k>r=reload-config" }, glfw, "OSX")
+    assert(custom:shortcut_labels()["reload-config"] == "⌘K  ›  R")
+    assert(custom:shortcut_labels()["new-tab"] == nil)
+    local entries = Actions.palette_entries({}, mac:shortcut_labels())
+    assert(entries[1].shortcut == "⌘T")
+  end,
   product_shortcuts_cover_pane_geometry_and_native_macos_conventions = function()
     local linux = Actions.new({}, glfw, "Linux")
     Assert.equal(linux:lookup(glfw.key_insert, glfw.mod_shift), "paste-primary")

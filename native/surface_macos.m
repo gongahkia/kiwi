@@ -21,6 +21,7 @@ typedef struct KiwiCocoaCommandPaletteEntry {
   uint32_t action;
   const char *title;
   const char *description;
+  const char *shortcut;
 } KiwiCocoaCommandPaletteEntry;
 
 enum {
@@ -363,7 +364,8 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
   for (size_t index = 0; index < count; index += 1) {
     NSString *title = [[NSString alloc] initWithUTF8String:entries[index].title];
     NSString *description = [[NSString alloc] initWithUTF8String:entries[index].description];
-    if (title == nil || description == nil || title.length == 0) {
+    NSString *shortcut = [NSString stringWithUTF8String:entries[index].shortcut];
+    if (title == nil || description == nil || shortcut == nil || title.length == 0) {
       [title release];
       [description release];
       [self release];
@@ -371,7 +373,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     }
     NSDictionary *entry = [[NSDictionary alloc] initWithObjectsAndKeys:
         [NSNumber numberWithUnsignedInt:entries[index].action], @"action",
-        title, @"title", description, @"description", nil];
+        title, @"title", description, @"description", shortcut, @"shortcut", nil];
     [(NSMutableArray *)_entries addObject:entry];
     [entry release];
     [title release];
@@ -464,19 +466,19 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
   (void)column;
   NSTableCellView *cell = [tableView makeViewWithIdentifier:@"kiwi-command-palette-cell" owner:self];
-  NSTextField *description = nil;
   if (cell == nil) {
     cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 470.0, 42.0)] autorelease];
     cell.identifier = @"kiwi-command-palette-cell";
-    NSTextField *title = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 20.0, 454.0, 18.0)];
+    NSTextField *title = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 20.0, 333.0, 18.0)];
     title.editable = NO;
     title.bezeled = NO;
     title.drawsBackground = NO;
     title.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
+    title.lineBreakMode = NSLineBreakByTruncatingTail;
     cell.textField = title;
     [cell addSubview:title];
     [title release];
-    description = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 3.0, 454.0, 16.0)];
+    NSTextField *description = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 3.0, 454.0, 16.0)];
     description.tag = 9001;
     description.editable = NO;
     description.bezeled = NO;
@@ -485,17 +487,19 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     description.font = [NSFont systemFontOfSize:11.0];
     [cell addSubview:description];
     [description release];
-  } else {
-    for (NSView *view in cell.subviews) {
-      if (view.tag == 9001) {
-        description = (NSTextField *)view;
-        break;
-      }
-    }
+    NSTextField *shortcut = [NSTextField labelWithString:@""];
+    shortcut.frame = NSMakeRect(345.0, 20.0, 117.0, 18.0);
+    shortcut.tag = 9002;
+    shortcut.alignment = NSTextAlignmentRight;
+    shortcut.textColor = NSColor.secondaryLabelColor;
+    shortcut.font = [NSFont monospacedSystemFontOfSize:12.0 weight:NSFontWeightRegular];
+    shortcut.lineBreakMode = NSLineBreakByTruncatingHead;
+    [cell addSubview:shortcut];
   }
   NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
   cell.textField.stringValue = [entry objectForKey:@"title"];
-  description.stringValue = [entry objectForKey:@"description"];
+  ((NSTextField *)[cell viewWithTag:9001]).stringValue = [entry objectForKey:@"description"];
+  ((NSTextField *)[cell viewWithTag:9002]).stringValue = [entry objectForKey:@"shortcut"];
   return cell;
 }
 
@@ -1123,9 +1127,9 @@ int kiwi_cocoa_command_palette_show(GLFWwindow *window,
     for (size_t index = 0; index < count; index += 1) {
       if (!kiwi_cocoa_menu_action_is_valid(entries[index].action) ||
           entries[index].action == KIWI_COCOA_MENU_COMMAND_PALETTE ||
-          entries[index].title == NULL || entries[index].description == NULL ||
+          entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
           entries[index].title[0] == '\0' || strlen(entries[index].title) > 128 ||
-          strlen(entries[index].description) > 256) {
+          strlen(entries[index].description) > 256 || strlen(entries[index].shortcut) > 128) {
         kiwi_surface_set_error("Cocoa command palette received an invalid bounded entry");
         return 0;
       }

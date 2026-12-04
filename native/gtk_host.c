@@ -78,6 +78,7 @@ typedef struct KiwiGtkCommandPaletteEntry {
   uint32_t action;
   const char *title;
   const char *description;
+  const char *shortcut;
 } KiwiGtkCommandPaletteEntry;
 
 typedef struct KiwiGtkCommandPalette KiwiGtkCommandPalette;
@@ -697,11 +698,11 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   for (size_t index = 0; index < count; index += 1) {
     if (kiwi_gtk_product_action(entries[index].action) == NULL ||
         entries[index].action == KIWI_GTK_PRODUCT_ACTION_COMMAND_PALETTE ||
-        entries[index].title == NULL || entries[index].description == NULL ||
+        entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
         entries[index].title[0] == '\0' || strlen(entries[index].title) > 128 ||
-        strlen(entries[index].description) > 256 ||
+        strlen(entries[index].description) > 256 || strlen(entries[index].shortcut) > 128 ||
         !g_utf8_validate(entries[index].title, -1, NULL) ||
-        !g_utf8_validate(entries[index].description, -1, NULL)) {
+        !g_utf8_validate(entries[index].description, -1, NULL) || !g_utf8_validate(entries[index].shortcut, -1, NULL)) {
       kiwi_gtk_set_error("GTK command palette received an invalid bounded UTF-8 entry");
       return 0;
     }
@@ -741,12 +742,22 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
     gtk_widget_set_margin_end(box, 8);
     GtkWidget *title = gtk_label_new(entries[index].title);
     gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(title, TRUE);
     gtk_widget_add_css_class(title, "heading");
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(header), title);
+    if (entries[index].shortcut[0] != '\0') {
+      GtkWidget *shortcut = gtk_label_new(entries[index].shortcut);
+      gtk_widget_add_css_class(shortcut, "dim-label");
+      gtk_widget_add_css_class(shortcut, "monospace");
+      gtk_box_append(GTK_BOX(header), shortcut);
+    }
     GtkWidget *description = gtk_label_new(entries[index].description);
     gtk_label_set_xalign(GTK_LABEL(description), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(description), TRUE);
     gtk_widget_add_css_class(description, "dim-label");
-    gtk_box_append(GTK_BOX(box), title);
+    gtk_box_append(GTK_BOX(box), header);
     gtk_box_append(GTK_BOX(box), description);
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     g_object_set_data(G_OBJECT(row), "kiwi-command-palette-action",
