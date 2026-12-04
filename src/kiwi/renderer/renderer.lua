@@ -81,7 +81,7 @@ function Renderer.new(context, font, model, options)
     font = font,
     layout = prepared_frame.layout,
     text_backend = prepared_frame.text_backend,
-    capacity = prepared_frame.capacity,
+    capacity = prepared_frame.allocated_cells,
     glyph_capacity = prepared_frame.glyph_capacity,
     hints_enabled = true,
     cells = prepared_frame.cells,
@@ -568,6 +568,15 @@ function Renderer:update_model(model)
   self:refresh_semantic_resources(model, self.frame_time, 0,
     plan.descriptors.selection, plan.descriptors.search, plan.descriptors.hyperlinks,
     plan.descriptors.command_regions, plan.descriptors.scrollbar)
+end
+
+function Renderer:resize_grid(model)
+  local count = model.columns * model.rows
+  if count > self.capacity then return false end
+  self.prepared_frame.capacity = count
+  model:mark_all_dirty()
+  self:invalidate("terminal")
+  return true
 end
 
 function Renderer:update_frame(model, time, debug_dirty, debug_boundaries)

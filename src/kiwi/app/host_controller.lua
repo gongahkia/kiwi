@@ -95,6 +95,7 @@ end
 local function renderer_options(runtime_options, configuration)
   local release_mode = runtime_options.release_mode == true
   local options = {
+    resize_headroom = true,
     pass_metrics_enabled = not release_mode and os.getenv("KIWI_PASS_METRICS") == "1",
     pass_budgets_enabled = not release_mode and os.getenv("KIWI_PASS_BUDGETS") == "1",
     inspector_enabled = not release_mode and os.getenv("KIWI_RENDER_INSPECTOR") == "1",
@@ -483,11 +484,11 @@ function Controller.run(window, host, options)
         local metrics_changed = session_state.cell_width ~= font.cell_width or session_state.cell_height ~= font.cell_height
         session.terminal:set_cell_metrics(font.cell_width, font.cell_height)
         if session_state.columns ~= projected.columns or session_state.rows ~= projected.rows then
-          if session.renderer then
+          session.terminal:resize(projected.columns, projected.rows)
+          if session.renderer and not session.renderer:resize_grid(session_state) then
             session.renderer:destroy()
             session.renderer = nil
           end
-          session.terminal:resize(projected.columns, projected.rows)
           session.pty:resize(projected.columns, projected.rows)
           if session == active_session and recorder then recorder:resize(projected.columns, projected.rows, font.cell_width, font.cell_height) end
         elseif metrics_changed and session == active_session and recorder then

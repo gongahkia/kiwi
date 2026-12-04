@@ -133,19 +133,22 @@ function PreparedFrame.new(font, model, options)
   assert(type(model) == "table" and type(model.columns) == "number" and type(model.rows) == "number", "prepared frame needs a terminal model")
   Packing.assert_layout()
   local text_backend = TextBackend.create(font, { requested = options.text_backend })
+  local count = model.columns * model.rows
+  local allocation = count + (options.resize_headroom and math.min(4096, math.ceil(count / 4)) or 0)
   return setmetatable({
     atlas_generation = 0,
-    capacity = model.columns * model.rows,
-    cells = ffi.new("KiwiGlyphInstance[?]", model.columns * model.rows),
+    capacity = count,
+    allocated_cells = allocation,
+    cells = ffi.new("KiwiGlyphInstance[?]", allocation),
     command_region_color = CommandRegions.parse_color(options.command_region_color),
     command_region_visual_enabled = options.command_region_visual_enabled == true,
     font = font,
     frame = ffi.new("KiwiFrameUniform[1]"),
     frame_time = 0,
     force_full_upload = false,
-    glyph_capacity = model.columns * model.rows * 8,
+    glyph_capacity = allocation * 8,
     glyph_count = 0,
-    glyphs = ffi.new("KiwiTextGlyphInstance[?]", model.columns * model.rows * 8),
+    glyphs = ffi.new("KiwiTextGlyphInstance[?]", allocation * 8),
     hyperlink_color = Hyperlink.parse_color(options.hyperlink_color),
     layout = text_backend:layout(),
     pending_model = nil,
