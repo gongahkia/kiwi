@@ -907,8 +907,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Kiwi"];
   NSMenuItem *application_item = [[[NSMenuItem alloc] initWithTitle:@"Kiwi" action:nil keyEquivalent:@""] autorelease];
   NSMenu *application_menu = [[NSMenu alloc] initWithTitle:@"Kiwi"];
-  [application_menu addItem:[[[NSMenuItem alloc] initWithTitle:@"Quit Kiwi" action:@selector(terminate:)
-                                                   keyEquivalent:@"q"] autorelease]];
+  NSMenuItem *quit = kiwi_cocoa_menu_item(@"Quit Kiwi", KIWI_ACTION_QUIT_APPLICATION);
+  quit.keyEquivalent = @"q";
+  [application_menu addItem:quit];
   application_item.submenu = application_menu;
   [application_menu release];
   [menu addItem:application_item];

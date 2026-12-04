@@ -45,6 +45,11 @@ end
 
 function Dispatcher:handle(action)
   local context = self.context
+  if action == "quit-application" then
+    local application, quit = application_capability(context, "quit", "quit")
+    if quit then quit(application) end
+    return true, false
+  end
   local interaction_kind = Interaction.kinds[action]
   if interaction_kind then
     local callback = function_capability(context, action, "perform_" .. interaction_kind .. "_action")

@@ -80,6 +80,9 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 73, action = "browse-command-blocks", kind = "panel", title = "Browse Command Blocks",
   description = "Find completed commands by output and open the selected block.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 74, action = "quit-application", palette = false,
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured)

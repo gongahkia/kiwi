@@ -103,10 +103,19 @@ function Manager:unregister_controller(id)
   for _, item in ipairs(self.controllers) do
     if item.adapter then registered = registered + 1 end
   end
-  if registered == 1 and controller.adapter then self.final_layout = self:snapshot() end
+  if registered == 1 and controller.adapter and not self.quit_layout then self.final_layout = self:snapshot() end
   controller.adapter = nil
   self.layout_dirty = true
   return true
+end
+
+function Manager:quit()
+  if self.quit_layout then return end
+  self.quit_layout = self:snapshot()
+  self.layout_dirty = true
+  for _, controller in ipairs(self.controllers) do
+    if controller.window then controller.window:request_close() end
+  end
 end
 
 function Manager:mark_layout_dirty()
@@ -146,7 +155,7 @@ end
 
 function Manager:_write_layout()
   if not self.layout_dirty or not self.layout_store or self.options.layout_persistence == false then return true end
-  local snapshot = self.final_layout or self:snapshot()
+  local snapshot = self.quit_layout or self.final_layout or self:snapshot()
   local written, reason = self.layout_store.write(self.layout_path, snapshot)
   if not written then return nil, reason end
   self.final_layout = nil
