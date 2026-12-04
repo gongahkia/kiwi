@@ -1,9 +1,8 @@
 # Kitty graphics protocol transfer and cache
 
-Kiwi implements a deliberately narrow M7 subset of the Kitty graphics
-protocol: direct inline PNG, APNG, and GIF data can be transferred through
-APC-G, decoded into a bounded CPU RGBA cache, placed over explicit terminal
-cells, and composed by a renderer-owned WGPU texture cache.
+Kiwi implements direct inline RGB, RGBA, PNG, APNG, and GIF transfers through
+Kitty graphics APC-G. Decoded pixels enter a bounded CPU RGBA cache and can be
+placed over explicit terminal cells for composition through a WGPU texture cache.
 
 ## Framing and accepted subset
 
@@ -17,20 +16,21 @@ with no duplicate or unknown keys. The only accepted actions are:
 
 | Action | Required fields | Effect |
 | --- | --- | --- |
-| `a=t` | `i`, `s`, `v`, `f=100`, `t=d` | Transfer inline PNG, APNG, or GIF bytes and cache bounded decoded RGBA frames after final validation. |
+| `a=t` | `i`, `s`, `v`. Optional `f` and `t`. | Transfer inline image bytes and cache bounded RGBA frames after final validation. |
 | `a=q` | the same transfer fields | Validate and decode without caching; reply `OK` or a bounded error code. |
 | `a=p` | `i`, `p`, `c`, `r`, `C=1`; optional `z` | Place a stored image in a stationary explicit cell rectangle. |
 | `a=d` | `d=a`, or `d=i`/`d=I` with `i`; optional `p` for `d=i`/`d=I` | Clear visible placements, soft-delete placements, or delete image data and placements. |
 
 `m=1` starts or continues one transfer; its next graphics action must contain
 only `m=0` or `m=1`. Image IDs are non-zero unsigned 32-bit integers. Kiwi
-accepts PNG, APNG, or GIF bytes sent directly with `f=100` and `t=d`. This is a
-Kiwi extension of the otherwise PNG-labelled direct transfer field, not a claim
-that unmodified third-party Kitty clients negotiate these formats. Placement
+accepts direct data with `t=d`, the default. `f=24` takes exactly three RGB
+bytes per pixel and expands each pixel with opaque alpha. `f=32`, the default,
+takes exactly four RGBA bytes per pixel. `f=100` accepts PNG and also accepts
+APNG or GIF as Kiwi extensions. Placement
 requires a non-zero image and placement ID, explicit positive `c`/`r`, and
 `C=1`, which selects the documented no-cursor-movement policy. It may specify a
 signed 32-bit `z` index. `a=T`, inferred dimensions, default cursor movement,
-source rectangles, pixel offsets, relative/virtual placements, raw RGB/RGBA,
+source rectangles, pixel offsets, relative/virtual placements,
 zlib compression, filesystem/shared-memory/file-descriptor media, Unicode
 placeholders, and unlisted controls are rejected.
 
@@ -73,8 +73,9 @@ tests remain valid. All limits are constructor options; production uses these
 defaults.
 
 Kiwi parses and bounds controls before retaining transfer bytes. It validates
-the strict Base64 shape, detected-media header, declared dimensions, pixel
-count, and RGBA byte count before allocating the first RGBA buffer. Static PNG
+the strict Base64 shape, declared dimensions, pixel count, and RGBA byte count.
+Raw transfers require the exact byte length for the declared pixel format.
+PNG, APNG, and GIF transfers also validate the detected-media header. Static PNG
 uses libpng's simplified in-memory read API. APNG validates chunk bounds, CRCs,
 sequence numbers, frame controls, blend/disposal operations, and declared frame
 count before reconstructing and compositing each retained frame through libpng.
@@ -173,12 +174,14 @@ names, file descriptors, and native GPU handles.
 ## Failures, responses, and fixture coverage
 
 Failures record a fixed bounded reason such as `encoded-limit`,
-`invalid-base64`, `png-header`, `png-dimensions`, `png-decode`, `gif-decode`,
+`invalid-base64`, `raw-pixel-length`, `png-header`, `png-dimensions`, `png-decode`, `gif-decode`,
 `apng-frame-control`, `animation-frame-limit`, `animation-byte-limit`, or
 `cpu-cache-limit`. They are surfaced in the graphics cache counters and F4
 diagnostics without logging protocol data. Ordinary transfers do not emit a
-reply. A valid `a=q` responds `ESC _ Gi=<id>;OK ESC \\`; a failed query returns
-the same framing with a bounded `ERR:<reason>` code.
+reply. A valid `a=q` responds `ESC _ Gi=<id>;OK ESC \\`. A failed query with
+recognized controls and a valid image ID returns the same framing with a
+bounded `ERR:<reason>` code. The standard 1×1 direct RGB probe can be followed
+by a device-attributes query and receives its graphics reply first.
 
 `src/tests/fixtures/vt/kitty_graphics.lua`,
 `src/tests/fixtures/vt/kitty_graphics_actions.lua`, and
