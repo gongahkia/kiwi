@@ -1,7 +1,25 @@
 local Assert = require("tests.assert")
 local Workspace = require("kiwi.session.workspace")
+local PaneLayout = require("kiwi.app.pane_layout")
 
 return {
+  workspace_pane_drop_preserves_session_ids_and_layout_handles = function()
+    local workspace = Workspace.new()
+    local left = workspace:new_tab({ token = "left" })
+    local right = workspace:split("vertical", { token = "right" })
+    local layout, _, dividers = workspace:layout(40, 24)
+    local font = { cell_width = 8, cell_height = 16, content_scale = 1 }
+    local pane = PaneLayout.project(layout[1], font, 40, 24, 6)
+    Assert.equal(pane.viewport.x, 10)
+    Assert.equal(pane.columns, 19)
+    Assert.equal(PaneLayout.divider_at(dividers, 6 + 20 * 8 - 4, 24, font, 6), dividers[1])
+    Assert.equal(PaneLayout.divider_at(dividers, 6 + 20 * 8 - 8, 24, font, 6), nil)
+    Assert.truthy(workspace:swap_panes(left.id, right.id))
+    layout = workspace:layout(40, 24)
+    Assert.equal(layout[1].pane_id, right.id)
+    Assert.equal(workspace:active_pane().session.token, "left")
+    Assert.equal(workspace.panes[right.id].session.token, "right")
+  end,
   workspace_preflights_small_splits_and_font_sizes_even_when_zoomed_or_hidden = function()
     local workspace = Workspace.new()
     workspace:new_tab("one")

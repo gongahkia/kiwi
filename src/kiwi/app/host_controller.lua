@@ -24,6 +24,7 @@ local Compositor = require("kiwi.renderer.compositor")
 local Renderer = require("kiwi.renderer.renderer")
 local Workspace = require("kiwi.session.workspace")
 local FindBar = require("kiwi.app.find_bar")
+local PaneLayout = require("kiwi.app.pane_layout")
 local TextLab = require("kiwi.text.lab")
 local Utf8 = require("kiwi.terminal.utf8")
 local Terminal = require("kiwi.session.terminal")
@@ -40,7 +41,9 @@ local function dimensions(window, font)
   if width <= 0 or height <= 0 then
     return nil
   end
-  return math.max(1, math.floor(width / font.cell_width)), math.max(1, math.floor(height / font.cell_height))
+  local inset = PaneLayout.inset(width, height, font)
+  return math.max(1, math.floor((width - 2 * inset) / font.cell_width)),
+    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), inset
 end
 
 local function content_scale(window)
@@ -199,6 +202,7 @@ function Controller.run(window, host, options)
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
+  local compositor
   local renderer
   local font
   local pty
@@ -222,16 +226,17 @@ function Controller.run(window, host, options)
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
     }
     context = Context.new(host, window, context_options)
-    local compositor = Compositor.new(context)
+    compositor = Compositor.new(context)
     local native_tabs = host.native_tabs and not options.startup_tabs
       and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
-    local pane_entries, pane_layouts = {}, {}
+    local pane_entries, pane_layouts, dividers = {}, {}, {}
+    local pane_gesture, hover_divider, consume_pane_release
     if os.getenv("KIWI_TIMESTAMP_PROBE") == "1" then
       local probe_ok, probe_message = context:probe_timestamp_queries()
       io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
     end
     font = new_font(window, configuration)
-    local columns, rows = dimensions(window, font)
+    local columns, rows, inset = dimensions(window, font)
     assert(columns ~= nil, "window has no drawable size")
     local workspace_columns, workspace_rows = columns, rows
     local function new_terminal(child_columns, child_rows)
@@ -418,7 +423,8 @@ function Controller.run(window, host, options)
 
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end
-      local shape = state and state.pointer_shape or "default"
+      local shape = hover_divider and (hover_divider.vertical and "col-resize" or "row-resize")
+        or state and state.pointer_shape or "default"
       if shape == last_pointer_shape then return end
       local applied, reason = host.set_pointer_shape(window, shape)
       if applied then
@@ -459,35 +465,37 @@ function Controller.run(window, host, options)
     end
 
     local function refresh_workspace_layout()
-      local columns, rows = dimensions(window, font)
+      local columns, rows, padding = dimensions(window, font)
       if columns == nil then return nil, "zero-sized drawable" end
       workspace_columns = columns
       workspace_rows = rows
-      local layout, reason = workspace:layout(columns, rows)
+      local layout, reason, splits = workspace:layout(columns, rows)
       if layout == nil then return nil, reason end
+      if pane_gesture then pane_gesture, consume_pane_release = nil, true end
+      inset, dividers = padding, splits or {}
       pane_entries = {}
       pane_layouts = {}
       for _, placement in ipairs(layout) do
         local pane = assert(workspace.panes[placement.pane_id], "workspace layout references an unknown pane")
         local session = pane.session
         local session_state = Terminal.state(session.terminal)
+        local projected = PaneLayout.project(placement, font, columns, rows, inset)
         local metrics_changed = session_state.cell_width ~= font.cell_width or session_state.cell_height ~= font.cell_height
         session.terminal:set_cell_metrics(font.cell_width, font.cell_height)
-        if session_state.columns ~= placement.width or session_state.rows ~= placement.height then
+        if session_state.columns ~= projected.columns or session_state.rows ~= projected.rows then
           if session.renderer then
             session.renderer:destroy()
             session.renderer = nil
           end
-          session.terminal:resize(placement.width, placement.height)
-          session.pty:resize(placement.width, placement.height)
-          if session == active_session and recorder then recorder:resize(placement.width, placement.height, font.cell_width, font.cell_height) end
+          session.terminal:resize(projected.columns, projected.rows)
+          session.pty:resize(projected.columns, projected.rows)
+          if session == active_session and recorder then recorder:resize(projected.columns, projected.rows, font.cell_width, font.cell_height) end
         elseif metrics_changed and session == active_session and recorder then
-          recorder:resize(placement.width, placement.height, font.cell_width, font.cell_height)
+          recorder:resize(projected.columns, projected.rows, font.cell_width, font.cell_height)
         end
         if session.renderer == nil then rebuild_session_renderer(session) end
-        local viewport = Compositor.viewport(placement, font.cell_width, font.cell_height)
-        pane_layouts[pane.id] = { grid = placement, viewport = viewport }
-        pane_entries[#pane_entries + 1] = { model = Terminal.state(session.terminal), renderer = session.renderer, viewport = viewport }
+        pane_layouts[pane.id] = projected
+        pane_entries[#pane_entries + 1] = { model = Terminal.state(session.terminal), renderer = session.renderer, viewport = projected.viewport }
       end
       local active_pane = assert(workspace:active_pane(), "workspace has no active pane")
       bind_active_session(active_pane.session)
@@ -846,6 +854,11 @@ function Controller.run(window, host, options)
         current = configuration, candidate = reloaded, font = font, workspace = workspace,
         force_font = force_font, renderer_options = candidate_options,
         dimensions = function(candidate_font) return dimensions(window, candidate_font) end,
+        pane_dimensions = function(placement, candidate_font, columns, rows)
+          local _, _, padding = dimensions(window, candidate_font)
+          local projected = PaneLayout.project(placement, candidate_font, columns, rows, padding)
+          return projected.columns, projected.rows
+        end,
         new_font = function(candidate) return new_font(window, candidate) end,
         new_renderer = function(candidate_font, candidate_state, candidate_render_options)
           return Renderer.new(context, candidate_font, candidate_state, candidate_render_options)
@@ -869,13 +882,16 @@ function Controller.run(window, host, options)
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
       workspace_columns, workspace_rows = plan.columns, plan.rows
+      local _, _, padding = dimensions(window, font)
+      local _, _, splits = workspace:layout(workspace_columns, workspace_rows)
+      inset, dividers = padding, splits or {}
       pane_entries, pane_layouts = {}, {}
       for _, placement in ipairs(plan.layout) do
         local pane = workspace.panes[placement.pane_id]
-        local viewport = Compositor.viewport(placement, font.cell_width, font.cell_height)
-        pane_layouts[pane.id] = { grid = placement, viewport = viewport }
+        local projected = PaneLayout.project(placement, font, workspace_columns, workspace_rows, inset)
+        pane_layouts[pane.id] = projected
         pane_entries[#pane_entries + 1] = {
-          model = Terminal.state(pane.session.terminal), renderer = pane.session.renderer, viewport = viewport,
+          model = Terminal.state(pane.session.terminal), renderer = pane.session.renderer, viewport = projected.viewport,
         }
       end
       bind_active_session(assert(workspace:active_pane()).session)
@@ -901,6 +917,7 @@ function Controller.run(window, host, options)
         end
       end
       if context then
+        compositor:destroy()
         context:destroy()
         context = nil
       end
@@ -1243,36 +1260,124 @@ function Controller.run(window, host, options)
     end
 
     local pointer_pane_id, find_pointer
+    local function pane_at_pixels(x, y)
+      return workspace:pane_at(workspace_columns, workspace_rows,
+        math.floor((x - inset) / font.cell_width), math.floor((y - inset) / font.cell_height))
+    end
+
     local function pointer_pane(event)
       local pane
-      local placement
+      local scale = font.content_scale or 1
       if (event.kind == "button" and event.action == "press") or event.kind == "wheel" then
-        local column = math.floor(event.x * (font.content_scale or 1) / font.cell_width)
-        local row = math.floor(event.y * (font.content_scale or 1) / font.cell_height)
-        pane, placement = workspace:pane_at(workspace_columns, workspace_rows, column, row)
+        pane = pane_at_pixels(event.x * scale, event.y * scale)
         if pane then
           if event.kind == "button" then pointer_pane_id = pane.id end
           if workspace:active_pane().id ~= pane.id then activate_pane(pane.id) end
         end
       elseif pointer_pane_id then
         pane = workspace.panes[pointer_pane_id]
-        placement = pane and pane_layouts[pane.id] and pane_layouts[pane.id].grid or nil
       else
-        local column = math.floor(event.x * (font.content_scale or 1) / font.cell_width)
-        local row = math.floor(event.y * (font.content_scale or 1) / font.cell_height)
-        pane, placement = workspace:pane_at(workspace_columns, workspace_rows, column, row)
+        pane = pane_at_pixels(event.x * scale, event.y * scale)
       end
+      local placement = pane and pane_layouts[pane.id] and pane_layouts[pane.id].viewport
       if pane == nil or placement == nil then return nil end
-      event.x = event.x - placement.x * font.cell_width / (font.content_scale or 1)
-      event.y = event.y - placement.y * font.cell_height / (font.content_scale or 1)
-      local scale = font.content_scale or 1
-      local pixel_width = math.max(1, math.floor(placement.width * font.cell_width + 0.5))
-      local pixel_height = math.max(1, math.floor(placement.height * font.cell_height + 0.5))
+      event.x = event.x - placement.x / scale
+      event.y = event.y - placement.y / scale
+      local pixel_width, pixel_height = placement.width, placement.height
       event.pixel_x = math.max(1, math.min(pixel_width, math.floor(event.x * scale) + 1))
       event.pixel_y = math.max(1, math.min(pixel_height, math.floor(event.y * scale) + 1))
       event.pixel_width = pixel_width
       event.pixel_height = pixel_height
       return pane
+    end
+
+    local function pane_rectangles()
+      local rectangles, color = {}, configuration.foreground
+      local stroke = math.max(1, math.floor((font.content_scale or 1) + 0.5))
+      local function add(x, y, width, height, opacity)
+        rectangles[#rectangles + 1] = { x = x, y = y, width = width, height = height, color = color, opacity = opacity }
+      end
+      if #dividers > 0 then
+        local active = workspace:active_pane()
+        local bounds = active and pane_layouts[active.id] and pane_layouts[active.id].bounds
+        if bounds then add(bounds.x, bounds.y - stroke, bounds.width, stroke, 0.38) end
+      end
+      for _, split in ipairs(dividers) do
+        local cell = split.vertical and font.cell_width or font.cell_height
+        local cross_cell = split.vertical and font.cell_height or font.cell_width
+        local at = inset + split.at * cell
+        local from, extent = inset + split.from * cross_cell, (split.to - split.from) * cross_cell
+        local opacity = hover_divider and hover_divider.node == split.node and 0.45 or 0.20
+        if split.vertical then add(at, from, stroke, extent, opacity)
+        else add(from, at, extent, stroke, opacity) end
+      end
+      local target = pane_gesture and pane_gesture.target and pane_layouts[pane_gesture.target]
+      if target then
+        local r = target.bounds
+        add(r.x, r.y, r.width, stroke, 0.75)
+        add(r.x, r.y + r.height - stroke, r.width, stroke, 0.75)
+        add(r.x, r.y, stroke, r.height, 0.75)
+        add(r.x + r.width - stroke, r.y, stroke, r.height, 0.75)
+      end
+      local divider = pane_gesture and pane_gesture.divider
+      if divider then
+        local cell = divider.vertical and font.cell_width or font.cell_height
+        local cross_cell = divider.vertical and font.cell_height or font.cell_width
+        local at = inset + math.floor((divider.origin + divider.size * pane_gesture.ratio) * cell)
+        local from, extent = inset + divider.from * cross_cell, (divider.to - divider.from) * cross_cell
+        if divider.vertical then add(at, from, stroke, extent, 0.75)
+        else add(from, at, extent, stroke, 0.75) end
+      end
+      return rectangles
+    end
+
+    local function route_pane_gesture(event)
+      local scale = font.content_scale or 1
+      local x, y = event.x * scale, event.y * scale
+      local left = event.kind == "button" and event.button == 0
+      if left and event.action == "release" and consume_pane_release then
+        consume_pane_release = false
+        return true
+      end
+      if left and event.action == "press" then consume_pane_release = false end
+      if pane_gesture then
+        if event.kind ~= "motion" and not (left and event.action == "release") then return true end
+        local divider = pane_gesture.divider
+        if divider and (pane_gesture.moved or math.abs((divider.vertical and x or y) - pane_gesture.origin) >= 2 * scale) then
+          local axis, cell = divider.vertical and x or y, divider.vertical and font.cell_width or font.cell_height
+          pane_gesture.ratio = math.max(0.1, math.min(0.9, ((axis - inset) / cell - divider.origin) / divider.size))
+          pane_gesture.moved = true
+        elseif not divider then
+          local target = pane_at_pixels(x, y)
+          pane_gesture.target = target and target.id ~= pane_gesture.source and target.id or nil
+        end
+        if left then
+          local gesture = pane_gesture
+          pane_gesture = nil
+          if divider then divider.node.ratio = gesture.ratio
+          elseif gesture.target then workspace:swap_panes(gesture.source, gesture.target) end
+          assert(refresh_workspace_layout())
+          options.application:mark_layout_dirty()
+        end
+        renderer:invalidate("terminal")
+        return true
+      end
+      local divider = not pointer_pane_id and PaneLayout.divider_at(dividers, x, y, font, inset)
+      if event.kind == "motion" and ((hover_divider and hover_divider.node) ~= (divider and divider.node)) then
+        hover_divider = divider
+        sync_pointer_shape()
+        renderer:invalidate("terminal")
+      end
+      if left and event.action == "press" and divider then
+        pane_gesture = { divider = divider, ratio = divider.node.ratio, origin = divider.vertical and x or y }
+        return true
+      end
+      local modifier = bit.bor(glfw.mod_alt, host.platform == "OSX" and glfw.mod_super or glfw.mod_control)
+      if left and event.action == "press" and #dividers > 0 and bit.band(event.modifiers or 0, modifier) == modifier then
+        local pane = pane_at_pixels(x, y)
+        if pane then pane_gesture = { source = pane.id }; return true end
+      end
+      return false
     end
 
     window:set_input_handlers(function(codepoints, key_event)
@@ -1302,6 +1407,10 @@ function Controller.run(window, host, options)
       local text = Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state))
       handle_committed_text(text)
     end, function(key, action, modifiers, variants)
+      if pane_gesture and key == glfw.key_escape then
+        if action == glfw.press then pane_gesture, consume_pane_release = nil, true; renderer:invalidate("terminal") end
+        return { handled = true, suppress_text = true }
+      end
       if panel.view then
         if action == glfw.press or action == glfw.repeat_action then
           local result, region_id = panel.view:key(key, modifiers, glfw, clipboard)
@@ -1377,12 +1486,12 @@ function Controller.run(window, host, options)
         local active = workspace:active_pane()
         local placement = active and pane_layouts[active.id]
         if not placement then return end
-        local grid = placement.grid
+        local viewport = placement.viewport
         local scale = font.content_scale or 1
-        local column = math.floor(event.x * scale / font.cell_width) - grid.x
-        local row = math.floor(event.y * scale / font.cell_height) - grid.y
+        local column = math.floor((event.x * scale - viewport.x) / font.cell_width)
+        local row = math.floor((event.y * scale - viewport.y) / font.cell_height)
         if event.kind == "button" and event.button == 0 and event.action == "press" then
-          if row >= 0 and row < grid.height and column >= 0 and column < grid.width then panel.view:pointer(row, column)
+          if row >= 0 and row < placement.rows and column >= 0 and column < placement.columns then panel.view:pointer(row, column)
           else panel.close() end
         elseif event.kind == "wheel" then
           panel.view:scroll_wheel(event)
@@ -1410,6 +1519,7 @@ function Controller.run(window, host, options)
           return
         end
       end
+      if route_pane_gesture(event) then return end
       local pane = pointer_pane(event)
       if pane == nil then return end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
@@ -1453,6 +1563,10 @@ function Controller.run(window, host, options)
       window_focused = focused
       if focused then primary_selection:focus(state) end
       if not focused then
+        if pane_gesture then consume_pane_release = true end
+        pane_gesture, hover_divider, pointer_pane_id, find_pointer = nil, nil, nil, nil
+        last_pointer_shape = false
+        sync_pointer_shape()
         primary_selection:cancel()
         product_actions:reset_sequence()
         selection_pointer:reset()
@@ -1491,8 +1605,8 @@ function Controller.run(window, host, options)
       local cursor = panel.view and panel.view.model and panel.view.model.cursor or state.cursor
       if not host.set_text_input_caret then return end
       host.set_text_input_caret(window,
-        (layout.grid.x + cursor.column) * font.cell_width / scale,
-        (layout.grid.y + cursor.row) * font.cell_height / scale,
+        (layout.viewport.x + cursor.column * font.cell_width) / scale,
+        (layout.viewport.y + cursor.row * font.cell_height) / scale,
         math.max(1, font.cell_width / scale),
         math.max(1, font.cell_height / scale)
       )
@@ -1781,13 +1895,13 @@ function Controller.run(window, host, options)
             end
           end
         end
-        local new_columns, new_rows = dimensions(window, font)
+        local new_columns, new_rows, padding = dimensions(window, font)
         if (window.resized or surface_size_changed) and not context:configure_surface() then
           if previous_font then
             previous_font:destroy()
             previous_font = nil
           end
-        elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows) then
+        elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows or inset ~= padding) then
           assert(refresh_workspace_layout())
           if previous_font then
             previous_font:destroy()
@@ -1821,7 +1935,7 @@ function Controller.run(window, host, options)
           local prepare_start = window:time()
           compositor:update_models(shown)
           local prepare_elapsed = window:time() - prepare_start
-          local rendered, reason = compositor:render(shown, now, window.debug_dirty, window.debug_boundaries)
+          local rendered, reason = compositor:render(shown, now, window.debug_dirty, window.debug_boundaries, pane_rectangles())
           if rendered and not simulated_device_loss and simulated_device_loss_frame > 0 and metrics.frame_number + 1 >= simulated_device_loss_frame then
             simulated_device_loss = true
             rendered, reason = false, "native GPU error: simulated device loss"
@@ -1965,6 +2079,7 @@ function Controller.run(window, host, options)
   if recorder then recorder:close() end
   if renderer then renderer:destroy() end
   if font then font:destroy() end
+  if compositor then compositor:destroy() end
   if context then context:destroy() end
   primary_selection:destroy()
   window:destroy()

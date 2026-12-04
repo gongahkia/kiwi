@@ -346,6 +346,16 @@ function Workspace:set_split_ratio(pane_id, ratio)
   return true
 end
 
+function Workspace:swap_panes(first, second)
+  if first == second then return false end
+  local tab = self:active_tab()
+  local a, b = tab and find_leaf(tab.root, first), tab and find_leaf(tab.root, second)
+  if not a or not b then return nil, "pane-outside-active-tab" end
+  a.pane_id, b.pane_id = b.pane_id, a.pane_id
+  tab.active_pane_id = first
+  return true
+end
+
 function Workspace:fits(width, height)
   for _, tab in ipairs(self.tabs) do
     local minimum_width, minimum_height = minimum_dimensions(tab.root)
@@ -378,7 +388,7 @@ function Workspace:layout(width, height, unzoomed)
   end
   local minimum_width, minimum_height = minimum_dimensions(tab.root)
   if width < minimum_width or height < minimum_height then return nil, "insufficient-space" end
-  local result = {}
+  local result, dividers = {}, {}
   local function visit(node, x, y, available_width, available_height)
     if node.kind == "leaf" then
       result[#result + 1] = {
@@ -395,18 +405,22 @@ function Workspace:layout(width, height, unzoomed)
       local first_minimum_width = minimum_dimensions(node.first)
       local second_minimum_width = minimum_dimensions(node.second)
       local first_width = math.max(first_minimum_width, math.min(available_width - second_minimum_width, math.floor(available_width * node.ratio + 0.5)))
+      dividers[#dividers + 1] = { vertical = true, at = x + first_width, from = y, to = y + available_height,
+        origin = x, size = available_width, node = node }
       visit(node.first, x, y, first_width, available_height)
       visit(node.second, x + first_width, y, available_width - first_width, available_height)
     else
       local _, first_minimum_height = minimum_dimensions(node.first)
       local _, second_minimum_height = minimum_dimensions(node.second)
       local first_height = math.max(first_minimum_height, math.min(available_height - second_minimum_height, math.floor(available_height * node.ratio + 0.5)))
+      dividers[#dividers + 1] = { vertical = false, at = y + first_height, from = x, to = x + available_width,
+        origin = y, size = available_height, node = node }
       visit(node.first, x, y, available_width, first_height)
       visit(node.second, x, y + first_height, available_width, available_height - first_height)
     end
   end
   visit(tab.root, 0, 0, width, height)
-  return result
+  return result, nil, dividers
 end
 
 function Workspace:focus_relative_tab(offset)

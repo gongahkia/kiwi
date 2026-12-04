@@ -30,6 +30,10 @@ function Pipeline.create(self, label, vertex_entry, fragment_entry, shader, blen
   descriptor.layout = pipeline_layout or self.pipeline_layout
   descriptor.vertex.module = shader.handle
   descriptor.vertex.entryPoint = string_view(vertex_entry)
+  if self.vertex_buffers then
+    descriptor.vertex.bufferCount = 1
+    descriptor.vertex.buffers = self.vertex_buffers
+  end
   descriptor.primitive.topology = c.primitive_triangle_list
   descriptor.primitive.frontFace = c.front_face_ccw
   descriptor.primitive.cullMode = c.cull_none

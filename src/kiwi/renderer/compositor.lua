@@ -76,7 +76,7 @@ function Compositor:update_models(entries)
   for _, entry in ipairs(entries) do entry.renderer:update_model(entry.model) end
 end
 
-function Compositor:render(entries, time, debug_dirty, debug_boundaries)
+function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectangles)
   if self.context.window.minimized then return false, "zero-sized drawable" end
   self:validate(entries)
   local width, height = self.context.width, self.context.height
@@ -99,6 +99,10 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries)
         viewport = entry.viewport,
       })
     end
+    if rectangles and #rectangles > 0 then
+      self.rectangles = self.rectangles or require("kiwi.renderer.rectangles").new(self.context)
+      self.rectangles:draw(presentation, rectangles)
+    end
     if self.context.finish_presentation_effects then self.context:finish_presentation_effects(presentation) end
     self.frame = self.frame + 1
     if self.context.begin_framebuffer_capture then capture_started = self.context:begin_framebuffer_capture(self.frame) == true end
@@ -115,6 +119,10 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries)
   for _, entry in ipairs(entries) do entry.renderer:finish_frame(entry.model, time) end
   if self.context.poll_framebuffer_capture then self.context:poll_framebuffer_capture() end
   return true
+end
+
+function Compositor:destroy()
+  if self.rectangles then self.rectangles:destroy(); self.rectangles = nil end
 end
 
 return Compositor

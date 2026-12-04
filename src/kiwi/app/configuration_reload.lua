@@ -48,7 +48,9 @@ function Reload.prepare(options)
         previous_renderer = session.renderer, columns = original.columns, rows = original.rows,
         metrics_changed = original.cell_width ~= self.font.cell_width or original.cell_height ~= self.font.cell_height }
       self.entries[#self.entries + 1] = entry
-      if placement then entry.columns, entry.rows = placement.width, placement.height end
+      if placement and options.pane_dimensions then
+        entry.columns, entry.rows = options.pane_dimensions(placement, self.font, self.columns, self.rows)
+      elseif placement then entry.columns, entry.rows = placement.width, placement.height end
       entry.resized = original.columns ~= entry.columns or original.rows ~= entry.rows
       local transaction = StateTransaction.new(original, { columns = entry.columns, rows = entry.rows })
       entry.transaction = transaction

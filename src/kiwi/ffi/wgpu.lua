@@ -68,7 +68,9 @@ typedef struct { WGPUChainedStruct* nextInChain; WGPUStringView label; WGPUBindG
 typedef struct { WGPUChainedStruct* nextInChain; WGPUStringView label; size_t bindGroupLayoutCount; const WGPUBindGroupLayout* bindGroupLayouts; uint32_t immediateSize; } WGPUPipelineLayoutDescriptor;
 typedef struct { WGPUChainedStruct chain; WGPUStringView code; } WGPUShaderSourceWGSL;
 typedef struct { WGPUChainedStruct* nextInChain; WGPUStringView label; } WGPUShaderModuleDescriptor;
-typedef struct { WGPUChainedStruct* nextInChain; WGPUShaderModule module; WGPUStringView entryPoint; size_t constantCount; const void* constants; size_t bufferCount; const void* buffers; } WGPUVertexState;
+typedef struct { WGPUChainedStruct* nextInChain; uint32_t format; uint64_t offset; uint32_t shaderLocation; } WGPUVertexAttribute;
+typedef struct { WGPUChainedStruct* nextInChain; uint32_t stepMode; uint64_t arrayStride; size_t attributeCount; const WGPUVertexAttribute* attributes; } WGPUVertexBufferLayout;
+typedef struct { WGPUChainedStruct* nextInChain; WGPUShaderModule module; WGPUStringView entryPoint; size_t constantCount; const void* constants; size_t bufferCount; const WGPUVertexBufferLayout* buffers; } WGPUVertexState;
 typedef struct { WGPUChainedStruct* nextInChain; WGPUShaderModule module; WGPUStringView entryPoint; size_t constantCount; const void* constants; size_t targetCount; const struct WGPUColorTargetState* targets; } WGPUFragmentState;
 typedef struct { WGPUChainedStruct* nextInChain; uint32_t topology; uint32_t stripIndexFormat; uint32_t frontFace; uint32_t cullMode; WGPUBool unclippedDepth; } WGPUPrimitiveState;
 typedef struct { WGPUChainedStruct* nextInChain; uint32_t count; uint32_t mask; WGPUBool alphaToCoverageEnabled; } WGPUMultisampleState;
@@ -131,6 +133,7 @@ void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder pass, uint32_t grou
 void wgpuRenderPassEncoderSetViewport(WGPURenderPassEncoder pass, float x, float y, float width, float height, float minDepth, float maxDepth);
 void wgpuRenderPassEncoderSetScissorRect(WGPURenderPassEncoder pass, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 void wgpuRenderPassEncoderDraw(WGPURenderPassEncoder pass, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance);
+void wgpuRenderPassEncoderSetVertexBuffer(WGPURenderPassEncoder pass, uint32_t slot, WGPUBuffer buffer, uint64_t offset, uint64_t size);
 void wgpuRenderPassEncoderEnd(WGPURenderPassEncoder pass);
 void wgpuRenderPassEncoderRelease(WGPURenderPassEncoder pass);
 void wgpuSurfaceConfigure(WGPUSurface surface, const WGPUSurfaceConfiguration* config);
@@ -206,6 +209,9 @@ return {
     buffer_usage_copy_dst = 0x08,
     buffer_usage_uniform = 0x40,
     buffer_usage_storage = 0x80,
+    buffer_usage_vertex = 0x20,
+    vertex_format_float32x4 = 0x1f,
+    vertex_step_instance = 2,
     texture_dimension_2d = 2,
     texture_aspect_all = 1,
     texture_sample_type_float = 2,
