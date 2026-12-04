@@ -1285,6 +1285,22 @@ int kiwi_cocoa_window_is_standalone(GLFWwindow *window) {
   }
 }
 
+uintptr_t kiwi_cocoa_window_tab_membership(GLFWwindow *window, unsigned int *index, unsigned int *count, int *selected) {
+  @autoreleasepool {
+    NSWindow *native_window = kiwi_cocoa_native_window(window);
+    if (![NSThread isMainThread] || native_window == nil || index == NULL || count == NULL || selected == NULL) return 0;
+    NSWindowTabGroup *group = native_window.tabGroup;
+    NSArray<NSWindow *> *members = group.windows;
+    if (members.count < 2 || members.count > 16) return 0;
+    NSUInteger position = [members indexOfObjectIdenticalTo:native_window];
+    if (position == NSNotFound) return 0;
+    *index = (unsigned int)position + 1;
+    *count = (unsigned int)members.count;
+    *selected = group.selectedWindow == native_window;
+    return (uintptr_t)group;
+  }
+}
+
 int kiwi_cocoa_window_detach_tab(GLFWwindow *window) {
   @autoreleasepool {
     NSWindow *native_window = kiwi_cocoa_native_window(window);
@@ -1296,8 +1312,8 @@ int kiwi_cocoa_window_detach_tab(GLFWwindow *window) {
 
 int kiwi_cocoa_window_select_tab(GLFWwindow *window, unsigned int index) {
   @autoreleasepool {
-    if (![NSThread isMainThread] || index < 1 || index > 9) {
-      kiwi_surface_set_error("Cocoa tab selection needs the main thread and an index from 1 through 9");
+    if (![NSThread isMainThread] || index < 1 || index > 16) {
+      kiwi_surface_set_error("Cocoa tab selection needs the main thread and an index from 1 through 16");
       return -1;
     }
     NSWindow *native_window = kiwi_cocoa_native_window(window);

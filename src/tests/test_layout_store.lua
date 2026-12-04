@@ -2,6 +2,20 @@ local Assert = require("tests.assert")
 local Store = require("kiwi.session.layout_store")
 
 return {
+  layout_store_migrates_v2_and_checks_native_group_membership = function()
+    local window = { geometry = { height = 800, width = 1200, x = 0, y = 0 }, workspace = {
+      active_tab_id = 1, tabs = { { active_pane_id = 1, id = 1, root = { kind = "leaf", pane_id = 1 } } },
+    } }
+    local layout, changed = Store.migrate({ schema_version = 2, windows = { window, window, window } })
+    Assert.truthy(changed)
+    layout.native_groups = { { windows = { 3, 1 }, selected = 2 } }
+    Assert.truthy(Store.validate(layout))
+    layout.native_groups[2] = { windows = { 1, 2 }, selected = 1 }
+    Assert.equal(Store.validate(layout), nil)
+    layout.native_groups[2] = nil
+    layout.native_groups[1].selected = 3
+    Assert.equal(Store.validate(layout), nil)
+  end,
   named_workspaces_isolate_saved_topology_and_validate_explicit_startup_tabs = function()
     local environment = function(key) if key == "HOME" then return "/tmp/kiwi-test" end end
     Assert.equal(Store.named_path("project-one", environment, "Linux"), "/tmp/kiwi-test/.local/state/kiwi/workspaces/project-one.json")
@@ -26,7 +40,7 @@ return {
   end,
   layout_store_accepts_only_bounded_non_sensitive_topology = function()
     local snapshot = {
-      schema_version = 2,
+      schema_version = Store.schema_version,
       windows = {
         { geometry = { height = 800, width = 1200, x = 1, y = 2 }, workspace = {
           active_tab_id = 1,
@@ -45,7 +59,7 @@ return {
     local path = os.tmpname() .. "-kiwi-layout"
     os.remove(path)
     local snapshot = {
-      schema_version = 2,
+      schema_version = Store.schema_version,
       windows = {
         { geometry = { height = 800, width = 1200, x = 1, y = 2 }, workspace = {
           active_tab_id = 1,
@@ -79,7 +93,7 @@ return {
     Assert.equal(Store.validate(legacy), nil)
     local migrated, changed = assert(Store.migrate(legacy))
     Assert.truthy(changed)
-    Assert.equal(migrated.schema_version, 2)
+    Assert.equal(migrated.schema_version, Store.schema_version)
     Assert.equal(migrated.windows[1].id, nil)
     Assert.equal(migrated.windows[1].workspace.tabs[1].root.pane_id, 5)
 
@@ -90,7 +104,7 @@ return {
     assert(file:close())
     local loaded, _, loaded_changed = assert(Store.load(path))
     Assert.truthy(loaded_changed)
-    Assert.equal(loaded.schema_version, 2)
+    Assert.equal(loaded.schema_version, Store.schema_version)
     os.remove(path)
 
     legacy.windows[1].workspace.tabs[1].root.session = { secret = "not layout" }
@@ -101,13 +115,13 @@ return {
     local migrated, reason = Store.migrate(malformed)
     Assert.equal(migrated, nil)
     Assert.equal(reason, "invalid-layout")
-    migrated, reason = Store.migrate({ schema_version = 3, windows = {} })
+    migrated, reason = Store.migrate({ schema_version = 999, windows = {} })
     Assert.equal(migrated, nil)
     Assert.equal(reason, "unsupported-layout-version")
     local path = os.tmpname() .. "-kiwi-future-layout"
     os.remove(path)
     local file = assert(io.open(path, "wb"))
-    assert(file:write('{"schema_version":3,"windows":[]}'))
+    assert(file:write('{"schema_version":999,"windows":[]}'))
     assert(file:close())
     local loaded, load_reason = Store.load(path)
     Assert.equal(loaded, nil)

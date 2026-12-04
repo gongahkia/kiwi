@@ -1,4 +1,5 @@
 local Window = require("kiwi.platform.window")
+local Store = require("kiwi.session.layout_store")
 
 local Manager = {}
 Manager.__index = Manager
@@ -113,15 +114,34 @@ function Manager:mark_layout_dirty()
 end
 
 function Manager:snapshot()
-  local windows = {}
+  local windows, groups, native_groups = {}, {}, {}
   for _, controller in ipairs(self.controllers) do
     if controller.adapter then
       local snapshot = controller.adapter.snapshot()
       assert(type(snapshot) == "table" and type(snapshot.geometry) == "table" and type(snapshot.workspace) == "table", "live window controller returned an invalid layout snapshot")
       windows[#windows + 1] = { geometry = snapshot.geometry, workspace = snapshot.workspace }
+      if controller.adapter.native_tab then
+        local id, index, count, selected = controller.adapter.native_tab()
+        if id then
+          local group = groups[id]
+          if not group then
+            group = { windows = {}, count = count, seen = 0 }
+            groups[id] = group
+          end
+          group.windows[index], group.seen = #windows, group.seen + 1
+          if selected then group.selected = index end
+        end
+      end
     end
   end
-  return { schema_version = 2, windows = windows }
+  for _, group in pairs(groups) do
+    if group.seen == group.count and group.selected then
+      native_groups[#native_groups + 1] = { windows = group.windows, selected = group.selected }
+    end
+  end
+  table.sort(native_groups, function(a, b) return a.windows[1] < b.windows[1] end)
+  return { schema_version = Store.schema_version, windows = windows,
+    native_groups = #native_groups > 0 and native_groups or nil }
 end
 
 function Manager:_write_layout()
@@ -391,20 +411,37 @@ end
 function Manager:run()
   if self.options.record and self.options.multi_window_smoke then error("--multi-window-smoke is unavailable while --record is active") end
   local restored = self:_read_layout()
+  local restore_selection
   if restored then
-    for _, item in ipairs(restored.windows) do
+    local grouped = {}
+    local function start_window(index, source)
+      local item = restored.windows[index]
       local options = copy_options(self.options)
       options.application = self
       options.command = nil
       options.geometry = item.geometry
       options.restored_workspace = item.workspace
       options.layout_restored = true
-      options.host_tab = false
+      options.host_tab = source ~= nil
+      options.host_tab_source_id = source and source.id
       options.workspace_smoke = false
       options.multi_window_smoke_requester = false
       options.session_move_smoke_requester = false
       local started, reason = self:_start(options)
       if started == nil then error(reason) end
+      return started
+    end
+    restore_selection = {}
+    for _, group in ipairs(restored.native_groups or {}) do
+      local source
+      for _, index in ipairs(group.windows) do
+        grouped[index] = true
+        source = start_window(index, source)
+      end
+      restore_selection[#restore_selection + 1] = { controller = source, index = group.selected }
+    end
+    for index in ipairs(restored.windows) do
+      if not grouped[index] then start_window(index) end
     end
   else
     local initial = copy_options(self.options)
@@ -417,6 +454,15 @@ function Manager:run()
   while #self.controllers > 0 do
     local pending, pending_reason = self:_start_pending()
     if not pending then error(pending_reason) end
+    if restore_selection then
+      for _, group in ipairs(restore_selection) do
+        local window = group.controller.window
+        if window and window.cocoa_select_window_tab and group.controller.adapter and group.controller.adapter.native_tab then
+          window:cocoa_select_window_tab(group.index)
+        end
+      end
+      restore_selection = nil
+    end
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
     local ran, run_reason = self:_run_controllers()

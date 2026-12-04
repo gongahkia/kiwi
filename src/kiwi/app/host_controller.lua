@@ -717,15 +717,24 @@ function Controller.run(window, host, options)
       snapshot = function()
         return { geometry = window:geometry(), workspace = workspace:snapshot() }
       end,
+      native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
     local transfer_confirmation_pending = options.transfer_source_id ~= nil
     local last_geometry = window:geometry()
+    local last_tab, last_tab_index, last_tab_count, last_tab_selected
 
     local function capture_geometry_change()
       local current = window:geometry()
       if current.x ~= last_geometry.x or current.y ~= last_geometry.y or current.width ~= last_geometry.width or current.height ~= last_geometry.height then
         last_geometry = current
         options.application:mark_layout_dirty()
+      end
+      if native_tabs and window.cocoa_tab_membership then
+        local group, index, count, selected = window:cocoa_tab_membership()
+        if group ~= last_tab or index ~= last_tab_index or count ~= last_tab_count or selected ~= last_tab_selected then
+          last_tab, last_tab_index, last_tab_count, last_tab_selected = group, index, count, selected
+          options.application:mark_layout_dirty()
+        end
       end
     end
 

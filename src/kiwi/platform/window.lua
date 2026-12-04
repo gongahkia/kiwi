@@ -37,6 +37,7 @@ int kiwi_cocoa_automation_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_window_present(void* window, void* source, int tabs_enabled);
 int kiwi_cocoa_window_tabs_round_trip(void* first, void* second);
 int kiwi_cocoa_window_is_standalone(void* window);
+uintptr_t kiwi_cocoa_window_tab_membership(void* window, unsigned int* index, unsigned int* count, int* selected);
 int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
 int kiwi_cocoa_window_select_next_tab(void* window);
@@ -511,13 +512,24 @@ function Window:cocoa_detach_tab()
   return native.kiwi_cocoa_window_detach_tab(self.handle) ~= 0
 end
 
+function Window:cocoa_tab_membership()
+  if ffi.os ~= "OSX" or self.handle == nil then return nil end
+  if not self.tab_probe then
+    self.tab_probe = { index = ffi.new("unsigned int[1]"), count = ffi.new("unsigned int[1]"), selected = ffi.new("int[1]") }
+  end
+  local probe = self.tab_probe
+  local id = native.kiwi_cocoa_window_tab_membership(self.handle, probe.index, probe.count, probe.selected)
+  if id == 0 then return nil end
+  return tonumber(id), tonumber(probe.index[0]), tonumber(probe.count[0]), probe.selected[0] ~= 0
+end
+
 function Window:has_transparent_framebuffer()
   return glfw.lib.glfwGetWindowAttrib(self.handle, glfw.constants.transparent_framebuffer) ~= 0
 end
 
 function Window:cocoa_select_window_tab(index)
   if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
-  assert(type(index) == "number" and index >= 1 and index <= 9 and index % 1 == 0, "tab index must be 1 through 9")
+  assert(type(index) == "number" and index >= 1 and index <= 16 and index % 1 == 0, "tab index must be 1 through 16")
   local selected = native.kiwi_cocoa_window_select_tab(self.handle, index)
   if selected < 0 then return nil, ffi.string(native.kiwi_surface_last_error()) end
   return selected ~= 0

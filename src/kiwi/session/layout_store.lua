@@ -1,7 +1,7 @@
 local Json = require("kiwi.bench.json")
 local ffi = require("ffi")
 
-local Store = { maximum_bytes = 64 * 1024, schema_version = 2 }
+local Store = { maximum_bytes = 64 * 1024, schema_version = 3 }
 
 ffi.cdef[[
 int mkdir(const char* path, unsigned int mode);
@@ -44,7 +44,8 @@ local function validate_node(node, depth, pane_ids)
 end
 
 local function validate_snapshot(snapshot, schema_version)
-  if not exact_keys(snapshot, { schema_version = true, windows = true }) or snapshot.schema_version ~= schema_version or not array(snapshot.windows) or #snapshot.windows < 1 or #snapshot.windows > 16 then
+  if not exact_keys(snapshot, { schema_version = true, windows = true, native_groups = schema_version == 3 })
+    or snapshot.schema_version ~= schema_version or not array(snapshot.windows) or #snapshot.windows < 1 or #snapshot.windows > 16 then
     return nil, "invalid-layout"
   end
   local window_ids = {}
@@ -53,7 +54,7 @@ local function validate_snapshot(snapshot, schema_version)
     local workspace = window.workspace
     local valid_window = schema_version == 1
       and exact_keys(window, { geometry = true, id = true, workspace = true }) and valid_integer(window.id, 1, 4096)
-      or schema_version == Store.schema_version and exact_keys(window, { geometry = true, workspace = true })
+      or schema_version >= 2 and exact_keys(window, { geometry = true, workspace = true })
     if not valid_window or (schema_version == 1 and window_ids[window.id]) or not exact_keys(geometry, { height = true, width = true, x = true, y = true })
       or not valid_integer(geometry.x, -32768, 32768) or not valid_integer(geometry.y, -32768, 32768)
       or not valid_integer(geometry.width, 320, 16384) or not valid_integer(geometry.height, 240, 16384)
@@ -81,6 +82,21 @@ local function validate_snapshot(snapshot, schema_version)
     end
     if not active_tab or pane_count > 64 then return nil, "invalid-layout" end
   end
+  local groups = snapshot.native_groups
+  if groups ~= nil then
+    if not array(groups) or #groups > 8 then return nil, "invalid-layout" end
+    local assigned = {}
+    for _, group in ipairs(groups) do
+      if not exact_keys(group, { windows = true, selected = true }) or not array(group.windows)
+        or #group.windows < 2 or #group.windows > #snapshot.windows then return nil, "invalid-layout" end
+      if not valid_integer(group.selected, 1, #group.windows) then return nil, "invalid-layout" end
+      for _, index in ipairs(group.windows) do
+        if not valid_integer(index, 1, #snapshot.windows) or assigned[index]
+          or #snapshot.windows[index].workspace.tabs ~= 1 then return nil, "invalid-layout" end
+        assigned[index] = true
+      end
+    end
+  end
   return true
 end
 
@@ -96,8 +112,8 @@ function Store.migrate(snapshot)
     if not validate_snapshot(snapshot, Store.schema_version) then return nil, "invalid-layout" end
     return snapshot, false
   end
-  if snapshot.schema_version ~= 1 then return nil, "unsupported-layout-version" end
-  if not validate_snapshot(snapshot, 1) then return nil, "invalid-layout" end
+  if snapshot.schema_version ~= 1 and snapshot.schema_version ~= 2 then return nil, "unsupported-layout-version" end
+  if not validate_snapshot(snapshot, snapshot.schema_version) then return nil, "invalid-layout" end
   local windows = {}
   for index, window in ipairs(snapshot.windows) do
     -- v1 controller IDs are process-local and were never consumed by restore.

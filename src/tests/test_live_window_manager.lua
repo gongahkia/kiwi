@@ -1,6 +1,38 @@
 local Manager = require("kiwi.app.window_manager")
 
 return {
+  live_window_manager_restores_native_tab_order_and_selection = function()
+    local windows = {}
+    for index = 1, 5 do
+      windows[index] = { geometry = { x = index, y = 0, width = 800, height = 600 }, workspace = {} }
+    end
+    local started, selected = {}, {}
+    local manager = Manager.new(function(options)
+      started[#started + 1] = { options.geometry.x, options.host_tab_source_id }
+      assert(options.application:register_controller(options.controller_id, {
+        snapshot = function() return { geometry = options.geometry, workspace = options.restored_workspace } end,
+        native_tab = function() return nil end,
+      }))
+      options.application:await_events({ cocoa_select_window_tab = function(_, index)
+        selected[#selected + 1] = { options.geometry.x, index }
+      end }, 0)
+      options.application:unregister_controller(options.controller_id)
+    end, { layout_persistence = false }, {
+      layout_path = "memory://groups",
+      layout_store = { load = function() return { windows = windows, native_groups = {
+        { windows = { 4, 2 }, selected = 1 }, { windows = { 3, 1 }, selected = 2 },
+      } } end },
+      window_api = { wait_events_for = function() end, poll_events_for = function() end },
+    })
+    manager:run()
+    assert(started[1][1] == 4 and started[1][2] == nil)
+    assert(started[2][1] == 2 and started[2][2] == 1)
+    assert(started[3][1] == 3 and started[3][2] == nil)
+    assert(started[4][1] == 1 and started[4][2] == 3)
+    assert(started[5][1] == 5 and started[5][2] == nil)
+    assert(selected[1][1] == 2 and selected[1][2] == 1)
+    assert(selected[2][1] == 1 and selected[2][2] == 2)
+  end,
   live_window_manager_keeps_new_windows_in_one_application_scheduler = function()
     local waits = 0
     local polls = 0
@@ -124,7 +156,7 @@ return {
     assert(manager:duplicate_active_to_next_window(source.id))
     assert(destination_sessions[2].id == "fresh-1")
     assert(manager:_write_layout())
-    assert(persisted.schema_version == 2 and #persisted.windows == 2 and persisted.windows[1].id == nil)
+    assert(persisted.schema_version == require("kiwi.session.layout_store").schema_version and #persisted.windows == 2 and persisted.windows[1].id == nil)
 
     local rollback = Manager.new(function() end, {}, { window_api = { poll_events_for = function() end, wait_events_for = function() end } })
     local rollback_source = assert(rollback:_start({}))
