@@ -122,6 +122,11 @@ experimental comparison path. Remaining Ghostty 1.4 parity work includes
 cross-window split drop on GTK, MIME-aware Kitty clipboard transfers (OSC
 5522), and physical high-refresh display timing.
 
+The [Linux presentation follow-up](evidence/2026-12-05-linux-presentation.md)
+measures compositor feedback on a real 60 Hz external output and reduces
+scrollback reflow and text-layout work. Continuous resize still has
+presentation gaps spanning multiple refresh intervals.
+
 Each live native window owns one readiness worker watching up to 64 PTYs,
 64 child-exit descriptors and one configuration event descriptor. The
 worker polls read/close readiness, plus write readiness for buffered input,

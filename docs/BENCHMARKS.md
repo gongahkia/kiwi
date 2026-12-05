@@ -8,6 +8,8 @@ in the combining scenario. Match corpus versions when comparing text results.
 The [2026-12-05 laptop desktop baseline](evidence/2026-12-05-laptop-desktop.md)
 records the verified external display mode, fresh-process lifecycle, input
 and pacing distributions, and a matched full-history PTY reader comparison.
+The [Linux performance follow-up](evidence/2026-12-05-linux-presentation.md)
+adds compositor timing and measures scrollback reflow and text-layout changes.
 
 M1.5 measures the real LuaJIT terminal pipeline in layers instead of inferring terminal performance from the older synthetic renderer model. The benchmarks are reproducible CPU measurements, not a claim of end-to-end terminal or GPU latency.
 
@@ -671,7 +673,20 @@ styled history fixture. Resize uses GLFW size requests and checks the
 presented drawable dimensions. Reports include intervals between matched
 present returns and the count of scheduled slots, issued requests, and
 matches. The slot and gap counters describe application cadence. The
-fixture has no compositor feedback, scan-out, or physical input timestamps.
+default fixture has no compositor feedback, scan-out, or physical input timestamps.
+
+On Linux Wayland, pass `--wayland-output HDMI-A-1` (or the actual output
+name) to add compositor feedback from the GLFW window's `wp_presentation`
+surface. This builds a temporary observer with a C compiler, GLFW and
+Wayland client headers, `pkg-config`, `wayland-scanner` and the Wayland
+protocol XML. The observer runs on a separate Wayland event queue and
+retains timestamps and refresh sequences for the selected output.
+It requires the compositor presentation clock to match the benchmark's
+monotonic clock. Gaps count refresh intervals between observed window
+presentations. Compare observer runs with other observer runs, and use
+the uninstrumented mode for application timing baselines. A hardware
+completion flag describes the compositor's timestamp source. Physical
+input and optical panel response remain outside the fixture.
 
 `make bench-interactive` runs three fresh processes per mode, with five warmup
 inputs and 20 measured inputs in each process. Modes are idle and saturated
