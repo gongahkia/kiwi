@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Measure GLFW/WGPU startup, close, and paced scroll or resize on a live desktop."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from threading import Timer
+import time
+
+
+def summary(values):
+    ordered = sorted(values)
+    result = {"count": len(ordered)}
+    if ordered:
+        for label, fraction in (("p50", .50), ("p95", .95), ("p99", .99)):
+            index = fraction * (len(ordered) - 1)
+            lower, upper = math.floor(index), math.ceil(index)
+            result[label] = ordered[lower] + (index - lower) * (ordered[upper] - ordered[lower])
+    return result
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", choices=("lifecycle", "scroll", "resize"))
+parser.add_argument("--refresh", type=float, required=True, help="verified active display rate in Hz")
+parser.add_argument("--trials", type=int, default=3)
+parser.add_argument("--report", type=Path, required=True)
+args = parser.parse_args()
+if not (20 <= args.refresh <= 360 and 1 <= args.trials <= 30):
+    parser.error("refresh must be 20–360 Hz and trials 1–30")
+bash = shutil.which("bash")
+if not bash:
+    parser.error("bash is required")
+
+clock = "CLOCK_MONOTONIC_RAW" if sys.platform == "darwin" else "CLOCK_MONOTONIC"
+clock_id = getattr(time, clock)
+fixture = Path(__file__).resolve().with_suffix(".lua")
+root = fixture.parent.parent
+report_path = args.report.resolve()
+report_path.parent.mkdir(parents=True, exist_ok=True)
+interval_ms = 1000 / args.refresh
+env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
+env.update(LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0", KIWI_LAYOUT_RESTORE="0")
+results = dict(schema_version=1, mode=args.mode, clock=clock, refresh_hz=args.refresh,
+               interval_ms=interval_ms, status="running", trials=[])
+
+
+def save():
+    temp_path = report_path.with_suffix(report_path.suffix + ".new")
+    temp_path.write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+    temp_path.replace(report_path)
+
+
+save()
+try:
+    with tempfile.TemporaryDirectory(prefix="kiwi-desktop-timing-") as temporary:
+        config = Path(temporary) / "config"
+        config.write_text("theme = kiwi\nfont-size = 18\nscrollback-limit = 2000\nlive-config-reload = false\n")
+        rcfile = Path(temporary) / "bashrc"
+        prompt = r"unset PROMPT_COMMAND HISTFILE; PS1='\[\e]2;kiwi-desktop-ready\a\]kiwi-ready> '"
+        history = r"""for ((i=0; i<2100; i++)); do printf '\e[36m%04d\e[0m %s\n' "$i" 'CJK: 漢字  combining: é  emoji: 🙂  terminal history resize probe'; done"""
+        rcfile.write_text((history + "\n" if args.mode != "lifecycle" else "") + prompt + "\n", encoding="utf-8")
+        for trial in range(1, args.trials + 1):
+            command = [env.get("LUAJIT", "luajit"), str(fixture), args.mode,
+                       str(config), bash, str(rcfile), clock]
+            with report_path.with_name(f"{report_path.stem}-{trial}.log").open("w+") as log:
+                launch = time.clock_gettime(clock_id)
+                with subprocess.Popen([*command, str(launch), str(args.refresh)], cwd=root, env=env, stdout=log,
+                                      stderr=subprocess.STDOUT) as child:
+                    # A timed Popen.wait can poll with up to 50 ms of exit detection lag.
+                    watchdog = Timer(25, child.kill)
+                    watchdog.start()
+                    try:
+                        status = child.wait()
+                        exited = time.clock_gettime(clock_id)
+                    except BaseException:
+                        child.kill()
+                        child.wait()
+                        raise
+                    finally:
+                        watchdog.cancel()
+                log.seek(0)
+                marker = "KIWI_DESKTOP_TIMING "
+                line = next((line[len(marker):] for line in log if line.startswith(marker)), None)
+                if status or line is None:
+                    raise RuntimeError(f"trial {trial} failed (exit {status}), see {log.name}")
+            data = json.loads(line)
+            data["close_ms"] = (exited - launch) * 1000 - data["close_requested_ms"]
+            ordered = 0 <= data["first_frame_ms"] <= data["shell_prompt_ms"] <= data["close_requested_ms"]
+            if not ordered or data["close_ms"] < 0:
+                raise RuntimeError(f"trial {trial} produced out-of-order lifecycle timestamps")
+            results["trials"].append(data)
+            save()
+    results["summary"] = {key: summary([row[key] for row in results["trials"]])
+                          for key in ("first_frame_ms", "shell_prompt_ms", "close_ms")}
+    if args.mode != "lifecycle":
+        observations = [row["observed"] for row in results["trials"]]
+        intervals = [right["ms"] - left["ms"] for frames in observations for left, right in zip(frames, frames[1:])]
+        requests = [frame["request_to_present_ms"] for frames in observations for frame in frames]
+        scheduled = sum(row["scheduled"] for row in results["trials"])
+        issued = sum(row["requested"] for row in results["trials"])
+        results["summary"].update(
+            frame_interval_ms=summary(intervals), request_to_present_ms=summary(requests),
+            intervals_at_least_1_5_refresh=sum(step >= 1.5 * interval_ms for step in intervals),
+            scheduled=scheduled, issued=issued, matched_frames=len(requests),
+            unissued=scheduled - issued, unmatched=issued - len(requests),
+        )
+    results["status"] = "complete"
+except Exception as error:
+    results.update(status="failed", failure=str(error))
+    raise
+finally:
+    save()
