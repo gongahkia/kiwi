@@ -189,7 +189,8 @@ function Workspace:split(direction, session, options)
   if self:pane_count() >= self.maximum_panes then return nil, "pane-limit" end
   local tab = self:active_tab()
   if tab == nil then return nil, "no-active-tab" end
-  local target = assert(find_leaf(tab.root, tab.active_pane_id), "active pane is not in tab tree")
+  local target = find_leaf(tab.root, options.target_pane_id or tab.active_pane_id)
+  if target == nil then return nil, "unknown-target-pane" end
   local ratio = options.ratio or 0.5
   assert(type(ratio) == "number" and ratio >= 0.1 and ratio <= 0.9, "workspace split ratio must be between 0.1 and 0.9")
   self.next_pane_id = self.next_pane_id + 1
@@ -198,8 +199,8 @@ function Workspace:split(direction, session, options)
   local sibling = leaf(pane.id)
   local split = {
     direction = direction,
-    first = target,
-    second = sibling,
+    first = options.before and sibling or target,
+    second = options.before and target or sibling,
     kind = "split",
     ratio = ratio,
   }
@@ -258,17 +259,20 @@ end
 
 -- Removes a pane without closing its session. Hosts use this when transferring a
 -- live PTY to another workspace; ordinary close_pane remains the destructive API.
-function Workspace:detach_pane(id)
+function Workspace:detach_pane(id, reversible)
   local pane = self.panes[id]
   if pane == nil then return nil, "unknown-pane" end
   local tab = assert(self:tab(pane.tab_id), "workspace pane has no tab")
+  local old_zoom, old_focus, old_tab = tab.zoomed, tab.active_pane_id, self.active_tab_id
   tab.zoomed = false
   local target = assert(find_leaf(tab.root, id), "workspace pane is not in tab tree")
   local removed_tab = false
+  local restore_node
   if pane_count(tab.root) == 1 then
     for index, candidate in ipairs(self.tabs) do
       if candidate == tab then
         table.remove(self.tabs, index)
+        if reversible then restore_node = function() table.insert(self.tabs, index, tab) end end
         break
       end
     end
@@ -281,6 +285,13 @@ function Workspace:detach_pane(id)
     local parent = assert(target.parent, "workspace non-root pane has no parent")
     local sibling = parent.first == target and parent.second or parent.first
     local grandparent = parent.parent
+    if reversible then
+      restore_node = function()
+        if grandparent then replace_child(grandparent, sibling, parent)
+        else tab.root = parent end
+        sibling.parent = parent
+      end
+    end
     if grandparent == nil then
       tab.root = sibling
       sibling.parent = nil
@@ -295,7 +306,12 @@ function Workspace:detach_pane(id)
   end
   self.panes[id] = nil
   pane.tab_id = nil
-  return pane, { removed_tab = removed_tab, tab_id = tab.id }
+  return pane, { removed_tab = removed_tab, tab_id = tab.id,
+    restore = restore_node and function()
+      restore_node()
+      self.panes[id], pane.tab_id = pane, tab.id
+      tab.zoomed, tab.active_pane_id, self.active_tab_id = old_zoom, old_focus, old_tab
+    end or nil }
 end
 
 function Workspace:adopt_tab(session)
@@ -364,13 +380,13 @@ function Workspace:fits(width, height)
   return true
 end
 
-function Workspace:can_split(direction, width, height)
+function Workspace:can_split(direction, width, height, target_pane_id)
   assert(direction == "vertical" or direction == "horizontal", "invalid split direction")
   if self:pane_count() >= self.maximum_panes then return nil, "pane-limit" end
   local layout = self:layout(width, height, true)
   if layout == nil then return nil, "insufficient-space" end
   for _, pane in ipairs(layout) do
-    if pane.active then
+    if (target_pane_id and pane.pane_id == target_pane_id) or (target_pane_id == nil and pane.active) then
       if (direction == "vertical" and pane.width or pane.height) < 2 then return nil, "insufficient-space" end
       return true
     end

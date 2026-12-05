@@ -73,6 +73,10 @@ typedef void (*KiwiGtkPointerCallback)(void *userdata, int kind, double x, doubl
 typedef void (*KiwiGtkFocusCallback)(void *userdata, int focused);
 typedef void (*KiwiGtkResizeCallback)(void *userdata, int width, int height, double scale);
 typedef void (*KiwiGtkProductActionCallback)(void *userdata, uint32_t action);
+typedef uint32_t (*KiwiGtkPaneDragCallback)(int phase, uint32_t source, uint32_t pane, double x, double y);
+enum KiwiGtkPaneDragPhase {
+  KIWI_GTK_PANE_PREPARE, KIWI_GTK_PANE_MOTION, KIWI_GTK_PANE_LEAVE, KIWI_GTK_PANE_DROP
+};
 
 typedef struct KiwiGtkCommandPaletteEntry {
   uint32_t action;
@@ -129,6 +133,9 @@ struct KiwiGtkHost {
   KiwiGtkProductActionCallback product_action;
   void *product_action_userdata;
   KiwiGtkCommandPalette *command_palette;
+  KiwiGtkPaneDragCallback pane_drag;
+  uint32_t drag_window;
+  uint32_t drag_pane;
 #ifdef GDK_WINDOWING_WAYLAND
   struct wl_surface *presentation_surface;
   struct wl_subsurface *presentation_subsurface;
@@ -968,8 +975,10 @@ static int kiwi_gtk_wayland_create_presentation_surface(KiwiGtkHost *host,
     return 0;
   }
 
-  host->presentation_surface = wl_compositor_create_surface(compositor);
+  struct wl_region *empty_input = wl_compositor_create_region(compositor);
+  if (empty_input != NULL) host->presentation_surface = wl_compositor_create_surface(compositor);
   if (host->presentation_surface == NULL) {
+    if (empty_input != NULL) wl_region_destroy(empty_input);
     wl_subcompositor_destroy(state.subcompositor);
     wp_viewporter_destroy(state.viewporter);
     if (state.fractional_scale_manager != NULL) wp_fractional_scale_manager_v1_destroy(state.fractional_scale_manager);
@@ -977,6 +986,9 @@ static int kiwi_gtk_wayland_create_presentation_surface(KiwiGtkHost *host,
     kiwi_gtk_set_error("could not create Wayland presentation surface");
     return 0;
   }
+  /* GTK owns input on the parent; the Vulkan subsurface only supplies pixels. */
+  wl_surface_set_input_region(host->presentation_surface, empty_input);
+  wl_region_destroy(empty_input);
   host->presentation_subsurface = wl_subcompositor_get_subsurface(
       state.subcompositor, host->presentation_surface, parent);
   host->presentation_viewport = wp_viewporter_get_viewport(state.viewporter,
@@ -1656,6 +1668,71 @@ static void kiwi_gtk_terminal_mapped(GtkWidget *widget, gpointer userdata) {
   }
 }
 
+static GdkContentProvider *kiwi_gtk_pane_drag_prepare(GtkDragSource *source, double x, double y, gpointer data) {
+  KiwiGtkHost *host = data;
+  GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(source));
+  if (!host->pane_drag || (state & (GDK_ALT_MASK | GDK_CONTROL_MASK)) != (GDK_ALT_MASK | GDK_CONTROL_MASK))
+    return NULL;
+  host->drag_pane = host->pane_drag(KIWI_GTK_PANE_PREPARE, 0, 0, x, y);
+  if (!host->drag_pane) return NULL;
+  return gdk_content_provider_new_typed(G_TYPE_UINT, host->drag_pane);
+}
+
+static void kiwi_gtk_pane_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer data) {
+  (void)source;
+  KiwiGtkHost *host = data;
+  g_object_set_data(G_OBJECT(drag), "kiwi-window", GUINT_TO_POINTER(host->drag_window));
+  g_object_set_data(G_OBJECT(drag), "kiwi-pane", GUINT_TO_POINTER(host->drag_pane));
+}
+
+static uint32_t kiwi_gtk_pane_drop(GtkDropTarget *target, KiwiGtkHost *host, int phase, double x, double y) {
+  GdkDrop *drop = gtk_drop_target_get_current_drop(target);
+  GdkDrag *drag = drop ? gdk_drop_get_drag(drop) : NULL;
+  /* Only a local Kiwi drag has both in-process identifiers. */
+  if (!drag || !host->pane_drag) return 0;
+  uint32_t source = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(drag), "kiwi-window"));
+  uint32_t pane = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(drag), "kiwi-pane"));
+  return source && pane ? host->pane_drag(phase, source, pane, x, y) : 0;
+}
+
+static GdkDragAction kiwi_gtk_pane_drop_motion(GtkDropTarget *target, double x, double y, gpointer data) {
+  return kiwi_gtk_pane_drop(target, data, KIWI_GTK_PANE_MOTION, x, y) ? GDK_ACTION_MOVE : 0;
+}
+
+static void kiwi_gtk_pane_drop_leave(GtkDropTarget *target, gpointer data) {
+  (void)target;
+  KiwiGtkHost *host = data;
+  if (host->pane_drag) host->pane_drag(KIWI_GTK_PANE_LEAVE, 0, 0, 0, 0);
+}
+
+static gboolean kiwi_gtk_pane_drop_commit(GtkDropTarget *target, const GValue *value, double x, double y, gpointer data) {
+  if (!G_VALUE_HOLDS_UINT(value)) return FALSE;
+  return kiwi_gtk_pane_drop(target, data, KIWI_GTK_PANE_DROP, x, y) != 0;
+}
+
+void kiwi_gtk_host_set_pane_drag(KiwiGtkHost *host, uint32_t window, KiwiGtkPaneDragCallback callback) {
+  if (!host || !host->primary_presentation) return;
+  if (!callback) {
+    host->pane_drag = NULL;
+    return;
+  }
+  if (host->drag_window != 0) return;
+  host->pane_drag = callback;
+  host->drag_window = window;
+  GtkWidget *terminal = GTK_WIDGET(host->primary_presentation->terminal);
+  GtkDragSource *source = gtk_drag_source_new();
+  gtk_drag_source_set_actions(source, GDK_ACTION_MOVE);
+  g_signal_connect(source, "prepare", G_CALLBACK(kiwi_gtk_pane_drag_prepare), host);
+  g_signal_connect(source, "drag-begin", G_CALLBACK(kiwi_gtk_pane_drag_begin), host);
+  gtk_widget_add_controller(terminal, GTK_EVENT_CONTROLLER(source));
+  GtkDropTarget *target = gtk_drop_target_new(G_TYPE_UINT, GDK_ACTION_MOVE);
+  g_signal_connect(target, "enter", G_CALLBACK(kiwi_gtk_pane_drop_motion), host);
+  g_signal_connect(target, "motion", G_CALLBACK(kiwi_gtk_pane_drop_motion), host);
+  g_signal_connect(target, "leave", G_CALLBACK(kiwi_gtk_pane_drop_leave), host);
+  g_signal_connect(target, "drop", G_CALLBACK(kiwi_gtk_pane_drop_commit), host);
+  gtk_widget_add_controller(terminal, GTK_EVENT_CONTROLLER(target));
+}
+
 static KiwiGtkTerminalPresentation *kiwi_gtk_terminal_presentation_new(
     KiwiGtkHost *host, const KiwiGtkCallbacks *callbacks) {
   if (host == NULL || callbacks == NULL) return NULL;
@@ -2302,6 +2379,20 @@ int kiwi_gtk_host_should_close(const KiwiGtkHost *host) { return host != NULL &&
 double kiwi_gtk_host_time(void) { return (double)g_get_monotonic_time() / 1000000.0; }
 
 void kiwi_gtk_host_request_close(KiwiGtkHost *host) { if (host != NULL) host->should_close = 1; }
+
+void kiwi_gtk_host_request_focus(KiwiGtkHost *host) {
+  if (host != NULL && host->window != NULL) gtk_window_present(GTK_WINDOW(host->window));
+}
+
+int kiwi_gtk_host_uses_wayland_subsurface(const KiwiGtkHost *host) {
+#ifdef GDK_WINDOWING_WAYLAND
+  /* GTK needs frame callbacks for motion events, even under the Vulkan child. */
+  return host != NULL && host->presentation_subsurface != NULL;
+#else
+  (void)host;
+  return 0;
+#endif
+}
 
 void kiwi_gtk_host_set_title(KiwiGtkHost *host, const char *title) { if (host != NULL && title != NULL) gtk_window_set_title(GTK_WINDOW(host->window), title); }
 

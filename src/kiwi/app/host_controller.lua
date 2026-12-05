@@ -668,7 +668,7 @@ function Controller.run(window, host, options)
       io.stdout:write(string.format("Kiwi layout restored: tabs=%d panes=%d; each pane received a fresh shell session.\n", workspace:tab_count(), workspace:pane_count()))
     end
 
-    local pending_transfer
+    local pending_transfer, undo_transfer
     local transferred_away
     local function rebind_session_to_this_window(session)
       if session.renderer then
@@ -684,13 +684,15 @@ function Controller.run(window, host, options)
       session_state:mark_all_dirty()
     end
 
-    local function begin_transfer()
+    local function begin_transfer(pane_id)
       if pending_transfer then return nil, "transfer-pending" end
-      local pane = workspace:active_pane()
+      if pane_id and window:should_close() then return nil, "window-closing" end
+      local pane = pane_id and workspace.panes[pane_id] or (not pane_id and workspace:active_pane())
       if pane == nil then return nil, "no-active-pane" end
-      local detached, reason = workspace:detach_pane(pane.id)
-      if detached == nil then return nil, reason end
+      local detached, info = workspace:detach_pane(pane.id, pane_id ~= nil)
+      if detached == nil then return nil, info end
       pending_transfer = detached.session
+      undo_transfer = info.restore
       if workspace:tab_count() > 0 then
         assert(refresh_workspace_layout())
         assert(activate_pane(assert(workspace:active_pane()).id))
@@ -703,9 +705,15 @@ function Controller.run(window, host, options)
 
     local function restore_transfer(session)
       if pending_transfer ~= session then return nil, "unknown-transfer" end
-      local pane, reason = workspace:adopt_tab(session)
-      if pane == nil then return nil, reason end
-      pending_transfer = nil
+      local pane, reason
+      if undo_transfer then
+        undo_transfer()
+        pane = workspace:active_pane()
+      else
+        pane, reason = workspace:adopt_tab(session)
+        if pane == nil then return nil, reason end
+      end
+      pending_transfer, undo_transfer = nil, nil
       rebind_session_to_this_window(session)
       assert(refresh_workspace_layout())
       return activate_pane(pane.id)
@@ -713,7 +721,7 @@ function Controller.run(window, host, options)
 
     local function complete_transfer(session)
       if pending_transfer ~= session then return nil, "unknown-transfer" end
-      pending_transfer = nil
+      pending_transfer, undo_transfer = nil, nil
       if workspace:tab_count() == 0 then
         transferred_away = session
         assert(options.application:unregister_controller(options.controller_id))
@@ -724,8 +732,25 @@ function Controller.run(window, host, options)
       return activate_pane(assert(workspace:active_pane()).id)
     end
 
-    local function accept_transfer(session)
-      local pane, reason = workspace:adopt_tab(session)
+    local function can_accept_split(placement)
+      if window:should_close() then return nil, "window-closing" end
+      local columns, rows = dimensions(window, font)
+      if not columns then return nil, "zero-sized drawable" end
+      return workspace:can_split(placement.direction, columns, rows, placement.target_pane_id)
+    end
+
+    local function accept_transfer(session, placement)
+      local pane, reason
+      if placement then
+        local fits
+        fits, reason = can_accept_split(placement)
+        if not fits then return nil, reason end
+        pane, reason = workspace:split(placement.direction, session, {
+          target_pane_id = placement.target_pane_id, before = placement.before,
+        })
+      else
+        pane, reason = workspace:adopt_tab(session)
+      end
       if pane == nil then return nil, reason end
       rebind_session_to_this_window(session)
       assert(refresh_workspace_layout())
@@ -735,6 +760,7 @@ function Controller.run(window, host, options)
 
     assert(options.application:register_controller(options.controller_id, {
       accept_transfer = accept_transfer,
+      can_accept_split = can_accept_split,
       begin_transfer = begin_transfer,
       complete_transfer = complete_transfer,
       destroy_session = destroy_session,
@@ -1306,6 +1332,68 @@ function Controller.run(window, host, options)
         math.floor((x - inset) / font.cell_width), math.floor((y - inset) / font.cell_height))
     end
 
+    local drop_preview
+    if window.enable_pane_drag and not recorder then
+      window:enable_pane_drag(options.controller_id, function(phase, source, pane_id, x, y)
+        local scale = font.content_scale or 1
+        x, y = x * scale, y * scale
+        local pane = phase ~= "leave" and pane_at_pixels(x, y)
+        if phase == "prepare" then
+          if pane and not panel.view and not state.search.editing and not PaneLayout.divider_at(dividers, x, y, font, inset) then
+            return pane.id
+          end
+          return
+        end
+        local target
+        if pane and not panel.view and not window:should_close() then
+          local rect = pane_layouts[pane.id] and pane_layouts[pane.id].bounds
+          if rect and source == options.controller_id then
+            local origin = workspace.panes[pane_id]
+            if origin and origin.tab_id == pane.tab_id and pane_id ~= pane.id then
+              target = { rect = rect, swap = pane.id }
+            end
+          elseif rect and options.application:controller(source) then
+            local horizontal = (x - rect.x) / rect.width - 0.5
+            local vertical = (y - rect.y) / rect.height - 0.5
+            local side = math.abs(horizontal) >= math.abs(vertical)
+            local direction = side and "vertical" or "horizontal"
+            local before = side and horizontal < 0 or not side and vertical < 0
+            local placement = { source_pane_id = pane_id, target_pane_id = pane.id,
+              direction = direction, before = before }
+            if can_accept_split(placement) then
+              local width = side and math.floor(rect.width / 2) or rect.width
+              local height = side and rect.height or math.floor(rect.height / 2)
+              target = { placement = placement, rect = {
+                x = side and not before and rect.x + width or rect.x,
+                y = not side and not before and rect.y + height or rect.y,
+                width = width, height = height,
+              } }
+            end
+          end
+        end
+        local previous = drop_preview and drop_preview.rect
+        drop_preview = phase == "motion" and target or nil
+        local current = drop_preview and drop_preview.rect
+        if previous ~= current and (not previous or not current or previous.x ~= current.x
+          or previous.y ~= current.y or previous.width ~= current.width or previous.height ~= current.height) then
+          renderer:invalidate("terminal")
+        end
+        if not target then return end
+        if phase == "drop" then
+          if target.swap then
+            if not workspace:swap_panes(pane_id, target.swap) then return end
+            assert(refresh_workspace_layout())
+            options.application:mark_layout_dirty()
+          elseif not options.application:move_active_to_window(source, options.controller_id, target.placement) then
+            return
+          else
+            window:request_focus()
+          end
+        end
+        return 1
+      end)
+    end
+
     local function pointer_pane(event)
       local pane
       local scale = font.content_scale or 1
@@ -1360,6 +1448,10 @@ function Controller.run(window, host, options)
         add(r.x, r.y, stroke, r.height, 0.75)
         add(r.x + r.width - stroke, r.y, stroke, r.height, 0.75)
       end
+      if drop_preview then
+        local r = drop_preview.rect
+        add(r.x, r.y, r.width, r.height, 0.22)
+      end
       local divider = pane_gesture and pane_gesture.divider
       if divider then
         local cell = divider.vertical and font.cell_width or font.cell_height
@@ -1376,6 +1468,7 @@ function Controller.run(window, host, options)
       local scale = font.content_scale or 1
       local x, y = event.x * scale, event.y * scale
       local left = event.kind == "button" and event.button == 0
+      if left and event.action == "press" then consume_pane_release = false end
       if left and event.action == "release" and consume_pane_release then
         consume_pane_release = false
         return true
@@ -1414,9 +1507,10 @@ function Controller.run(window, host, options)
         return true
       end
       local modifier = bit.bor(glfw.mod_alt, host.platform == "OSX" and glfw.mod_super or glfw.mod_control)
-      if left and event.action == "press" and #dividers > 0 and bit.band(event.modifiers or 0, modifier) == modifier then
+      if left and event.action == "press" and bit.band(event.modifiers or 0, modifier) == modifier then
         local pane = pane_at_pixels(x, y)
-        if pane then pane_gesture = { source = pane.id }; return true end
+        if pane and window.enable_pane_drag and not recorder then consume_pane_release = true; return true end
+        if pane and #dividers > 0 then pane_gesture = { source = pane.id }; return true end
       end
       return false
     end

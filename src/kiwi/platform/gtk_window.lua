@@ -61,6 +61,8 @@ uint32_t kiwi_gtk_host_pc101_base_key(uint32_t keycode);
 uint32_t kiwi_gtk_host_keyboard_supported_flags(const KiwiGtkHost* host);
 void kiwi_gtk_host_destroy(KiwiGtkHost* host);
 int kiwi_gtk_host_set_product_action_handler(KiwiGtkHost* host, KiwiGtkProductActionCallback callback, void* userdata);
+void kiwi_gtk_host_set_pane_drag(KiwiGtkHost* host, uint32_t id,
+  uint32_t (*callback)(int, uint32_t, uint32_t, double, double));
 int kiwi_gtk_host_product_action_invoke_smoke(KiwiGtkHost* host, uint32_t action);
 int kiwi_gtk_host_command_palette_show(KiwiGtkHost* host, const KiwiGtkCommandPaletteEntry* entries, size_t count, KiwiGtkProductActionCallback callback, void* userdata);
 void kiwi_gtk_host_command_palette_remove(KiwiGtkHost* host);
@@ -69,6 +71,8 @@ void kiwi_gtk_host_pump(KiwiGtkHost* host, uint32_t timeout_milliseconds);
 int kiwi_gtk_host_should_close(const KiwiGtkHost* host);
 double kiwi_gtk_host_time(void);
 void kiwi_gtk_host_request_close(KiwiGtkHost* host);
+void kiwi_gtk_host_request_focus(KiwiGtkHost* host);
+int kiwi_gtk_host_uses_wayland_subsurface(const KiwiGtkHost* host);
 void kiwi_gtk_host_set_title(KiwiGtkHost* host, const char* title);
 void kiwi_gtk_host_drawable_size(const KiwiGtkHost* host, int* width, int* height);
 double kiwi_gtk_host_content_scale(const KiwiGtkHost* host);
@@ -433,6 +437,22 @@ end
 function Window:clear_input_handlers()
   self.on_text, self.on_key, self.on_pointer, self.on_focus = nil, nil, nil, nil
   self.on_preedit, self.on_commit = nil, nil
+  if self.callbacks.pane_drag then native.kiwi_gtk_host_set_pane_drag(self.handle, 0, nil) end
+end
+
+local pane_drag_phases = { [0] = "prepare", "motion", "leave", "drop" }
+
+function Window:enable_pane_drag(id, handler)
+  local callback = ffi.cast("uint32_t (*)(int, uint32_t, uint32_t, double, double)", function(phase, source, pane, x, y)
+    local ok, result = pcall(handler, pane_drag_phases[phase], source, pane, x, y)
+    if not ok then
+      io.stderr:write("Kiwi GTK pane drag failed: ", tostring(result), "\n")
+      return 0
+    end
+    return result or 0
+  end)
+  native.kiwi_gtk_host_set_pane_drag(self.handle, id, callback)
+  self.callbacks.pane_drag = callback
 end
 
 function Window:enable_text_input(on_preedit, on_commit)
@@ -769,6 +789,12 @@ end
 function Window:should_close() return native.kiwi_gtk_host_should_close(self.handle) ~= 0 end
 
 function Window:request_close() native.kiwi_gtk_host_request_close(self.handle) end
+
+function Window:request_focus() native.kiwi_gtk_host_request_focus(self.handle) end
+
+function Window:uses_wayland_subsurface()
+  return native.kiwi_gtk_host_uses_wayland_subsurface(self.handle) ~= 0
+end
 
 function Window:take_shader_reload_request() return false end
 

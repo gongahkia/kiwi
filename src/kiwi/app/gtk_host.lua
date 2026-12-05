@@ -42,6 +42,10 @@ function Host.set_drawable_size(window, width, height)
   return require("kiwi.platform.gtk_window").bridge.kiwi_gtk_host_set_drawable_size(window.handle, width, height) ~= 0
 end
 
+function Host.needs_alpha_surface(window)
+  return window:uses_wayland_subsurface()
+end
+
 function Host.enable_text_input(window, on_preedit, on_commit)
   return window:enable_text_input(on_preedit, on_commit)
 end

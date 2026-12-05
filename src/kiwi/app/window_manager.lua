@@ -244,17 +244,22 @@ function Manager:session_targets(source_id)
   return targets
 end
 
-function Manager:move_active_to_window(source_id, destination_id)
+function Manager:move_active_to_window(source_id, destination_id, placement)
   if self.options.record then return nil, "session moves are unavailable while --record is active" end
   local source, destination_or_reason = transfer_endpoints(self, source_id, destination_id)
   if source == nil then return nil, destination_or_reason end
   local destination = destination_or_reason
+  if placement then
+    if not destination.adapter.can_accept_split then return nil, "target-split-unavailable" end
+    local fits, reason = destination.adapter.can_accept_split(placement)
+    if not fits then return nil, reason end
+  end
   if type(source.adapter.begin_transfer) ~= "function" or type(source.adapter.restore_transfer) ~= "function" or type(source.adapter.complete_transfer) ~= "function" then
     return nil, "source-transfer-unavailable"
   end
-  local session, reason = source.adapter.begin_transfer()
+  local session, reason = source.adapter.begin_transfer(placement and placement.source_pane_id)
   if session == nil then return nil, reason end
-  local accepted, accept_reason = destination.adapter.accept_transfer(session)
+  local accepted, accept_reason = destination.adapter.accept_transfer(session, placement)
   if not accepted then
     assert(source.adapter.restore_transfer(session), "failed session transfer must restore the source exactly once")
     return nil, accept_reason

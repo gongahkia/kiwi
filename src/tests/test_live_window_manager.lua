@@ -1,6 +1,37 @@
 local Manager = require("kiwi.app.window_manager")
 
 return {
+  live_window_manager_preflights_and_rolls_back_targeted_pane_drops = function()
+    local manager = Manager.new(function() end, {})
+    local source = assert(manager:_start({}))
+    local target = assert(manager:_start({}))
+    local session, can_accept, accepted = {}, false, false
+    local began, restored, completed = 0, 0, 0
+    local placement = { source_pane_id = 2, target_pane_id = 3, direction = "horizontal", before = true }
+    assert(manager:register_controller(source.id, {
+      snapshot = function() end,
+      begin_transfer = function(pane_id) assert(pane_id == 2); began = began + 1; return session end,
+      restore_transfer = function(value) assert(value == session); restored = restored + 1; return true end,
+      complete_transfer = function(value) assert(value == session); completed = completed + 1; return true end,
+    }))
+    assert(manager:register_controller(target.id, {
+      snapshot = function() end,
+      can_accept_split = function(value) assert(value == placement); return can_accept, "insufficient-space" end,
+      accept_transfer = function(value, drop)
+        assert(value == session and drop == placement)
+        return accepted, "window-closing"
+      end,
+    }))
+    local moved, reason = manager:move_active_to_window(source.id, target.id, placement)
+    assert(not moved and reason == "insufficient-space" and began == 0)
+    can_accept = true
+    moved, reason = manager:move_active_to_window(source.id, target.id, placement)
+    assert(not moved and reason == "window-closing" and began == 1 and restored == 1 and completed == 0)
+    accepted = true
+    assert(manager:move_active_to_window(source.id, target.id, placement))
+    assert(began == 2 and restored == 1 and completed == 1)
+  end,
+
   live_window_manager_restores_native_tab_order_and_selection = function()
     local windows = {}
     for index = 1, 5 do

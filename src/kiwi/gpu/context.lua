@@ -149,8 +149,11 @@ function Context:configure_surface()
   config.width = width
   config.height = height
   local transparent = self.host.has_transparent_framebuffer and self.host.has_transparent_framebuffer(self.window) == true
-  config.alphaMode, self.transparency_supported = require("kiwi.gpu.surface_alpha").select(
-    capabilities.alphaModes, tonumber(capabilities.alphaModeCount), transparent)
+  local needs_alpha = self.host.needs_alpha_surface and self.host.needs_alpha_surface(self.window) == true
+  local alpha_mode, alpha_supported = require("kiwi.gpu.surface_alpha").select(
+    capabilities.alphaModes, tonumber(capabilities.alphaModeCount), transparent or needs_alpha)
+  config.alphaMode = alpha_mode
+  self.transparency_supported = transparent == true and alpha_supported
   self.surface_alpha_mode = tonumber(config.alphaMode)
   config.presentMode = self.native.constants.present_fifo
   self.native.lib.wgpuSurfaceConfigure(self.surface, config)
