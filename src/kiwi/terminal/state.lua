@@ -332,7 +332,6 @@ function State:ascii_cell(glyph, codepoints)
 end
 
 function State:set_print_cell(column, row, glyph, codepoints, width, display_text)
-  width = width or 1
   local foreground, background, flags, foreground_slot, background_slot, underline_style, underline_color, underline_slot = Attributes.resolve(self.active_screen.attributes, self.colors)
   local target = self.active_screen:get(column, row)
   local hyperlink_id = self.active_screen.hyperlink_id
@@ -346,12 +345,12 @@ function State:set_print_cell(column, row, glyph, codepoints, width, display_tex
     and target.underline_color == underline_color
     and target.underline_slot == underline_slot
     and target.flags == flags
-    and target.width == width
+    and target.width == (width or 1)
     and target.continuation == nil
     and target.anchor_column == nil
     and target.display_text == display_text
     and target.hyperlink_id == hyperlink_id
-    and same_codepoints(target.codepoints, codepoints) then
+    and (target.codepoints == codepoints or (width ~= nil and same_codepoints(target.codepoints, codepoints))) then
     return false
   end
   target.glyph = glyph
@@ -365,7 +364,7 @@ function State:set_print_cell(column, row, glyph, codepoints, width, display_tex
   if target.underline_slot ~= nil or underline_slot ~= nil then target.underline_slot = underline_slot end
   target.flags = flags
   target.codepoints = codepoints
-  target.width = width
+  target.width = width or 1
   if target.continuation ~= nil then target.continuation = nil end
   if target.anchor_column ~= nil then target.anchor_column = nil end
   if target.display_text ~= nil or display_text ~= nil then target.display_text = display_text end

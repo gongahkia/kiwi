@@ -47,6 +47,14 @@ local function snapshot_with_chunks(input, chunks)
 end
 
 return {
+  terminal_text_repainting_ascii_with_an_equivalent_array_still_accepts_a_combining_mark = function()
+    local state = State.new(8, 2)
+    state:set_cell(0, 0, state:ascii_cell("e", { 0x65 }))
+    write(state, 0x65)
+    write(state, 0x0301)
+    Assert.equal(state:get(0, 0).glyph, "é")
+    Assert.equal(state:get(1, 0).glyph, " ")
+  end,
   terminal_text_ascii_overwrites_do_not_allocate_per_character_records = function()
     local state = State.new(80, 24, { scrollback_limit = 0 })
     local function overwrite(count)
