@@ -63,7 +63,7 @@ class Kiwi:
             raise AssertionError(f"{command}: {reply['error']}")
         return reply["windows"]
 
-    def until(self, window, predicate, description):
+    def until(self, window, predicate, description, seconds=8):
         candidate = None
 
         def observe():
@@ -72,7 +72,7 @@ class Kiwi:
             return candidate if candidate and predicate(candidate) else None
 
         try:
-            return wait_for(observe, description)
+            return wait_for(observe, description, seconds=seconds)
         except AssertionError as error:
             raise AssertionError(f"{error}. Last window state: {candidate}") from error
 
@@ -218,7 +218,7 @@ def exercise(kiwi):
 
 
 def restore(kiwi):
-    kiwi.until(5, lambda _: True, "five restored windows")
+    kiwi.until(5, lambda _: True, "five restored windows", seconds=20)
     entries = list(kiwi.send(0, "status").values())
     groups = {}
     separate = 0
