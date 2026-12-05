@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Exercise a GTK/WGPU pane drag on a private X11 display with an EWMH window manager."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--display", required=True, help="private X11 display of at least 1120×720")
+args = parser.parse_args()
+
+root = Path(__file__).resolve().parent.parent
+kiwi = [os.environ.get("LUAJIT", "luajit"), "src/kiwi/app/main.lua"]
+
+with tempfile.TemporaryDirectory(prefix="kiwi-x11-drag-") as temporary:
+    directory = Path(temporary)
+    runtime = directory / "runtime"
+    runtime.mkdir(mode=0o700)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
+    env.update(DISPLAY=args.display, HOME=str(directory), XDG_RUNTIME_DIR=str(runtime),
+               GTK_A11Y="none", GTK_IM_MODULE="simple", GDK_BACKEND="x11",
+               KIWI_HOST="gtk", KIWI_LAYOUT_RESTORE="0", KIWI_LAYOUT_PERSISTENCE="0",
+               LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/bash")
+    env.pop("WAYLAND_DISPLAY", None)
+    name = "split-drag-smoke"
+    config = directory / "kiwi.conf"
+    config.write_text("live-config-reload = false\n")
+
+    def run(command, *args, check=True):
+        return subprocess.run([*command, *map(str, args)], cwd=root, env=env, capture_output=True,
+                              text=True, timeout=5, check=check)
+
+    def xdo(*args):
+        return run(["xdotool"], *args).stdout.strip()
+
+    def ctl(*args, check=True):
+        result = run(kiwi, "ctl", name, *args, check=check)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+
+    def wait_for(probe, description):
+        deadline = time.monotonic() + 8
+        while not (value := probe()):
+            assert app.poll() is None, "Kiwi exited before " + description
+            assert time.monotonic() < deadline, "timed out waiting for " + description
+            time.sleep(0.03)
+        return value
+
+    def point(window, fraction):
+        geometry = dict(pair.split("=") for pair in xdo("getwindowgeometry", "--shell", window).splitlines())
+        return (int(geometry["X"]) + int(int(geometry["WIDTH"]) * fraction),
+                int(geometry["Y"]) + int(geometry["HEIGHT"]) // 2)
+
+    def drag(start, end, cancel=False):
+        x, y = start
+        tx, ty = end
+        xdo("mousemove", "--sync", x, y, "keydown", "ctrl", "keydown", "alt", "mousedown", 1)
+        try:
+            time.sleep(0.1)
+            for step in range(1, 21):
+                xdo("mousemove", x + (tx - x) * step // 20, y + (ty - y) * step // 20)
+                time.sleep(0.025)
+            time.sleep(0.15)
+            if cancel:
+                xdo("key", "Escape")
+        finally:
+            xdo("mouseup", 1, "keyup", "alt", "keyup", "ctrl")
+
+    def type_line(line):
+        xdo("type", "--delay", 2, "--", line)
+        xdo("key", "Return")
+
+    def pane_positions(snapshot):
+        return [[[(pane["id"], pane["pid"], pane["active"]) for pane in tab["panes"]]
+                 for tab in window["tabs"]] for window in snapshot["windows"]]
+
+    with (directory / "kiwi.log").open("w+") as log:
+        app = subprocess.Popen([*kiwi, "--config", str(config), "--no-extensions", "--control", name,
+                                "--working-directory", str(directory)], cwd=root, env=env,
+                               stdout=log, stderr=subprocess.STDOUT)
+        clipboard = None
+        try:
+            wait_for(lambda: ctl("list", check=False), "workspace control")
+            assert ctl("split", 1, "right")["pane_id"] == 2
+            assert ctl("new-window", directory)["window_id"] == 2
+            assert ctl("new-tab", 2)["pane_id"] == 4
+
+            def windows():
+                result = run(["xdotool"], "search", "--onlyvisible", "--pid", app.pid, check=False)
+                ids = sorted(map(int, result.stdout.split()))
+                return ids if len(ids) == 2 else None
+
+            source, target = wait_for(windows, "both X11 windows")
+            xdo("windowsize", "--sync", source, 510, 600, "windowmove", source, 10, 50,
+                "windowsize", "--sync", target, 530, 620, "windowmove", target, 555, 40)
+            ctl("focus", 2)
+            xdo("windowactivate", "--sync", source)
+            type_line(r'cd /var/tmp; export KIWI_DRAG_PROBE=survived; printf "\033]7;file://localhost/var/tmp\007"')
+            ctl("rename", 2, "Live moved shell")
+
+            def source_ready():
+                pane = ctl("list")["windows"][0]["tabs"][0]["panes"][1]
+                if pane["id"] == 2 and pane.get("cwd") == "/var/tmp" and pane.get("title") == "Live moved shell":
+                    return pane
+
+            moved = wait_for(source_ready, "source shell metadata")
+            before = pane_positions(ctl("list"))
+            origin, destination = point(source, 0.75), point(target, 0.13)
+            drag(origin, destination, cancel=True)
+            cancelled = pane_positions(ctl("list"))
+            assert cancelled == before, ("cancelled drag changed the workspace", before, cancelled)
+            assert int(xdo("getwindowfocus")) == source, "cancelled drag focused the destination"
+
+            drag(origin, destination)
+            after = ctl("list")["windows"]
+            assert [pane["id"] for pane in after[0]["tabs"][0]["panes"]] == [1]
+            target_tabs = after[1]["tabs"]
+            assert [pane["id"] for pane in target_tabs[0]["panes"]] == [3]
+            assert target_tabs[1]["active"] and target_tabs[1]["panes"][0] == moved, (
+                "drop failed to place the same active pane at the left of the selected tab")
+            wait_for(lambda: int(xdo("getwindowfocus")) == target, "destination focus from the accepted drop")
+
+            clipboard = subprocess.Popen(["xclip", "-selection", "clipboard", "-in", "-quiet"], env=env,
+                                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with clipboard.stdin as stream:
+                stream.write(b"clipboard retained")
+            wait_for(lambda: run(["xclip"], "-selection", "clipboard", "-out", check=False).stdout
+                     == "clipboard retained", "external text selection")
+            probe = directory / "probe"
+            probe_path = shlex.quote(str(probe))
+            xdo("type", "--delay", 2, "--",
+                f"""printf '%s|' "$KIWI_DRAG_PROBE" "$PWD" > {probe_path}; printf '%s' '""")
+            xdo("key", "ctrl+shift+v")
+            time.sleep(0.15)
+            type_line("' >> " + probe_path)
+            wait_for(lambda: probe.exists() and probe.read_bytes() == b"survived|/var/tmp|clipboard retained",
+                     "typing and clipboard bytes in the original shell")
+
+            composed = directory / "composed"
+            ready = directory / "compose-ready"
+            type_line(f"stty raw -echo; touch {shlex.quote(str(ready))}; "
+                      f"dd bs=1 count=2 of={shlex.quote(str(composed))} status=none; stty sane")
+            wait_for(ready.exists, "raw PTY reader for GTK Compose")
+            xdo("key", "--delay", 90, "Multi_key", "apostrophe", "e")
+            wait_for(lambda: composed.exists() and composed.read_bytes() == "é".encode(),
+                     "GTK Compose bytes in the original shell")
+            for pane_id in (1, 2, 4, 3):
+                ctl("close", pane_id)
+            assert app.wait(timeout=5) == 0
+            print("GTK/X11 split drag passed: Escape, placement, session identity, focus, typing, clipboard and Compose")
+        except BaseException:
+            log.seek(0)
+            print(log.read()[-8000:], flush=True)
+            raise
+        finally:
+            if clipboard is not None and clipboard.poll() is None:
+                clipboard.terminate()
+                clipboard.wait(timeout=3)
+            if app.poll() is None:
+                app.kill()
+                app.wait(timeout=3)

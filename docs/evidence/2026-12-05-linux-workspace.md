@@ -62,7 +62,8 @@ KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check gtk-host-check
 
 This passed 750 LuaJIT tests and 29 real PTY tests, including all four
 requested shells. The macOS accessibility contract was skipped on Linux.
-GTK/X11 drag and mixed-scale cross-output dragging are still unqualified.
+The [GTK split-drag follow-up](2026-12-05-gtk-split-drag.md) covers X11 and
+mixed-scale nested Wayland outputs.
 
 ## Resize pacing at 60 Hz
 

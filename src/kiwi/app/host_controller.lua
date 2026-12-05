@@ -1423,8 +1423,6 @@ function Controller.run(window, host, options)
             options.application:mark_layout_dirty()
           elseif not options.application:move_active_to_window(source, options.controller_id, target.placement) then
             return
-          else
-            window:request_focus()
           end
         end
         return 1

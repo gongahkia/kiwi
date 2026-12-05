@@ -289,10 +289,12 @@ target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
 gesture and applies the new geometry when you release the pointer.
 
 With GTK and WGPU, **Alt+Ctrl** also moves a pane into another window of the
-same Kiwi instance. Drop near the left, right, top, or bottom of a destination
-pane to split on that side. The shaded area previews the drop. The moved pane
-keeps its shell, working directory, and scrollback. Moving the last pane
-closes its former window.
+same Kiwi instance on Wayland and X11. Drop near the left, right, top, or
+bottom of a destination pane to split on that side. The shaded area previews
+the drop. The moved pane keeps its shell, working directory, and scrollback.
+Kiwi selects the moved pane and requests keyboard focus for its window. If
+your desktop keeps focus in the source window, click the destination to
+continue typing. Moving the last pane closes its former window.
 
 On macOS, precise trackpad input moves WGPU scrollback by display pixels.
 Reaching either end of history stops the movement. Clicking a partially

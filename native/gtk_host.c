@@ -136,6 +136,7 @@ struct KiwiGtkHost {
   KiwiGtkPaneDragCallback pane_drag;
   uint32_t drag_window;
   uint32_t drag_pane;
+  GtkDragSource *pane_drag_source;
 #ifdef GDK_WINDOWING_WAYLAND
   struct wl_surface *presentation_surface;
   struct wl_subsurface *presentation_subsurface;
@@ -1166,6 +1167,16 @@ static void kiwi_gtk_resize(GtkWidget *widget, int width, int height, gpointer u
 static void kiwi_gtk_key_pressed(KiwiGtkTerminalPresentation *presentation, GdkEvent *event) {
   guint keyval = gdk_key_event_get_keyval(event);
   guint keycode = gdk_key_event_get_keycode(event);
+  GtkDragSource *source = presentation->host->pane_drag_source;
+  if (keyval == GDK_KEY_Escape && source) {
+    GdkDrag *drag = gtk_drag_source_get_drag(source);
+    if (drag) {
+      /* Cancel at the GDK level so X11 also clears the drop and pointer grab. */
+      g_signal_emit_by_name(drag, "cancel", GDK_DRAG_CANCEL_USER_CANCELLED);
+      g_hash_table_remove(presentation->reported_keys, GUINT_TO_POINTER(keycode));
+      return;
+    }
+  }
   GdkModifierType state = gdk_event_get_modifier_state(event);
   int group = (int)gdk_key_event_get_layout(event);
   gboolean composing = presentation->preedit_active;
@@ -1685,6 +1696,17 @@ static void kiwi_gtk_pane_drag_begin(GtkDragSource *source, GdkDrag *drag, gpoin
   g_object_set_data(G_OBJECT(drag), "kiwi-pane", GUINT_TO_POINTER(host->drag_pane));
 }
 
+static GdkDragAction kiwi_gtk_pane_drag_action(GtkWidget *terminal) {
+#ifdef GDK_WINDOWING_X11
+  /* GDK maps Ctrl to XdndActionCopy. Kiwi moves the pane itself after a
+   * local drop, so XDND only transports the drop and never deletes data. */
+  if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(terminal))) return GDK_ACTION_COPY;
+#else
+  (void)terminal;
+#endif
+  return GDK_ACTION_MOVE;
+}
+
 static uint32_t kiwi_gtk_pane_drop(GtkDropTarget *target, KiwiGtkHost *host, int phase, double x, double y) {
   GdkDrop *drop = gtk_drop_target_get_current_drop(target);
   GdkDrag *drag = drop ? gdk_drop_get_drag(drop) : NULL;
@@ -1692,11 +1714,20 @@ static uint32_t kiwi_gtk_pane_drop(GtkDropTarget *target, KiwiGtkHost *host, int
   if (!drag || !host->pane_drag) return 0;
   uint32_t source = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(drag), "kiwi-window"));
   uint32_t pane = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(drag), "kiwi-pane"));
-  return source && pane ? host->pane_drag(phase, source, pane, x, y) : 0;
+  if (!source || !pane || !host->pane_drag(phase, source, pane, x, y)) return 0;
+  if (phase == KIWI_GTK_PANE_DROP && source != host->drag_window) {
+    GtkEventController *controller = GTK_EVENT_CONTROLLER(target);
+    GtkWidget *terminal = gtk_event_controller_get_widget(controller);
+    gtk_widget_grab_focus(terminal);
+    gdk_toplevel_focus(GDK_TOPLEVEL(host->surface),
+                       gtk_event_controller_get_current_event_time(controller));
+  }
+  return 1;
 }
 
 static GdkDragAction kiwi_gtk_pane_drop_motion(GtkDropTarget *target, double x, double y, gpointer data) {
-  return kiwi_gtk_pane_drop(target, data, KIWI_GTK_PANE_MOTION, x, y) ? GDK_ACTION_MOVE : 0;
+  return kiwi_gtk_pane_drop(target, data, KIWI_GTK_PANE_MOTION, x, y)
+      ? gtk_drop_target_get_actions(target) : 0;
 }
 
 static void kiwi_gtk_pane_drop_leave(GtkDropTarget *target, gpointer data) {
@@ -1720,12 +1751,15 @@ void kiwi_gtk_host_set_pane_drag(KiwiGtkHost *host, uint32_t window, KiwiGtkPane
   host->pane_drag = callback;
   host->drag_window = window;
   GtkWidget *terminal = GTK_WIDGET(host->primary_presentation->terminal);
+  GdkDragAction action = kiwi_gtk_pane_drag_action(terminal);
   GtkDragSource *source = gtk_drag_source_new();
-  gtk_drag_source_set_actions(source, GDK_ACTION_MOVE);
+  /* X11's GDK drag grab handles pointer events. The terminal receives Escape. */
+  if (action == GDK_ACTION_COPY) host->pane_drag_source = source;
+  gtk_drag_source_set_actions(source, action);
   g_signal_connect(source, "prepare", G_CALLBACK(kiwi_gtk_pane_drag_prepare), host);
   g_signal_connect(source, "drag-begin", G_CALLBACK(kiwi_gtk_pane_drag_begin), host);
   gtk_widget_add_controller(terminal, GTK_EVENT_CONTROLLER(source));
-  GtkDropTarget *target = gtk_drop_target_new(G_TYPE_UINT, GDK_ACTION_MOVE);
+  GtkDropTarget *target = gtk_drop_target_new(G_TYPE_UINT, action);
   g_signal_connect(target, "enter", G_CALLBACK(kiwi_gtk_pane_drop_motion), host);
   g_signal_connect(target, "motion", G_CALLBACK(kiwi_gtk_pane_drop_motion), host);
   g_signal_connect(target, "leave", G_CALLBACK(kiwi_gtk_pane_drop_leave), host);
