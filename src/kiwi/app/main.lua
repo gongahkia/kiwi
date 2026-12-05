@@ -1,11 +1,16 @@
-require("kiwi.runtime")
-local Build = require("kiwi.build")
-local Options = require("kiwi.app.options")
 local lifecycle
 if os.getenv("KIWI_LIFECYCLE_REPORT") == "1" then
   local clock = require("kiwi.bench.process_metrics").monotonic_seconds
-  lifecycle = { clock = clock, started = clock() }
+  lifecycle = { clock = clock, started = clock(), stages = {}, order = {} }
+  function lifecycle:mark(stage)
+    if self.stages[stage] then return end
+    self.stages[stage] = self.clock()
+    self.order[#self.order + 1] = stage
+  end
 end
+require("kiwi.runtime")
+local Build = require("kiwi.build")
+local Options = require("kiwi.app.options")
 local function run_replay(path)
   local Replay = require("kiwi.terminal.replay")
   local Snapshot = require("kiwi.terminal.snapshot")

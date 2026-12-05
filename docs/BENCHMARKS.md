@@ -629,7 +629,12 @@ For lifecycle instrumentation on the WGPU presenter, set
 `KIWI_LIFECYCLE_REPORT=1 KIWI_MAX_FRAMES=1` and launch one explicit child.
 The report measures startup from the Lua entry point's timer to the first
 successful presentation return and teardown from controller cleanup through
-native window destruction. Three ordinary, warm-cache Intel macOS launches
+native window destruction. Stage lines show native window creation,
+configuration, font, PTY, GPU context, renderer, show request, and first
+presentation. Run with the integrated interactive shell and a time limit
+such as `KIWI_MAX_SECONDS=2` to capture the first OSC 133 prompt marker and
+the first presented row containing prompt text. An explicit child without
+shell markers omits those stages. Three earlier warm-cache Intel macOS launches
 with `/bin/sleep` measured 558–660 ms to first presentation and 29–33 ms
 teardown. These samples exclude an outer process-launch measurement, shell
 readiness, and device-to-display latency. `make command-tools-smoke` presents

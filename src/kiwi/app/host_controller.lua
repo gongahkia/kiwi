@@ -184,6 +184,7 @@ local function report_framebuffer_capture(context)
 end
 
 function Controller.run(window, host, options)
+  if options.lifecycle then options.lifecycle:mark("native-window-created") end
   if host.presentation_backend == "gtk-gl" then
     return require("kiwi.app.gtk_gl_controller").run(window, host, options)
   end
@@ -200,6 +201,7 @@ function Controller.run(window, host, options)
     })
   end
   local configuration, configuration_path = configuration_source.load()
+  if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
   local product_actions = ProductActions.new(configuration.keybindings, glfw, host.platform)
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
@@ -217,6 +219,7 @@ function Controller.run(window, host, options)
   local destroy_session
   local primary_selection = PrimarySelection.new(window)
   local ok, result = xpcall(function()
+    local lifecycle = options.lifecycle
     local PollSchedule = require("kiwi.app.poll_schedule")
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
@@ -227,17 +230,21 @@ function Controller.run(window, host, options)
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
     }
-    context = Context.new(host, window, context_options)
-    compositor = Compositor.new(context)
+    local function prepare_context()
+      context = Context.new(host, window, context_options)
+      if lifecycle then lifecycle:mark("gpu-context-ready") end
+      compositor = Compositor.new(context)
+      if os.getenv("KIWI_TIMESTAMP_PROBE") == "1" then
+        local probe_ok, probe_message = context:probe_timestamp_queries()
+        io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
+      end
+    end
     local native_tabs = host.native_tabs and not options.startup_tabs
       and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
     local pane_entries, pane_layouts, dividers = {}, {}, {}
     local pane_gesture, hover_divider, consume_pane_release
-    if os.getenv("KIWI_TIMESTAMP_PROBE") == "1" then
-      local probe_ok, probe_message = context:probe_timestamp_queries()
-      io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
-    end
     font = new_font(window, configuration)
+    if lifecycle then lifecycle:mark("font-ready") end
     local columns, rows, inset = dimensions(window, font)
     assert(columns ~= nil, "window has no drawable size")
     local workspace_columns, workspace_rows = columns, rows
@@ -295,6 +302,7 @@ function Controller.run(window, host, options)
     local selection_pointer
     local composition
     if options.moved_session then
+      prepare_context()
       active_session = options.moved_session
       terminal = active_session.terminal
       state = Terminal.state(terminal)
@@ -322,9 +330,14 @@ function Controller.run(window, host, options)
       terminal = new_terminal(columns, rows)
       state = Terminal.state(terminal)
       pty = spawn_child(options.command, columns, rows, options.initial_cwd)
+      if lifecycle then lifecycle:mark("pty-spawned") end
+      -- The child can initialize its shell while the application brings up
+      -- the graphics context. PTY output is still parsed after layout settles.
+      prepare_context()
       parser = Terminal.parser(terminal)
       recovery = Recovery.new()
       renderer = Renderer.new(context, font, state, render_options)
+      if lifecycle then lifecycle:mark("renderer-ready") end
       metrics = Metrics.new(context, font, state, { clipboard = clipboard, pty = pty, parser = parser, recovery = recovery })
       mouse = Mouse.new()
       mouse_generation = state.modes.mouse_generation
@@ -1164,6 +1177,7 @@ function Controller.run(window, host, options)
     end
     update_automation_action_handler()
     if host.present_window then assert(host.present_window(window, options, native_tabs)) end
+    if lifecycle then lifecycle:mark("window-show-requested") end
 
     if options.interaction_smoke then
       local function invoke(action)
@@ -1871,6 +1885,11 @@ function Controller.run(window, host, options)
         local responses = session.terminal:pop_responses()
         if #responses > 0 then session.pty:enqueue(table.concat(responses)) end
         for _, effect in ipairs(session.terminal:pop_effects()) do
+          if lifecycle and not lifecycle.prompt and session == active_session
+            and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
+            lifecycle.prompt = effect.value
+            lifecycle:mark("shell-prompt-marker-received")
+          end
           if effect.kind == "clipboard_write_requested" then
             local written, status = clipboard:write_osc52(effect.value.text)
             if not written then io.stderr:write("Kiwi OSC 52 clipboard write rejected: ", status, "\n") end
@@ -1965,8 +1984,24 @@ function Controller.run(window, host, options)
           end
           if not rendered and reason ~= "zero-sized drawable" and reason ~= "surface occluded" then handle_render_failure(reason) end
           local frame_completed = window:time()
-          if rendered and options.lifecycle and not options.lifecycle.first_present then
-            options.lifecycle.first_present = options.lifecycle.clock()
+          if rendered and lifecycle then
+            lifecycle:mark("first-present")
+            local prompt = lifecycle.prompt
+            if prompt and not lifecycle.stages["shell-prompt-presented"] and state:selection_scope() == prompt.scope then
+              local document = state:document(prompt.scope)
+              local position = document:position(prompt.line_id)
+              local row = position and position - document:top()
+              if row and row >= 0 and row < state.rows then
+                local visible = state:visible_row(row)
+                for column = prompt.column, state.columns - 1 do
+                  local cell = visible.cells[column]
+                  if cell and not cell.continuation and cell.glyph ~= " " then
+                    lifecycle:mark("shell-prompt-presented")
+                    break
+                  end
+                end
+              end
+            end
           end
           if rendered and panel.smoke == "blocks" then
             window.on_key(glfw.key_enter, glfw.press, 0)
@@ -2106,9 +2141,13 @@ function Controller.run(window, host, options)
   if context then context:destroy() end
   primary_selection:destroy()
   window:destroy()
-  if lifecycle and lifecycle.first_present then
+  if lifecycle and lifecycle.stages["first-present"] and not lifecycle.reported then
+    lifecycle.reported = true
     io.stdout:write(string.format("Kiwi lifecycle: first-present-ms=%.3f teardown-ms=%.3f\n",
-      (lifecycle.first_present - lifecycle.started) * 1000, (lifecycle.clock() - close_started) * 1000))
+      (lifecycle.stages["first-present"] - lifecycle.started) * 1000, (lifecycle.clock() - close_started) * 1000))
+    for _, stage in ipairs(lifecycle.order) do
+      io.stdout:write(string.format("Kiwi lifecycle stage: %s-ms=%.3f\n", stage, (lifecycle.stages[stage] - lifecycle.started) * 1000))
+    end
   end
   if not ok then error(result) end
 end

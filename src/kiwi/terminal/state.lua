@@ -3699,6 +3699,7 @@ function State:apply_osc(action)
       local region = self.command_regions:apply(event)
       if region then self:attach_command_region(self.active_screen.rows[self.active_screen.cursor.row], region.id) end
       self:emit_effect("shell_marker", {
+        column = event.column,
         exit_status = event.exit_status,
         kind = event.kind,
         line_id = event.line_id,
