@@ -7,4 +7,5 @@ printf '%s\n' 'Kiwi framebuffer PNG fixture'
 print -rn -- $'\e_Ga=t,i=1,s=1,v=1,f=100,t=d,m=0;'"$PNG"$'\e\\'
 print -rn -- $'\e_Ga=p,i=1,p=1,c=18,r=8,C=1,z=1\e\\'
 printf '%s\n' 'opaque red PNG covers this text'
-sleep 1
+# Allow a drawable and readback after the child starts during GPU setup.
+sleep 3

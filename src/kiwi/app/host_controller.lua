@@ -151,6 +151,16 @@ end
 
 local function report_framebuffer_capture(context)
   local capture = context:framebuffer_capture_snapshot()
+  -- The last drawable can finish after the child exits. Poll the outstanding
+  -- captures without rendering an extra frame or changing application timing
+  -- when the diagnostic report is disabled.
+  local deadline = capture.pending > 0 and context.window:time() + 0.25
+  while capture.pending > 0 and context.window:time() < deadline do
+    context.native.lib.wgpuInstanceProcessEvents(context.instance)
+    context:poll_framebuffer_capture()
+    capture = context:framebuffer_capture_snapshot()
+    if capture.pending > 0 then context.window:wait_events(0.005) end
+  end
   io.stdout:write(string.format("Kiwi framebuffer capture: samples=%d pending=%d dropped=%d\n", #capture.samples, capture.pending, capture.dropped))
   for _, sample in ipairs(capture.samples) do
     io.stdout:write(string.format(
