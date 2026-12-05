@@ -17,9 +17,10 @@ when deciding whether to adopt implementation changes by default.
   the interaction to Ghostty's GTK split handles.
 - [ ] Add Ghostty-style quick terminal behavior with a reusable live
   session, keyboard dismissal, and predictable Linux window placement.
-- [ ] Implement Kitty OSC 5522 MIME clipboard transfers. Add bounded
-  binary reads and writes, a documented permission policy, and tests with
-  interoperating applications and GTK clipboard owners.
+- [x] Implement bounded Kitty OSC 5522 reads, writes, format enumeration,
+  and aliases on GTK. [Live Wayland verification](evidence/2026-12-05-gtk-mime-clipboard.md)
+- [ ] Qualify MIME clipboard transfers on GTK/X11 and evaluate the Kitty
+  paste-event mode with a user-initiated, single-use permission grant.
 - [ ] Qualify the Kitty graphics features applications need most, guided
   by real client workloads and the existing graphics evidence.
 

@@ -36,6 +36,11 @@ added under [ADR 0043](0043-x11-primary-selection.md). They keep PRIMARY separat
 from this ADR's ordinary clipboard/OSC 52 policy; OSC 52 selector aliases are
 unchanged. The earlier M4 scope statement above records the original increment.
 
+GTK later added direct OSC 5522 MIME transfers. It reuses the explicit
+read and write grants, allows format enumeration independently, and keeps
+asynchronous clipboard requests attached to the originating PTY. See the
+[OSC 5522 validation](../evidence/2026-12-05-gtk-mime-clipboard.md) for bounds and verification.
+
 - [XTerm Control Sequences: OSC 52 selection data](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - [GLFW clipboard input and output](https://www.glfw.org/docs/latest/input)
 - [Kitty clipboard protocol permission model](https://sw.kovidgoyal.net/kitty/clipboard/)

@@ -468,8 +468,23 @@ selector; Kiwi reads at most 65,536 valid UTF-8, NUL-free bytes and replies to
 the PTY only after that validation. It is a static session-wide permission, not
 a prompt or per-program grant. `osc52-write` remains `false` by default;
 setting it to `true` permits only validated, bounded OSC 52 clipboard writes.
-Neither option permits clears, primary/secondary clipboard access, rich data,
-or automatic synchronization. `osc9-notifications` and
+OSC 52 addresses the ordinary clipboard and denies clear requests.
+
+The GTK host also uses these two settings for Kitty OSC 5522 MIME data.
+Start Kiwi with `KIWI_HOST=gtk` to use it. A program may list offered formats
+with either permission setting. To read or write the actual bytes, enable the
+corresponding setting in a configuration you use for trusted programs.
+Programs can transfer several formats, alias data under another MIME name,
+and address PRIMARY where the display supports it. Kiwi stages writes
+until completion, caps aggregate staging at 64 MiB, and caps a read at 16 MiB.
+Replies carry terminal status codes and preserve request identifiers of up to
+128 valid characters. GTK handles both the WGPU and experimental GL
+presenters. For GLFW, MIME data requests with permission return `ENOSYS`.
+The direct request interface uses Kiwi's static grants. Kitty password
+prompts and DEC 5522 paste notifications are separate protocol work.
+[Kitty clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
+
+`osc9-notifications` and
 `osc9-progress` are also `off` by default. Setting either to `system` allows a
 validated typed request to reach a host that implements it. GTK currently
 submits notifications through the desktop notification service with a
