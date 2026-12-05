@@ -259,6 +259,38 @@ return {
     parser:feed("after\r\n")
     Assert.equal(state.scrollback:get(1).cells[0].bg, state.colors.background)
   end,
+  repeated_reflow_reuses_fitting_history_and_rewraps_wide_cells_when_needed = function()
+    local state = State.new(12, 2, { scrollback_limit = 12 })
+    local parser = Parser.new(state)
+    parser:feed(("A\27[31m界\27[0mB\r\n"):rep(8))
+    state:resize(10, 3)
+    local original = state.scrollback:peek(1)
+    local first_cell, padding = original.cells[0], original.cells[6]
+    parser:feed("\27]4;1;#123456\7")
+    state:resize(8, 2)
+    local reused = state.scrollback:get(1)
+    Assert.equal(reused, original)
+    Assert.equal(reused.cells[0], first_cell)
+    Assert.equal(reused.cells[6], padding)
+    Assert.equal(reused.cells[8], nil)
+    Assert.equal(reused.cells[1].fg, Color.pack(0x12, 0x34, 0x56, 0xff))
+    Assert.equal(reused.cells[2].anchor_column, 1)
+    state:resize(11, 3)
+    Assert.equal(state.scrollback:peek(1), reused)
+    Assert.equal(reused.cells[10].glyph, " ")
+    Assert.truthy(reused.cells[10] ~= reused.cells[9])
+    state:resize(2, 2)
+    local found_wide = false
+    for index = 1, state.scrollback:size() do
+      local row = state.scrollback:get(index)
+      if row.cells[0].glyph == "界" then
+        Assert.equal(row.cells[0].width, 2)
+        Assert.equal(row.cells[1].anchor_column, 0)
+        found_wide = true
+      end
+    end
+    Assert.truthy(found_wide)
+  end,
   terminal_state_applies_osc_default_colours_without_mutating_literal_rgb_cells = function()
     local state = State.new(3, 1)
     state:write_codepoint("D")

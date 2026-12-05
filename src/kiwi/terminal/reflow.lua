@@ -40,16 +40,32 @@ end
 
 -- Keep hot helpers shared: per-operation closures can become JIT constants
 -- and retain entire discarded reflow documents through their upvalues.
+local function retain_row(output, row)
+  local index = output.count
+  if output.limit then index = index % output.limit end
+  output.rows[index + 1] = row
+  output.count = output.count + 1
+end
+
 local function start_segment(output, segments, logical, new_row, context, offset)
   local row = new_row(context)
   if #segments == 0 then row.line_id = logical[1].line_id end
   local segment = { row = row, start = offset, line_id = row.line_id }
   segments[#segments + 1] = segment
-  local index = output.count
-  if output.limit then index = index % output.limit end
-  output.rows[index + 1] = row
-  output.count = output.count + 1
+  retain_row(output, row)
   return segment, 0
+end
+
+local function reuse_packed_row(row, output, map, membership, old_columns, new_columns)
+  -- The original padding was materialized by reflow. Its cells remain
+  -- independent, and only the padding changes when the logical line fits.
+  local length = row.reflow_content_columns
+  if not row.reflow_packed_columns or not length or length > old_columns or length > new_columns then return false end
+  local id = row.line_id
+  map[id] = length
+  membership[id] = id
+  retain_row(output, row)
+  return true
 end
 
 local function flush(logical, output, map, membership, old_columns, new_columns,
@@ -84,13 +100,14 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
         if retained then
           if column > 0 and column + width > new_columns then
             segment.row.wrapped = true
+            if transfer_packed then segment.row.reflow_packed_columns = column end
             segment, column = start_segment(output, segments, logical, new_row, context, length)
           end
           local cell
           if transfer_packed and width == original_width and Cell.is_compact(original) then
             cell = original
           else
-            cell = copy_cell(original)
+            cell = transfer_packed and Cell.pack(original) or copy_cell(original)
             cell.width = width
             if cell.continuation ~= nil then cell.continuation = nil end
             if cell.anchor_column ~= nil then cell.anchor_column = nil end
@@ -107,6 +124,8 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
     end
     offsets[source.line_id] = { base = base, gaps = gaps, length = length - base }
   end
+  if linear_gaps then segment.row.reflow_content_columns = column end
+  if transfer_packed then segment.row.reflow_packed_columns = column end
   if blank_cell then
     for _, destination in ipairs(segments) do
       for gap = 0, new_columns - 1 do
@@ -160,12 +179,16 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
     "reflow row retention must be a positive integer")
 
   local output, map, membership, logical = { rows = {}, count = 0, limit = retain_rows }, {}, {}, {}
+  local reuse = options.transfer_packed and options.normalized_rows and options.compact_map and new_columns > 1
   for _, row in ipairs(rows) do
-    logical[#logical + 1] = row
-    if not row.wrapped then
-      flush(logical, output, map, membership, old_columns, new_columns,
-        new_row, is_blank, context, options)
-      logical = {}
+    if #logical ~= 0 or row.wrapped or not reuse
+      or not reuse_packed_row(row, output, map, membership, old_columns, new_columns) then
+      logical[#logical + 1] = row
+      if not row.wrapped then
+        flush(logical, output, map, membership, old_columns, new_columns,
+          new_row, is_blank, context, options)
+        logical = {}
+      end
     end
   end
   flush(logical, output, map, membership, old_columns, new_columns,
@@ -183,6 +206,9 @@ end
 
 function Reflow.remap_position(map, line_id, column, fallback)
   local entries = map[line_id]
+  if type(entries) == "number" then
+    return { column = math.max(0, math.min(entries, math.floor(column))), line_id = line_id }
+  end
   if entries and entries.segments then
     local gap = math.max(0, math.min(entries.old_columns, math.floor(column)))
     local offset = entries.gaps and (entries.gaps[gap] or entries.length) or math.min(gap, entries.length)

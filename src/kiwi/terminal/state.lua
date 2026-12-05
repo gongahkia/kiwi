@@ -2102,6 +2102,8 @@ end
 local function row_fits(self, row, columns)
   if row.wrapped then return false end
   if columns < self.columns then
+    local content_columns = row.reflow_packed_columns and row.reflow_content_columns
+    if content_columns and content_columns <= self.columns then return content_columns <= columns end
     for column = columns, self.columns - 1 do
       if not self:is_reflow_blank(row.cells[column]) then return false end
     end
@@ -2129,9 +2131,11 @@ function State:resize_primary_without_reflow(columns, rows, blank)
   if columns <= previous_columns then return end
   for index = 1, self.scrollback:size() do
     local row = self.scrollback:get(index)
-    for column = previous_columns, columns - 1 do
+    local filled = row.reflow_packed_columns
+    for column = filled or previous_columns, columns - 1 do
       if row.cells[column] == nil then row.cells[column] = Cell.pack(blank(self)) end
     end
+    if filled and columns > filled then row.reflow_packed_columns = columns end
   end
 end
 
@@ -2196,7 +2200,7 @@ function State:reflow_primary(columns, rows, shared_cells)
   for _, source in ipairs(source_document) do
     if source.command_region_ids or source.command_regions_truncated then
       local target = rows_by_line_id[membership[source.line_id]]
-      if target then self:merge_reflow_row_metadata(target, source) end
+      if target and target ~= source then self:merge_reflow_row_metadata(target, source) end
     end
   end
 
@@ -2216,17 +2220,27 @@ function State:reflow_primary(columns, rows, shared_cells)
   local packed_blank = Cell.pack(self:blank_cell())
   for index = 1, first_visible - 1 do
     local row = reflowed[index]
-    for column = 0, columns - 1 do
+    local previous_padding = row.reflow_packed_columns or 0
+    for column = columns, previous_padding - 1 do row.cells[column] = nil end
+    for column = previous_padding, columns - 1 do
       local cell = row.cells[column]
       if cell == nil then row.cells[column] = Cell.pack(packed_blank)
       elseif not Cell.is_compact(cell) then row.cells[column] = Cell.pack(cell) end
     end
+    -- Both source screens and the history read above use the current palette.
+    -- Preserve that fact so the next resize need not resolve every slot again.
+    row.palette_generation = self.palette_generation
+    row.reflow_packed_columns = columns
     scrollback:push(row)
   end
   local target_row = 0
   for index = first_visible, #reflowed do
     -- only promoted history needs mutable screen cells; retained rows stay packed.
     local row = reflowed[index]
+    if row.reflow_packed_columns then
+      for column = columns, row.reflow_packed_columns - 1 do row.cells[column] = nil end
+    end
+    row.reflow_packed_columns, row.reflow_content_columns = nil, nil
     for column = 0, columns - 1 do
       local cell = row.cells[column]
       if cell == nil then row.cells[column] = self:blank_cell()
