@@ -46,6 +46,9 @@ make bench-compare BASELINE=bench/results/baseline.json CANDIDATE=bench/results/
 
 `make bench` defaults to 50 measured iterations and 10 warm-up iterations. It writes schema-version-3 JSON to `bench/results/<UTC timestamp>.json`. `make bench-burst` uses the real nonblocking PTY and writes a separate schema-version-4 `*-burst.json` result. Generated results are intentionally not source-controlled.
 
+The [Linux workspace validation](evidence/2026-12-05-linux-workspace.md) records
+GTK bring-up findings and a 60 Hz resize repeatability check.
+
 ## Method and scope
 
 Each measured iteration starts after its parser/state/setup object exists. Inputs and pre-materialized action streams are constructed before timing. CPU samples use `os.clock` process CPU time and report total, mean, p50, p95, and p99. LuaJIT version, enabled JIT features, architecture/kernel, revision/dirty state, CFLAGS value, iteration count, warm-up count, and exact scope are embedded in every result.
