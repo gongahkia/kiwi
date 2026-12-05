@@ -332,7 +332,7 @@ function Manager:request_window(configuration_path, request)
   options.config = configuration_path or self.options.config
   local controller, reason = self:_start(options)
   if controller == nil then return nil, reason end
-  return true
+  return true, controller.id
 end
 
 function Manager:await_events(window, timeout)
@@ -398,6 +398,7 @@ function Manager:_wait_for_controllers()
     end
   end
   if #windows == 0 then return true end
+  if self.control then timeout = self.control.transport:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   self.window_api.wait_events_for(timeout or 0, windows)
   self.window_api.poll_events_for(windows)
@@ -479,6 +480,7 @@ function Manager:run()
     end
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
+    if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     local written, write_reason = self:_write_layout()

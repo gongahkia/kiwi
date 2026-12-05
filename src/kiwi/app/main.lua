@@ -11,6 +11,14 @@ end
 require("kiwi.runtime")
 local Build = require("kiwi.build")
 local Options = require("kiwi.app.options")
+if arg[1] == "ctl" then
+  local ok, reason = require("kiwi.app.control_cli").run(arg)
+  if not ok then
+    io.stderr:write("Kiwi control: ", tostring(reason), "\n")
+    os.exit(2)
+  end
+  return
+end
 local function run_replay(path)
   local Replay = require("kiwi.terminal.replay")
   local Snapshot = require("kiwi.terminal.snapshot")
@@ -64,6 +72,7 @@ else
   end
   if Host.presentation_backend == "gtk-gl" then
     if options.workspace_name or options.workspace_file then error("workspace launches require the WGPU presenter") end
+    if options.control_name then error("--control requires the WGPU presenter") end
     -- The experimental GtkGLArea path is one terminal surface. It must not
     -- restore or overwrite the multi-pane WGPU workspace snapshot.
     options.layout_persistence = false
@@ -75,12 +84,22 @@ else
     options.startup_tabs = tabs
     options.command, options.initial_cwd = tabs[1].command, tabs[1].directory
   end
-  LiveWindowManager.new(function(controller_options)
+  local manager = LiveWindowManager.new(function(controller_options)
     return Host.run(controller_options, "Kiwi M2 terminal", HostController.run)
   end, options, {
     legacy_layout_path = not options.workspace_name and not os.getenv("KIWI_LAYOUT_PATH") and LayoutStore.legacy_path() or nil,
     layout_path = options.workspace_name and LayoutStore.named_path(options.workspace_name) or os.getenv("KIWI_LAYOUT_PATH") or LayoutStore.path(),
     layout_store = LayoutStore,
     window_api = Host.window_api,
-  }):run()
+  })
+  if options.control_name then
+    local transport, reason = require("kiwi.platform.control_socket").listen(options.control_name)
+    if not transport then io.stderr:write("Kiwi control: ", reason, "\n"); os.exit(2) end
+    manager.control = require("kiwi.app.workspace_control").new(manager, transport)
+    local ok, failure = xpcall(function() manager:run() end, debug.traceback)
+    transport:close()
+    if not ok then error(failure, 0) end
+  else
+    manager:run()
+  end
 end

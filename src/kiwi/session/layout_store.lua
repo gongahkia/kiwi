@@ -1,4 +1,4 @@
-local Json = require("kiwi.bench.json")
+local Json = require("kiwi.json")
 local ffi = require("ffi")
 
 local Store = { maximum_bytes = 64 * 1024, schema_version = 3 }
@@ -153,146 +153,6 @@ function Store.encode(snapshot)
   return Json.encode(snapshot)
 end
 
-local function utf8(codepoint)
-  if codepoint < 0x80 then return string.char(codepoint) end
-  if codepoint < 0x800 then return string.char(0xc0 + math.floor(codepoint / 0x40), 0x80 + codepoint % 0x40) end
-  if codepoint < 0x10000 then return string.char(0xe0 + math.floor(codepoint / 0x1000), 0x80 + math.floor(codepoint / 0x40) % 0x40, 0x80 + codepoint % 0x40) end
-  return string.char(0xf0 + math.floor(codepoint / 0x40000), 0x80 + math.floor(codepoint / 0x1000) % 0x40, 0x80 + math.floor(codepoint / 0x40) % 0x40, 0x80 + codepoint % 0x40)
-end
-
-local function decode(text, reject_null)
-  local index = 1
-  local length = #text
-  local function skip_space()
-    while index <= length and text:sub(index, index):match("%s") do index = index + 1 end
-  end
-  local parse_value
-  local function parse_string()
-    assert(text:sub(index, index) == '"', "expected JSON string")
-    index = index + 1
-    local output = {}
-    while index <= length do
-      local byte = text:byte(index)
-      if byte == 0x22 then
-        index = index + 1
-        return table.concat(output)
-      end
-      assert(byte >= 0x20, "JSON string contains a control byte")
-      if byte ~= 0x5c then
-        output[#output + 1] = string.char(byte)
-        index = index + 1
-      else
-        index = index + 1
-        local escape = text:sub(index, index)
-        local simple = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
-        if simple[escape] then
-          output[#output + 1] = simple[escape]
-          index = index + 1
-        else
-          assert(escape == "u", "JSON string has an invalid escape")
-          local hex = text:sub(index + 1, index + 4)
-          assert(#hex == 4 and hex:match("^[0-9a-fA-F]+$"), "JSON string has an invalid unicode escape")
-          local codepoint = tonumber(hex, 16)
-          index = index + 5
-          if codepoint >= 0xd800 and codepoint <= 0xdbff then
-            assert(text:sub(index, index + 1) == "\\u", "JSON string has an unpaired high surrogate")
-            local low_hex = text:sub(index + 2, index + 5)
-            assert(#low_hex == 4 and low_hex:match("^[0-9a-fA-F]+$") and tonumber(low_hex, 16) >= 0xdc00 and tonumber(low_hex, 16) <= 0xdfff, "JSON string has an invalid low surrogate")
-            codepoint = 0x10000 + (codepoint - 0xd800) * 0x400 + (tonumber(low_hex, 16) - 0xdc00)
-            index = index + 6
-          else
-            assert(codepoint < 0xdc00 or codepoint > 0xdfff, "JSON string has an unpaired low surrogate")
-          end
-          output[#output + 1] = utf8(codepoint)
-        end
-      end
-    end
-    error("unterminated JSON string")
-  end
-  local function parse_array(depth)
-    index = index + 1
-    skip_space()
-    local output = {}
-    if text:sub(index, index) == "]" then index = index + 1; return output end
-    while true do
-      output[#output + 1] = parse_value(depth + 1)
-      skip_space()
-      local separator = text:sub(index, index)
-      if separator == "]" then index = index + 1; return output end
-      assert(separator == ",", "JSON array needs a comma")
-      index = index + 1
-      skip_space()
-    end
-  end
-  local function parse_object(depth)
-    index = index + 1
-    skip_space()
-    local output = {}
-    local seen = {}
-    if text:sub(index, index) == "}" then index = index + 1; return output end
-    while true do
-      local key = parse_string()
-      assert(not seen[key], "JSON object repeats a key")
-      seen[key] = true
-      skip_space()
-      assert(text:sub(index, index) == ":", "JSON object needs a colon")
-      index = index + 1
-      skip_space()
-      output[key] = parse_value(depth + 1)
-      skip_space()
-      local separator = text:sub(index, index)
-      if separator == "}" then index = index + 1; return output end
-      assert(separator == ",", "JSON object needs a comma")
-      index = index + 1
-      skip_space()
-    end
-  end
-  parse_value = function(depth)
-    assert(depth <= 128, "JSON nesting is too deep")
-    skip_space()
-    local start = text:sub(index, index)
-    if start == '"' then return parse_string() end
-    if start == "[" then return parse_array(depth) end
-    if start == "{" then return parse_object(depth) end
-    if text:sub(index, index + 3) == "true" then index = index + 4; return true end
-    if text:sub(index, index + 4) == "false" then index = index + 5; return false end
-    if text:sub(index, index + 3) == "null" then
-      assert(not reject_null, "null is unavailable in workspace templates")
-      index = index + 4
-      return nil
-    end
-    local first = index
-    if text:sub(index, index) == "-" then index = index + 1 end
-    local digit = text:sub(index, index)
-    if digit == "0" then
-      index = index + 1
-      assert(not text:sub(index, index):match("%d"), "JSON number has a leading zero")
-    else
-      assert(digit:match("[1-9]"), "invalid JSON value")
-      repeat index = index + 1 until not text:sub(index, index):match("%d")
-    end
-    if text:sub(index, index) == "." then
-      index = index + 1
-      assert(text:sub(index, index):match("%d"), "JSON number has no fractional digits")
-      repeat index = index + 1 until not text:sub(index, index):match("%d")
-    end
-    if text:sub(index, index):lower() == "e" then
-      index = index + 1
-      if text:sub(index, index) == "+" or text:sub(index, index) == "-" then index = index + 1 end
-      assert(text:sub(index, index):match("%d"), "JSON number has no exponent digits")
-      repeat index = index + 1 until not text:sub(index, index):match("%d")
-    end
-    local value = text:sub(first, index - 1)
-    local number = tonumber(value)
-    assert(number and number == number and number ~= math.huge and number ~= -math.huge, "JSON number is invalid")
-    return number
-  end
-  local value = parse_value(0)
-  skip_space()
-  assert(index > length, "JSON has trailing data")
-  return value
-end
-
 local function make_directories(path)
   local directory = path:match("^(.+)/[^/]+$")
   if directory == nil or directory == "" then return true end
@@ -311,7 +171,7 @@ function Store.load(path)
   local text = file:read(Store.maximum_bytes + 1)
   file:close()
   if text == nil or #text > Store.maximum_bytes then return nil, "invalid-layout" end
-  local decoded, decoded_or_error = pcall(decode, text)
+  local decoded, decoded_or_error = pcall(Json.decode, text)
   if not decoded then return nil, "invalid-layout" end
   local migrated, migration_or_reason = Store.migrate(decoded_or_error)
   if migrated == nil then return nil, migration_or_reason end
@@ -324,7 +184,7 @@ function Store.load_template(path)
   local text = file:read(65537)
   file:close()
   if not text or #text > 65536 then return nil, "workspace template must be under 64 KiB" end
-  local ok, template = pcall(decode, text, true)
+  local ok, template = pcall(Json.decode, text, true)
   if not ok or not exact_keys(template, { version = true, tabs = true }) or template.version ~= 1
     or not array(template.tabs) or #template.tabs < 1 or #template.tabs > 16 then
     return nil, "expected a version 1 workspace template with 1 to 16 tabs"

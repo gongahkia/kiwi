@@ -81,9 +81,19 @@ the text-configuration opener. It returns both whether an action was handled
 and whether it changed persisted workspace topology, so a host cannot mark
 layout state dirty merely because it displayed a palette or opened Settings.
 The dispatcher imports no terminal, renderer, or native-window implementation.
-The macOS adapter currently exposes only fixed window/layout/configuration
-actions; future object-model automation adapters must use this boundary rather
-than reach into the live controller.
+The macOS adapter exposes fixed window/layout/configuration actions. Linux
+workspace control uses the same dispatcher for opening windows and tabs,
+splitting, and closing panes. The live controller exposes read-only workspace
+data and explicit pane focus and title operations to the control adapter.
+
+An explicitly named Linux instance owns a local Unix sequenced-packet socket
+in the user's private runtime directory. The client and server verify the
+peer's user ID. GLib wakes the application for socket activity and queues
+bounded requests. The window manager executes those requests between event
+dispatch and window-controller execution. Each request and reply is one
+versioned JSON packet. A 256-event history carries pane closure and paired
+shell command completion metadata. Lua clients run in their own process and
+poll for events by cursor.
 
 ## Parser and state
 

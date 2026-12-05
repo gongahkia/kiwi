@@ -120,9 +120,11 @@ surfaces are additional visibility sources to qualify.
 
 The macOS WGPU path now draws precise scrollback movement by pixel. The
 benchmark supports an independently drained, bounded PTY reader as an
-experimental comparison path. Remaining Ghostty 1.4 parity work includes
-cross-window split drop on GTK, MIME-aware Kitty clipboard transfers (OSC
-5522), and physical high-refresh display timing.
+experimental comparison path. GTK/WGPU supports live cross-window pane
+drops. Linux WGPU exposes opt-in workspace commands and a Lua client with
+pane-close and shell command-finish events. See the [user guide](USER_GUIDE.md#local-workspace-automation-on-linux)
+for the interface. Remaining protocol and performance work includes MIME-aware
+Kitty clipboard transfers (OSC 5522) and physical high-refresh display timing.
 
 The [Linux presentation follow-up](evidence/2026-12-05-linux-presentation.md)
 measures compositor feedback on a real 60 Hz external output and reduces

@@ -368,6 +368,58 @@ that sends an automation request. `make cocoa-automation-smoke` validates the
 bundle definition and its bounded in-process dispatch, but does not request or
 qualify that permission.
 
+### Local workspace automation on Linux
+
+Start the WGPU app with `kiwi --control dev`. The named instance accepts
+workspace actions from your user account through a Unix socket in your
+private `XDG_RUNTIME_DIR`. Set `KIWI_HOST=gtk` when launching to use the GTK
+host. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
+
+| Command after `kiwi ctl dev` | Effect |
+| --- | --- |
+| `list [WINDOW]` | List windows, tabs, pane IDs and active selections, child PIDs, and available titles and local directories |
+| `new-window [DIR]` | Start a window and return its ID. An optional directory must be absolute |
+| `new-tab WINDOW` | Open and select a tab in a window |
+| `split PANE right\|down` | Split beside a pane and return the new pane ID |
+| `focus PANE` | Select a pane and its tab. GTK also requests native window activation |
+| `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
+| `close PANE` | Close a pane using the normal workspace lifecycle |
+| `events [CURSOR]` | Get an event cursor or read the events that followed a cursor |
+| `lua FILE [ARGUMENTS]` | Run a local Lua script with a connected client as its first argument |
+
+Window and pane IDs are scoped to a running Kiwi instance. A pane ID follows
+its live session through window moves. Tab IDs are scoped to their owning
+window. Directory reporting uses the shell's local OSC 7 metadata when
+available. If titles and directories exceed the reply size limit, `list`
+still returns all IDs and sets `metadata_omitted`. The compositor decides
+whether to honor a window activation request.
+
+Lua scripts can call `client:list(window_id)`, `new_window(cwd)`, `new_tab(window_id)`,
+`split(pane_id, direction)`, `focus(pane_id)`, `rename(pane_id, title)`,
+`close(pane_id)`, and `events(after)`. Each request returns a result or
+`nil, error`. Use `require("kiwi.control").connect("dev")` from another LuaJIT
+process with Kiwi's modules on its Lua path.
+
+```lua
+local client = ...
+client:on("command-finished", function(event)
+  print(event.pane_id, event.exit_status)
+end)
+client:on("pane-closed", function(event)
+  print("closed", event.pane_id)
+end)
+assert(client:poll(0))
+```
+
+The example polls from cursor zero to dispatch retained events. A first
+`poll()` without a cursor starts at the current position. Later polls dispatch
+handlers in event order and return `cursor`, `events`, and `missed`, the number of events
+that aged out of the 256-event history. A command-finished event comes from a
+paired OSC 133 shell-integration marker and may omit the exit status. Scripts
+execute in the CLI process and invoke only the published workspace actions
+through protocol version 1. If a crash leaves a socket behind, remove it after
+checking that the named instance has exited.
+
 Kiwi persists bounded window geometry, split topology, AppKit tab order and
 selection, and the active pane on normal live-session changes. Quit Kiwi saves
 the complete window arrangement before closing the windows. Kiwi reports I/O failures to

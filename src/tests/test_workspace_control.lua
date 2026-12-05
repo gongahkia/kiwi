@@ -1,0 +1,120 @@
+local Assert = require("tests.assert")
+local Control = require("kiwi.app.workspace_control")
+local Json = require("kiwi.json")
+local Dispatcher = require("kiwi.app.product_action_dispatcher")
+local Workspace = require("kiwi.session.workspace")
+
+local function setup()
+  local left, right = Workspace.new(), Workspace.new()
+  local original = assert(left:new_tab({ pid = 12, cwd = "/tmp" }))
+  local other = assert(right:new_tab({ pid = 13 }))
+  local windows = {}
+  local function adapter(workspace)
+    local actions = Dispatcher.new({
+      create_split = function(direction) return workspace:split(direction, { pid = 14 }) end,
+      create_tab = function() return workspace:new_tab({ pid = 15 }) end,
+      close_active_pane = function() return workspace:close_pane(workspace:active_pane().id) end,
+    })
+    return {
+      control = {
+        workspace = function() return workspace end,
+        describe_pane = function(session) return { pid = session.pid, cwd = session.cwd, title = session.control_title } end,
+        focus = function(id) return workspace:focus_pane(id) end,
+        perform = function(action) return actions:perform_window_action(action) end,
+        rename = function(id, title) workspace.panes[id].session.control_title = title end,
+      },
+    }
+  end
+  windows[1] = { id = 1, adapter = adapter(left) }
+  windows[2] = { id = 2, adapter = adapter(right) }
+  local control = Control.new({
+    controllers = windows,
+    controller = function(_, id) return windows[id] end,
+    request_window = function(_, _, intent) Assert.equal(intent.initial_cwd, "/tmp"); return true, 3 end,
+  })
+  return control, left, right, original, other
+end
+
+return {
+  control_stable_ids_follow_panes_between_windows = function()
+    local control, left, right, original, other = setup()
+    local id = control:pane_id(original.session)
+    local function call(action, fields)
+      fields = fields or {}
+      fields.version, fields.action = 1, action
+      return assert(control:handle(fields))
+    end
+    Assert.equal(call("new-tab", { window_id = 1 }).tab_id, 2)
+    Assert.equal(call("focus", { pane_id = id }).pane_id, id)
+    Assert.equal(left:active_tab().id, 1)
+    Assert.equal(call("new-window", { cwd = "/tmp" }).window_id, 3)
+    call("rename", { pane_id = id, title = "shell • working" })
+    assert(left:detach_pane(original.id))
+    local adopted = assert(right:split("vertical", original.session, { target_pane_id = other.id }))
+    local listed = call("list")
+    local panes = listed.windows[2].tabs[1].panes
+    Assert.equal(panes[1].id, id)
+    Assert.equal(panes[1].title, "shell • working")
+    Assert.equal(panes[1].cwd, "/tmp")
+    Assert.equal(panes[1].pid, 12)
+    local created = call("split", { pane_id = id, direction = "down" })
+    Assert.equal(right:active_tab().root.second.first.pane_id, adopted.id)
+    Assert.equal(call("close", created).pane_id, created.pane_id)
+  end,
+
+  control_reports_bounded_events_and_lost_history = function()
+    local control, _, _, original = setup()
+    local id = control:pane_id(original.session)
+    local initial = assert(control:events())
+    Assert.equal(initial.cursor, 0)
+    Assert.equal(Json.encode(initial.events), "[]")
+    for _ = 1, 259 do control:publish("command-finished", 2, original.session, 7) end
+    control:publish("pane-closed", 2, original.session)
+    local batch = assert(control:events(initial.cursor))
+    Assert.equal(batch.cursor, 260)
+    Assert.equal(batch.missed, 4)
+    Assert.equal(#batch.events, 256)
+    Assert.equal(batch.events[1].sequence, 5)
+    Assert.equal(batch.events[1].exit_status, 7)
+    Assert.equal(batch.events[256].kind, "pane-closed")
+    Assert.equal(batch.events[256].pane_id, id)
+    Assert.equal(control:events(batch.cursor + 1), nil)
+  end,
+
+  control_rejects_invalid_actions_and_preserves_json_array_shape = function()
+    local control, _, _, original = setup()
+    local id = control:pane_id(original.session)
+    for _, request in ipairs({
+      { version = 2, action = "list" },
+      { version = 1, action = "rename", pane_id = id, title = "a\nb" },
+      { version = 1, action = "split", pane_id = id, direction = "left" },
+      { version = 1, action = "focus", pane_id = -1 },
+      { version = 1, action = "events", after = "0" },
+    }) do
+      local result, reason = control:handle(request)
+      Assert.equal(result, nil)
+      Assert.truthy(reason)
+    end
+    Assert.equal(Json.encode(Json.decode('{"events":[],"n":9007199254740991}')), '{"events":[],"n":9007199254740991}')
+    Assert.equal(Json.decode(Json.encode("\0\27")), "\0\27")
+  end,
+
+  control_list_preserves_ids_when_metadata_exceeds_reply_limit = function()
+    local control, _, _, original = setup()
+    original.session.cwd = "/" .. string.rep("x", 512)
+    local id = control:pane_id(original.session)
+    local reply
+    control.transport = {
+      maximum_reply = 256,
+      drain = function(_, handler)
+        reply = Json.decode(handler('{"version":1,"action":"list","window_id":1}'))
+      end,
+    }
+    control:drain()
+    Assert.equal(reply.result.metadata_omitted, true)
+    Assert.equal(#reply.result.windows, 1)
+    local pane = reply.result.windows[1].tabs[1].panes[1]
+    Assert.equal(pane.id, id)
+    Assert.equal(pane.cwd, nil)
+  end,
+}

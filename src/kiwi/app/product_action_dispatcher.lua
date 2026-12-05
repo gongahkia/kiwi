@@ -43,6 +43,37 @@ local function initial_working_directory(context)
   return nil
 end
 
+local window_actions = {
+  ["new-tab"] = { callback = "create_tab", subject = "tab creation" },
+  ["close-pane"] = { callback = "close_active_pane", subject = "pane closure" },
+  ["split-right"] = { callback = "create_split", argument = "vertical", subject = "vertical split" },
+  ["split-down"] = { callback = "create_split", argument = "horizontal", subject = "horizontal split" },
+}
+
+function Dispatcher:perform_window_action(action, request)
+  local context = self.context
+  local operation = window_actions[action]
+  if operation then
+    local callback = context[operation.callback]
+    if type(callback) ~= "function" then return nil, "missing " .. operation.callback, action end
+    local completed, reason
+    if operation.argument then completed, reason = callback(operation.argument)
+    else completed, reason = callback() end
+    return completed, reason, operation.subject
+  end
+  if action == "new-window" then
+    local application = context.application
+    if not application or type(application.request_window) ~= "function" then
+      return nil, "missing application.request_window", action
+    end
+    if type(context.configuration_path) ~= "function" then return nil, "missing configuration_path", action end
+    local opened, reason = application:request_window(context.configuration_path(),
+      request or { initial_cwd = initial_working_directory(context), kind = "standalone" })
+    return opened, reason, "new-window request"
+  end
+  return nil, "unknown window action", action
+end
+
 function Dispatcher:handle(action)
   local context = self.context
   if action == "quit-application" then
@@ -79,21 +110,10 @@ function Dispatcher:handle(action)
     local focus_next_tab = function_capability(context, "next-tab", "focus_next_tab")
     return true, focus_next_tab and focus_next_tab() == true or false
   end
-  if action == "new-tab" then
-    local create_tab = function_capability(context, "new-tab", "create_tab")
-    if create_tab == nil then return true, false end
-    local created, reason = create_tab()
-    if not created then rejected(context, "tab creation", reason) end
-    return true, created == true
-  end
-  if action == "new-window" then
-    local application, request_window = application_capability(context, "new-window", "request_window")
-    local configuration_path = function_capability(context, "new-window", "configuration_path")
-    if application == nil or configuration_path == nil then return true, false end
-    local request = { initial_cwd = initial_working_directory(context), kind = "standalone" }
-    local opened, reason = request_window(application, configuration_path(), request)
-    if not opened then rejected(context, "new-window request", reason) end
-    return true, false
+  if window_actions[action] or action == "new-window" then
+    local completed, reason, subject = self:perform_window_action(action)
+    if not completed then rejected(context, subject, reason) end
+    return true, completed == true and action ~= "new-window"
   end
   if action == "open-configuration" then
     local host = context.host
@@ -211,21 +231,6 @@ function Dispatcher:handle(action)
     end
     if not duplicated then rejected(context, "session duplication", reason) end
     return true, false
-  end
-  if action == "close-pane" then
-    local close_active_pane = function_capability(context, "close-pane", "close_active_pane")
-    if close_active_pane == nil then return true, false end
-    local closed, reason = close_active_pane()
-    if not closed then rejected(context, "pane closure", reason) end
-    return true, closed == true
-  end
-  if action == "split-right" or action == "split-down" then
-    local direction = action == "split-right" and "vertical" or "horizontal"
-    local create_split = function_capability(context, direction .. " split", "create_split")
-    if create_split == nil then return true, false end
-    local created, reason = create_split(direction)
-    if not created then rejected(context, direction .. " split", reason) end
-    return true, created == true
   end
   if action == "reload-config" then
     local request_configuration_reload = function_capability(context, "reload-config", "request_configuration_reload")

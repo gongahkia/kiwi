@@ -40,6 +40,16 @@ return {
       Assert.equal(pcall(Options.parse, arguments), false)
     end
   end,
+  workspace_control_requires_an_explicit_valid_name = function()
+    Assert.equal(Options.parse({}).control_name, nil)
+    Assert.equal(Options.parse({ "--control", "dev_1" }).control_name, "dev_1")
+    for _, args in ipairs({
+      { "--control" }, { "--control", "../dev" }, { "--control", string.rep("a", 33) },
+      { "--control", "dev", "--record", "local.jsonl" }, { "--control", "dev", "--table" },
+    }) do
+      Assert.equal(pcall(Options.parse, args), false)
+    end
+  end,
   application_options_map_only_the_documented_configuration_flags = function()
     local options = Options.parse({
       "--theme", "dracula",

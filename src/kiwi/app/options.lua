@@ -1,6 +1,9 @@
 local Options = {}
 
 Options.help = [=[Usage: kiwi [options] [-- command [args...]]
+       kiwi ctl NAME ACTION [ARGUMENTS]
+
+Control actions: list, new-window, new-tab, split, focus, rename, close, events, lua.
 
 Kiwi is an experimental GPU-accelerated terminal for Linux and macOS.
 Without a command, Kiwi starts your default shell.
@@ -21,6 +24,7 @@ Without a command, Kiwi starts your default shell.
   --list-sessions             List local Kiwi tmux sessions
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
+  --control NAME              Enable a named local workspace control socket (Linux)
   --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
   --no-extensions             Disable trusted local renderer extensions
@@ -102,6 +106,11 @@ function Options.parse(arguments, environment, release_mode)
       index = index + 1
     elseif value == "--list-sessions" then
       options.list_sessions = true
+    elseif value == "--control" then
+      options.control_name = option_value(arguments, index, value)
+      assert(#options.control_name <= 32, "--control names must be at most 32 bytes")
+      validate_name(options.control_name, value)
+      index = index + 1
     elseif value == "--workspace" then
       options.workspace_name = option_value(arguments, index, value)
       validate_name(options.workspace_name, value)
@@ -172,6 +181,7 @@ function Options.parse(arguments, environment, release_mode)
   assert(not options.command_table or not (options.command or options.replay or options.record or options.demo),
     "--table cannot be combined with a command, recording, replay or demo")
   local utility = options.command_table or options.list_sessions or options.replay or options.demo
+  assert(not options.control_name or not (utility or options.record), "--control requires an interactive workspace without recording")
   assert(not options.list_sessions or not (options.command_table or options.command or options.replay or options.record or options.demo),
     "--list-sessions must be used as a standalone command")
   assert(not (options.workspace_name and options.workspace_file), "choose either --workspace or --workspace-file")

@@ -420,6 +420,9 @@ function Controller.run(window, host, options)
     destroy_session = function(session)
       if session.closed then return end
       session.closed = true
+      if options.application.control then
+        options.application.control:publish("pane-closed", options.controller_id, session)
+      end
       if session.renderer then
         session.renderer:destroy()
         session.renderer = nil
@@ -495,6 +498,9 @@ function Controller.run(window, host, options)
       if columns == nil then return nil, "zero-sized drawable" end
       workspace_columns = columns
       workspace_rows = rows
+      if options.application.control then
+        for _, pane in pairs(workspace.panes) do options.application.control:pane_id(pane.session) end
+      end
       local layout, reason, splits = workspace:layout(columns, rows)
       if layout == nil then return nil, reason end
       if pane_gesture then pane_gesture, consume_pane_release = nil, true end
@@ -758,6 +764,7 @@ function Controller.run(window, host, options)
       return true
     end
 
+    local action_dispatcher
     assert(options.application:register_controller(options.controller_id, {
       accept_transfer = accept_transfer,
       can_accept_split = can_accept_split,
@@ -769,6 +776,35 @@ function Controller.run(window, host, options)
       snapshot = function()
         return { geometry = window:geometry(), workspace = workspace:snapshot() }
       end,
+      control = options.application.control and {
+        workspace = function() return workspace end,
+        describe_pane = function(session)
+          local model = Terminal.state(session.terminal)
+          return {
+            pid = tonumber(session.pty.pid),
+            title = session.control_title or model.title,
+            cwd = Pty.local_working_directory(model.shell.current_directory),
+          }
+        end,
+        focus = function(id)
+          if window:should_close() then return nil, "window-closing" end
+          local pane = workspace.panes[id]
+          if not pane then return nil, "unknown-pane" end
+          local tab = workspace:tab(pane.tab_id)
+          if tab.zoomed and tab.active_pane_id ~= id then tab.zoomed = false end
+          assert(workspace:focus_pane(id))
+          assert(refresh_workspace_layout())
+          return activate_pane(id)
+        end,
+        perform = function(action)
+          if window:should_close() then return nil, "window-closing" end
+          return action_dispatcher:perform_window_action(action)
+        end,
+        rename = function(id, title)
+          workspace.panes[id].session.control_title = title
+        end,
+        request_focus = window.request_focus and function() window:request_focus() end or nil,
+      } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
     local transfer_confirmation_pending = options.transfer_source_id ~= nil
@@ -1076,7 +1112,7 @@ function Controller.run(window, host, options)
     end
 
     local function update_search_title()
-      local fallback = state.title or default_title
+      local fallback = active_session.control_title or state.title or default_title
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
@@ -1135,7 +1171,7 @@ function Controller.run(window, host, options)
       return applied, reason
     end
 
-    local action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
+    action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
       active_session = function() return active_session end,
       application = options.application,
       close_active_pane = close_active_pane,
@@ -2019,6 +2055,14 @@ function Controller.run(window, host, options)
         local responses = session.terminal:pop_responses()
         if #responses > 0 then session.pty:enqueue(table.concat(responses)) end
         for _, effect in ipairs(session.terminal:pop_effects()) do
+          if options.application.control and effect.kind == "shell_marker" then
+            if effect.value.kind == "command_executed" then
+              session.control_command_running = true
+            elseif effect.value.kind == "command_finished" and session.control_command_running then
+              session.control_command_running = nil
+              options.application.control:publish("command-finished", options.controller_id, session, effect.value.exit_status)
+            end
+          end
           if lifecycle and not lifecycle.prompt and session == active_session
             and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
             lifecycle.prompt = effect.value
