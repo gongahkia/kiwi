@@ -24,8 +24,8 @@ function Actions.csi(parameters, private, intermediates, final, colon, parameter
   }
 end
 
-function Actions.osc(command, payload)
-  return { kind = "osc", command = command, payload = payload }
+function Actions.osc(command, payload, incomplete)
+  return { kind = "osc", command = command, payload = payload, incomplete = incomplete }
 end
 
 function Actions.apc(payload)

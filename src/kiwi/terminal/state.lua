@@ -3738,6 +3738,8 @@ function State:apply_osc(action)
     if not self:apply_osc_pointer_shape(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 52 then
     if not self:apply_osc52(action.payload) then self:record_unknown("osc", { command = action.command }) end
+  elseif action.command == 5522 then
+    self:emit_effect("clipboard_mime_packet", action)
   elseif action.command == 9 then
     if not self:apply_osc9(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 104 then

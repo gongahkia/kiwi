@@ -82,6 +82,10 @@ const char* kiwi_gtk_host_primary_display(KiwiGtkHost* host);
 int kiwi_gtk_host_primary_supported(KiwiGtkHost* host);
 int kiwi_gtk_host_primary_write(KiwiGtkHost* host, const char* text);
 int kiwi_gtk_host_clipboard_read(KiwiGtkHost* host, char* destination, size_t capacity, size_t* text_bytes);
+typedef struct KiwiGtkClipboardItem { const char *mime; const char *bytes; size_t length; } KiwiGtkClipboardItem;
+int kiwi_gtk_host_clipboard_mime_write(KiwiGtkHost *host, int primary, const KiwiGtkClipboardItem *items, size_t count);
+const char *const *kiwi_gtk_host_clipboard_formats(KiwiGtkHost *host, int primary, size_t *count);
+uint32_t kiwi_gtk_host_clipboard_revision(KiwiGtkHost *host, int primary);
 int kiwi_gtk_host_notify(KiwiGtkHost* host, const char* title, const char* body);
 int kiwi_gtk_host_open_uri(KiwiGtkHost* host, const char* uri);
 int kiwi_gtk_host_open_text_file(KiwiGtkHost* host, const char* path);
@@ -703,6 +707,45 @@ end
 
 function Window:clipboard_write(text)
   return native.kiwi_gtk_host_clipboard_write(self.handle, text) ~= 0 and true or false, "platform-error"
+end
+
+function Window:clipboard_mime_types(primary)
+  if primary and not self:primary_supported() then return nil, "ENOSYS" end
+  local count = ffi.new("size_t[1]")
+  local formats = native.kiwi_gtk_host_clipboard_formats(self.handle, primary and 1 or 0, count)
+  local types = {}
+  for index = 0, math.min(tonumber(count[0]), 64) - 1 do types[#types + 1] = ffi.string(formats[index]) end
+  return types
+end
+
+function Window:clipboard_mime_revision(primary)
+  local revision = native.kiwi_gtk_host_clipboard_revision(self.handle, primary and 1 or 0)
+  if revision ~= 0 then return revision end
+end
+
+function Window:clipboard_mime_read(primary, mime, maximum_bytes)
+  local types, status = self:clipboard_mime_types(primary)
+  if not types then return nil, status end
+  local selected
+  for _, available in ipairs(types) do
+    if available == mime then selected = mime; break end
+    if mime == "text/plain" and available == "text/plain;charset=utf-8" then selected = available end
+  end
+  if not selected then return nil, "missing" end
+  local request = require("kiwi.platform.gtk_primary_read").mime(native, self.handle, primary, selected, maximum_bytes)
+  if not request then return nil, "EBUSY" end
+  return request
+end
+
+function Window:clipboard_mime_write(primary, items)
+  local entries = ffi.new("KiwiGtkClipboardItem[?]", #items)
+  for index, item in ipairs(items) do
+    local entry = entries[index - 1]
+    entry.mime, entry.bytes, entry.length = item.mime, item.bytes, #item.bytes
+  end
+  local result = native.kiwi_gtk_host_clipboard_mime_write(self.handle, primary and 1 or 0, entries, #items)
+  if result == 1 then return true end
+  return nil, result == -1 and "ENOSYS" or "EIO"
 end
 
 function Window:primary_supported() return native.kiwi_gtk_host_primary_supported(self.handle) ~= 0 end

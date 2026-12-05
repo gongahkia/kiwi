@@ -119,6 +119,7 @@ function Session.new(window, host, configuration, options)
   self.terminal = Terminal.new({
     columns = self.columns,
     rows = self.rows,
+    clipboard_mime_supported = window.clipboard_mime_read ~= nil,
     state_options = {
       terminal_version = require("kiwi.build").info().version,
       scrollback_limit = configuration.scrollback_limit,
@@ -457,6 +458,7 @@ function Session:_drain_terminal(now, focused)
       end
     end
   end
+  self.terminal:poll_clipboard(self.window, self.pty, now)
   self.pty:flush()
   return self.pty:poll_exit()
 end

@@ -262,6 +262,7 @@ function Controller.run(window, host, options)
       return Terminal.new({
         columns = child_columns,
         rows = child_rows,
+        clipboard_mime_supported = window.clipboard_mime_read ~= nil,
         state_options = {
           terminal_version = require("kiwi.build").info().version,
           scrollback_limit = configuration.scrollback_limit,
@@ -1867,8 +1868,10 @@ function Controller.run(window, host, options)
       if compositor:can_present(shown) and compositor:needs_render(shown, now) then deadline = now end
       local budget_exhausted = output_service.pending
       local watched_ptys, pending_navigation = {}, {}
+      local clipboard_wait = math.huge
       for _, pane in pairs(workspace.panes) do
         watched_ptys[#watched_ptys + 1] = pane.session.pty
+        clipboard_wait = math.min(clipboard_wait, pane.session.terminal:clipboard_wait(now))
         if Terminal.state(pane.session.terminal):navigation_pending() then pending_navigation[#pending_navigation + 1] = pane.session end
         if pane.session.pty.read_budget_exhausted then budget_exhausted = true end
       end
@@ -1878,6 +1881,7 @@ function Controller.run(window, host, options)
       if window.watch_ptys then window:watch_ptys(watched_ptys) end
       local requested_wait = PollSchedule.timeout(now, deadline, budget_exhausted, window.minimized)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
+      requested_wait = math.min(requested_wait, clipboard_wait)
       if max_seconds > 0 then requested_wait = math.min(requested_wait, math.max(0, started_at + max_seconds - now)) end
       if soak then requested_wait = math.min(requested_wait, math.max(0, soak:next_deadline(now) - now)) end
       if not window.minimized then
@@ -2091,6 +2095,7 @@ function Controller.run(window, host, options)
             end
           end
         end
+        session.terminal:poll_clipboard(window, session.pty, now)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()
       end

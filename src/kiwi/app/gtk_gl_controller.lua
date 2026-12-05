@@ -340,6 +340,7 @@ function Controller.run_native_tabs(window, host, options)
         watched_ptys[#watched_ptys + 1] = session.pty
         local deadline = session:next_deadline()
         timeout = math.min(timeout, PollSchedule.timeout(now, deadline, session.pty.read_budget_exhausted or session.output_service.pending, window.minimized))
+        timeout = math.min(timeout, session.terminal:clipboard_wait(now))
       end
       timeout = math.min(timeout, PollSchedule.child_timeout(watched_ptys, window.minimized))
       configuration_runtime:append_watch(watched_ptys)
@@ -402,6 +403,7 @@ function Controller.run(window, host, options)
       return Terminal.new({
         columns = child_columns,
         rows = child_rows,
+        clipboard_mime_supported = window.clipboard_mime_read ~= nil,
         state_options = {
           terminal_version = require("kiwi.build").info().version,
           scrollback_limit = configuration.scrollback_limit,
@@ -799,6 +801,7 @@ function Controller.run(window, host, options)
       elseif consumer:needs_render(now) then deadline = now end
       local requested_wait = PollSchedule.timeout(now, deadline, pty.read_budget_exhausted or output_service.pending, window.minimized)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout({ pty }, window.minimized))
+      requested_wait = math.min(requested_wait, terminal:clipboard_wait(now))
       if max_seconds > 0 then requested_wait = math.min(requested_wait, math.max(0, started_at + max_seconds - now)) end
       if render_target_revision ~= nil then requested_wait = math.min(requested_wait, 0.01) end
       if state:navigation_pending() and not window.minimized then requested_wait = math.min(requested_wait, 0.001) end
@@ -879,6 +882,7 @@ function Controller.run(window, host, options)
           end
         end
       end
+      terminal:poll_clipboard(window, pty, now)
       pty:flush()
       local child_status = pty:poll_exit()
 

@@ -65,6 +65,8 @@ function Parser:reset_string(kind)
   self.string_chunks = {}
   self.string_size = 0
   self.string_overflow = false
+  self.kitty_clipboard = false
+  self.string_maximum = self.max_string_bytes
 end
 
 function Parser:enter_escape()
@@ -98,20 +100,26 @@ function Parser:enter_apc()
 end
 
 function Parser:append_string_byte(byte)
-  if self.string_size >= self.max_string_bytes then
+  if self.string_size >= self.string_maximum then
     self.string_overflow = true
     return
   end
   self.string_chunks[#self.string_chunks + 1] = string.char(byte)
   self.string_size = self.string_size + 1
+  if self.string_size == 5 and self.string_kind == "osc" then
+    self.kitty_clipboard = table.concat(self.string_chunks) == "5522;"
+    if self.kitty_clipboard then self.string_maximum = 7168 end
+  end
 end
 
 function Parser:finish_osc()
   local payload = table.concat(self.string_chunks)
+  self.string_chunks = nil
   self.mode = "ground"
   if self.string_overflow then
     self.stats.ignored = self.stats.ignored + 1
-    self:emit_action(Actions.ignore("osc", "payload limit"))
+    if self.kitty_clipboard then self:emit_action(Actions.osc(5522, payload:match("^5522;([^;]*)") or "", true))
+    else self:emit_action(Actions.ignore("osc", "payload limit")) end
     return
   end
   local command, value = payload:match("^(%d*);(.*)$")
@@ -391,7 +399,8 @@ function Parser:process_byte(byte)
     else
       self.stats.errors = self.stats.errors + 1
       self.mode = "ground"
-      self:emit_action(Actions.ignore("osc", "malformed terminator"))
+      if self.kitty_clipboard then self:emit_action(Actions.osc(5522, "", true))
+      else self:emit_action(Actions.ignore("osc", "malformed terminator")) end
       self:process_byte(byte)
     end
   elseif self.mode == "string_escape" then
@@ -440,7 +449,8 @@ function Parser:finish()
   local family = self.mode == "csi" and "csi" or self.mode == "escape" and "esc" or self.string_kind or "osc"
   self.mode = "ground"
   self.stats.errors = self.stats.errors + 1
-  self:emit_action(Actions.ignore(family, "truncated"))
+  if family == "osc" and self.kitty_clipboard then self:emit_action(Actions.osc(5522, "", true))
+  else self:emit_action(Actions.ignore(family, "truncated")) end
 end
 
 return Parser

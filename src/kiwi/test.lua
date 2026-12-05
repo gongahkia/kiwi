@@ -50,6 +50,7 @@ local suites = {
   "tests.test_harfbuzz_diff",
   "tests.test_parser",
   "tests.test_kitty_graphics",
+  "tests.test_kitty_clipboard",
   "tests.test_animated_images",
   "tests.test_kitty_placements",
   "tests.test_kitty_image_script",
@@ -144,7 +145,7 @@ local suites = {
 local core_names = [[
 damage paths library config cell cluster_pool shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload gtk_configuration_reload configuration_watch configuration_runtime app_options interaction_actions product_action_dispatcher
 host_effects compatibility workspace window_manager layout_store terminal utf8
-unicode state terminal_session text_state text_fixtures parser reflow
+unicode state terminal_session text_state text_fixtures parser reflow kitty_clipboard
 fuzz poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
 selection history_actions selection_pointer clipboard primary_selection shell_integration
 command_regions command_region_retention compositor command_region_navigation command_panel

@@ -21,6 +21,7 @@ return {
         write = function(_, bytes) parsed = parsed .. bytes end,
         pop_responses = function() return { "reply" } end,
         pop_effects = function() return {} end,
+        poll_clipboard = function() Assert.equal(queued, "reply") end,
       },
       _invalidate = function() end,
     }

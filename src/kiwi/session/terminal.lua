@@ -28,6 +28,7 @@ function Terminal.new(options)
     effects = {},
     effect_handlers = options.effects or {},
     in_write = false,
+    clipboard_mime_supported = options.clipboard_mime_supported == true,
     responses = {},
   }, Terminal)
   assert(type(self.effect_limit) == "number" and self.effect_limit >= 1 and self.effect_limit % 1 == 0, "terminal effect limit must be a positive integer")
@@ -47,6 +48,14 @@ function Terminal:assert_open()
 end
 
 function Terminal:emit_effect(kind, value)
+  if kind == "clipboard_mime_packet" then
+    self.kitty_clipboard = self.kitty_clipboard or require("kiwi.terminal.kitty_clipboard").new()
+    local state = self._state
+    local reply = self.kitty_clipboard:receive(value.payload, value.incomplete,
+      state.osc52_read, state.osc52_write, self.clipboard_mime_supported)
+    if reply then self.responses[#self.responses + 1] = reply end
+    return
+  end
   local effect = { kind = kind, value = copy_table(value) }
   if #self.effects == self.effect_limit then table.remove(self.effects, 1) end
   self.effects[#self.effects + 1] = effect
@@ -57,6 +66,16 @@ function Terminal:emit_effect(kind, value)
   local ok, message = pcall(handler, effect)
   if not ok and #self.effect_errors < self.effect_limit then
     self.effect_errors[#self.effect_errors + 1] = { kind = kind, message = tostring(message) }
+  end
+end
+
+function Terminal:clipboard_wait(now)
+  return self.kitty_clipboard and self.kitty_clipboard:wait(now) or math.huge
+end
+
+function Terminal:poll_clipboard(window, pty, now)
+  if self.kitty_clipboard then
+    self.kitty_clipboard:step(window, pty, now, self._state.osc52_read, self._state.osc52_write)
   end
 end
 
@@ -145,6 +164,7 @@ function Terminal:close()
   if self.closed then return end
   assert(not self.in_write, "cannot close terminal during an active operation")
   self.closed = true
+  if self.kitty_clipboard then self.kitty_clipboard:reset(); self.kitty_clipboard = nil end
   self.effects = {}
   self.responses = {}
 end

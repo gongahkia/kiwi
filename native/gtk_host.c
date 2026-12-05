@@ -2449,6 +2449,85 @@ KiwiGtkPrimaryRead *kiwi_gtk_host_primary_read_new(KiwiGtkHost *host, size_t max
     gdk_display_get_primary_clipboard(gdk_surface_get_display(host->surface)), maximum_bytes, 1000);
 }
 
+typedef struct KiwiGtkClipboardItem {
+  const char *mime;
+  const char *bytes;
+  size_t length;
+} KiwiGtkClipboardItem;
+
+static GdkClipboard *kiwi_gtk_host_selection(KiwiGtkHost *host, int primary) {
+  if (host == NULL || host->surface == NULL) return NULL;
+  GdkDisplay *display = gdk_surface_get_display(host->surface);
+  if (!primary) return gdk_display_get_clipboard(display);
+  return kiwi_gtk_host_primary_supported(host) ? gdk_display_get_primary_clipboard(display) : NULL;
+}
+
+static void clipboard_revision_changed(GdkClipboard *clipboard, gpointer data) {
+  guint *revision = data;
+  (void)clipboard;
+  if (++*revision == 0) *revision = 1;
+}
+
+uint32_t kiwi_gtk_host_clipboard_revision(KiwiGtkHost *host, int primary) {
+  GdkClipboard *clipboard = kiwi_gtk_host_selection(host, primary);
+  if (clipboard == NULL) return 0;
+  guint *revision = g_object_get_data(G_OBJECT(clipboard), "kiwi-clipboard-revision");
+  if (revision == NULL) {
+    revision = g_new(guint, 1);
+    *revision = 1;
+    g_object_set_data_full(G_OBJECT(clipboard), "kiwi-clipboard-revision", revision, g_free);
+    g_signal_connect(clipboard, "changed", G_CALLBACK(clipboard_revision_changed), revision);
+  }
+  return *revision;
+}
+
+const char *const *kiwi_gtk_host_clipboard_formats(KiwiGtkHost *host, int primary, size_t *count) {
+  GdkClipboard *clipboard = kiwi_gtk_host_selection(host, primary);
+  if (clipboard == NULL || count == NULL) return NULL;
+  return gdk_content_formats_get_mime_types(gdk_clipboard_get_formats(clipboard), count);
+}
+
+KiwiGtkPrimaryRead *kiwi_gtk_host_clipboard_mime_read(KiwiGtkHost *host, int primary,
+                                                     const char *mime, size_t maximum_bytes) {
+  return kiwi_gtk_clipboard_read_mime(kiwi_gtk_host_selection(host, primary), mime, maximum_bytes);
+}
+
+int kiwi_gtk_host_clipboard_mime_write(KiwiGtkHost *host, int primary,
+                                       const KiwiGtkClipboardItem *items, size_t count) {
+  GdkClipboard *clipboard = kiwi_gtk_host_selection(host, primary);
+  if (clipboard == NULL) return -1;
+  if (items == NULL || count == 0 || count > 16) return 0;
+  GBytes *contents[16] = {0};
+  GdkContentProvider *providers[16] = {0};
+  size_t total = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (items[i].mime == NULL || items[i].bytes == NULL ||
+        strlen(items[i].mime) == 0 || strlen(items[i].mime) > 127) goto reject;
+    for (size_t j = 0; j < i && contents[i] == NULL; ++j) {
+      if (items[i].bytes == items[j].bytes && items[i].length == items[j].length)
+        contents[i] = g_bytes_ref(contents[j]);
+    }
+    if (contents[i] == NULL) {
+      if (items[i].length > 64 * (size_t)1024 * 1024 - total) goto reject;
+      total += items[i].length;
+      contents[i] = g_bytes_new(items[i].bytes, items[i].length);
+    }
+    providers[i] = gdk_content_provider_new_for_bytes(items[i].mime, contents[i]);
+  }
+  GdkContentProvider *provider = gdk_content_provider_new_union(providers, count);
+  gboolean written = gdk_clipboard_set_content(clipboard, provider);
+  g_object_unref(provider);
+  for (size_t i = 0; i < count; ++i) g_bytes_unref(contents[i]);
+  return written ? 1 : 0;
+
+reject:
+  for (size_t i = 0; i < count; ++i) {
+    g_clear_object(&providers[i]);
+    g_clear_pointer(&contents[i], g_bytes_unref);
+  }
+  return 0;
+}
+
 int kiwi_gtk_host_notify(KiwiGtkHost *host, const char *title, const char *body) {
   if (host == NULL || host->application == NULL || title == NULL || body == NULL ||
       title[0] == '\0' || strlen(title) > KIWI_GTK_NOTIFICATION_TITLE_MAXIMUM_BYTES ||

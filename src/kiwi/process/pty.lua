@@ -258,19 +258,24 @@ function Pty:read_available(max_bytes)
   return table.concat(chunks)
 end
 
-function Pty:enqueue(bytes)
+function Pty:try_enqueue(bytes)
   assert(type(bytes) == "string", "PTY input must be a byte string")
   if #bytes == 0 then
-    return
+    return true
   end
   if #self.pending - self.pending_offset + 1 + #bytes > 1024 * 1024 then
-    error("PTY output queue exceeded 1 MiB")
+    return false
   end
   if self.pending_offset > 1 then
     self.pending = self.pending:sub(self.pending_offset)
     self.pending_offset = 1
   end
   self.pending = self.pending .. bytes
+  return true
+end
+
+function Pty:enqueue(bytes)
+  if not self:try_enqueue(bytes) then error("PTY output queue exceeded 1 MiB") end
 end
 
 function Pty:flush()

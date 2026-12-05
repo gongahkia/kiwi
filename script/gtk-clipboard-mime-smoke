@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Exercise OSC 5522 through a real Kiwi PTY and private Wayland clipboard."""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import random
+import struct
+import subprocess
+import tempfile
+import time
+import zlib
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--nested", action="store_true", help="display the private Sway session in the current Wayland desktop")
+parser.add_argument("--placement-ready", type=Path, help="wait for this file before launching any Kiwi test windows")
+args = parser.parse_args()
+if args.placement_ready and not args.nested:
+    parser.error("--placement-ready requires --nested")
+
+root = Path(__file__).resolve().parent.parent
+pty_fixture = root / "src/tests/fixtures/osc5522_pty.py"
+
+
+def b64(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def osc(fields, data=None):
+    payload = "" if data is None else ";" + data
+    return f"\x1b]5522;{fields}{payload}\x1b\\".encode("ascii")
+
+
+def png(seed):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    bits = random.Random(seed)
+    pixels = b"".join(b"\0" + bits.randbytes(240) for _ in range(60))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 80, 60, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+
+def write_program(primary, binary):
+    fields = "type=write:id=write" + (":loc=primary" if primary else "")
+    packets = [osc(fields), osc("type=walias:mime=" + b64(b"image/png"), b64(b"image/x-png"))]
+    by_format = [(b"text/plain;charset=utf-8", "Kiwi 中文".encode()), (b"image/png", binary)]
+    for mime, data in by_format:
+        encoded = b64(data)
+        # Deliberately split in the middle of a base64 group.
+        for offset in range(0, len(encoded), 5461):
+            packets.append(osc("type=wdata:mime=" + b64(mime), encoded[offset:offset + 5461]))
+    packets.append(osc("type=wdata"))
+    return b"".join(packets)
+
+
+def data_from(frames, mime):
+    return b"".join(base64.b64decode(payload, validate=True) for fields, payload in frames
+                    if fields.get("mime") == b64(mime) and fields["status"] == "DATA")
+
+
+with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
+    directory = Path(temporary)
+    runtime = directory / "runtime"
+    runtime.mkdir(mode=0o700)
+    compositor_config = directory / "sway.conf"
+    compositor_config.write_text("xwayland disable\noutput * mode 960x720\nseat seat0 fallback true\n")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
+    env.update(XDG_RUNTIME_DIR=str(runtime), GDK_BACKEND="wayland", GTK_A11Y="none",
+               WLR_LIBINPUT_NO_DEVICES="1", LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_HOST="gtk",
+               KIWI_LAYOUT_RESTORE="0", KIWI_LAYOUT_PERSISTENCE="0", KIWI_MAX_SECONDS="30")
+    env.pop("DISPLAY", None)
+    env.pop("SWAYSOCK", None)
+    if args.nested:
+        parent = Path(os.environ["WAYLAND_DISPLAY"])
+        if not parent.is_absolute():
+            parent = Path(os.environ["XDG_RUNTIME_DIR"]) / parent
+        env.update(WAYLAND_DISPLAY=str(parent), WLR_BACKENDS="wayland", WLR_WL_OUTPUTS="1", WLR_RENDERER="gles2")
+    else:
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman")
+
+    def wait_for(probe, description):
+        deadline = time.monotonic() + 8
+        while not (result := probe()):
+            assert compositor.poll() is None, "private compositor exited"
+            assert time.monotonic() < deadline, f"timed out waiting for {description}"
+            time.sleep(0.02)
+        return result
+
+    def offer(data, mime, primary):
+        command = ["wl-copy", "--foreground", "--type", mime]
+        if primary:
+            command.append("--primary")
+        process = subprocess.Popen(command, env=env, stdin=subprocess.PIPE,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        processes.append(process)
+        with process.stdin as stream:
+            stream.write(data)
+        wait_for(lambda: paste(mime, primary) == data, "external clipboard owner")
+        return process
+
+    def paste(mime, primary, list_types=False):
+        command = ["wl-paste", "--list-types"] if list_types else ["wl-paste", "--no-newline", "--type", mime]
+        if primary:
+            command.append("--primary")
+        result = subprocess.run(command, env=env, capture_output=True, timeout=2)
+        return result.stdout if result.returncode == 0 else None
+
+    def start_pty_request(request):
+        path = directory / "response.json"
+        path.unlink(missing_ok=True)
+        staging = directory / "request.tmp"
+        staging.write_text(json.dumps(request))
+        staging.replace(directory / "request.json")
+        return path
+
+    def pty_request(packet, final):
+        path = start_pty_request({"packet": b64(packet), "final": final})
+        wait_for(path.exists, f"PTY statuses {final}")
+        return json.loads(path.read_text())
+
+    def stop(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+
+    image, external_image = png(5522), png(52)
+    processes = []
+    config = directory / "kiwi.conf"
+    with (directory / "compositor.log").open("w+") as compositor_log, (directory / "kiwi.log").open("w+") as kiwi_log:
+        compositor = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(compositor_config)], env=env,
+                                      stdout=compositor_log, stderr=subprocess.STDOUT)
+        processes.append(compositor)
+        if args.nested:
+            print(f"Private Wayland compositor PID {compositor.pid}", flush=True)
+        try:
+            sockets = lambda: [path for path in runtime.glob("wayland-*") if path.is_socket()]
+            env["WAYLAND_DISPLAY"] = wait_for(sockets, "private Wayland socket")[0].name
+            if args.placement_ready:
+                wait_for(args.placement_ready.exists, "desktop placement confirmation")
+            keyboard = subprocess.Popen(["wtype", "-s", "60000"], env=env,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            processes.append(keyboard)
+            for presenter, tabs, allow in (("wgpu", "0", False), ("wgpu", "0", True),
+                                           ("gl", "0", True), ("gl", "1", True)):
+                config.write_text(f"live-config-reload = false\nosc52-read = {'allow' if allow else 'deny'}\n"
+                                  f"osc52-write = {'true' if allow else 'false'}\n")
+                ready = directory / "ready"
+                ready.unlink(missing_ok=True)
+                env.update(KIWI_GTK_PRESENTER=presenter, KIWI_GTK_NATIVE_TABS=tabs)
+                app = subprocess.Popen([env.get("LUAJIT", "luajit"), "src/kiwi/app/main.lua",
+                                        "--config", str(config), "--no-extensions", "--",
+                                        "python3", str(pty_fixture), str(directory)],
+                                       cwd=root, env=env, stdout=kiwi_log, stderr=subprocess.STDOUT)
+                processes.append(app)
+                wait_for(ready.exists, "Kiwi PTY")
+                subprocess.run(["wtype", "-k", "Shift_L"], env=env, check=True, timeout=3)
+                if allow:
+                    external_text = "External clipboard ✓".encode()
+                    text_owner = offer(external_text, "text/plain;charset=utf-8", False)
+                    frames = pty_request(osc("type=read:id=text", b64(b"text/plain")), ["DONE", "EBUSY"])
+                    assert data_from(frames, b"text/plain") == external_text
+                    stop(text_owner)
+                owner = offer(external_image, "image/png", False)
+                query = osc("type=read:id=targets", b64(b"."))
+                targets = pty_request(query, ["DONE", "ENOSYS"])
+                assert b"image/png" in data_from(targets, b".").split(), targets
+                if allow:
+                    data = "type=wdata:mime=" + b64(b"text/plain")
+                    invalid = osc("type=write:id=invalid") + osc(data, "YWJj") + osc(data, "%%") + osc("type=wdata")
+                    rejected = pty_request(invalid, ["EINVAL"])
+                    assert rejected == [[{"type": "write", "status": "EINVAL", "id": "invalid"}, ""]], rejected
+                    assert paste("image/png", False) == external_image
+                for primary in (False, True) if allow else (False,):
+                    external = offer(external_image, "image/png", True) if primary else owner
+                    read = "type=read:id=read" + (":loc=primary" if primary else "")
+                    frames = pty_request(osc(read, b64(b"image/png text/html")), ["DONE", "EPERM", "EBUSY"])
+                    if not allow:
+                        assert [fields["status"] for fields, _ in frames] == ["EPERM"], frames
+                        denied = pty_request(write_program(False, image), ["EPERM"])
+                        assert denied[0][0] == {"type": "write", "status": "EPERM", "id": "write"}, denied
+                        assert paste("image/png", False) == external_image
+                        continue
+                    assert frames[0][0]["status"] == "OK", frames[0]
+                    assert data_from(frames, b"image/png") == external_image
+                    assert all(len(base64.b64decode(payload)) <= 4096 for _, payload in frames)
+                    subprocess.run(["wtype", "-k", "Shift_L"], env=env, check=True, timeout=3)
+                    write = pty_request(write_program(primary, image), ["DONE", "EINVAL", "ENOSYS", "EIO"])
+                    assert write == [[{"type": "write", "status": "DONE", "id": "write"}, ""]], write
+                    for mime, data in (("image/png", image), ("image/x-png", image),
+                                       ("text/plain;charset=utf-8", "Kiwi 中文".encode())):
+                        wait_for(lambda: paste(mime, primary) == data, f"Kiwi offer of {mime}, available {paste(mime, primary, list_types=True)!r}")
+                    if primary:
+                        assert paste("image/png", False) == image
+                    stop(external)
+                if allow:
+                    path = start_pty_request({"key_paste": b64("Kiwi 中文".encode())})
+                    subprocess.run(["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"],
+                                   env=env, check=True, timeout=3)
+                    wait_for(path.exists, "ordinary paste from the MIME clipboard")
+                    assert json.loads(path.read_text()) == {"paste": "success"}
+                (directory / "request.json").write_text('{"quit":true}')
+                assert app.wait(timeout=5) == 0
+                stop(owner)
+                print(f"GTK {presenter} tabs={tabs} allow={allow}: OSC 5522 real PTY and clipboard passed", flush=True)
+        except BaseException:
+            for name, log in (("compositor", compositor_log), ("Kiwi", kiwi_log)):
+                log.seek(0)
+                print(f"{name} log:\n{log.read()[-12000:]}", flush=True)
+            raise
+        finally:
+            for process in reversed(processes):
+                stop(process)
