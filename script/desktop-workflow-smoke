@@ -113,6 +113,14 @@ def exercise(kiwi):
     result = kiwi.until(1, lambda v: "2/2" in v["details"][-1], "next Find match")
     assert result["frame"] >= first_match["frame"]
     kiwi.send(1, "escape")
+    kiwi.send(1, "shell for i in {1..100}; do printf '%s\\n' \"$i\"; done; printf yes > ~/scroll-ready")
+    kiwi.file("scroll-ready", "yes")
+    kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 2, "scrollback presented")
+    kiwi.send(1, "precise-scroll 0.6")
+    kiwi.send(1, "precise-scroll 0.6")
+    kiwi.until(1, lambda v: v["history"] == [1], "precise scroll through real shell history")
+    kiwi.send(1, "precise-scroll -1")
+    kiwi.until(1, lambda v: v["history"] == [0], "precise scroll back to live output")
 
     kiwi.send(1, "action compose-command")
     kiwi.label(1, "Compose Command")
@@ -183,6 +191,13 @@ def exercise(kiwi):
     kiwi.until(5, lambda v: v.get("count") == 3, "third tab in the second group")
     kiwi.send(5, "detach")
     kiwi.until(5, lambda v: "group" not in v, "independent detached window")
+    kiwi.send(4, "select 2")
+    kiwi.send(4, "shell python3 ~/visibility.py")
+    kiwi.file("visibility", "1")
+    kiwi.send(4, "select 1")
+    kiwi.file("visibility", "12")
+    kiwi.send(4, "select 2")
+    kiwi.file("visibility", "121")
     kiwi.send(4, "select 1")
     kiwi.send(2, "select 2")
     before_quit = kiwi.send(0, "status")
@@ -227,6 +242,36 @@ def main():
         (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\nprintf yes > ~/ready\n")
         (work / "kiwi.conf").write_text("live-config-reload = false\nfont-size = 14\n")
         (work / "result.tsv").write_text("Status\tKind\nready\tDesktop\npending\tOther\n")
+        (work / "visibility.py").write_text("""import os
+from pathlib import Path
+import re
+import select
+import termios
+import tty
+
+saved = termios.tcgetattr(0)
+try:
+    tty.setraw(0)
+    os.write(1, b"\\x1b[?2033h")
+    pending = b""
+    visibility = Path.home() / "visibility"
+    reports = ""
+    while len(reports) < 3:
+        if not select.select([0], [], [], 8)[0]:
+            raise RuntimeError(f"Missing visibility response after {reports!r}")
+        data = os.read(0, 1024)
+        if not data:
+            raise RuntimeError("PTY ended while waiting for a visibility response")
+        pending += data
+        matches = list(re.finditer(rb"\\x1b\\[\\?999;([12])n", pending))
+        if matches:
+            reports += "".join(report[1].decode() for report in matches)
+            pending = pending[matches[-1].end():]
+            visibility.write_text(reports)
+    os.write(1, b"\\x1b[?2033l")
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+""")
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
             evidence = exercise(kiwi)
         saved = json.loads((work / "layout.json").read_text())

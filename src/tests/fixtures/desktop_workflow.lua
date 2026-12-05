@@ -45,7 +45,7 @@ local function status(manager)
       local controller, frame = manager:controller(id), frames[window]
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
-        local labels, details, previews, renderers = {}, {}, {}, {}
+        local labels, details, previews, renderers, history, history_depth = {}, {}, {}, {}, {}, {}
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
           for row = 0, math.min(model.rows, 6) - 1 do
@@ -58,11 +58,14 @@ local function status(manager)
           labels[entry_index], details[entry_index] = preview[1], preview[2] or ""
           previews[entry_index] = preview
           renderers[entry_index] = entry.renderer.resource_registry.generation
+          history[entry_index] = model.history_offset or 0
+          history_depth[entry_index] = model.scrollback and model.scrollback:size() or 0
         end
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
-          labels = labels, details = details, previews = previews, renderers = renderers }
+          labels = labels, details = details, previews = previews, renderers = renderers,
+          history = history, history_depth = history_depth }
       end
     end
   end
@@ -113,7 +116,10 @@ local function dispatch(line)
   local id, verb, value = line:match("^(%d+) (%S+) ?(.*)$")
   if verb == "status" then return end
   local window = assert(windows[tonumber(id)])
-  if verb == "shell" then enter_text(window, value); key(window, keys.key_enter)
+  if verb == "shell" then
+    key(window, string.byte("U"), keys.mod_control)
+    enter_text(window, value)
+    key(window, keys.key_enter)
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
   elseif verb == "escape" then key(window, keys.key_escape)
@@ -123,6 +129,11 @@ local function dispatch(line)
   elseif verb == "attach" then assert(window:cocoa_present(assert(windows[tonumber(value)]), true))
   elseif verb == "select" then window:cocoa_select_window_tab(assert(tonumber(value)))
   elseif verb == "drag" or verb == "cancel-drag" or verb == "divider" then drag(window, verb)
+  elseif verb == "precise-scroll" then
+    local entry = assert(frames[window]).entries[1]
+    local x, y = point(window, entry.viewport, 0.5, 0.5)
+    window.on_pointer({ kind = "wheel", delta = 0, x = x, y = y, modifiers = 0,
+      precise_points = tonumber(value) * entry.model.cell_height / window:content_scale() })
   elseif verb == "next-match" then
     local viewport = assert(frames[window]).entries[#frames[window].entries].viewport
     local x, y = point(window, viewport, 0.90, 0.25)
