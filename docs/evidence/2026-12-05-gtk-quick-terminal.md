@@ -71,3 +71,23 @@ host, a double-click published the selected word through Wayland PRIMARY
 both before and after hiding and reopening the terminal. The
 `make gtk-input-wayland-smoke` target checks timestamp delivery and click
 grouping through the GTK input bridge.
+
+## Blank first frame on Hyprland
+
+The external output could show a cursor on an otherwise blank quick
+terminal. The default Bash session had reached its input poll, but the
+Kiwi UI thread was repeatedly waiting for DRM synchronization objects
+in Vulkan image acquisition. The Wayland trace showed the GTK parent
+presenting and the Vulkan child submitting FIFO barriers without
+presentation feedback for those commits. Switching the GTK parent to
+Cairo left the failure reproducible.
+
+Using Mesa's Mailbox override rendered the prompt on the same stack.
+Kiwi now selects Mailbox for the quick terminal when WGPU advertises it,
+with FIFO as the capability fallback. Ordinary windows keep their
+previous presentation mode. The successful follow-up used the default
+shell and Kiwi's Mailbox selection without a Mesa override. Keyboard
+input completed shell commands that wrote marker files and changed
+visible framebuffer pixels before and after hide/show on workspace 22
+of `HDMI-A-1`. The commands ran in the same Bash process and the quick
+terminal exited through its CLI. [Mesa presentation mode documentation](https://docs.mesa3d.org/envvars.html#envvar-MESA_VK_WSI_PRESENT_MODE)

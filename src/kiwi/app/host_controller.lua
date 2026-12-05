@@ -239,6 +239,8 @@ function Controller.run(window, host, options)
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
+      -- The layer-shell Vulkan child can stall on FIFO barriers under Hyprland.
+      prefer_mailbox = options.quick_terminal ~= nil,
     }
     local function prepare_context()
       context = Context.new(host, window, context_options)

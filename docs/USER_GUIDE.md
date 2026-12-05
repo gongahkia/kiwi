@@ -897,6 +897,9 @@ Use **Ctrl+Shift+Escape** to hide it from inside Kiwi. The terminal app still
 receives ordinary **Escape**. Use `kiwi --quick-terminal=show` or
 `kiwi --quick-terminal=hide` for explicit controls. To end the session and
 its processes, use `kiwi --quick-terminal=quit` or exit the last shell.
+When started in the foreground of another terminal, the first invocation
+keeps that prompt occupied until the quick terminal quits. A compositor
+shortcut can launch it independently of that terminal.
 
 The Linux quick terminal requires GTK/WGPU, GTK4 Layer Shell, a Wayland
 compositor that supports layer shell, and a session D-Bus connection.
