@@ -174,3 +174,36 @@ starship_preexec_ps0() {
   printf '%s' "${usec:0:-3}"
 }
 ```
+
+## Text redraw on the external output
+
+A follow-up on Hyprland and `HDMI-A-1` workspace 22 sampled changed glyphs
+at 1920×1080 and 60 Hz. A raw PTY fixture replaced the first row with
+distinct true-color text after each `a`, `b`, or Enter key. During the
+output series, the same child continuously overwrote the second row with
+styled text. A separate series exercised the same edits after hiding and
+reopening the layer. The fixture used the GTK/WGPU path and a private
+session bus.
+
+| Series | Changes captured | PTY read to WGPU present return p50 / p95 / p99 (ms) | GTK input to matching glyph pixels in `grim` p50 / p95 / p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Idle | 15 / 15 | 4.57 / 9.77 / 11.64 | 32.55 / 42.35 / 56.36 |
+| Sustained styled output | 15 / 15 | 6.61 / 9.23 / 12.08 | 30.13 / 38.76 / 39.97 |
+| After reopening | 9 / 9 | 1.96 / 4.83 / 6.00 | 17.56 / 36.43 / 38.41 |
+
+The image probe examined pixels in the text row and required the expected
+foreground color. The capture interval includes screen capture polling
+and readback. The successful capture call alone took 15–20 ms at the
+median across these series. A single show invocation took 234 ms from CLI
+process launch until the retained text was captured. Compositor frame
+sequence, physical scan-out, and default shell prompt redraw were outside
+this fixture. The small sample counts limit tail comparisons.
+
+On this laptop, run `bash .build/quick-terminal/hyprland-glyph-probe` to
+repeat the local fixture. The raw timestamps and trace remain under
+`.build/quick-terminal/`. For a quick manual glyph check, run the following
+in the quick terminal and then hide and reopen it.
+
+```sh
+printf '\033[38;2;100;145;255mRENDER VERIFY\033[0m\n'
+```
