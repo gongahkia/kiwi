@@ -44,6 +44,9 @@ parser.add_argument("--refresh", type=float, required=True, help="verified activ
 parser.add_argument("--trials", type=int, default=3)
 parser.add_argument("--report", type=Path, required=True)
 parser.add_argument("--wayland-output", help="observe compositor presentation feedback on this named Wayland output")
+parser.add_argument("--resize-driver", type=Path,
+                    help="executable that reads PID WIDTH HEIGHT requests on stdin and resizes the native window")
+parser.add_argument("--profile-resize", action="store_true", help="record time in the resize and presentation pipeline")
 args = parser.parse_args()
 if not (20 <= args.refresh <= 360 and 1 <= args.trials <= 30):
     parser.error("refresh must be 20–360 Hz and trials 1–30")
@@ -52,6 +55,8 @@ if not bash:
     parser.error("bash is required")
 if args.wayland_output and (sys.platform != "linux" or not os.getenv("WAYLAND_DISPLAY")):
     parser.error("Wayland presentation feedback requires a Linux Wayland session")
+if (args.resize_driver or args.profile_resize) and args.mode != "resize":
+    parser.error("--resize-driver and --profile-resize require resize mode")
 
 clock = "CLOCK_MONOTONIC_RAW" if sys.platform == "darwin" else "CLOCK_MONOTONIC"
 clock_id = getattr(time, clock)
@@ -62,8 +67,17 @@ report_path.parent.mkdir(parents=True, exist_ok=True)
 interval_ms = 1000 / args.refresh
 env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
 env.update(LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0", KIWI_LAYOUT_RESTORE="0")
+if args.resize_driver:
+    driver = args.resize_driver.resolve()
+    if not driver.is_file() or not os.access(driver, os.X_OK):
+        parser.error("--resize-driver must name an executable file")
+    env["KIWI_BENCH_RESIZE_DRIVER"] = str(driver)
+if args.profile_resize:
+    env["KIWI_BENCH_PROFILE_RESIZE"] = "1"
 results = dict(schema_version=1, mode=args.mode, clock=clock, refresh_hz=args.refresh,
                interval_ms=interval_ms, status="running", trials=[])
+if args.mode == "resize":
+    results["resize_source"] = "compositor" if args.resize_driver else "glfw"
 
 
 def save():
@@ -136,6 +150,7 @@ try:
             presentation_interval_ms=summary([right["present_ms"] - left["present_ms"] for left, right in pairs]),
             presentations=sum(map(len, presentations)), hardware_completions=sum(
                 bool(frame["flags"] & 4) for frames in presentations for frame in frames),
+            presentations_per_trial=list(map(len, presentations)),
             refresh_intervals_without_feedback=sum(delta - 1 for delta in sequence_deltas) if sequence_valid else None,
         )
         if args.mode == "lifecycle":
@@ -153,6 +168,16 @@ try:
             scheduled=scheduled, issued=issued, matched_frames=len(requests),
             unissued=scheduled - issued, unmatched=issued - len(requests),
         )
+    if args.mode == "resize":
+        frames = [trial["resize_frames"] for trial in results["trials"]]
+        results["summary"]["drawable_resize_interval_ms"] = summary(
+            [right["ms"] - left["ms"] for trial in frames for left, right in zip(trial, trial[1:])])
+    if args.profile_resize:
+        phases = {}
+        for trial in results["trials"]:
+            for phase, samples in trial["resize_profile_ms"].items():
+                phases.setdefault(phase, []).extend(samples)
+        results["summary"]["resize_profile_ms"] = {phase: summary(samples) for phase, samples in phases.items()}
     results["status"] = "complete"
 except Exception as error:
     results.update(status="failed", failure=str(error))

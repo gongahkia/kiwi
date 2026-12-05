@@ -13,9 +13,44 @@ local frame_count = 180
 local model, first_frame, ready, settled, start, close
 local tick, requests = 0, 0
 local pending, geometry, presented = nil, nil, {}
+local resize_frames, requested_sizes, acknowledged_tick = {}, {}, 0
 local first_geometry
 local input_interrupted
 local synthetic_scroll = false
+local resize_driver, resize_pid
+local resize_driver_path = os.getenv("KIWI_BENCH_RESIZE_DRIVER")
+if resize_driver_path then
+  local ffi = require("ffi")
+  ffi.cdef[[int getpid(void);]]
+  resize_pid = tonumber(ffi.C.getpid())
+  resize_driver = assert(io.popen("exec '" .. resize_driver_path:gsub("'", "'\\''") .. "'", "w"))
+end
+local resize_profile
+if os.getenv("KIWI_BENCH_PROFILE_RESIZE") == "1" then
+  resize_profile = {}
+  local function time_method(object, name, phase)
+    local method = object[name]
+    local samples = {}
+    resize_profile[phase] = samples
+    local function record(before, ...)
+      samples[#samples + 1] = (now() - before) * 1000
+      return ...
+    end
+    object[name] = function(self, ...)
+      if not start or close then return method(self, ...) end
+      return record(now(), method(self, ...))
+    end
+  end
+  local context = require("kiwi.gpu.context")
+  local state = require("kiwi.terminal.state")
+  time_method(context, "configure_surface", "configure")
+  time_method(context, "begin_presentation_frame", "acquire")
+  time_method(context, "present_presentation_frame", "submit_present")
+  time_method(state, "resize", "terminal_resize")
+  time_method(state, "reflow_primary", "primary_reflow")
+  time_method(Compositor, "update_models", "update_models")
+  time_method(Compositor, "render", "render")
+end
 local trace, trace_api, trace_pointer, trace_frames
 if trace_library then
   local ffi = require("ffi")
@@ -94,6 +129,11 @@ local function prompt_visible(state)
   return false
 end
 
+local function present_request(request, at)
+  presented[#presented + 1] = { tick = request.tick, ms = (at - launch) * 1000,
+    request_to_present_ms = (at - request.at) * 1000 }
+end
+
 local render = Compositor.render
 function Compositor:render(entries, ...)
   if trace then assert(trace_api.kiwi_trace_request(trace) ~= 0, "failed to request Wayland presentation feedback") end
@@ -107,11 +147,22 @@ function Compositor:render(entries, ...)
     ready, settled = at, at + 0.5
   end
   local width, height = self.context.width, self.context.height
-  if not start and geometry and (width ~= geometry[1] or height ~= geometry[2]) and ready then
+  local size_changed = geometry and (width ~= geometry[1] or height ~= geometry[2])
+  if not start and size_changed and ready then
     -- Reset the settle time for Wayland's initial configure.
     settled = at + 0.5
   end
   geometry = { width, height }
+  if start and not close and workload == "resize" and size_changed then
+    resize_frames[#resize_frames + 1] = { ms = (at - launch) * 1000, width = width, height = height }
+    if resize_driver then
+      local request = requested_sizes[width .. "x" .. height]
+      if request and request.tick > acknowledged_tick then
+        present_request(request, at)
+        acknowledged_tick = request.tick
+      end
+    end
+  end
   if pending then
     local matched
     if workload == "scroll" then
@@ -125,8 +176,7 @@ function Compositor:render(entries, ...)
       matched = width == pending.width and height == pending.height
     end
     if matched then
-      presented[#presented + 1] = { tick = pending.tick, ms = (at - launch) * 1000,
-        request_to_present_ms = (at - pending.at) * 1000 }
+      present_request(pending, at)
       pending = nil
     end
   end
@@ -174,7 +224,14 @@ function Host.await_events(application, current, timeout)
       local height = 450 + ((tick - 1) % 20) * 3
       local xscale, yscale = current:content_scale()
       pending.width, pending.height = math.floor(width * xscale + 0.5), math.floor(height * yscale + 0.5)
-      current:set_size(width, height)
+      if resize_driver then
+        requested_sizes[pending.width .. "x" .. pending.height] = pending
+        pending = nil
+        assert(resize_driver:write(string.format("%d %d %d\n", resize_pid, width, height)))
+        assert(resize_driver:flush())
+      else
+        current:set_size(width, height)
+      end
     end
     return await(application, current, 0)
   end
@@ -184,9 +241,12 @@ end
 arg = { "--config", config, "--no-restore-layout", "--no-extensions", "--shell-integration", "none",
   "--", bash, "--noprofile", "--rcfile", rcfile, "-i" }
 require("kiwi.app.main")
+if resize_driver then assert(resize_driver:close(), "resize driver failed") end
 assert(close and first_frame and ready, "desktop timing closed before completion")
 assert(workload == "lifecycle" or #presented > 0, "no workload frames presented")
 print("KIWI_DESKTOP_TIMING " .. Json.encode({ first_frame_ms = (first_frame - launch) * 1000,
   shell_prompt_ms = (ready - launch) * 1000, close_requested_ms = (close - launch) * 1000,
   requested = requests, scheduled = workload == "lifecycle" and 0 or frame_count,
-  observed = presented, initial_drawable = first_geometry, wayland_presentations = trace_frames }))
+  observed = presented, resize_frames = workload == "resize" and resize_frames or nil,
+  initial_drawable = first_geometry, wayland_presentations = trace_frames,
+  resize_profile_ms = resize_profile }))
