@@ -288,10 +288,11 @@ current tab to exchange their positions. The highlighted outline marks the drop
 target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
 gesture and applies the new geometry when you release the pointer.
 
-On macOS, precise trackpad input in the WGPU terminal is scaled to the
-displayed cell height and accumulated between rows. Reaching either end of
-history discards leftover movement. Mouse-enabled terminal programs continue
-to receive their normal wheel events.
+On macOS, precise trackpad input moves WGPU scrollback by display pixels.
+Reaching either end of history stops the movement. Clicking a partially
+visible history row brings the row into the selection grid. Discrete mouse
+wheels still move by rows, and mouse-enabled terminal programs receive their
+normal wheel events.
 
 Use up to 64 bounded `keybind` directives to replace that map. A directive has
 the form `keybind = chord = action`, or a sequence such as

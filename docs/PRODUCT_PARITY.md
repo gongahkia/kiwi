@@ -111,10 +111,11 @@ windows. The native macOS desktop regression tests the visible → hidden →
 visible transition through a real PTY. Full occlusion and suspended Wayland
 surfaces are additional visibility sources to qualify.
 
-Remaining Ghostty 1.4 parity work includes cross-window split drop on GTK and
-MIME-aware Kitty clipboard transfers (OSC 5522). The performance work still
-needs a bounded, independently drained PTY reader experiment, pixel-positioned
-scrollback, and physical high-refresh display timing.
+The macOS WGPU path now draws precise scrollback movement by pixel. The
+benchmark supports an independently drained, bounded PTY reader as an
+experimental comparison path. Remaining Ghostty 1.4 parity work includes
+cross-window split drop on GTK, MIME-aware Kitty clipboard transfers (OSC
+5522), and physical high-refresh display timing.
 
 Each live native window owns one readiness worker watching up to 64 PTYs,
 64 child-exit descriptors and one configuration event descriptor. The

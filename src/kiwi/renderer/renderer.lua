@@ -22,6 +22,7 @@ local Scrollbar = require("kiwi.renderer.scrollbar")
 local ShaderLoader = require("kiwi.renderer.shader_loader")
 local ShaderReloader = require("kiwi.renderer.shader_reloader")
 
+local ScrollView = require("kiwi.renderer.scroll_view")
 local Renderer = {}
 Renderer.__index = Renderer
 
@@ -82,6 +83,7 @@ function Renderer.new(context, font, model, options)
     layout = prepared_frame.layout,
     text_backend = prepared_frame.text_backend,
     capacity = prepared_frame.allocated_cells,
+    resize_headroom = options.resize_headroom == true,
     glyph_capacity = prepared_frame.glyph_capacity,
     hints_enabled = true,
     cells = prepared_frame.cells,
@@ -572,11 +574,32 @@ end
 
 function Renderer:resize_grid(model)
   local count = model.columns * model.rows
-  if count > self.capacity then return false end
+  local reserve = self.resize_headroom and not model.scroll_source and model.columns or 0
+  if count + reserve > self.capacity then return false end
   self.prepared_frame.capacity = count
   model:mark_all_dirty()
   self:invalidate("terminal")
   return true
+end
+
+function Renderer:present_model(model)
+  local shift = ScrollView.shift(model)
+  if shift and model.columns * (model.rows + 1) <= self.capacity then
+    local view = self.scroll_view
+    if not view or view.scroll_source ~= model or view.scroll_viewport_rows ~= model.rows
+      or view.damage.count ~= model.columns * (model.rows + 1) then
+      view = ScrollView.new(model)
+      self.scroll_view = view
+    end
+    ScrollView.update(view, model, shift)
+    if self.prepared_frame.capacity ~= view.damage.count then self:resize_grid(view) end
+    return view
+  end
+  if self.scroll_view then
+    self.scroll_view = nil
+    self:resize_grid(model)
+  end
+  return model
 end
 
 function Renderer:update_frame(model, time, debug_dirty, debug_boundaries)

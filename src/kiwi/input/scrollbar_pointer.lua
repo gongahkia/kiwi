@@ -40,7 +40,7 @@ end
 
 function Pointer:apply(state, descriptor, thumb_top)
   local target = self:target_offset(descriptor, thumb_top)
-  if target == state.history_offset then return false end
+  if target == state.history_offset and state.history_fraction == nil then return false end
   state:scroll_history(target - state.history_offset)
   return true
 end

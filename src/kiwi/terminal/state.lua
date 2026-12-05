@@ -413,6 +413,7 @@ end
 function State:document(scope) return Document.new(self, scope or self:selection_scope()) end
 
 function State:vi_toggle()
+  self:scroll_history(0)
   self.hints:clear()
   if self.vi.active then self.vi:leave(self, true) else self.vi:enter(self) end
   return true
@@ -422,6 +423,7 @@ function State:vi_pending() return self.vi.active and (self.vi.job ~= nil or sel
 function State:vi_step(budget) return self.vi:step(self, budget) end
 
 function State:hints_begin(action)
+  self:scroll_history(0)
   self:clear_search()
   self.vi.job, self.vi.selection_job = nil, nil
   if self.vi.active then self.vi.status = "normal" end
@@ -518,6 +520,7 @@ end
 function State:reveal_command_region(target)
   local offset = clamp(self.scrollback:size() - (target.row - 1), 0, self.scrollback:size())
   self.history_offset = offset
+  self.history_fraction = nil
   self:sync_cursor_visibility()
   self.damage:mark_all()
   self.text_damage:mark_all()
@@ -747,6 +750,7 @@ function State:clear_scrollback()
   end
   self.scrollback:clear()
   self.history_offset = 0
+  self.history_fraction = nil
   self.command_region_navigation = nil
   self:reconcile_command_regions()
   self:reconcile_selection()
@@ -889,6 +893,7 @@ function State:invalidate_search()
 end
 
 function State:search_begin(direction, mode)
+  self:scroll_history(0)
   self.hints:clear()
   if self.vi.active then self.vi.job = nil end
   self.search:begin(self:selection_scope(), direction or "forward", mode)
@@ -924,8 +929,9 @@ function State:reveal_search_match(match)
   end
   if position == nil then return false end
   local offset = clamp(self.scrollback:size() - position, 0, self.scrollback:size())
-  if offset == self.history_offset then return false end
+  if offset == self.history_offset and self.history_fraction == nil then return false end
   self.history_offset = offset
+  self.history_fraction = nil
   self:sync_cursor_visibility()
   self.damage:mark_all()
   self.text_damage:mark_all()
@@ -1841,6 +1847,7 @@ function State:switch_alternate(enable, save_cursor)
     self.active_screen = self.alternate
     self.cursor = self.active_screen.cursor
     self.history_offset = 0
+    self.history_fraction = nil
     if save_cursor then
       self:clear_kitty_placement_scope("alternate")
       self.alternate = self:new_screen()
@@ -1862,16 +1869,31 @@ function State:switch_alternate(enable, save_cursor)
   self.text_damage:mark_all()
 end
 
+function State:set_history_position(offset, fraction)
+  if offset == self.history_offset and fraction == self.history_fraction then return false end
+  local changed_rows = offset ~= self.history_offset
+  self.history_offset, self.history_fraction = offset, fraction
+  self.command_region_navigation = nil
+  self:sync_cursor_visibility()
+  if changed_rows then
+    self.damage:mark_all()
+    self.text_damage:mark_all()
+  end
+  return true
+end
+
 function State:scroll_history(lines)
   if self.active_screen ~= self.primary then return false end
   local offset = clamp(self.history_offset + lines, 0, self.scrollback:size())
-  if offset == self.history_offset then return false end
-  self.history_offset = offset
-  self.command_region_navigation = nil
-  self:sync_cursor_visibility()
-  self.damage:mark_all()
-  self.text_damage:mark_all()
-  return true
+  return self:set_history_position(offset, nil)
+end
+
+function State:scroll_history_precisely(delta)
+  if self.active_screen ~= self.primary then return false end
+  local position = clamp(self.history_offset + (self.history_fraction or 0) + delta, 0, self.scrollback:size())
+  local offset = math.floor(position + 1e-9)
+  local fraction = position - offset
+  return self:set_history_position(offset, fraction > 1e-9 and fraction or nil)
 end
 
 function State:pop_responses()
@@ -1967,6 +1989,7 @@ function State:reset()
   self:clear_selection()
   self:clear_search()
   self.history_offset = 0
+  self.history_fraction = nil
   self:sync_cursor_visibility()
   self.damage:mark_all()
   self.text_damage:mark_all()
@@ -2291,6 +2314,7 @@ function State:resize(columns, rows, options)
   self.damage = Damage.new(columns * rows)
   self.text_damage = Damage.new(columns * rows)
   self.history_offset = clamp(self.history_offset, 0, self.scrollback:size())
+  self.history_fraction = nil
   self:reconcile_selection()
   self:reconcile_command_regions()
   self:detach_kitty_placement_records(self.kitty_placements:resize_scope("primary", columns))
@@ -2619,6 +2643,7 @@ function State:set_mouse_tracking(mode, enabled)
   local field = "mouse_" .. mode
   if self.modes[field] == enabled then return end
   if enabled then
+    if self:scroll_history(0) then self.damage:mark_all() end
     self.modes.mouse_x10 = false
     self.modes.mouse_normal = false
     self.modes.mouse_button = false

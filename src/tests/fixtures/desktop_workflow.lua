@@ -45,7 +45,7 @@ local function status(manager)
       local controller, frame = manager:controller(id), frames[window]
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
-        local labels, details, previews, renderers, history, history_depth = {}, {}, {}, {}, {}, {}
+        local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
           for row = 0, math.min(model.rows, 6) - 1 do
@@ -60,12 +60,15 @@ local function status(manager)
           renderers[entry_index] = entry.renderer.resource_registry.generation
           history[entry_index] = model.history_offset or 0
           history_depth[entry_index] = model.scrollback and model.scrollback:size() or 0
+          local view = entry.present_model
+          scroll_pixels[entry_index] = view and view.scroll_row_shift
+            and math.floor((1 - view.scroll_row_shift) * model.cell_height + 0.5) or 0
         end
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
-          history = history, history_depth = history_depth }
+          history = history, history_depth = history_depth, scroll_pixels = scroll_pixels }
       end
     end
   end
@@ -134,6 +137,13 @@ local function dispatch(line)
     local x, y = point(window, entry.viewport, 0.5, 0.5)
     window.on_pointer({ kind = "wheel", delta = 0, x = x, y = y, modifiers = 0,
       precise_points = tonumber(value) * entry.model.cell_height / window:content_scale() })
+  elseif verb == "click-clipped-history-row" then
+    local entry = assert(frames[window]).entries[1]
+    local scale = window:content_scale()
+    local x = (entry.viewport.x + entry.model.cell_width) / scale
+    local y = (entry.viewport.y + 1) / scale
+    button(window, "press", x, y)
+    button(window, "release", x, y)
   elseif verb == "next-match" then
     local viewport = assert(frames[window]).entries[#frames[window].entries].viewport
     local x, y = point(window, viewport, 0.90, 0.25)

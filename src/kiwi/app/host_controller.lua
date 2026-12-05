@@ -1579,6 +1579,21 @@ function Controller.run(window, host, options)
       end
       local scrollbar_handled, scrollbar_changed = scrollback_wheel.scrollbar_pointer:handle(event, state, renderer:scrollbar_descriptor(state))
       if scrollbar_changed then renderer:invalidate("scrollbar") end
+      if not scrollbar_handled and (event.kind == "button" or event.kind == "motion") and state.history_fraction then
+        local view = renderer.scroll_view
+        local scale = font.content_scale or 1
+        local shift = view and (view.history_offset - state.history_offset - view.scroll_row_shift) * font.cell_height or 0
+        local adjusted_y = event.y - shift / scale
+        if adjusted_y < 0 and (event.kind == "button" or selection_pointer.drag ~= nil) then
+          -- The clipped upper row is outside the integer selection viewport.
+          -- Bring it into the grid before handing off the selection gesture.
+          if state:scroll_history(1) then renderer:invalidate("terminal") end
+          adjusted_y = adjusted_y + font.cell_height / scale
+        end
+        event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, adjusted_y,
+          scale, font.cell_width, font.cell_height, state.columns, state.rows)
+        event.column, event.row = event.selection_column + 1, event.selection_row + 1
+      end
       local hyperlink_handled, hyperlink_opened, hyperlink_status = false, false, nil
       if not scrollbar_handled then hyperlink_handled, hyperlink_opened, hyperlink_status = hyperlink_pointer:handle(event, state, state.modes) end
       if hyperlink_handled and not hyperlink_opened then report_hyperlink_failure(hyperlink_status) end
@@ -1592,13 +1607,20 @@ function Controller.run(window, host, options)
       elseif not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "motion" then
         encoded = mouse:motion(event, state:input_modes())
       elseif not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "wheel" then
-        local history_lines = scrollback_wheel:consume(event, state:input_modes(),
-          font.cell_height / (font.content_scale or 1), state.history_offset, state.scrollback:size())
-        if history_lines ~= nil then
-          if state:scroll_history(history_lines) then renderer:invalidate("terminal") end
-          if state.history_offset == 0 or state.history_offset == state.scrollback:size() then scrollback_wheel:reset() end
+        local modes = state:input_modes()
+        local cell_points = font.cell_height / (font.content_scale or 1)
+        local precise = scrollback_wheel.precise_delta(event, modes, cell_points)
+        if precise ~= nil and state.columns * (state.rows + 1) <= renderer.capacity then
+          scrollback_wheel:reset()
+          if state:scroll_history_precisely(precise) then renderer:invalidate("terminal") end
         else
-          encoded = mouse:wheel(event, state:input_modes())
+          local history_lines = scrollback_wheel:consume(event, modes, cell_points, state.history_offset, state.scrollback:size())
+          if history_lines ~= nil then
+            if state:scroll_history(history_lines) then renderer:invalidate("terminal") end
+            if state.history_offset == 0 or state.history_offset == state.scrollback:size() then scrollback_wheel:reset() end
+          else
+            encoded = mouse:wheel(event, modes)
+          end
         end
       end
       if encoded then enqueue_input(encoded) end

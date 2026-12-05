@@ -134,7 +134,7 @@ function PreparedFrame.new(font, model, options)
   Packing.assert_layout()
   local text_backend = TextBackend.create(font, { requested = options.text_backend })
   local count = model.columns * model.rows
-  local allocation = count + (options.resize_headroom and math.min(4096, math.ceil(count / 4)) or 0)
+  local allocation = count + (options.resize_headroom and model.columns + math.min(4096, math.ceil(count / 4)) or 0)
   return setmetatable({
     atlas_generation = 0,
     capacity = count,
@@ -178,7 +178,7 @@ function PreparedFrame:command_regions_descriptor(model)
 end
 
 function PreparedFrame:scrollbar_descriptor(model)
-  return Scrollbar.descriptor(model, self.scrollbar_policy)
+  return Scrollbar.descriptor(model.scroll_source or model, self.scrollbar_policy)
 end
 
 function PreparedFrame:descriptors(model)
@@ -375,6 +375,8 @@ function PreparedFrame:prepare_frame(model, time, debug_dirty, debug_boundaries,
   self.frame[0].scrollbar_green = scrollbar.color.green
   self.frame[0].scrollbar_blue = scrollbar.color.blue
   self.frame[0].scrollbar_alpha = scrollbar.color.alpha
+  self.frame[0].scrollbar_padding[0] = model.scroll_viewport_rows or model.rows
+  self.frame[0].scrollbar_padding[1] = model.scroll_row_shift or 0
   return {
     byte_count = ffi.sizeof("KiwiFrameUniform"),
     command_regions = command_regions,

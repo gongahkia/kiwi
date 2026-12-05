@@ -18,6 +18,15 @@ function Wheel:reset()
   self.precise = nil
 end
 
+function Wheel.precise_delta(event, modes, cell_points)
+  if modes.alternate_screen or modes.mouse_tracking ~= "none"
+    or not finite_number(event.precise_points) or not finite_number(cell_points) or cell_points <= 0 then
+    return nil
+  end
+  local limit = Wheel.maximum_lines_per_event
+  return math.max(-limit, math.min(limit, event.precise_points / cell_points))
+end
+
 function Wheel:consume(event, modes, cell_points, offset, limit)
   if type(event) ~= "table" or type(modes) ~= "table"
     or modes.alternate_screen == true or modes.mouse_tracking ~= "none" then

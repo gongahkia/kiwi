@@ -425,6 +425,10 @@ clean:
 appearance-smoke: native
 	$(LUAJIT) src/kiwi/appearance_smoke.lua
 
+.PHONY: scroll-framebuffer-smoke
+scroll-framebuffer-smoke: native
+	$(LUAJIT) src/kiwi/scroll_framebuffer_smoke.lua
+
 .PHONY: selection-smoke
 selection-smoke: native
 	$(LUAJIT) src/kiwi/selection_smoke.lua

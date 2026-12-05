@@ -338,14 +338,18 @@ function KittyImages:sync(owner, model, prepared)
   end
   collect(under, visible_under)
   collect(over, visible_over)
-  local next_signature = signature(visible_under) .. "|" .. signature(visible_over)
+  local next_signature = ""
+  if #visible_under + #visible_over > 0 then
+    next_signature = table.concat({ plan.columns, plan.rows, plan.scroll_row_shift or 0,
+      signature(visible_under), signature(visible_over) }, "|")
+  end
   if next_signature ~= self.signature then
     local index = 0
     for _, layer in ipairs({ visible_under, visible_over }) do
       for _, item in ipairs(layer) do
         local instance = self.instances[index]
         instance.x = item.column / plan.columns * 2 - 1
-        instance.y = 1 - item.row / plan.rows * 2
+        instance.y = 1 - (item.row - (plan.scroll_row_shift or 0)) / plan.rows * 2
         instance.width = item.columns / plan.columns * 2
         instance.height = -2 / plan.rows
         instance.u0 = 0

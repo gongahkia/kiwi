@@ -71,8 +71,8 @@ struct FrameData {
   scrollbar_green: f32,
   scrollbar_blue: f32,
   scrollbar_alpha: f32,
-  scrollbar_padding0: f32,
-  scrollbar_padding1: f32,
+  scroll_viewport_rows: f32,
+  scroll_row_shift: f32,
   scrollbar_padding2: f32,
 }
 
@@ -126,8 +126,9 @@ fn quad_corner(vertex_index: u32) -> vec2<f32> {
 
 fn raster_out(position: vec2<f32>, size: vec2<f32>, uv_min: vec2<f32>, uv_max: vec2<f32>, fg: u32, bg: u32, flags: u32, glyph: u32, vertex_index: u32) -> RasterOut {
   let local_position = quad_corner(vertex_index);
-  let upper_left = vec2<f32>(position.x / frame.columns, position.y / frame.rows);
-  let lower_right = vec2<f32>((position.x + size.x) / frame.columns, (position.y + size.y) / frame.rows);
+  let viewport_rows = select(frame.scroll_viewport_rows, frame.rows, frame.scroll_viewport_rows == 0.0);
+  let upper_left = vec2<f32>(position.x / frame.columns, (position.y - frame.scroll_row_shift) / viewport_rows);
+  let lower_right = vec2<f32>((position.x + size.x) / frame.columns, (position.y + size.y - frame.scroll_row_shift) / viewport_rows);
   let normalized_position = upper_left + local_position * (lower_right - upper_left);
   var result: RasterOut;
   result.position = vec4<f32>(normalized_position.x * 2.0 - 1.0, 1.0 - normalized_position.y * 2.0, 0.0, 1.0);
@@ -301,9 +302,10 @@ fn cursor_fs(input: RasterOut) -> @location(0) vec4<f32> {
 
 @vertex
 fn scrollbar_vs(@builtin(vertex_index) vertex_index: u32) -> RasterOut {
+  let viewport_rows = select(frame.scroll_viewport_rows, frame.rows, frame.scroll_viewport_rows == 0.0);
   return raster_out(
-    vec2<f32>(frame.scrollbar_left, frame.scrollbar_top * frame.rows),
-    vec2<f32>(frame.scrollbar_right - frame.scrollbar_left, (frame.scrollbar_bottom - frame.scrollbar_top) * frame.rows),
+    vec2<f32>(frame.scrollbar_left, frame.scrollbar_top * viewport_rows + frame.scroll_row_shift),
+    vec2<f32>(frame.scrollbar_right - frame.scrollbar_left, (frame.scrollbar_bottom - frame.scrollbar_top) * viewport_rows),
     vec2<f32>(0.0), vec2<f32>(0.0), 0u, 0u, 0u, 0u, vertex_index
   );
 }

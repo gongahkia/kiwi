@@ -73,7 +73,14 @@ function Compositor:next_render_deadline(entries)
 end
 
 function Compositor:update_models(entries)
-  for _, entry in ipairs(entries) do entry.renderer:update_model(entry.model) end
+  for _, entry in ipairs(entries) do
+    entry.present_model = entry.renderer.present_model and entry.renderer:present_model(entry.model) or entry.model
+    entry.renderer:update_model(entry.present_model)
+    if entry.present_model ~= entry.model then
+      entry.model.damage:clear()
+      entry.model.text_damage:clear()
+    end
+  end
 end
 
 function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectangles)
@@ -94,7 +101,7 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectang
   local capture_started = false
   local ok, result = xpcall(function()
     for index, entry in ipairs(entries) do
-      entry.renderer:encode_into(presentation, entry.model, time, debug_dirty, debug_boundaries, {
+      entry.renderer:encode_into(presentation, entry.present_model or entry.model, time, debug_dirty, debug_boundaries, {
         clear = index == 1,
         viewport = entry.viewport,
       })
@@ -116,7 +123,7 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectang
   local presented, present_reason = self.context:present_presentation_frame(presentation)
   if capture_started and self.context.submit_framebuffer_capture then self.context:submit_framebuffer_capture() end
   if not presented then return false, present_reason end
-  for _, entry in ipairs(entries) do entry.renderer:finish_frame(entry.model, time) end
+  for _, entry in ipairs(entries) do entry.renderer:finish_frame(entry.present_model or entry.model, time) end
   if self.context.poll_framebuffer_capture then self.context:poll_framebuffer_capture() end
   return true
 end
