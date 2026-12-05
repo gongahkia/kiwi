@@ -737,6 +737,21 @@ italic, underlined, combining and wide-character output. ASCII is the default.
 The chosen traffic and byte budget are recorded in each trial's configuration;
 compare like workloads and geometry. These options do not change product defaults.
 
+`--pty-reader threaded` runs the benchmark with a native worker and a 16 KiB
+bounded queue. The worker reads the PTY independently of parsing and drawing.
+Input writes still go directly to the PTY. Backpressure caps queued bytes,
+and the readiness descriptor remains signalled until the queue is drained.
+The default `--pty-reader inline` uses the ordinary application path. The
+report records the selected reader, and the ordinary regression-budget
+checker refuses cross-reader comparisons.
+
+```sh
+./script/bench-interactive --mode saturated --traffic styled-unicode \
+  --pty-reader inline --report bench/results/inline-reader.json
+./script/bench-interactive --mode saturated --traffic styled-unicode \
+  --pty-reader threaded --report bench/results/threaded-reader.json
+```
+
 The output defaults to ignored `bench/results/interactive.json`; companion
 `*-logs/` folders retain trial diagnostics. Reports are atomically updated with
 `running`, `failed` or `complete` status. A failed run retains completed trials

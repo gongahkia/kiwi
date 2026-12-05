@@ -47,6 +47,8 @@ void kiwi_surface_destroy_event_watch(void) {
 #include <stdint.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1067,6 +1069,144 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
     }
   }
   return used;
+}
+
+enum { KIWI_PTY_READER_CAPACITY = 16 * 1024, KIWI_PTY_READER_CHUNK = 8 * 1024 };
+
+typedef struct KiwiPtyReader {
+  pthread_t thread;
+  pthread_mutex_t mutex;
+  pthread_cond_t room;
+  int master;
+  int ready[2];
+  int stop[2];
+  int stopping;
+  int eof;
+  int error_number;
+  size_t head;
+  size_t length;
+  unsigned char bytes[KIWI_PTY_READER_CAPACITY];
+} KiwiPtyReader;
+
+static int kiwi_pty_reader_pipe(int fds[2]) {
+  if (pipe(fds) != 0) return 0;
+  for (int i = 0; i < 2; ++i) {
+    if (fcntl(fds[i], F_SETFD, FD_CLOEXEC) < 0 || kiwi_pty_set_nonblocking(fds[i]) < 0) {
+      const int error = errno;
+      close(fds[0]);
+      close(fds[1]);
+      errno = error;
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static void kiwi_pty_reader_notify(int fd) {
+  const unsigned char byte = 1;
+  while (write(fd, &byte, 1) < 0 && errno == EINTR) {}
+}
+
+static void *kiwi_pty_reader_worker(void *argument) {
+  KiwiPtyReader *reader = argument;
+  struct pollfd fds[] = { { .fd = reader->stop[0], .events = POLLIN },
+                         { .fd = reader->master, .events = POLLIN } };
+  for (;;) {
+    int ready;
+    do { ready = poll(fds, 2, -1); } while (ready < 0 && errno == EINTR);
+    const int poll_error = ready < 0 ? errno : 0;
+    pthread_mutex_lock(&reader->mutex);
+    while (!reader->stopping && reader->length == KIWI_PTY_READER_CAPACITY)
+      pthread_cond_wait(&reader->room, &reader->mutex);
+    if (reader->stopping || (ready > 0 && fds[0].revents)) {
+      pthread_mutex_unlock(&reader->mutex);
+      return NULL;
+    }
+    const size_t tail = (reader->head + reader->length) % KIWI_PTY_READER_CAPACITY;
+    size_t span = KIWI_PTY_READER_CAPACITY - tail;
+    const size_t free_bytes = KIWI_PTY_READER_CAPACITY - reader->length;
+    if (span > free_bytes) span = free_bytes;
+    if (span > KIWI_PTY_READER_CHUNK) span = KIWI_PTY_READER_CHUNK;
+    const int was_empty = reader->length == 0;
+    KiwiPtyReadResult result = { .error_number = poll_error };
+    if (!poll_error)
+      reader->length += kiwi_pty_read_available(reader->master, reader->bytes + tail, span, &result);
+    reader->eof = result.eof;
+    reader->error_number = result.error_number;
+    const int finished = reader->eof || reader->error_number;
+    if (was_empty && (reader->length || finished)) kiwi_pty_reader_notify(reader->ready[1]);
+    pthread_mutex_unlock(&reader->mutex);
+    if (finished) return NULL;
+  }
+}
+
+KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd) {
+  KiwiPtyReader *reader = calloc(1, sizeof(*reader));
+  if (reader == NULL) return NULL;
+  reader->master = master;
+  int error = pthread_mutex_init(&reader->mutex, NULL);
+  if (error) goto free_reader;
+  error = pthread_cond_init(&reader->room, NULL);
+  if (error) goto destroy_mutex;
+  if (!kiwi_pty_reader_pipe(reader->ready)) { error = errno; goto destroy_room; }
+  if (!kiwi_pty_reader_pipe(reader->stop)) { error = errno; goto close_ready; }
+  error = pthread_create(&reader->thread, NULL, kiwi_pty_reader_worker, reader);
+  if (!error) {
+    *ready_fd = reader->ready[0];
+    return reader;
+  }
+  close(reader->stop[0]);
+  close(reader->stop[1]);
+close_ready:
+  close(reader->ready[0]);
+  close(reader->ready[1]);
+destroy_room:
+  pthread_cond_destroy(&reader->room);
+destroy_mutex:
+  pthread_mutex_destroy(&reader->mutex);
+free_reader:
+  free(reader);
+  errno = error;
+  return NULL;
+}
+
+size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result) {
+  pthread_mutex_lock(&reader->mutex);
+  const size_t count = reader->length < capacity ? reader->length : capacity;
+  const size_t span = KIWI_PTY_READER_CAPACITY - reader->head;
+  const size_t first = count < span ? count : span;
+  memcpy(buffer, reader->bytes + reader->head, first);
+  memcpy(buffer + first, reader->bytes, count - first);
+  reader->head = (reader->head + count) % KIWI_PTY_READER_CAPACITY;
+  reader->length -= count;
+  *result = (KiwiPtyReadResult){ .calls = count > 0 };
+  if (reader->length == 0) {
+    unsigned char byte;
+    while (read(reader->ready[0], &byte, 1) < 0 && errno == EINTR) {}
+    result->eof = reader->eof;
+    // Deliver queued bytes first. Surface a hard error on the next read.
+    if (count == 0) result->error_number = reader->error_number;
+    else if (reader->error_number) kiwi_pty_reader_notify(reader->ready[1]);
+  }
+  if (count) pthread_cond_signal(&reader->room);
+  pthread_mutex_unlock(&reader->mutex);
+  return count;
+}
+
+void kiwi_pty_reader_destroy(KiwiPtyReader *reader) {
+  pthread_mutex_lock(&reader->mutex);
+  reader->stopping = 1;
+  pthread_cond_signal(&reader->room);
+  pthread_mutex_unlock(&reader->mutex);
+  kiwi_pty_reader_notify(reader->stop[1]);
+  pthread_join(reader->thread, NULL);
+  close(reader->stop[0]);
+  close(reader->stop[1]);
+  close(reader->ready[0]);
+  close(reader->ready[1]);
+  pthread_cond_destroy(&reader->room);
+  pthread_mutex_destroy(&reader->mutex);
+  free(reader);
 }
 
 #if defined(__APPLE__)

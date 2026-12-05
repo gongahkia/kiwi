@@ -164,6 +164,36 @@ test("pty_applies_initial_winsize_and_reaps_child", function()
   Assert.equal(status.code, 0)
 end)
 
+test("independent_pty_reader_preserves_order_at_backpressure_and_shutdown", function()
+  local pty = Pty.spawn({ "/bin/sh", "-c",
+    "awk 'BEGIN { for (i=0; i<5000; i++) printf \"%05d:\" , i }'" }, 80, 4)
+  Assert.truthy(pty:start_reader())
+  Assert.truthy(pty.read_fd ~= pty.fd)
+  -- Let the producer reach backpressure before making space in uneven reads.
+  ffi.C.usleep(30000)
+  local chunks, status = {}, nil
+  for _ = 1, 1000 do
+    chunks[#chunks + 1] = pty:read_available(301)
+    status = pty:poll_exit()
+    if status and pty.eof then break end
+    if chunks[#chunks] == "" then ffi.C.usleep(2000) end
+  end
+  pty:shutdown()
+  local expected = {}
+  for index = 0, 4999 do expected[#expected + 1] = string.format("%05d:", index) end
+  Assert.equal(table.concat(chunks), table.concat(expected))
+  Assert.equal(status and status.code, 0)
+  Assert.equal(pty.read_fd, nil)
+
+  local flood = Pty.spawn({ "/usr/bin/yes" }, 80, 4)
+  Assert.truthy(flood:start_reader())
+  ffi.C.usleep(30000)
+  flood:shutdown()
+  flood:shutdown()
+  Assert.equal(flood.read_fd, nil)
+  Assert.equal(flood.fd, nil)
+end)
+
 test("pty_resize_notifies_the_child_process_group", function()
   local pty = Pty.spawn({ "/bin/sh", "-c", "stty size; IFS= read -r line; stty size" }, 10, 6, { TERM = "xterm-kiwi" })
   local transcript = ""

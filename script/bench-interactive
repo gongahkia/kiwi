@@ -50,6 +50,8 @@ parser.add_argument("--warmup", type=int, default=5)
 parser.add_argument("--interval-ms", type=float, default=20)
 parser.add_argument("--mode", choices=("idle", "saturated", "both"), default="both")
 parser.add_argument("--read-budget", type=int, default=16384, help="maximum ordinary PTY bytes per application turn")
+parser.add_argument("--pty-reader", choices=("inline", "threaded"), default="inline",
+                    help="compare inline reading with an independent bounded reader")
 parser.add_argument("--traffic", choices=("ascii", "styled-unicode"), default="ascii")
 parser.add_argument("--scroll-mode", choices=("region", "history"), default="region")
 parser.add_argument("--scrollback-limit", type=int, default=2000, help="retained history rows, 0–100000")
@@ -131,6 +133,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-interactive-bench-") as temporary:
     base.update(KIWI_ROOT=str(root), LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0",
                 KIWI_LAYOUT_RESTORE="0", KIWI_MAX_SECONDS="0", KIWI_MAX_FRAMES="0", KIWI_PTY_READ_BUDGET=str(args.read_budget),
                 KIWI_INTERACTIVE_BENCH_TRAFFIC=args.traffic, KIWI_INTERACTIVE_BENCH_SCROLL_MODE=args.scroll_mode,
+                KIWI_INTERACTIVE_BENCH_PTY_READER=args.pty_reader,
                 KIWI_INTERACTIVE_BENCH_SCROLLBACK_LIMIT=str(args.scrollback_limit),
                 KIWI_INTERACTIVE_BENCH_HEAP_MEASUREMENT=args.heap_measurement,
                 KIWI_INTERACTIVE_BENCH_CLOCK=clock_name,

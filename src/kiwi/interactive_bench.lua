@@ -93,6 +93,13 @@ if originals.enable_text_input then
 end
 Pty.spawn = function(...)
   local pty = originals.spawn(...)
+  if os.getenv("KIWI_INTERACTIVE_BENCH_PTY_READER") == "threaded" then
+    local started, reason = pty:start_reader()
+    if not started then
+      pty:shutdown()
+      error(reason, 0)
+    end
+  end
   lifecycle.child = { pid = pty.pid }
   return pty
 end
@@ -335,6 +342,7 @@ if scroll_mode == "history" then report.history = history end
 if retained_heap then report.retained_heap = retained_heap:observations() end
 local metadata = require("kiwi.bench.environment").collect(os.date("!%Y%m%dT%H%M%SZ"), measurement.samples, measurement.warmup)
 metadata.configuration = { samples = measurement.samples, warmup_inputs = measurement.warmup, interval_seconds = interval,
+  pty_reader = os.getenv("KIWI_INTERACTIVE_BENCH_PTY_READER") or "inline",
   pty_read_budget = tonumber(os.getenv("KIWI_PTY_READ_BUDGET")),
   pty_read_chunk_bytes = OutputService.chunk_bytes, output_service_target_seconds = OutputService.max_seconds,
   phase_diagnostics = true,

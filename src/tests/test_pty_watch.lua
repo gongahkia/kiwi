@@ -38,10 +38,12 @@ return {
     local calls = 0
     local watch = Watch.new({ kiwi_pty_watch_update_events = function() calls = calls + 1; return 1 end }, function() return {} end)
     local descriptors = {}
-    for fd = 1, 64 do descriptors[#descriptors + 1] = { fd = fd, exit_fd = fd + 64 } end
-    descriptors[65] = { fd = 129 }
+    for fd = 1, 64 do
+      descriptors[#descriptors + 1] = { fd = fd, exit_fd = fd + 64, read_fd = fd + 128, pending = "x" }
+    end
+    descriptors[65] = { fd = 193 }
     watch:update(descriptors)
-    descriptors[66] = { fd = 130 }
+    descriptors[66] = { fd = 194 }
     Assert.equal(pcall(watch.update, watch, descriptors), false)
     Assert.equal(calls, 1)
   end,
@@ -65,5 +67,11 @@ return {
     Assert.equal(snapshot[1][2], 3)
     Assert.equal(snapshot[2][1], 13)
     Assert.equal(snapshot[2][2], 1)
+    watch:update({ { fd = 12, exit_fd = 13, read_fd = 14, pending = "x" } })
+    Assert.equal(#snapshot, 3)
+    Assert.equal(snapshot[1][1], 14)
+    Assert.equal(snapshot[1][2], 1)
+    Assert.equal(snapshot[2][1], 12)
+    Assert.equal(snapshot[2][2], 2)
   end,
 }

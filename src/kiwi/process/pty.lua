@@ -19,6 +19,10 @@ int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows);
 int kiwi_pty_set_nonblocking(int fd);
 typedef struct { unsigned int calls; int eof; int error_number; } KiwiPtyReadResult;
 size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
+typedef struct KiwiPtyReader KiwiPtyReader;
+KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd);
+size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
+void kiwi_pty_reader_destroy(KiwiPtyReader *reader);
 int kiwi_child_watch_open(int pid);
 int kiwi_execvpe(const char* file, char* const argv[], char* const envp[]);
 ]]
@@ -202,6 +206,16 @@ function Pty.local_working_directory(directory)
   return ShellMetadata.local_path(directory, Pty.local_hostname())
 end
 
+function Pty:start_reader()
+  assert(self.fd ~= nil and not self.eof and self.reader == nil, "reader requires an open PTY")
+  local ready_fd = ffi.new("int[1]")
+  local reader = native.kiwi_pty_reader_new(self.fd, ready_fd)
+  if reader == nil then return nil, errno_message("PTY reader") end
+  self.reader = reader
+  self.read_fd = tonumber(ready_fd[0])
+  return true
+end
+
 function Pty:read_available(max_bytes)
   if self.fd == nil or self.eof then
     self.last_read_bytes = 0
@@ -219,7 +233,11 @@ function Pty:read_available(max_bytes)
   local buffered
   while remaining > 0 do
     local requested = math.min(8192, remaining)
-    buffered = tonumber(native.kiwi_pty_read_available(self.fd, self.read_buffer, requested, self.read_result))
+    if self.reader then
+      buffered = tonumber(native.kiwi_pty_reader_take(self.reader, self.read_buffer, requested, self.read_result))
+    else
+      buffered = tonumber(native.kiwi_pty_read_available(self.fd, self.read_buffer, requested, self.read_result))
+    end
     local result = self.read_result[0]
     bytes_read = bytes_read + buffered
     self.bytes_read = self.bytes_read + buffered
@@ -375,6 +393,10 @@ function Pty.shutdown_all(ptys)
       pty.exit_status = { kind = "unknown" }
     end
     close_exit_watch(pty)
+    if pty.reader then
+      native.kiwi_pty_reader_destroy(pty.reader)
+      pty.reader, pty.read_fd = nil, nil
+    end
     if pty.fd ~= nil then
       ffi.C.close(pty.fd)
       pty.fd = nil
