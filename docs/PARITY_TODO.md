@@ -1,0 +1,65 @@
+# Terminal parity backlog
+
+Work through the Linux desktop and protocol tasks first. Preserve ordinary
+shell and terminal application behavior and use measured Linux performance
+when deciding whether to adopt implementation changes by default.
+
+## Linux desktop and terminal compatibility
+
+- [ ] Keep the 60 Hz resize pacing workload in regression checks. Profile
+  live Wayland resize with populated scrollback and track p50, p95, p99,
+  and missed intervals using compositor presentation feedback. Repeat on a
+  verified high-refresh output when available.
+- [ ] Qualify GTK split dragging during fractional-scale and mixed-monitor
+  moves, across window groups, and on X11. Check drop feedback, focus,
+  clipboard, and input methods through live desktop workflows. Compare
+  the interaction to Ghostty's GTK split handles.
+- [ ] Add Ghostty-style quick terminal behavior with a reusable live
+  session, keyboard dismissal, and predictable Linux window placement.
+- [ ] Implement Kitty OSC 5522 MIME clipboard transfers. Add bounded
+  binary reads and writes, a documented permission policy, and tests with
+  interoperating applications and GTK clipboard owners.
+- [ ] Qualify the Kitty graphics features applications need most, guided
+  by real client workloads and the existing graphics evidence.
+
+## Everyday workflow
+
+- [ ] Add a WezTerm-style session picker for available local tmux sessions
+  and explicitly configured remote hosts. Reuse Kiwi's tmux attach flow
+  and qualify reconnection, stale entries, and SSH failure handling.
+- [ ] Add Warp-style search and filtering within one command block and a
+  sticky command header while inspecting long output.
+- [ ] Add a palette action that saves the current workspace as a reusable
+  launch template. Let users review the commands and working directories
+  included in the template.
+- [ ] Add opt-in command-block and scrollback restoration, with bounded
+  retention and explicit controls for what is persisted. Compare recovery
+  behavior to Rex and keep the saved text separate from live PTY state.
+- [ ] Add Alacritty-style configuration imports with relative resolution,
+  cycle detection, and transactional reload across imported files.
+- [ ] Add configurable regex hints for paths, issue IDs, and other common
+  patterns. Reuse the current hints, copy, and open actions.
+- [ ] Add Windows Terminal-style named profiles for shells and SSH hosts.
+  Allow a profile to set the launch command, directory, appearance, and
+  label. Make profiles available to the palette, templates, and CLI.
+
+## Automation and sessions
+
+- [ ] Add profile-aware window targeting and richer workspace queries to
+  the Linux control CLI, informed by Windows Terminal's `wt --window`,
+  Kitty's `kitten @`, and Alacritty's live-instance controls.
+- [ ] Extend the versioned Lua API with tab/window events and workspace
+  actions where real scripts require them. Compare event lifecycles with
+  WezTerm and Rex and keep render extensions independent.
+- [ ] Evaluate a first-class local and remote multiplexer after qualifying
+  the tmux picker and recovery workflows. Compare WezTerm's domains and
+  Rex's session server, including stable identity, reattachment, and
+  restart behavior for shells and foreground TUI applications.
+- [ ] Qualify a native Windows build with ConPTY after Linux workflows and
+  terminal compatibility have stable release gates. Include Windows
+  Terminal-style profile behavior and existing-window targeting.
+
+Keep the bounded threaded PTY reader experimental until matched
+full-history trials and profiling establish a repeatable latency benefit.
+Record reproducible commands and findings in the repository and keep raw
+machine-specific logs local.

@@ -108,6 +108,8 @@ rendering, Unicode, input and qualification layers. Retaining Kiwi's existing
 application and reducing its public SDK surface keeps the work concentrated on
 user-visible behavior. A GPU backend alone establishes neither speed nor parity.
 
+The [terminal parity backlog](PARITY_TODO.md) tracks follow-up work across the reference terminals.
+
 ## Scheduler ownership and limits
 
 On WGPU, applications can query or subscribe to terminal visibility with
