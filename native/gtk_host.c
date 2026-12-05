@@ -2303,6 +2303,15 @@ KiwiGtkHost *kiwi_gtk_host_new(const char *application_id, int width, int height
     }
     gtk_window_set_decorated(GTK_WINDOW(host->window), FALSE);
     gtk_widget_set_size_request(host->window, -1, height);
+    /* Keep a nearly transparent GTK buffer so the layer maps before the
+     * Vulkan child has a buffer, without flashing GTK's theme background. */
+    GtkCssProvider *style = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(style,
+        "window.kiwi-quick-terminal { background: rgba(0, 0, 0, 0.01); box-shadow: none; }");
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(host->window),
+        GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    gtk_widget_add_css_class(host->window, "kiwi-quick-terminal");
+    g_object_unref(style);
   }
   gtk_window_set_default_size(GTK_WINDOW(host->window), width, height);
   gtk_window_set_title(GTK_WINDOW(host->window), title);

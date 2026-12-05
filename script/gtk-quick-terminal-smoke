@@ -56,7 +56,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
 
     def shell(ready):
         rc = directory / f"{ready}.bashrc"
-        rc.write_text(f"""PS1='probe> '; printf '%s' "$$" > {shell_path(ready)}\n""")
+        # Keep cursor blink out of the pixel check for a single typed glyph.
+        rc.write_text(f"""PS1='probe> '; printf '\\033[?25l'; printf '%s' "$$" > {shell_path(ready)}\n""")
         return ["/bin/bash", "--noprofile", "--rcfile", str(rc), "-i"]
 
     def shell_path(name):
@@ -93,6 +94,9 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
     def caret_requests():
         return re.findall(r"zwp_text_input_v3#\d+\.set_cursor_rectangle\(([^\n]+)\)",
                           quick_log.read_text(errors="replace")) if quick_log.exists() else []
+
+    def prompt_pixels():
+        return run("grim", "-g", "0,0 260x34", "-t", "ppm", "-").stdout
 
     # A private bus without service directories cannot activate the host's desktop portal.
     bus_config = directory / "bus.conf"
@@ -148,6 +152,10 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
             return sample if sample[:2] != underlay[:2] and sample[2] == underlay[2] else None
 
         shown = wait_for(shown_pixels, "quick terminal across the top of the output")
+        trace = quick_log.read_text(errors="replace")
+        layer = re.search(r'get_layer_surface\([^,]+, (wl_surface#\d+), .*"kiwi-quick-terminal"\)', trace)
+        assert layer, "Wayland layer surface was missing from the startup trace"
+        assert f"{layer[1]}.set_opaque_region(wl_region#" not in trace, "GTK startup layer obscured the terminal background"
         assert quick("ctl", "quick-smoke", "new-window", check=False).returncode == 2
         quick("--quick-terminal=show")
         assert pane()["pid"] == original["pid"]
@@ -156,10 +164,13 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
         for _ in range(5):
             assert pane()["pid"] == original["pid"]
         assert caret_requests() == idle_caret, "unchanged caret sent new Wayland IM requests"
+        prompt = prompt_pixels()
         run("wtype", "x")
         wait_for(lambda: caret_requests()[-1] != idle_caret[-1], "Wayland input caret moving after a keystroke")
+        wait_for(lambda: prompt_pixels() != prompt, "typed text drawn before pressing Enter")
         run("wtype", "-k", "BackSpace")
         wait_for(lambda: caret_requests()[-1] == idle_caret[-1], "input caret returning after Backspace")
+        wait_for(lambda: prompt_pixels() == prompt, "erased text removed from the frame")
 
         type_line(f"cd {shell_path('project')}; export QUICK_TOKEN=retained; "
                   f"(sleep 0.8; printf done > {shell_path('hidden-output')}; "

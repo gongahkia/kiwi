@@ -207,3 +207,37 @@ in the quick terminal and then hide and reopen it.
 ```sh
 printf '\033[38;2;100;145;255mRENDER VERIFY\033[0m\n'
 ```
+
+## Manual Bash redraw follow-up
+
+A manual run on Hyprland showed a startup flash and delayed text updates.
+The preceding glyph fixture bypassed Bash and repeatedly triggered
+compositor captures. This replay used the normal desktop session bus,
+the default interactive Bash configuration, and individual keystrokes for
+`ls` and `exit`. It left gaps between input and capture so screen polling
+did not drive the redraws being tested.
+
+The external workspace trace showed the layer negotiating 200 px and then
+360 px, with GTK submitting an opaque theme background about 265 ms before
+the first terminal buffer. The quick layer now maps with a 1% alpha GTK
+background. A fully transparent GTK background caused the layer to stay
+invisible in the isolated Labwc smoke. The revised layer still negotiates
+its size, and the trace shows no opaque GTK background before the terminal
+appears. The headless regression rejects the old opaque layer and checks
+that a typed glyph appears before Enter and disappears after Backspace.
+
+In the external baseline replay, the first frame with `ls` output returned
+from WGPU 113 ms after Enter entered Kiwi's input queue. The revised build
+showed the prompt on the external output. That trial stopped when the
+workspace changed. A separate isolated replay on the revised build captured
+the typed text, directory listing, and typed `exit`, then observed the
+process exit. The reported three-second delay was not reproduced. The
+LuaJIT notification shown during the manual run was from the earlier
+caret-counting helper, as identified by the core dump command line.
+
+```sh
+make gtk-host-check gtk-gl-renderer-check gtk-quick-terminal-smoke
+bash .build/quick-terminal/manual-draw/run repeat
+```
+
+The raw local traces are under `.build/quick-terminal/manual-draw/`.
