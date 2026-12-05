@@ -6,10 +6,11 @@ when deciding whether to adopt implementation changes by default.
 
 ## Linux desktop and terminal compatibility
 
-- [ ] Keep the 60 Hz resize pacing workload in regression checks. Profile
-  live Wayland resize with populated scrollback and track p50, p95, p99,
-  and missed intervals using compositor presentation feedback. Repeat on a
-  verified high-refresh output when available.
+- [x] Profile populated scrollback and measure 60 Hz native Wayland resize
+  using compositor presentation feedback. [Results and commands](evidence/2026-12-05-linux-resize.md)
+- [ ] Keep the native resize workload in regression checks and reduce its
+  remaining tail latency. Repeat on a verified high-refresh output when
+  available.
 - [ ] Qualify GTK split dragging during fractional-scale and mixed-monitor
   moves, across window groups, and on X11. Check drop feedback, focus,
   clipboard, and input methods through live desktop workflows. Compare

@@ -48,6 +48,9 @@ make bench-compare BASELINE=bench/results/baseline.json CANDIDATE=bench/results/
 
 The [Linux workspace validation](evidence/2026-12-05-linux-workspace.md) records
 GTK bring-up findings and a 60 Hz resize repeatability check.
+The [compositor-driven resize follow-up](evidence/2026-12-05-linux-resize.md)
+adds a native Wayland workload, a reflow profile, and matched 60 Hz
+application and compositor results.
 
 ## Method and scope
 
