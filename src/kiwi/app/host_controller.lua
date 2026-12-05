@@ -1031,6 +1031,7 @@ function Controller.run(window, host, options)
     local function handle_render_failure(reason)
       local activity = renderer and renderer.pass_registry and renderer.pass_registry:activity_snapshot() or nil
       local diagnostic = recovery:decide(reason, context, activity)
+      if diagnostic.action == "wait" then return end
       io.stderr:write("Kiwi GPU recovery: ", Recovery.format(diagnostic, recovery.max_device_retries), "\n")
       if diagnostic.action == "retry-device" then
         recreate_gpu()

@@ -223,6 +223,7 @@ function Context:begin_presentation_frame()
   end
   if surface_texture.status ~= constants.surface_success_optimal and surface_texture.status ~= constants.surface_success_suboptimal then
     if surface_texture.texture ~= nil then api.wgpuTextureRelease(surface_texture.texture) end
+    if surface_texture.status == constants.surface_acquire_timeout then return nil, "surface acquire timeout" end
     return nil, "surface acquire status " .. tonumber(surface_texture.status)
   end
   local frame = {

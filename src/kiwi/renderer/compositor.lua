@@ -89,7 +89,11 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectang
   local width, height = self.context.width, self.context.height
   local presentation, presentation_reason = self.context:begin_presentation_frame()
   if presentation == nil then
-    if presentation_reason == "surface occluded" or presentation_reason == "zero-sized drawable" then self.retry_at = time + 0.25 end
+    if presentation_reason == "surface acquire timeout" then
+      self.retry_at = self.context.window:time() + 1 / 60
+    elseif presentation_reason == "surface occluded" or presentation_reason == "zero-sized drawable" then
+      self.retry_at = time + 0.25
+    end
     return false, presentation_reason
   end
   -- acquisition can reconfigure the drawable after pane layout was calculated.

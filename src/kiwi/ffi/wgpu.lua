@@ -196,6 +196,7 @@ return {
   constants = {
     surface_success_optimal = 1,
     surface_success_suboptimal = 2,
+    surface_acquire_timeout = 3,
     surface_occluded = 0x00030001,
     texture_format_r8_unorm = 1,
     texture_format_rgba8_unorm = 0x16,

@@ -2,6 +2,40 @@ local Assert = require("tests.assert")
 local Compositor = require("kiwi.renderer.compositor")
 
 return {
+  compositor_retries_a_timed_out_frame_without_discarding_its_work = function()
+    local attempts, finished = 0, 0
+    local context = {
+      window = { time = function() return 2 end }, width = 100, height = 80,
+      begin_presentation_frame = function()
+        attempts = attempts + 1
+        if attempts == 1 then return nil, "surface acquire timeout" end
+        return {}
+      end,
+      abort_presentation_frame = function() error("unexpected abort") end,
+      present_presentation_frame = function() return true end,
+    }
+    local compositor = Compositor.new(context)
+    local entries = { { model = {}, viewport = { x = 0, y = 0, width = 100, height = 80 },
+      renderer = {
+        encode_into = function() end,
+        finish_frame = function() finished = finished + 1 end,
+        needs_render = function() return finished == 0 end,
+        next_render_deadline = function() return 1 end,
+      },
+    } }
+    local rendered, reason = compositor:render(entries, 1)
+    Assert.equal(rendered, false)
+    Assert.equal(reason, "surface acquire timeout")
+    Assert.equal(finished, 0)
+    Assert.equal(compositor:needs_render(entries, 2), false)
+    local retry = compositor:next_render_deadline(entries)
+    Assert.equal(retry, 2 + 1 / 60)
+    Assert.truthy(compositor:needs_render(entries, retry))
+    Assert.truthy(compositor:render(entries, retry))
+    Assert.equal(finished, 1)
+    Assert.equal(context.window.resized, nil)
+  end,
+
   compositor_aborts_and_retries_when_acquisition_changes_the_surface_size = function()
     for _, dimensions in ipairs({ { 60, 40 }, { 140, 120 } }) do
       local frame, aborted, encoded, finished = {}, 0, 0, 0
