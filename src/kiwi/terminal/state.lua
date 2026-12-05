@@ -2113,20 +2113,12 @@ local function reflow_blank(cell, context)
   return context.state:is_reflow_blank(cell)
 end
 
-local function reflow_blank_cell(context)
-  return context.state:blank_cell()
-end
-
 function State:reflow_primary(columns, rows)
   local old_columns = self.columns
   local old_primary = self.primary
-  local document = self:selection_rows("primary")
-  local source_rows = {}
   local source_document = {}
-  for _, entry in ipairs(document) do
-    source_rows[entry.line_id] = entry.row
-    source_document[#source_document + 1] = entry.row
-  end
+  for index = 1, self.scrollback:size() do source_document[index] = self.scrollback:get(index) end
+  for row = 0, self.rows - 1 do source_document[#source_document + 1] = old_primary.rows[row] end
 
   local old_cursor = old_primary.cursor
   local cursor_position = {
@@ -2157,16 +2149,21 @@ function State:reflow_primary(columns, rows)
   primary.keyboard_flags = old_primary.keyboard_flags
   for index, flags in ipairs(old_primary.keyboard_stack) do primary.keyboard_stack[index] = flags end
 
+  local scrollback = Scrollback.new(self.scrollback.limit)
   local reflowed, map, membership = Reflow.transform(source_document, old_columns, columns,
-    reflow_row, reflow_blank, { compact_map = true, blank_cell = reflow_blank_cell,
-      context = { state = self, primary = primary } })
+    reflow_row, reflow_blank, {
+      compact_map = true, retain_rows = scrollback.limit + rows,
+      context = { state = self, primary = primary },
+    })
   local rows_by_line_id = {}
+  local first_visible = math.max(1, #reflowed - rows + 1)
   for _, row in ipairs(reflowed) do rows_by_line_id[row.line_id] = row end
-  for _, entry in ipairs(document) do
-    local target = rows_by_line_id[membership[entry.line_id]]
-    if target then self:merge_reflow_row_metadata(target, source_rows[entry.line_id]) end
+  for _, source in ipairs(source_document) do
+    if source.command_region_ids or source.command_regions_truncated then
+      local target = rows_by_line_id[membership[source.line_id]]
+      if target then self:merge_reflow_row_metadata(target, source) end
+    end
   end
-  for _, row in ipairs(reflowed) do row._reflow_sources = nil end
 
   local remap = function(position)
     local remapped = Reflow.remap_position(map, position.line_id, position.column)
@@ -2181,19 +2178,26 @@ function State:reflow_primary(columns, rows)
   local mapped_saved = remap(saved_position)
   local mapped_viewport = viewport_position and remap(viewport_position) or nil
 
-  local scrollback = Scrollback.new(self.scrollback.limit)
-  local first_visible = math.max(1, #reflowed - rows + 1)
+  local packed_blank = Cell.pack(self:blank_cell())
   for index = 1, first_visible - 1 do
-    if scrollback.limit > 0 then Cell.pack_row(reflowed[index]) end
-    scrollback:push(reflowed[index])
+    local row = reflowed[index]
+    for column = 0, columns - 1 do
+      local cell = row.cells[column]
+      if cell == nil then row.cells[column] = Cell.pack(packed_blank)
+      elseif not Cell.is_compact(cell) then row.cells[column] = Cell.pack(cell) end
+    end
+    scrollback:push(row)
   end
   local target_row = 0
   for index = first_visible, #reflowed do
     -- only promoted history needs mutable screen cells; retained rows stay packed.
-    for column, cell in pairs(reflowed[index].cells) do
-      if Cell.is_compact(cell) then reflowed[index].cells[column] = Cell.expand(cell) end
+    local row = reflowed[index]
+    for column = 0, columns - 1 do
+      local cell = row.cells[column]
+      if cell == nil then row.cells[column] = self:blank_cell()
+      elseif Cell.is_compact(cell) then row.cells[column] = Cell.expand(cell) end
     end
-    primary.rows[target_row] = reflowed[index]
+    primary.rows[target_row] = row
     target_row = target_row + 1
   end
 
@@ -2222,13 +2226,7 @@ function State:reflow_primary(columns, rows)
 
   local history_offset = 0
   if mapped_viewport then
-    local position = nil
-    for index = 1, scrollback:size() do
-      if scrollback:get(index).line_id == mapped_viewport.line_id then
-        position = index
-        break
-      end
-    end
+    local position = scrollback:position(mapped_viewport.line_id)
     if position then history_offset = scrollback:size() - (position - 1) end
   end
   self.primary = primary

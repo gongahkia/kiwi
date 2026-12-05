@@ -8,6 +8,20 @@ local function row(id, text, wrapped)
 end
 
 return {
+  reflow_retains_the_newest_rows_and_keeps_evicted_positions_mappable = function()
+    local next_id = 10
+    local sources = { row(1, "abcd", true), row(2, "efgh", false), row(3, "ij", false) }
+    local rows, map = Reflow.transform(sources, 4, 2, function()
+      next_id = next_id + 1
+      return { cells = {}, line_id = next_id, wrapped = false }
+    end, nil, { compact_map = true, retain_rows = 3 })
+    Assert.equal(#rows, 3)
+    Assert.equal(rows[1].cells[0].glyph .. rows[1].cells[1].glyph, "ef")
+    Assert.equal(rows[2].cells[0].glyph .. rows[2].cells[1].glyph, "gh")
+    Assert.equal(rows[3].line_id, 3)
+    Assert.equal(Reflow.remap_position(map, 1, 0).line_id, 1)
+    Assert.equal(Reflow.remap_position(map, 2, 0).line_id, rows[1].line_id)
+  end,
   sparse_reflow_preserves_wide_text_gap_mapping_and_allocates_only_unused_cells = function()
     local first, second = row(1, "A  B", true), row(2, "C", false)
     first.cells[1] = { glyph = "界", width = 2, fg = 42, underline_color = 123, underline_style = 3 }

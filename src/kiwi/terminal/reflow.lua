@@ -20,24 +20,10 @@ local function default_blank(cell)
 end
 
 local function last_content_column(source, old_columns, is_blank, context)
-  local last
-  for column = 0, old_columns - 1 do
+  for column = old_columns - 1, 0, -1 do
     local cell = source.cells[column]
-    if cell and not cell.continuation and not is_blank(cell, context) then last = column end
+    if cell and not cell.continuation and not is_blank(cell, context) then return column end
   end
-  return last
-end
-
-local function append_source(row, source_line_id)
-  local sources = row._reflow_sources
-  if sources == nil then
-    sources = {}
-    row._reflow_sources = sources
-  end
-  for _, existing in ipairs(sources) do
-    if existing == source_line_id then return end
-  end
-  sources[#sources + 1] = source_line_id
 end
 
 local function position_for(segments, offset, columns)
@@ -48,7 +34,7 @@ local function position_for(segments, offset, columns)
   end
   return {
     column = math.min(columns, math.max(0, offset - selected.start)),
-    line_id = selected.row.line_id,
+    line_id = selected.line_id,
   }
 end
 
@@ -57,9 +43,12 @@ end
 local function start_segment(output, segments, logical, new_row, context, offset)
   local row = new_row(context)
   if #segments == 0 then row.line_id = logical[1].line_id end
-  local segment = { row = row, start = offset }
+  local segment = { row = row, start = offset, line_id = row.line_id }
   segments[#segments + 1] = segment
-  output[#output + 1] = row
+  local index = output.count
+  if output.limit then index = index % output.limit end
+  output.rows[index + 1] = row
+  output.count = output.count + 1
   return segment, 0
 end
 
@@ -131,13 +120,10 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
       map[source.line_id] = entries
     end
     membership[source.line_id] = position.line_id
-    for _, candidate in ipairs(segments) do
-      if candidate.row.line_id == position.line_id then
-        append_source(candidate.row, source.line_id)
-        break
-      end
-    end
   end
+  -- Position maps only need line identities. Keeping the row here would
+  -- retain its cells even when the destination falls outside scrollback.
+  for _, destination in ipairs(segments) do destination.row = nil end
 end
 
 -- Rewrap physical rows joined by their wrapped flag. `new_row` supplies a
@@ -153,9 +139,12 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
   local context = options and options.context
   local compact_map = options and options.compact_map == true
   local blank_cell = options and options.blank_cell
+  local retain_rows = options and options.retain_rows
   assert(blank_cell == nil or type(blank_cell) == "function", "reflow blank-cell factory must be a function")
+  assert(retain_rows == nil or (type(retain_rows) == "number" and retain_rows >= 1 and retain_rows % 1 == 0),
+    "reflow row retention must be a positive integer")
 
-  local output, map, membership, logical = {}, {}, {}, {}
+  local output, map, membership, logical = { rows = {}, count = 0, limit = retain_rows }, {}, {}, {}
   for _, row in ipairs(rows) do
     logical[#logical + 1] = row
     if not row.wrapped then
@@ -166,7 +155,15 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
   end
   flush(logical, output, map, membership, old_columns, new_columns,
     new_row, is_blank, blank_cell, compact_map, context)
-  return output, map, membership
+  if retain_rows and output.count > retain_rows then
+    local rows = {}
+    for index = 1, retain_rows do
+      local slot = (output.count - retain_rows + index - 1) % retain_rows + 1
+      rows[index] = output.rows[slot]
+    end
+    output.rows = rows
+  end
+  return output.rows, map, membership
 end
 
 function Reflow.remap_position(map, line_id, column, fallback)
