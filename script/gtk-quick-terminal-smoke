@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
         env.pop(name, None)
     env.update(XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime / 'bus'}",
                XDG_CURRENT_DESKTOP="labwc", GDK_BACKEND="wayland", GTK_A11Y="none",
-               GTK_IM_MODULE="simple", GIO_USE_VFS="local", LABWC_UPDATE_ACTIVATION_ENV="0",
+               GTK_IM_MODULE="wayland", GIO_USE_VFS="local", LABWC_UPDATE_ACTIVATION_ENV="0",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
                LUA_PATH="src/?.lua;src/?/init.lua;;")
 
@@ -87,6 +88,12 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
         assert len(windows) == 1
         return windows[0]["tabs"][0]["panes"][0]
 
+    quick_log = directory / "quick.log"
+
+    def caret_requests():
+        return re.findall(r"zwp_text_input_v3#\d+\.set_cursor_rectangle\(([^\n]+)\)",
+                          quick_log.read_text(errors="replace")) if quick_log.exists() else []
+
     # A private bus without service directories cannot activate the host's desktop portal.
     bus_config = directory / "bus.conf"
     bus_config.write_text(f"""
@@ -104,8 +111,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
     quick_args = [*kiwi, "--quick-terminal", "--quick-terminal-monitor", "HEADLESS-1",
                   "--config", str(config), "--control", "quick-smoke", "--no-extensions",
                   "--working-directory", str(directory), "--", *shell("quick-ready")]
-    shortcut.write_text("#!/bin/sh\nexec " + shlex.join(quick_args) + " >> "
-                        + shlex.quote(str(directory / "quick.log")) + " 2>&1\n")
+    shortcut.write_text("#!/bin/sh\nexport WAYLAND_DEBUG=client\nexec " + shlex.join(quick_args) + " >> "
+                        + shlex.quote(str(quick_log)) + " 2>&1\n")
     shortcut.chmod(0o700)
     (directory / "rc.xml").write_text(f"""
 <labwc_config>
@@ -144,6 +151,15 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
         assert quick("ctl", "quick-smoke", "new-window", check=False).returncode == 2
         quick("--quick-terminal=show")
         assert pane()["pid"] == original["pid"]
+
+        idle_caret = wait_for(caret_requests, "initial Wayland input caret")
+        for _ in range(5):
+            assert pane()["pid"] == original["pid"]
+        assert caret_requests() == idle_caret, "unchanged caret sent new Wayland IM requests"
+        run("wtype", "x")
+        wait_for(lambda: caret_requests()[-1] != idle_caret[-1], "Wayland input caret moving after a keystroke")
+        run("wtype", "-k", "BackSpace")
+        wait_for(lambda: caret_requests()[-1] == idle_caret[-1], "input caret returning after Backspace")
 
         type_line(f"cd {shell_path('project')}; export QUICK_TOKEN=retained; "
                   f"(sleep 0.8; printf done > {shell_path('hidden-output')}; "
@@ -184,12 +200,11 @@ with tempfile.TemporaryDirectory(prefix="kiwi-quick-") as temporary:
         assert wait_for(pane, "new quick terminal after clean shutdown")["pid"] != original["pid"]
         quick("--quick-terminal=quit")
         assert all(client.wait(timeout=5) == 0 for client in clients)
-        print("GTK quick terminal passed: global shortcut, placement, live shell, hidden output, focus, Escape and singleton startup")
+        print("GTK quick terminal passed: global shortcut, placement, live shell, hidden output, focus, IM caret, Escape and singleton startup")
     except BaseException:
         for label, log in logs:
             log.seek(0)
             print(f"{label}:\n{log.read()[-6000:]}", flush=True)
-        quick_log = directory / "quick.log"
         if quick_log.exists():
             print(f"Kiwi:\n{quick_log.read_text(errors='replace')[-6000:]}", flush=True)
         raise

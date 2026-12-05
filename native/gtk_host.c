@@ -158,6 +158,7 @@ struct KiwiGtkTerminalPresentation {
   KiwiGtkTerminal *terminal;
   KiwiGtkCallbacks callbacks;
   GtkIMContext *im_context;
+  GdkRectangle im_caret;
   gboolean filtering_key;
   gboolean preedit_active;
   GString *filtered_commit;
@@ -1155,6 +1156,7 @@ static gboolean kiwi_gtk_close(GtkWindow *window, gpointer userdata) {
 static void kiwi_gtk_resize(GtkWidget *widget, int width, int height, gpointer userdata) {
   KiwiGtkTerminalPresentation *presentation = userdata;
   KiwiGtkHost *host = presentation->host;
+  presentation->im_caret.width = 0;
   host->surface = gtk_native_get_surface(GTK_NATIVE(host->window));
   if (presentation->callbacks.resize != NULL) {
     double scale = kiwi_gtk_host_render_scale(host);
@@ -1294,6 +1296,7 @@ static void kiwi_gtk_im_preedit_changed(GtkIMContext *context, gpointer userdata
 static void kiwi_gtk_focus_enter(GtkEventControllerFocus *controller, gpointer userdata) {
   (void)controller;
   KiwiGtkTerminalPresentation *presentation = userdata;
+  presentation->im_caret.width = 0;
   if (presentation->callbacks.focus != NULL) {
     presentation->callbacks.focus(presentation->callbacks.userdata, 1);
   }
@@ -1673,6 +1676,7 @@ static void kiwi_gtk_terminal_presentation_destroy(
 
 static void kiwi_gtk_terminal_mapped(GtkWidget *widget, gpointer userdata) {
   KiwiGtkTerminalPresentation *presentation = userdata;
+  presentation->im_caret.width = 0;
   if (presentation->focus_when_mapped && presentation->tab_page != NULL &&
       adw_tab_page_get_selected(presentation->tab_page) && gtk_widget_get_mapped(widget)) {
     presentation->focus_when_mapped = !gtk_widget_grab_focus(widget);
@@ -2213,7 +2217,11 @@ int kiwi_gtk_terminal_presentation_set_text_input_caret(
     return 0;
   }
   GdkRectangle rectangle = { x, y, width, height };
-  gtk_im_context_set_cursor_location(presentation->im_context, &rectangle);
+  /* GTK can send a Wayland text-input commit even for an unchanged rectangle. */
+  if (!gdk_rectangle_equal(&presentation->im_caret, &rectangle)) {
+    presentation->im_caret = rectangle;
+    gtk_im_context_set_cursor_location(presentation->im_context, &rectangle);
+  }
   return 1;
 }
 
@@ -2737,15 +2745,8 @@ int kiwi_gtk_host_set_drawable_size(KiwiGtkHost *host, uint32_t width, uint32_t 
 
 int kiwi_gtk_host_set_text_input_caret(KiwiGtkHost *host, int x, int y,
                                        int width, int height) {
-  KiwiGtkTerminalPresentation *terminal = host == NULL ? NULL : host->primary_presentation;
-  if (terminal == NULL || terminal->im_context == NULL || x < 0 || y < 0 ||
-      width < 1 || height < 1) {
-    kiwi_gtk_set_error("GTK input method received an invalid caret rectangle");
-    return 0;
-  }
-  GdkRectangle rectangle = { x, y, width, height };
-  gtk_im_context_set_cursor_location(terminal->im_context, &rectangle);
-  return 1;
+  return kiwi_gtk_terminal_presentation_set_text_input_caret(
+      host == NULL ? NULL : host->primary_presentation, x, y, width, height);
 }
 
 int kiwi_gtk_host_system_appearance(const KiwiGtkHost *host) {
