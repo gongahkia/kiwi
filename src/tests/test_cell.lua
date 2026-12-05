@@ -34,6 +34,8 @@ return {
     for index = 1, candidate.scrollback:size() do
       for _, cell in pairs(candidate.scrollback:peek(index).cells) do Assert.truthy(Cell.is_compact(cell)) end
     end
+    local retained = candidate.scrollback:get(1).cells[0]
+    retained.fg = retained.fg + 1
     candidate:write_codepoint("Z", 90)
     Assert.equal(Snapshot.encode(state), before)
     terminal:close()

@@ -71,14 +71,24 @@ return {
       end
       local dense_rows, dense, dense_members = transform(false)
       local compact_rows, compact, compact_members = transform(true)
+      local next_id = 10
+      local linear_rows, linear, linear_members = Reflow.transform(sources, 4, columns, function()
+        next_id = next_id + 1
+        return { cells = {}, line_id = next_id, wrapped = false }
+      end, nil, { compact_map = true, normalized_rows = true })
       Assert.equal(#compact_rows, #dense_rows)
+      Assert.equal(#linear_rows, #dense_rows)
       for _, source in ipairs(sources) do
         Assert.equal(compact_members[source.line_id], dense_members[source.line_id])
+        Assert.equal(linear_members[source.line_id], dense_members[source.line_id])
         for column = -1, 6, 0.5 do
           local expected = Reflow.remap_position(dense, source.line_id, column)
           local actual = Reflow.remap_position(compact, source.line_id, column)
           Assert.equal(actual.column, expected.column)
           Assert.equal(actual.line_id, expected.line_id)
+          local optimized = Reflow.remap_position(linear, source.line_id, column)
+          Assert.equal(optimized.column, expected.column)
+          Assert.equal(optimized.line_id, expected.line_id)
         end
       end
       Assert.equal(Reflow.remap_position(compact, 999, 0, "missing"), "missing")

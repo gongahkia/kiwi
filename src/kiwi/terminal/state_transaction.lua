@@ -67,7 +67,7 @@ function Transaction.new(state, dimensions)
     self.effects[#self.effects + 1] = { kind = kind, value = value }
   end
   if resized then
-    self.state:resize(dimensions.columns, dimensions.rows)
+    self.state:resize(dimensions.columns, dimensions.rows, { shared_reflow_cells = direct_reflow })
     self.state.grapheme_context_storage = {}
   end
   return self

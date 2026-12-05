@@ -2149,7 +2149,7 @@ local function reflow_blank(cell, context)
   return context.state:is_reflow_blank(cell)
 end
 
-function State:reflow_primary(columns, rows)
+function State:reflow_primary(columns, rows, shared_cells)
   local old_columns = self.columns
   local old_primary = self.primary
   local source_document = {}
@@ -2188,7 +2188,10 @@ function State:reflow_primary(columns, rows)
   local scrollback = Scrollback.new(self.scrollback.limit)
   local reflowed, map, membership = Reflow.transform(source_document, old_columns, columns,
     reflow_row, reflow_blank, {
-      compact_map = true, retain_rows = scrollback.limit + rows,
+      compact_map = true, retain_rows = scrollback.limit + rows, normalized_rows = true,
+      -- A live reflow can move packed anchors out of the previous scrollback.
+      -- Staged configuration reflow must leave borrowed history independent.
+      transfer_packed = not shared_cells,
       context = { state = self, primary = primary },
     })
   local rows_by_line_id = {}
@@ -2289,7 +2292,7 @@ function State:resize(columns, rows, options)
     if self:can_keep_primary_rows_on_resize(columns, rows) then
       self:resize_primary_without_reflow(columns, rows, blank)
     else
-      self:reflow_primary(columns, rows)
+      self:reflow_primary(columns, rows, options.shared_reflow_cells)
     end
   else
     self.primary = self.primary:resize(columns, rows, blank)

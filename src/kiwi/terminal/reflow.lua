@@ -53,33 +53,48 @@ local function start_segment(output, segments, logical, new_row, context, offset
 end
 
 local function flush(logical, output, map, membership, old_columns, new_columns,
-    new_row, is_blank, blank_cell, compact_map, context)
+    new_row, is_blank, context, options)
   if #logical == 0 then return end
+  local blank_cell, compact_map = options.blank_cell, options.compact_map
+  -- Terminal rows have a cell at every column, including wide continuations.
+  -- With a destination at least two columns wide, gaps are linear up to the
+  -- retained content length even when the logical line wraps.
+  local linear_gaps = options.normalized_rows and new_columns > 1
+  local transfer_packed = linear_gaps and options.transfer_packed
   local offsets, length, segments = {}, 0, {}
   local segment, column = start_segment(output, segments, logical, new_row, context, 0)
   for _, source in ipairs(logical) do
     local last = last_content_column(source, old_columns, is_blank, context)
-    local gaps, base = {}, length
+    local gaps, base = not linear_gaps and {}, length
+    local end_column = linear_gaps and (last or -1) or old_columns - 1
     -- Emit directly into destination rows. The old implementation allocated
     -- both an anchor and an item table for every retained source character.
-    for source_column = 0, old_columns - 1 do
+    for source_column = 0, end_column do
       local original = source.cells[source_column]
       if original and not original.continuation then
-        local source_width = math.min(math.max(1, original.width or 1), old_columns - source_column)
+        local original_width = original.width or 1
+        local source_width = math.min(math.max(1, original_width), old_columns - source_column)
         local retained = last ~= nil and source_column <= last
         local width = retained and (source_width > new_columns and 1 or source_width) or 0
-        for gap = source_column, math.min(old_columns, source_column + source_width) do
-          gaps[gap] = length - base + math.min(gap - source_column, width)
+        if gaps then
+          for gap = source_column, source_column + source_width do
+            gaps[gap] = length - base + math.min(gap - source_column, width)
+          end
         end
         if retained then
           if column > 0 and column + width > new_columns then
             segment.row.wrapped = true
             segment, column = start_segment(output, segments, logical, new_row, context, length)
           end
-          local cell = copy_cell(original)
-          cell.width = width
-          if cell.continuation ~= nil then cell.continuation = nil end
-          if cell.anchor_column ~= nil then cell.anchor_column = nil end
+          local cell
+          if transfer_packed and width == original_width and Cell.is_compact(original) then
+            cell = original
+          else
+            cell = copy_cell(original)
+            cell.width = width
+            if cell.continuation ~= nil then cell.continuation = nil end
+            if cell.anchor_column ~= nil then cell.anchor_column = nil end
+          end
           segment.row.cells[column] = cell
           if width == 2 and column + 1 < new_columns then
             local continuation = copy_cell(cell)
@@ -90,8 +105,7 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
         end
       end
     end
-    for gap = 0, old_columns do if gaps[gap] == nil then gaps[gap] = length - base end end
-    offsets[source.line_id] = { base = base, gaps = gaps }
+    offsets[source.line_id] = { base = base, gaps = gaps, length = length - base }
   end
   if blank_cell then
     for _, destination in ipairs(segments) do
@@ -103,18 +117,21 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
 
   for _, source in ipairs(logical) do
     local source_offsets = offsets[source.line_id]
-    local position = position_for(segments, source_offsets.base + source_offsets.gaps[0], new_columns)
+    local gaps = source_offsets.gaps
+    local first_gap = gaps and (gaps[0] or source_offsets.length) or 0
+    local position = position_for(segments, source_offsets.base + first_gap, new_columns)
     if compact_map then
       -- Keep numeric gap offsets and shared output segments. Resolve only
       -- positions actually requested by cursor/selection/shell metadata.
       map[source.line_id] = {
-        base = source_offsets.base, gaps = source_offsets.gaps, segments = segments,
+        base = source_offsets.base, gaps = gaps, length = source_offsets.length, segments = segments,
         old_columns = old_columns, new_columns = new_columns,
       }
     else
       local entries = {}
       for source_column = 0, old_columns do
-        local mapped = position_for(segments, source_offsets.base + source_offsets.gaps[source_column], new_columns)
+        local gap = gaps and (gaps[source_column] or source_offsets.length) or math.min(source_column, source_offsets.length)
+        local mapped = position_for(segments, source_offsets.base + gap, new_columns)
         entries[#entries + 1] = { column = mapped.column, line_id = mapped.line_id, source_column = source_column }
       end
       map[source.line_id] = entries
@@ -135,11 +152,9 @@ end
 function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, options)
   assert(type(rows) == "table" and old_columns >= 1 and new_columns >= 1, "invalid reflow input")
   assert(type(new_row) == "function", "reflow requires a row factory")
+  options = options or {}
   is_blank = is_blank or default_blank
-  local context = options and options.context
-  local compact_map = options and options.compact_map == true
-  local blank_cell = options and options.blank_cell
-  local retain_rows = options and options.retain_rows
+  local context, blank_cell, retain_rows = options.context, options.blank_cell, options.retain_rows
   assert(blank_cell == nil or type(blank_cell) == "function", "reflow blank-cell factory must be a function")
   assert(retain_rows == nil or (type(retain_rows) == "number" and retain_rows >= 1 and retain_rows % 1 == 0),
     "reflow row retention must be a positive integer")
@@ -149,12 +164,12 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
     logical[#logical + 1] = row
     if not row.wrapped then
       flush(logical, output, map, membership, old_columns, new_columns,
-        new_row, is_blank, blank_cell, compact_map, context)
+        new_row, is_blank, context, options)
       logical = {}
     end
   end
   flush(logical, output, map, membership, old_columns, new_columns,
-    new_row, is_blank, blank_cell, compact_map, context)
+    new_row, is_blank, context, options)
   if retain_rows and output.count > retain_rows then
     local rows = {}
     for index = 1, retain_rows do
@@ -168,9 +183,10 @@ end
 
 function Reflow.remap_position(map, line_id, column, fallback)
   local entries = map[line_id]
-  if entries and entries.gaps then
+  if entries and entries.segments then
     local gap = math.max(0, math.min(entries.old_columns, math.floor(column)))
-    return position_for(entries.segments, entries.base + entries.gaps[gap], entries.new_columns)
+    local offset = entries.gaps and (entries.gaps[gap] or entries.length) or math.min(gap, entries.length)
+    return position_for(entries.segments, entries.base + offset, entries.new_columns)
   end
   if entries == nil or #entries == 0 then return fallback end
   local selected = entries[1]
