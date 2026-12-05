@@ -9,7 +9,6 @@ void _exit(int status);
 int close(int fd);
 int chdir(const char* path);
 int gethostname(char* name, unsigned long length);
-long read(int fd, void* buffer, unsigned long count);
 long write(int fd, const void* buffer, unsigned long count);
 int waitpid(int pid, int* status, int options);
 int tcgetpgrp(int fd);
@@ -18,6 +17,8 @@ extern char **environ;
 int usleep(unsigned int usec);
 int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows);
 int kiwi_pty_set_nonblocking(int fd);
+typedef struct { unsigned int calls; int eof; int error_number; } KiwiPtyReadResult;
+size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
 int kiwi_child_watch_open(int pid);
 int kiwi_execvpe(const char* file, char* const argv[], char* const envp[]);
 ]]
@@ -174,6 +175,7 @@ function Pty.spawn(command, columns, rows, environment, options)
     exit_fd = exit_fd >= 0 and exit_fd or nil,
     pid = pid,
     read_buffer = ffi.new("uint8_t[8192]"),
+    read_result = ffi.new("KiwiPtyReadResult[1]"),
     pending = "",
     pending_offset = 1,
     eof = false,
@@ -211,40 +213,30 @@ function Pty:read_available(max_bytes)
     assert(type(max_bytes) == "number" and max_bytes > 0 and max_bytes == math.floor(max_bytes), "PTY read budget must be a positive integer")
   end
   local remaining = max_bytes or math.huge
-  local chunks = {}
+  local chunks
   local bytes_read = 0
   local read_calls = 0
+  local buffered
   while remaining > 0 do
     local requested = math.min(8192, remaining)
-    local amount = tonumber(ffi.C.read(self.fd, self.read_buffer, requested))
-    if amount > 0 then
-      local chunk = ffi.string(self.read_buffer, amount)
-      chunks[#chunks + 1] = chunk
-      self.bytes_read = self.bytes_read + amount
-      bytes_read = bytes_read + amount
-      read_calls = read_calls + 1
-      remaining = remaining - amount
-    elseif amount == 0 then
-      self.eof = true
-      break
-    else
-      local error_code = ffi.errno()
-      if error_code == constants.eagain then
-        break
-      end
-      if error_code == constants.eintr then
-        -- Retry the interrupted read without publishing a partial result.
-      elseif error_code == constants.eio then
-        self.eof = true
-        break
-      else
-        error(string.format("PTY read failed: errno %d", error_code))
-      end
-    end
+    buffered = tonumber(native.kiwi_pty_read_available(self.fd, self.read_buffer, requested, self.read_result))
+    local result = self.read_result[0]
+    bytes_read = bytes_read + buffered
+    self.bytes_read = self.bytes_read + buffered
+    read_calls = read_calls + tonumber(result.calls)
+    remaining = remaining - buffered
+    self.eof = result.eof ~= 0
+    if result.error_number ~= 0 then error(string.format("PTY read failed: errno %d", result.error_number)) end
+    if remaining == 0 or buffered < requested or self.eof then break end
+    chunks = chunks or {}
+    chunks[#chunks + 1] = ffi.string(self.read_buffer, buffered)
   end
   self.last_read_bytes = bytes_read
   self.last_read_calls = read_calls
   self.read_budget_exhausted = max_bytes ~= nil and remaining == 0 and not self.eof
+  local tail = ffi.string(self.read_buffer, buffered)
+  if chunks == nil then return tail end
+  chunks[#chunks + 1] = tail
   return table.concat(chunks)
 end
 

@@ -137,6 +137,26 @@ test("pty_read_budget_preserves_all_output_across_multiple_polls", function()
   Assert.equal(status.code, 0)
 end)
 
+test("pty_coalesces_native_reads_and_preserves_data_across_buffer_boundaries", function()
+  local pty = Pty.spawn({ "/bin/sh", "-c", "awk 'BEGIN { for (i=0; i<2048; i++) printf \"0123456789abcdef\" }'" }, 80, 4)
+  local chunks, status, bytes = {}, nil, 0
+  for _ = 1, 400 do
+    local output = pty:read_available(10003)
+    Assert.equal(pty.last_read_bytes, #output)
+    Assert.truthy(#output <= 10003)
+    if #output > 0 then Assert.truthy(pty.last_read_calls > 0) end
+    chunks[#chunks + 1] = output
+    bytes = bytes + #output
+    status = pty:poll_exit()
+    if status and pty.eof then break end
+    ffi.C.usleep(5000)
+  end
+  pty:shutdown()
+  Assert.equal(status.code, 0)
+  Assert.equal(pty.bytes_read, bytes)
+  Assert.equal(table.concat(chunks), string.rep("0123456789abcdef", 2048))
+end)
+
 test("pty_applies_initial_winsize_and_reaps_child", function()
   local transcript, _, status = pump({ "/bin/sh", "-c", "stty size" }, 11, 7)
   Assert.truthy(transcript:find("7 11", 1, true) ~= nil)

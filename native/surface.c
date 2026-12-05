@@ -1044,6 +1044,31 @@ int kiwi_pty_set_nonblocking(int fd) {
   return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+typedef struct KiwiPtyReadResult {
+  unsigned int calls;
+  int eof;
+  int error_number;
+} KiwiPtyReadResult;
+
+size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result) {
+  size_t used = 0;
+  *result = (KiwiPtyReadResult){0};
+  while (used < capacity) {
+    const ssize_t amount = read(fd, buffer + used, capacity - used);
+    if (amount > 0) {
+      used += (size_t)amount;
+      result->calls++;
+    } else if (amount == 0 || errno == EIO) {
+      result->eof = 1;
+      break;
+    } else if (errno != EINTR) {
+      if (errno != EAGAIN && errno != EWOULDBLOCK) result->error_number = errno;
+      break;
+    }
+  }
+  return used;
+}
+
 #if defined(__APPLE__)
 static const char *kiwi_environment_value(char *const envp[], const char *name) {
   const size_t name_length = strlen(name);
