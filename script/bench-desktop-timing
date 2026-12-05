@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -24,17 +25,33 @@ def summary(values):
     return result
 
 
+def build_wayland_trace(directory, source):
+    protocols = subprocess.check_output(["pkg-config", "--variable=pkgdatadir", "wayland-protocols"], text=True).strip()
+    xml = Path(protocols) / "stable/presentation-time/presentation-time.xml"
+    library = directory / "wayland-feedback.so"
+    generated = directory / "presentation-client.c"
+    subprocess.run(["wayland-scanner", "client-header", xml, directory / "presentation-client.h"], check=True)
+    subprocess.run(["wayland-scanner", "private-code", xml, generated], check=True)
+    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "glfw3", "wayland-client"], text=True)
+    subprocess.run([*shlex.split(os.getenv("CC", "cc")), "-shared", "-fPIC", "-O2", "-Wall", "-Wextra",
+                    "-Werror", "-I", directory, source, generated, "-o", library, *shlex.split(flags)], check=True)
+    return library
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("lifecycle", "scroll", "resize"))
 parser.add_argument("--refresh", type=float, required=True, help="verified active display rate in Hz")
 parser.add_argument("--trials", type=int, default=3)
 parser.add_argument("--report", type=Path, required=True)
+parser.add_argument("--wayland-output", help="observe compositor presentation feedback on this named Wayland output")
 args = parser.parse_args()
 if not (20 <= args.refresh <= 360 and 1 <= args.trials <= 30):
     parser.error("refresh must be 20–360 Hz and trials 1–30")
 bash = shutil.which("bash")
 if not bash:
     parser.error("bash is required")
+if args.wayland_output and (sys.platform != "linux" or not os.getenv("WAYLAND_DISPLAY")):
+    parser.error("Wayland presentation feedback requires a Linux Wayland session")
 
 clock = "CLOCK_MONOTONIC_RAW" if sys.platform == "darwin" else "CLOCK_MONOTONIC"
 clock_id = getattr(time, clock)
@@ -58,6 +75,10 @@ def save():
 save()
 try:
     with tempfile.TemporaryDirectory(prefix="kiwi-desktop-timing-") as temporary:
+        trace_args = []
+        if args.wayland_output:
+            trace_library = build_wayland_trace(Path(temporary), fixture.with_name("bench-wayland-feedback.c"))
+            trace_args = [str(trace_library), args.wayland_output]
         config = Path(temporary) / "config"
         config.write_text("theme = kiwi\nfont-size = 18\nscrollback-limit = 2000\nlive-config-reload = false\n")
         rcfile = Path(temporary) / "bashrc"
@@ -69,7 +90,7 @@ try:
                        str(config), bash, str(rcfile), clock]
             with report_path.with_name(f"{report_path.stem}-{trial}.log").open("w+") as log:
                 launch = time.clock_gettime(clock_id)
-                with subprocess.Popen([*command, str(launch), str(args.refresh)], cwd=root, env=env, stdout=log,
+                with subprocess.Popen([*command, str(launch), str(args.refresh), *trace_args], cwd=root, env=env, stdout=log,
                                       stderr=subprocess.STDOUT) as child:
                     # A timed Popen.wait can poll with up to 50 ms of exit detection lag.
                     watchdog = Timer(25, child.kill)
@@ -89,6 +110,13 @@ try:
                 if status or line is None:
                     raise RuntimeError(f"trial {trial} failed (exit {status}), see {log.name}")
             data = json.loads(line)
+            if args.wayland_output:
+                frames = data["wayland_presentations"]
+                if not frames:
+                    raise RuntimeError(f"no Wayland presentation feedback on {args.wayland_output} in trial {trial}")
+                # Several requests may observe the same surface commit.
+                unique = {(frame["present_ms"], frame["sequence"]): frame for frame in frames}
+                data["wayland_presentations"] = [unique[key] for key in sorted(unique)]
             data["close_ms"] = (exited - launch) * 1000 - data["close_requested_ms"]
             ordered = 0 <= data["first_frame_ms"] <= data["shell_prompt_ms"] <= data["close_requested_ms"]
             if not ordered or data["close_ms"] < 0:
@@ -97,6 +125,22 @@ try:
             save()
     results["summary"] = {key: summary([row[key] for row in results["trials"]])
                           for key in ("first_frame_ms", "shell_prompt_ms", "close_ms")}
+    if args.wayland_output:
+        presentations = [row["wayland_presentations"] for row in results["trials"]]
+        pairs = [(left, right) for frames in presentations for left, right in zip(frames, frames[1:])]
+        sequence_deltas = [int(right["sequence"]) - int(left["sequence"]) for left, right in pairs]
+        sequence_valid = bool(pairs) and all(delta >= 1 and int(left["sequence"]) > 0
+                                             for (left, _), delta in zip(pairs, sequence_deltas))
+        results["summary"]["wayland"] = dict(
+            output=args.wayland_output,
+            presentation_interval_ms=summary([right["present_ms"] - left["present_ms"] for left, right in pairs]),
+            presentations=sum(map(len, presentations)), hardware_completions=sum(
+                bool(frame["flags"] & 4) for frames in presentations for frame in frames),
+            refresh_intervals_without_feedback=sum(delta - 1 for delta in sequence_deltas) if sequence_valid else None,
+        )
+        if args.mode == "lifecycle":
+            results["summary"]["wayland"]["launch_to_first_presentation_ms"] = summary(
+                [row["wayland_presentations"][0]["present_ms"] for row in results["trials"]])
     if args.mode != "lifecycle":
         observations = [row["observed"] for row in results["trials"]]
         intervals = [right["ms"] - left["ms"] for frames in observations for left, right in zip(frames, frames[1:])]
