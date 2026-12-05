@@ -27,7 +27,13 @@ local function cluster_codepoints(cell)
   return { Utf8.decode_one(cell.glyph) }
 end
 
-local function cell_at(state, column, row)
+local function visible_cells(state, row)
+  local visible = state.visible_row and state:visible_row(row)
+  return visible and visible.cells
+end
+
+local function cell_at(state, column, row, cells)
+  if cells then return cells[column] or state.default_cell end
   if state.cell_at_index then return state:cell_at_index(state:index(column, row)) end
   return state.cells[state:index(column, row)]
 end
@@ -192,7 +198,7 @@ function Layout:shape_run(state, run, row, output)
     self.stats.run_cache_hits = self.stats.run_cache_hits + 1
   else
     self.stats.runs_reshaped = self.stats.runs_reshaped + 1
-    self.stats.codepoints_shaped = self.stats.codepoints_shaped + #run.codepoints
+    self.stats.codepoints_shaped = self.stats.codepoints_shaped + run.codepoint_count
   end
   self.stats.glyphs_produced = self.stats.glyphs_produced + #shaped
   local pen_x = run.column * self.font_system.metrics.cell_width
@@ -210,8 +216,9 @@ function Layout:shape_run(state, run, row, output)
   end
 end
 
-function Layout:build_runs(state, row)
+function Layout:build_runs(state, row, cells)
   local started = os.clock()
+  cells = cells or visible_cells(state, row)
   local runs, run = {}, nil
   local function flush()
     if run then
@@ -221,7 +228,7 @@ function Layout:build_runs(state, row)
     run = nil
   end
   for column = 0, state.columns - 1 do
-    local cell = cell_at(state, column, row)
+    local cell = cell_at(state, column, row, cells)
     if not cell.continuation and cell.glyph ~= " " and cell.glyph ~= "" then
       self.stats.clusters_examined = self.stats.clusters_examined + 1
       local codepoints = cluster_codepoints(cell)
@@ -237,7 +244,8 @@ function Layout:build_runs(state, row)
       end
       if face then
         if run == nil then
-          run = { face = face, text_parts = {}, byte_length = 0, offset_columns = {}, cells = {}, column = column, next_column = column, codepoints = {} }
+          run = { face = face, text_parts = {}, byte_length = 0, offset_columns = {}, cells = {},
+            column = column, next_column = column, codepoint_count = 0 }
         end
         local display_text = missing and "?" or cell.display_text or cell.glyph
         local byte_offset = run.byte_length
@@ -245,7 +253,7 @@ function Layout:build_runs(state, row)
         run.byte_length = run.byte_length + #display_text
         add_cluster_offsets(run.offset_columns, display_text, byte_offset, column)
         run.cells[column] = cell
-        for _, codepoint in ipairs(codepoints) do run.codepoints[#run.codepoints + 1] = codepoint end
+        run.codepoint_count = run.codepoint_count + #codepoints
         run.next_column = column + width
       end
     else
@@ -265,8 +273,10 @@ function Layout:shape_runs(state, runs, row)
 end
 
 function Layout:shape_row(state, row)
-  local output = self:shape_runs(state, self:build_runs(state, row), row)
-  for column = 0, state.columns - 1 do self:append_decorations(state, output, column, row, cell_at(state, column, row)) end
+  -- Resolve the history row and its palette once for both shaping passes.
+  local cells = visible_cells(state, row)
+  local output = self:shape_runs(state, self:build_runs(state, row, cells), row)
+  for column = 0, state.columns - 1 do self:append_decorations(state, output, column, row, cell_at(state, column, row, cells)) end
   return output
 end
 

@@ -17,6 +17,26 @@ local function text_system()
 end
 
 return {
+  history_shaping_resolves_the_row_once_for_glyphs_and_decorations = function()
+    local system = text_system()
+    local layout = Layout.new(system)
+    local state = State.new(16, 2)
+    Parser.new(state):feed("\27[31;4mé 中\27[0m\r\nsecond\r\nthird")
+    Assert.truthy(state:scroll_history(1))
+    local foreground = state:visible_row(0).cells[0].fg
+    local visible_row, reads = state.visible_row, 0
+    function state:visible_row(row)
+      reads = reads + 1
+      return visible_row(self, row)
+    end
+    layout:begin_frame()
+    local glyphs = layout:shape_row(state, 0)
+    Assert.equal(reads, 1)
+    Assert.equal(glyphs[1].fg, foreground)
+    Assert.equal(glyphs[#glyphs].decoration, 1)
+    Assert.equal(layout.stats.codepoints_shaped, 3)
+    layout:destroy(); system:destroy()
+  end,
   live_region_scroll_reuses_unchanged_rows_and_reshapes_edits_on_moved_rows = function()
     local system = text_system()
     local layout, reference = Layout.new(system), Layout.new(system)
