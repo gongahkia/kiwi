@@ -23,6 +23,7 @@ local known_actions = {
   ["new-window"] = true,
   ["next-tab"] = true,
   ["open-configuration"] = true,
+  ["reconnect-session"] = true,
   ["reload-config"] = true,
   ["move-session-new-window"] = true,
   ["move-session-next-window"] = true,
@@ -520,10 +521,11 @@ function Actions:shortcut_labels()
   return labels
 end
 
-function Actions.palette_entries(configured, shortcuts)
+function Actions.palette_entries(configured, shortcuts, reconnect)
   configured = configured or {}
   assert(type(configured) == "table", "configured command-palette entries must be a table")
   local entries = {}
+  local add_reconnect = reconnect
   for index, entry in ipairs(palette_catalog) do
     entries[index] = {
       action = entry.action,
@@ -535,6 +537,7 @@ function Actions.palette_entries(configured, shortcuts)
     assert(type(entry) == "table", "configured command-palette entry must be a table")
     if entry.clear then
       entries = {}
+      add_reconnect = false
     else
       assert(type(entry.action) == "string" and known_actions[entry.action] == true and entry.action ~= "command-palette", "configured command-palette entry names an unavailable action")
       assert(valid_palette_text(entry.title, Actions.maximum_palette_title_bytes, true), "configured command-palette title is invalid")
@@ -545,6 +548,15 @@ function Actions.palette_entries(configured, shortcuts)
         description = entry.description,
         title = entry.title,
       }
+      if entry.action == "reconnect-session" then add_reconnect = false end
+    end
+  end
+  if add_reconnect and #entries < Actions.maximum_palette_entries then
+    entries[#entries + 1] = { action = "reconnect-session", title = "Reconnect to Session",
+      description = "Find and attach to a running tmux session." }
+  elseif reconnect ~= true then
+    for index = #entries, 1, -1 do
+      if entries[index].action == "reconnect-session" then table.remove(entries, index) end
     end
   end
   if shortcuts then

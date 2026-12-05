@@ -64,7 +64,7 @@ int kiwi_gtk_host_set_product_action_handler(KiwiGtkHost* host, KiwiGtkProductAc
 void kiwi_gtk_host_set_pane_drag(KiwiGtkHost* host, uint32_t id,
   uint32_t (*callback)(int, uint32_t, uint32_t, double, double));
 int kiwi_gtk_host_product_action_invoke_smoke(KiwiGtkHost* host, uint32_t action);
-int kiwi_gtk_host_command_palette_show(KiwiGtkHost* host, const KiwiGtkCommandPaletteEntry* entries, size_t count, KiwiGtkProductActionCallback callback, void* userdata);
+int kiwi_gtk_host_command_palette_show(KiwiGtkHost* host, const KiwiGtkCommandPaletteEntry* entries, size_t count, const char* heading, KiwiGtkProductActionCallback callback, void* userdata);
 void kiwi_gtk_host_command_palette_remove(KiwiGtkHost* host);
 int kiwi_gtk_host_command_palette_invoke_smoke(KiwiGtkHost* host);
 void kiwi_gtk_host_pump(KiwiGtkHost* host, uint32_t timeout_milliseconds);
@@ -135,7 +135,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 7 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 8 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -494,11 +494,10 @@ local function command_palette_entries(entries)
   local values = ffi.new("KiwiGtkCommandPaletteEntry[?]", #entries)
   for index, entry in ipairs(entries) do
     assert(type(entry) == "table", "GTK command palette entry must be a table")
-    local action = product_action_ids[entry.action]
-    assert(action ~= nil and entry.action ~= "command-palette", "GTK command palette entry names an unavailable action")
+    assert(type(entry.action) == "string" and entry.action ~= "command-palette", "GTK command palette entry needs an action")
     assert(type(entry.title) == "string" and #entry.title > 0 and #entry.title <= 128 and not entry.title:find("\0", 1, true), "GTK command palette title is invalid")
     assert(type(entry.description) == "string" and #entry.description <= 256 and not entry.description:find("\0", 1, true), "GTK command palette description is invalid")
-    values[index - 1].action = action
+    values[index - 1].action = index
     values[index - 1].title = entry.title
     values[index - 1].description = entry.description
     values[index - 1].shortcut = entry.shortcut or ""
@@ -506,7 +505,7 @@ local function command_palette_entries(entries)
   return values
 end
 
-function Window:show_command_palette(entries, handler)
+function Window:show_command_palette(entries, handler, heading)
   assert(type(handler) == "function", "GTK command palette needs an action handler")
   local values = command_palette_entries(entries)
   if self.callbacks.command_palette ~= nil then
@@ -514,13 +513,13 @@ function Window:show_command_palette(entries, handler)
     self.callbacks.command_palette:free()
     self.callbacks.command_palette = nil
   end
-  local callback = ffi.cast("KiwiGtkProductActionCallback", function(_, action)
-    local name = product_actions[tonumber(action)]
-    if name == nil or name == "command-palette" then return end
-    local ok, message = pcall(handler, name)
+  local callback = ffi.cast("KiwiGtkProductActionCallback", function(_, row)
+    local entry = entries[tonumber(row)]
+    if entry == nil then return end
+    local ok, message = pcall(handler, entry.action)
     if not ok then io.stderr:write("Kiwi GTK command palette action failed: ", tostring(message), "\n") end
   end)
-  if native.kiwi_gtk_host_command_palette_show(self.handle, values, #entries, callback, nil) ~= 0 then
+  if native.kiwi_gtk_host_command_palette_show(self.handle, values, #entries, heading, callback, nil) ~= 0 then
     self.callbacks.command_palette = callback
     return true
   end

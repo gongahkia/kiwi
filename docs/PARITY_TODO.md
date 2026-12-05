@@ -32,9 +32,10 @@ when deciding whether to adopt implementation changes by default.
 
 ## Everyday workflow
 
-- [ ] Add a WezTerm-style session picker for available local tmux sessions
+- [x] Add a WezTerm-style session picker for available local tmux sessions
   and explicitly configured remote hosts. Reuse Kiwi's tmux attach flow
   and qualify reconnection, stale entries, and SSH failure handling.
+  [Linux GTK verification](evidence/2026-12-05-gtk-session-picker.md)
 - [ ] Add Warp-style search and filtering within one command block and a
   sticky command header while inspecting long output.
 - [ ] Add a palette action that saves the current workspace as a reusable

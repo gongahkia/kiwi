@@ -218,6 +218,7 @@ make cocoa-palette-smoke                # macOS searchable native command-palett
 make gtk-session-target-smoke           # GTK bounded destination chooser callback smoke
 make cocoa-automation-smoke             # macOS staged-bundle bounded Apple-event action smoke
 make gtk-palette-smoke                  # GTK searchable native command-palette callback smoke; needs graphical Linux
+./script/gtk-session-picker-e2e --output HDMI-A-1 --workspace 22  # local and loopback SSH reconnection on an empty Hyprland workspace
 make accessibility-smoke                # semantic accessibility checks plus platform-native availability report
 make accessibility-provider-smoke       # live Linux AT-SPI registry/query/event smoke; macOS reports its manual boundary
 make cocoa-smoke                        # macOS Cocoa bridges, AppKit tab selection/standalone-window policy, Metal surfaces, and development-app launch smoke

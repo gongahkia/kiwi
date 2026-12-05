@@ -94,8 +94,8 @@ function Host.invoke_product_action_smoke(window, action)
   return window:product_action_invoke_smoke(action)
 end
 
-function Host.show_command_palette(window, entries, handler)
-  return window:show_command_palette(entries, handler)
+function Host.show_command_palette(window, entries, handler, heading)
+  return window:show_command_palette(entries, handler, heading)
 end
 
 function Host.invoke_command_palette_smoke(window)

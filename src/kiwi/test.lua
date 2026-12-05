@@ -21,6 +21,7 @@ local suites = {
   "tests.test_reload_bench",
   "tests.test_filesystem",
   "tests.test_app_options",
+  "tests.test_tmux_sessions",
   "tests.test_actions",
   "tests.test_interaction_actions",
   "tests.test_product_action_dispatcher",

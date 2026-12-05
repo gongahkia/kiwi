@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Exercise the GTK session picker in a dedicated Hyprland workspace."""
+import argparse
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import pwd
+import shlex
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from xml.sax.saxutils import escape
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--output", required=True)
+parser.add_argument("--workspace", required=True, type=int)
+args = parser.parse_args()
+root = Path(__file__).resolve().parent.parent
+kiwi = [shutil.which("luajit"), "src/kiwi/app/main.lua"]
+outer = dict(os.environ)
+account = pwd.getpwuid(os.getuid())
+for executable in ("luajit", "hyprctl", "wtype", "tmux", "nvim", "ssh", "sshd", "ssh-keygen", "scp", "dbus-daemon"):
+    assert shutil.which(executable), "missing " + executable
+
+
+def run(argv, env=outer):
+    return subprocess.run(argv, env=env, cwd=root, check=True, capture_output=True, timeout=6).stdout
+
+
+def host_info(kind):
+    return json.loads(run(["hyprctl", "-j", kind]))
+
+
+def wait_for(probe, description, timeout=8):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = probe()
+        if value:
+            return value
+        time.sleep(.05)
+    raise AssertionError("timed out waiting for " + description)
+
+
+def local_port():
+    resource = socket.socket()
+    resource.bind(("127.0.0.1", 0))
+    return resource
+
+
+def main():
+    with ExitStack() as cleanup:
+        path = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="kiwi-picker-")))
+        auth = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=".kiwi-picker-ssh-", dir=account.pw_dir)))
+        runtime = path / "runtime"
+        child_home = path / "remote-home"
+        for directory in (runtime, child_home, path / "bin", path / "local", path / "remote", path / "project"):
+            directory.mkdir(mode=0o700)
+        logs = {}
+
+        def start(args, label, env=outer):
+            log = cleanup.enter_context((path / (label + ".log")).open("w+"))
+            logs[label] = log
+            process = subprocess.Popen(args, env=env, cwd=root, stdout=log, stderr=subprocess.STDOUT)
+
+            def stop():
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=3)
+
+            cleanup.callback(stop)
+            return process
+
+        local = dict(outer, TMUX_TMPDIR=str(path / "local"))
+        remote = dict(outer, TMUX_TMPDIR=str(path / "remote"))
+        for environment in (local, remote):
+            environment.pop("TMUX", None)
+
+        def tmux(environment, *words):
+            return run(["tmux", "-L", "kiwi", *words], environment).decode().strip()
+
+        def stop_tmux(environment):
+            subprocess.run(["tmux", "-L", "kiwi", "kill-server"], env=environment, capture_output=True, timeout=4)
+
+        cleanup.callback(stop_tmux, local)
+        cleanup.callback(stop_tmux, remote)
+        for name in ("host", "client"):
+            run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(auth / name)])
+        with local_port() as allocation:
+            port = allocation.getsockname()[1]
+        unreachable = cleanup.enter_context(local_port())
+        stalled = cleanup.enter_context(local_port())
+        stalled.listen()
+        known_hosts = auth / "known-hosts"
+        known_hosts.write_text(f"[127.0.0.1]:{port} " + (auth / "host.pub").read_text())
+        ssh_config = auth / "ssh_config"
+        ssh_config.write_text(f"""Host loopback unreachable stalled
+    HostName 127.0.0.1
+    User {account.pw_name}
+    IdentityFile {auth / "client"}
+    IdentitiesOnly yes
+    IdentityAgent none
+    BatchMode yes
+    UserKnownHostsFile {known_hosts}
+    GlobalKnownHostsFile /dev/null
+    StrictHostKeyChecking yes
+    LogLevel ERROR
+Host loopback
+    Port {port}
+Host unreachable
+    Port {unreachable.getsockname()[1]}
+Host stalled
+    Port {stalled.getsockname()[1]}
+""")
+        for executable, flags in (("ssh", []), ("scp", ["-O"])):
+            wrapper = path / "bin" / executable
+            wrapper.write_text("#!/bin/sh\nexec " + shlex.join(
+                [shutil.which(executable), *flags, "-F", str(ssh_config)]) + ' "$@"\n')
+            wrapper.chmod(0o700)
+        forced = auth / "force-command"
+        forced.write_text("#!/bin/sh\n" + f"export HOME={shlex.quote(str(child_home))} TMUX_TMPDIR={shlex.quote(str(path / 'remote'))}\n" +
+                          """cd "$HOME" || exit 1
+printf '%s\n' "$SSH_ORIGINAL_COMMAND" >> "$HOME/commands"
+case "$SSH_ORIGINAL_COMMAND" in
+  'LC_ALL=C exec tmux -L kiwi list-sessions -F '*|'unset TMUX; exec tmux -L kiwi if-shell '*|\
+  'TERM=xterm-kiwi TERMINFO='*'exec tmux -L kiwi if-shell '*|\
+  'mkdir -p "$HOME/.cache/kiwi/terminfo/'*|'scp -t .cache/kiwi/terminfo/'*)
+    exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
+  *) exit 64 ;;
+esac
+""")
+        sshd_config = auth / "sshd_config"
+        sshd_config.write_text(f"""ListenAddress 127.0.0.1
+Port {port}
+HostKey {auth / "host"}
+PidFile {auth / "server.pid"}
+AuthorizedKeysFile {auth / "client.pub"}
+AllowUsers {account.pw_name}
+StrictModes yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+DisableForwarding yes
+PermitUserRC no
+PrintMotd no
+ForceCommand /bin/sh {forced}
+""")
+        server = start([shutil.which("sshd"), "-D", "-e", "-f", str(sshd_config)], "sshd")
+
+        def listening():
+            assert server.poll() is None, "SSH fixture exited"
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=.2):
+                    return True
+            except OSError:
+                return False
+
+        try:
+            wait_for(listening, "the loopback SSH server")
+            monitors = host_info("monitors")
+            monitor = next(m for m in monitors if m["name"] == args.output)
+            prior_workspace = monitor["activeWorkspace"]["id"]
+            prior_focus = next(m["name"] for m in monitors if m["focused"])
+            assert not any(c["workspace"]["id"] == args.workspace for c in host_info("clients")), "test workspace is occupied"
+            assert not any("kiwi-quick-terminal" in str(layer) for layer in host_info("layers").values()), "quick layer is present"
+
+            def focus(kind, value):
+                run(["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({" + kind + "=" + json.dumps(str(value)) + "}))"])
+
+            def restore():
+                if any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace for m in host_info("monitors")):
+                    focus("monitor", args.output)
+                    focus("workspace", prior_workspace)
+                    focus("monitor", prior_focus)
+
+            cleanup.callback(restore)
+            focus("monitor", args.output)
+            focus("workspace", args.workspace)
+            assert any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace
+                       for m in host_info("monitors")), "could not place the fixture workspace on the requested output"
+            socket_path = runtime / "bus"
+            bus_config = path / "dbus.conf"
+            bus_config.write_text(f"""<busconfig><type>session</type><listen>unix:path={escape(str(socket_path))}</listen>
+<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>""")
+            start(["dbus-daemon", "--nofork", f"--config-file={bus_config}"], "bus")
+            wait_for(socket_path.is_socket, "private session bus")
+            wayland = Path(outer["WAYLAND_DISPLAY"])
+            if not wayland.is_absolute():
+                wayland = Path(outer["XDG_RUNTIME_DIR"]) / wayland
+            env = dict(local, XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=str(wayland), GTK_A11Y="none",
+                       GDK_BACKEND="wayland", KIWI_HOST="gtk", KIWI_ROOT=str(root), GIO_USE_VFS="local",
+                       DBUS_SESSION_BUS_ADDRESS=f"unix:path={socket_path}", LUA_PATH="src/?.lua;src/?/init.lua;;",
+                       PATH=str(path / "bin") + os.pathsep + outer["PATH"])
+            for key in ("DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "KIWI_SSH_BIN", "KIWI_SCP_BIN", "KIWI_GTK_PRESENTER"):
+                env.pop(key, None)
+            config = path / "kiwi.conf"
+            config.write_text("session-ssh-host = loopback\nsession-ssh-host = unreachable\n"
+                              "session-ssh-host = stalled\nlive-config-reload = false\n")
+            app = start([*kiwi, "--config", str(config), "--control", "picker-test", "--no-extensions", "--",
+                         "/bin/bash", "--noprofile", "--norc", "-i"], "kiwi", env)
+
+            def active(title=None):
+                window = host_info("activewindow")
+                return window and window.get("pid") == app.pid and window["workspace"]["id"] == args.workspace and (
+                    title is None or window["title"] == title)
+
+            def keys(*words):
+                assert active(), "keyboard focus left the test application"
+                run(["wtype", *words], env)
+
+            def select(query):
+                keys("-d", "12", query, "-s", "90", "-k", "Return")
+
+            def reconnect(source):
+                wait_for(lambda: host_info("activewindow").get("address") == terminal_address, "focus returning to Kiwi")
+                keys("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
+                wait_for(lambda: active("Command Palette"), "command palette")
+                select("Reconnect to Session")
+                wait_for(lambda: active("Reconnect to Session"), "session host chooser")
+                select(source)
+
+            def tabs():
+                reply = json.loads(run([*kiwi, "ctl", "picker-test", "list"], env))
+                return reply["windows"][0]["tabs"]
+
+            wait_for(lambda: active("Kiwi M2 terminal"), "Kiwi window")
+            terminal_address = host_info("activewindow")["address"]
+            original_pid = tabs()[0]["panes"][0]["pid"]
+            reconnect("Local sessions")
+            wait_for(lambda: active("No running sessions."), "empty local session list")
+            keys("-k", "Escape")
+            assert len(tabs()) == 1
+            reconnect("stalled")
+            wait_for(lambda: active("Loading tmux sessions…"), "pending SSH discovery")
+            pending = time.monotonic()
+            assert len(tabs()) == 1 and time.monotonic() - pending < 2, "SSH discovery blocked the host"
+            wait_for(lambda: active("Could not list sessions over SSH. Check the host and authentication."),
+                     "SSH handshake timeout")
+            keys("-k", "Escape")
+            expected = path / "project"
+            for environment, name in ((local, "local project"), (remote, "remote project")):
+                initial = path / f"{name}.initial"
+                tmux(environment, "-f", "/dev/null", "new-session", "-d", "-s", name, "-c", str(expected),
+                     shutil.which("nvim"), "--clean", "-n", "-i", "NONE", "-c",
+                     f"call writefile([string(getpid()), getcwd()], '{initial}')")
+                wait_for(lambda: initial.is_file() and len(initial.read_text().splitlines()) == 2,
+                         f"initial {name} Neovim process")
+            tmux(local, "new-session", "-d", "-s", "local project spare", "sleep 60")
+            tmux(local, "new-session", "-d", "-s", "vanishing session", "sleep 60")
+            reconnect("Local sessions")
+            wait_for(lambda: active("Local tmux Sessions"), "populated local session list")
+            tmux(local, "kill-session", "-t", "=vanishing session")
+            select("vanishing session")
+            wait_for(lambda: active("The selected session is no longer available."), "stale-session feedback")
+            assert len(tabs()) == 1
+            assert "vanishing session" not in tmux(local, "list-sessions", "-F", "#{session_name}")
+            keys("-k", "Escape")
+            reconnect("unreachable")
+            wait_for(lambda: active("Could not list sessions over SSH. Check the host and authentication."),
+                     "unreachable SSH host feedback")
+            keys("-k", "Escape")
+            assert len(tabs()) == 1
+
+            for index, (environment, source, name, heading) in enumerate((
+                (local, "Local sessions", "local project", "Local tmux Sessions"),
+                (remote, "loopback", "remote project", "Sessions on loopback"),
+            ), start=2):
+                before = (path / f"{name}.initial").read_text().splitlines()
+                reconnect(source)
+                wait_for(lambda: active(heading), heading)
+                select(name)
+                wait_for(lambda: len(tabs()) == index, "new session tab")
+                wait_for(lambda: tmux(environment, "display-message", "-p", "-t", "=" + name + ":",
+                                      "#{session_attached}") == "1", "running tmux session attached")
+                proof = path / f"nvim-{index}"
+                keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
+                wait_for(lambda: proof.is_file() and len(proof.read_text().splitlines()) == 2,
+                         "keyboard input reaching Neovim")
+                assert before[1] == str(expected) and proof.read_text().splitlines() == before, (before, proof.read_text())
+                assert tabs()[0]["panes"][0]["pid"] == original_pid
+                assert tabs()[-1]["active"]
+                print(f"PASS {source} reattached the existing Neovim process and working directory in a new tab", flush=True)
+
+            assert list((child_home / ".cache/kiwi/terminfo").rglob("xterm-kiwi")), "remote terminfo was not installed"
+            keys("-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl")
+            wait_for(lambda: len(tabs()) == 2, "remote tab closed")
+            wait_for(lambda: tmux(remote, "display-message", "-p", "-t", "=remote project:",
+                                 "#{session_attached}") == "0", "remote tmux client detached")
+            assert tmux(remote, "display-message", "-p", "-t", "=remote project:", "#{pane_current_command}") == "nvim"
+            reconnect("loopback")
+            wait_for(lambda: active("Sessions on loopback"), "remote session chooser after detaching")
+            select("remote project")
+            wait_for(lambda: len(tabs()) == 3 and tmux(remote, "display-message", "-p", "-t", "=remote project:",
+                     "#{session_attached}") == "1", "remote session attached again")
+            proof = path / "nvim-reconnected"
+            keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
+            wait_for(lambda: proof.is_file() and proof.read_text() == (path / "remote project.initial").read_text(),
+                     "same Neovim process after a second SSH attachment")
+            print("PASS empty listing, cancellation, stale result, responsive SSH failure, and session survival after tab close", flush=True)
+        except Exception:
+            print(f"Active window title: {host_info('activewindow').get('title')}", flush=True)
+            if (child_home / "commands").exists():
+                print((child_home / "commands").read_text(), flush=True)
+            for label, log in logs.items():
+                log.seek(0)
+                print(f"{label}:\n{log.read()[-3000:]}", flush=True)
+            raise
+
+
+if __name__ == "__main__":
+    main()

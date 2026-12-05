@@ -98,12 +98,18 @@ function Dispatcher:handle(action)
       return true, false
     end
     local shortcuts = context.shortcut_labels and context.shortcut_labels()
-    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts)
+    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts, context.session_picker ~= nil)
     local opened, reason = host.show_command_palette(context.window, entries, function(selected)
       local handled, layout_changed = self:handle(selected)
       if handled and layout_changed then mark_layout_dirty(application) end
     end)
     if not opened then report(context, "Kiwi command palette unavailable: " .. (reason or "unknown error")) end
+    return true, false
+  end
+  if action == "reconnect-session" then
+    local picker = context.session_picker
+    if picker then picker:request()
+    else rejected(context, "session picker", "requires the GTK WGPU host") end
     return true, false
   end
   if action == "next-tab" then

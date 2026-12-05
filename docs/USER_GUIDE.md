@@ -909,8 +909,30 @@ Exiting the last shell in a session ends it under tmux's default settings.
 Sessions depend on the tmux server staying alive and end when that machine
 reboots. tmux configuration can change detachment behavior.
 
+On Linux GTK/WGPU, open the command palette with `Ctrl+Shift+P` and select
+**Reconnect to Session**. Search by session name and press Enter to attach in a
+new tab. The picker checks that the selected session is still available. Use
+**Refresh Sessions** if the list changes. Closing an attached tab detaches its
+client and leaves the session running under the usual tmux settings.
+
+The picker lists local sessions by default. To include SSH hosts, add entries
+like these to Kiwi's configuration:
+
+```ini
+session-ssh-host = build-box
+session-ssh-host = user@staging.example
+```
+
+With any hosts configured, the picker first asks which host to query. OpenSSH
+uses its ordinary host aliases, keys, and host trust settings. Discovery runs
+only for the selected host, uses noninteractive authentication, and reports a
+failure if the host needs a login prompt. Connect with SSH first to establish
+host trust and make a key available. Attaching uses Kiwi's existing SSH helper.
+The picker supports up to 16 configured hosts and shows up to 62 sessions per
+listing.
+
 Names use up to 64 ASCII letters, digits, underscores or hyphens and start with
-a letter or digit. The local flag applies to the initial pane and bypasses
+a letter or digit when using `--session`. The local flag applies to the initial pane and bypasses
 Kiwi's normal workspace restore. A working directory applies to the tmux
 client launch, which uses it when starting a session. The running shell keeps
 its existing directory on reattach. See [SSH terminfo setup](SHELL_INTEGRATION.md#ssh-terminfo-setup)

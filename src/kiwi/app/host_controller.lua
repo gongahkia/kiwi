@@ -552,7 +552,8 @@ function Controller.run(window, host, options)
       local selected_command = command
       if command == false then selected_command = nil
       elseif command == nil then selected_command = initial_command end
-      local new_pty = spawn_child(selected_command, columns, rows, cwd or (command ~= false and active_working_directory() or nil))
+      if cwd == nil and command ~= false then cwd = active_working_directory() end
+      local new_pty = spawn_child(selected_command, columns, rows, cwd or nil)
       local new_recovery = Recovery.new()
       return {
         metrics = Metrics.new(context, font, new_state, { clipboard = clipboard, pty = new_pty, parser = Terminal.parser(session_terminal), recovery = new_recovery }),
@@ -606,7 +607,7 @@ function Controller.run(window, host, options)
       return false
     end
 
-    local function create_tab()
+    local function create_tab(command)
       if recorder then return nil, "tabs are unavailable while --record is active" end
       if native_tabs then
         return options.application:request_window(configuration_path, {
@@ -615,7 +616,7 @@ function Controller.run(window, host, options)
           source_controller_id = options.controller_id,
         })
       end
-      local session = new_session(state.columns, state.rows)
+      local session = new_session(state.columns, state.rows, command, command and false)
       local pane, reason = workspace:new_tab(session)
       if pane == nil then
         destroy_session(session)
@@ -623,6 +624,17 @@ function Controller.run(window, host, options)
       end
       assert(refresh_workspace_layout())
       return activate_pane(pane.id)
+    end
+
+    if host.platform == "GTK" and host.show_command_palette and not recorder then
+      panel.session_picker = require("kiwi.app.session_picker").new({
+        hosts = function() return configuration.session_ssh_hosts end,
+        show = function(entries, selected, heading) return host.show_command_palette(window, entries, selected, heading) end,
+        attach = create_tab,
+        root = root,
+        release = options.release_mode,
+        report = function(message) io.stderr:write(message, "\n") end,
+      })
     end
 
     local function create_split(direction)
@@ -1114,7 +1126,7 @@ function Controller.run(window, host, options)
     end
 
     local function update_search_title()
-      local fallback = active_session.control_title or state.title or default_title
+      local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title or state.title or default_title
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
@@ -1202,6 +1214,7 @@ function Controller.run(window, host, options)
       report = function(message) io.stderr:write(message, "\n") end,
       request_configuration_reload = function() configuration_reload_requested = true end,
       session_move_smoke_requester = options.session_move_smoke_requester,
+      session_picker = panel.session_picker,
       set_configuration_path = function(path)
         configuration_path = path
         configuration.path = path
@@ -1877,10 +1890,12 @@ function Controller.run(window, host, options)
       if configuration.live_config_reload and configuration_watch then
         watched_ptys[#watched_ptys + 1] = configuration_watch
       end
+      local picker_wait = panel.session_picker and panel.session_picker:watch(watched_ptys, now) or math.huge
       if window.watch_ptys then window:watch_ptys(watched_ptys) end
       local requested_wait = PollSchedule.timeout(now, deadline, budget_exhausted, window.minimized)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
+      requested_wait = math.min(requested_wait, picker_wait)
       if max_seconds > 0 then requested_wait = math.min(requested_wait, math.max(0, started_at + max_seconds - now)) end
       if soak then requested_wait = math.min(requested_wait, math.max(0, soak:next_deadline(now) - now)) end
       if not window.minimized then
@@ -1901,6 +1916,7 @@ function Controller.run(window, host, options)
         host.await_events(options.application, window, 0)
       end
       if window:should_close() then break end
+      if panel.session_picker then panel.session_picker:step(window:time()) end
       local primary_bytes, _, primary_query_changed = primary_selection:poll(state, configuration.primary_selection)
       if primary_bytes then enqueue_input(primary_bytes) end
       if primary_query_changed then renderer:invalidate("search") end
@@ -2314,6 +2330,7 @@ function Controller.run(window, host, options)
     accessibility:destroy()
     accessibility = nil
   end
+  if panel.session_picker then panel.session_picker:close() end
   if pty then pty:shutdown() end
   if terminal then terminal:close() end
   if recorder then recorder:close() end

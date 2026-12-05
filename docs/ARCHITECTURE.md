@@ -86,6 +86,13 @@ workspace control uses the same dispatcher for opening windows and tabs,
 splitting, and closing panes. The live controller exposes read-only workspace
 data and explicit pane focus and title operations to the control adapter.
 
+On GTK/WGPU the session picker uses the native searchable palette for host and
+session selection. One bounded discovery PTY per window participates in the
+readiness loop, with a deadline and an output cap. Discovery sends a fixed
+listing command to the selected local or SSH host. The picker rechecks the
+server and session IDs before opening a tab. The child attaches to that session
+only, so a disappeared session cannot turn into a new shell with the same name.
+
 An explicitly named Linux instance owns a local Unix sequenced-packet socket
 in the user's private runtime directory. The client and server verify the
 peer's user ID. GLib wakes the application for socket activity and queues

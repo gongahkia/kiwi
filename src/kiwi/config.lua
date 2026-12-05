@@ -227,6 +227,7 @@ local function defaults()
     command_regions = false,
     keybindings = {},
     command_palette_entries = {},
+    session_ssh_hosts = {},
     mouse_shift_capture = false,
     primary_selection = true,
     osc52_read = "deny",
@@ -454,6 +455,16 @@ local function apply_value(config, key, raw, line)
       error("configuration line " .. line .. " exceeds " .. Actions.maximum_palette_directives .. " command-palette directives")
     end
     config.command_palette_entries[#config.command_palette_entries + 1] = Actions.parse_palette_entry(raw, line)
+  elseif key == "session-ssh-host" then
+    local host = parse_string(raw, line)
+    if #host > 64 or not host:match("^[A-Za-z0-9][A-Za-z0-9._@%-]*$") then
+      error("configuration line " .. line .. " session-ssh-host needs an SSH alias or user@host of at most 64 bytes")
+    end
+    for _, configured in ipairs(config.session_ssh_hosts) do
+      if configured == host then error("configuration line " .. line .. " repeats session-ssh-host") end
+    end
+    if #config.session_ssh_hosts == 16 then error("configuration line " .. line .. " exceeds 16 session SSH hosts") end
+    config.session_ssh_hosts[#config.session_ssh_hosts + 1] = host
   elseif key == "osc52-write" then
     config.osc52_write = parse_boolean(raw, line)
   elseif key == "osc52-read" then

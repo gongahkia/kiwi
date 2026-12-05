@@ -50,7 +50,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 7,
+  KIWI_GTK_HOST_ABI_VERSION = 8,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -697,16 +697,16 @@ static gboolean kiwi_gtk_command_palette_key_pressed(GtkEventControllerKey *cont
 
 int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
                                        const KiwiGtkCommandPaletteEntry *entries,
-                                       size_t count, KiwiGtkProductActionCallback callback,
+                                       size_t count, const char *heading, KiwiGtkProductActionCallback callback,
                                        void *userdata) {
   if (host == NULL || host->window == NULL || entries == NULL || callback == NULL ||
-      count == 0 || count > 64) {
+      count == 0 || count > 64 || (heading != NULL &&
+        (strlen(heading) > 128 || !g_utf8_validate(heading, -1, NULL)))) {
     kiwi_gtk_set_error("GTK command palette needs a host, callback, and one through 64 entries");
     return 0;
   }
   for (size_t index = 0; index < count; index += 1) {
-    if (kiwi_gtk_product_action(entries[index].action) == NULL ||
-        entries[index].action == KIWI_GTK_PRODUCT_ACTION_COMMAND_PALETTE ||
+    if (entries[index].action != index + 1 ||
         entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
         entries[index].title[0] == '\0' || strlen(entries[index].title) > 128 ||
         strlen(entries[index].description) > 256 || strlen(entries[index].shortcut) > 128 ||
@@ -722,7 +722,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   palette->callback = callback;
   palette->userdata = userdata;
   palette->dialog = gtk_window_new();
-  gtk_window_set_title(GTK_WINDOW(palette->dialog), "Command Palette");
+  gtk_window_set_title(GTK_WINDOW(palette->dialog), heading == NULL ? "Command Palette" : heading);
   gtk_window_set_modal(GTK_WINDOW(palette->dialog), TRUE);
   gtk_window_set_transient_for(GTK_WINDOW(palette->dialog), GTK_WINDOW(host->window));
   gtk_window_set_default_size(GTK_WINDOW(palette->dialog), 520, 340);
@@ -733,7 +733,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   gtk_widget_set_margin_end(content, 12);
   palette->search = GTK_SEARCH_ENTRY(gtk_search_entry_new());
   gtk_editable_set_text(GTK_EDITABLE(palette->search), "");
-  gtk_search_entry_set_placeholder_text(palette->search, "Type to filter actions");
+  gtk_search_entry_set_placeholder_text(palette->search, heading == NULL ? "Type to filter actions" : "Type to filter");
   gtk_box_append(GTK_BOX(content), GTK_WIDGET(palette->search));
   GtkWidget *scroll = gtk_scrolled_window_new();
   gtk_widget_set_vexpand(scroll, TRUE);

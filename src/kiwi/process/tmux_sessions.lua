@@ -1,0 +1,56 @@
+local Utf8 = require("kiwi.terminal.utf8")
+
+local Sessions = {}
+local list_format = "kiwi-session|#{pid}|#{session_id}|#{session_name}"
+
+local function label_allowed(label)
+  if #label == 0 or #label > 128 or label:find("[%z\1-\31\127]") then return false end
+  local valid = true
+  local decoder = Utf8.Decoder.new(function(_, _, replaced)
+    if replaced then valid = false end
+  end)
+  for index = 1, #label do decoder:feed_byte(label:byte(index)) end
+  decoder:finish()
+  return valid
+end
+
+function Sessions.list_command(host)
+  if host == nil then return { "tmux", "-L", "kiwi", "list-sessions", "-F", list_format } end
+  return { "ssh", "-nT", "-oBatchMode=yes", "-oConnectTimeout=3", "-oConnectionAttempts=1", "-oClearAllForwardings=yes", "--", host,
+    "LC_ALL=C exec tmux -L kiwi list-sessions -F '" .. list_format .. "'" }
+end
+
+function Sessions.parse_list(output, exit, host)
+  if exit.kind == "exit" and exit.code == 1 and (output:find("no server running on", 1, true)
+      or (output:find("error connecting to", 1, true) and output:find("No such file or directory", 1, true))) then
+    return {}
+  end
+  if exit.kind ~= "exit" or exit.code ~= 0 then
+    if exit.code == 127 then return nil, host and "SSH client or remote tmux is unavailable." or "tmux is unavailable." end
+    return nil, host and "Could not list sessions over SSH. Check the host and authentication." or "Could not list local tmux sessions."
+  end
+  local sessions, seen = {}, {}
+  for line in output:gmatch("[^\r\n]+") do
+    local pid, id, name = line:match("^kiwi%-session|(%d+)|$(%d+)|(.*)$")
+    if pid and #pid <= 10 and #id <= 10 and not seen[id] and label_allowed(name) then
+      seen[id] = true
+      sessions[#sessions + 1] = { pid = pid, id = id, name = name }
+    end
+  end
+  table.sort(sessions, function(left, right) return left.name < right.name end)
+  return sessions
+end
+
+function Sessions.attach_command(session, host, root, release)
+  assert(session.pid:match("^%d+$") and session.id:match("^%d+$"))
+  if host then
+    local helper = release and "/bin/kiwi-ssh" or "/script/kiwi-ssh"
+    return { root .. helper, "--attach-existing", session.pid .. ":" .. session.id, "--", host }
+  end
+  local target = "$" .. session.id
+  return { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "if-shell", "-F", "-t", target,
+    "#{==:#{pid}," .. session.pid .. "}", "attach-session -t '" .. target .. "'",
+    "display-message -p 'The tmux server changed. Reopen the session picker.'" }
+end
+
+return Sessions
