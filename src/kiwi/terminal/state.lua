@@ -998,6 +998,8 @@ end
 
 function State:mark_changed(column, row)
   local index = self:index(column, row)
+  local source = self.active_screen.rows[row]
+  source.text_revision = (source.text_revision or 0) + 1
   self.damage:mark(index)
   self.text_damage:mark(index)
   self.stats.mutations = self.stats.mutations + 1
@@ -1017,6 +1019,8 @@ function State:set_cell(column, row, cell)
 end
 
 function State:mark_region(top, bottom)
+  -- Full-width moves keep row contents and identities intact.
+  self.row_motion_revision = (self.row_motion_revision or 0) + 1
   local first = top * self.columns
   local count = (bottom - top + 1) * self.columns
   self.damage:mark_range(first, count)
@@ -1026,6 +1030,8 @@ end
 
 function State:mark_rectangle(top, bottom, left, right)
   for row = top, bottom do
+    local source = self.active_screen.rows[row]
+    source.text_revision = (source.text_revision or 0) + 1
     local first = self:index(left, row)
     local count = right - left + 1
     self.damage:mark_range(first, count)
@@ -1673,6 +1679,7 @@ function State:insert_characters(count)
   self:normalize_row(cursor.row)
   local first = self:index(cursor.column, cursor.row)
   local count = right - cursor.column + 1
+  row.text_revision = (row.text_revision or 0) + 1
   self.damage:mark_range(first, count)
   self.text_damage:mark_range(first, count)
   cursor.pending_wrap = false
@@ -1694,6 +1701,7 @@ function State:delete_characters(count)
   self:normalize_row(cursor.row)
   local first = self:index(cursor.column, cursor.row)
   local count = right - cursor.column + 1
+  row.text_revision = (row.text_revision or 0) + 1
   self.damage:mark_range(first, count)
   self.text_damage:mark_range(first, count)
   cursor.pending_wrap = false
@@ -2290,6 +2298,7 @@ function State:resize(columns, rows, options)
 end
 
 function State:mark_all_dirty()
+  self.presentation_revision = (self.presentation_revision or 0) + 1
   self.damage:mark_all()
   self.text_damage:mark_all()
 end

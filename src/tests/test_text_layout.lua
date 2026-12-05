@@ -17,6 +17,28 @@ local function text_system()
 end
 
 return {
+  live_region_scroll_reuses_unchanged_rows_and_reshapes_edits_on_moved_rows = function()
+    local system = text_system()
+    local layout, reference = Layout.new(system), Layout.new(system)
+    local state = State.new(32, 6)
+    local parser = Parser.new(state)
+    parser:feed("row 0\r\nrow 1\r\nrow 2 中\r\nrow 3\r\nrow 4 é\r\nrow 5")
+    layout:update(state)
+    parser:feed("\27[2;5r\27[1S\27[3;1H\27[31m編集")
+    local actual = layout:update(state)
+    Assert.equal(layout.stats.rows_reused_on_scroll, 4)
+    Assert.equal(layout.stats.rows_reshaped, 2)
+    state:mark_all_dirty()
+    local expected = reference:update(state)
+    Assert.equal(#actual, #expected)
+    for index, glyph in ipairs(expected) do
+      Assert.equal(actual[index].glyph_id, glyph.glyph_id)
+      Assert.equal(actual[index].fg, glyph.fg)
+      Assert.equal(actual[index].row, glyph.row)
+      Assert.truthy(math.abs(actual[index].y - glyph.y) < 1e-9)
+    end
+    layout:destroy(); reference:destroy(); system:destroy()
+  end,
   viewport_only_scrolling_reuses_shaped_rows_without_reassigning_old_glyphs = function()
     local system = text_system()
     local layout, reference = Layout.new(system), Layout.new(system)

@@ -99,15 +99,31 @@ end
 function Layout:remap_scrolled_rows(state)
   if not state.visible_row or state.history_offset == nil then return false end
   local previous = self.viewport
+  local moved_output = previous and state.row_motion_revision ~= previous.motion
   self.viewport = {
     state = state, screen = state.active_screen, generation = state.search_generation,
     offset = state.history_offset, palette = state.palette_generation, columns = state.columns, rows = state.rows,
     reverse = state.modes.reverse_video, width_policy = state.width_policy,
+    motion = state.row_motion_revision, presentation = state.presentation_revision,
   }
   if not previous or previous.state ~= state or previous.screen ~= state.active_screen
-    or previous.generation ~= state.search_generation or previous.palette ~= state.palette_generation
+    or previous.palette ~= state.palette_generation or previous.presentation ~= state.presentation_revision
     or previous.reverse ~= state.modes.reverse_video or previous.width_policy ~= state.width_policy
     or previous.columns ~= state.columns or previous.rows ~= state.rows then return false end
+  if moved_output then
+    local by_line, moved = {}, {}
+    for _, candidate in pairs(self.rows) do
+      if candidate.line_id then by_line[candidate.line_id] = candidate end
+    end
+    for row = 0, state.rows - 1 do
+      local visible = state:visible_row(row)
+      local candidate = visible and by_line[visible.line_id]
+      if candidate and candidate.text_revision == visible.text_revision then moved[row] = candidate end
+    end
+    self.rows = moved
+    return true
+  end
+  if previous.generation ~= state.search_generation then return false end
   local shift = state.history_offset - previous.offset
   if shift == 0 or math.abs(shift) >= state.rows then return false end
   local moved = {}
@@ -352,6 +368,7 @@ function Layout:update(state, pack_offsets)
         text_generation = self.font_system.text_generation,
         glyphs = glyphs,
         line_id = visible and visible.line_id,
+        text_revision = visible and visible.text_revision,
         shaped_row = row,
         runs = self.stats.runs_built - runs_before,
         capacity_limited = cache.stats.capacity_failures > failures_before,
