@@ -38,6 +38,7 @@ int kiwi_cocoa_window_present(void* window, void* source, int tabs_enabled);
 int kiwi_cocoa_window_tabs_round_trip(void* first, void* second);
 int kiwi_cocoa_window_is_standalone(void* window);
 uintptr_t kiwi_cocoa_window_tab_membership(void* window, unsigned int* index, unsigned int* count, int* selected);
+int kiwi_cocoa_precise_scroll_delta(void* window, double* delta_y);
 int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
 int kiwi_cocoa_window_select_next_tab(void* window);
@@ -217,7 +218,15 @@ function Window.new(width, height, title, options)
   self.callbacks.scroll = ffi.cast("GLFWscrollfun", function(_, xoffset, yoffset)
     if self.on_pointer then
       local x, y = self:cursor_position()
-      self.on_pointer({ kind = "wheel", delta = yoffset, horizontal_delta = xoffset, x = x, y = y, modifiers = self.modifiers })
+      local points
+      if ffi.os == "OSX" and native_ok then
+        self.precise_scroll_delta = self.precise_scroll_delta or ffi.new("double[1]")
+        if native.kiwi_cocoa_precise_scroll_delta(self.handle, self.precise_scroll_delta) ~= 0 then
+          points = tonumber(self.precise_scroll_delta[0])
+        end
+      end
+      self.on_pointer({ kind = "wheel", delta = yoffset, precise_points = points,
+        horizontal_delta = xoffset, x = x, y = y, modifiers = self.modifiers })
     end
   end)
   self.callbacks.focus = ffi.cast("GLFWwindowfocusfun", function(_, focused)

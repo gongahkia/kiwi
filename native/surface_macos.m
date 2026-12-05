@@ -1306,6 +1306,17 @@ uintptr_t kiwi_cocoa_window_tab_membership(GLFWwindow *window, unsigned int *ind
   }
 }
 
+int kiwi_cocoa_precise_scroll_delta(GLFWwindow *window, double *delta_y) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || delta_y == NULL) return 0;
+    NSEvent *event = NSApp.currentEvent;
+    if (event == nil || event.type != NSEventTypeScrollWheel || !event.hasPreciseScrollingDeltas
+        || event.window == nil || event.window != kiwi_cocoa_native_window(window)) return 0;
+    *delta_y = event.scrollingDeltaY;
+    return 1;
+  }
+}
+
 int kiwi_cocoa_window_detach_tab(GLFWwindow *window) {
   @autoreleasepool {
     NSWindow *native_window = kiwi_cocoa_native_window(window);

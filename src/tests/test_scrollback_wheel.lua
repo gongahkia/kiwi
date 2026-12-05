@@ -4,6 +4,16 @@ local Wheel = require("kiwi.input.scrollback_wheel")
 local primary = { alternate_screen = false, mouse_tracking = "none" }
 
 return {
+  cocoa_precise_scroll_uses_cell_points_and_discards_excess_at_the_history_edge = function()
+    local wheel = Wheel.new()
+    Assert.equal(wheel:consume({ precise_points = 9, delta = 10 }, primary, 18, 0, 20), nil)
+    Assert.equal(wheel:consume({ precise_points = 9, delta = 10 }, primary, 18, 0, 20), 1)
+    Assert.equal(wheel:consume({ precise_points = 9 }, primary, 18, 19, 20), nil)
+    Assert.equal(wheel:consume({ precise_points = 9 }, primary, 18, 20, 20), nil)
+    Assert.equal(wheel:consume({ precise_points = -9 }, primary, 18, 20, 20), nil)
+    Assert.equal(wheel:consume({ precise_points = -9 }, primary, 18, 20, 20), -1)
+    Assert.equal(wheel:consume({ delta = 2 }, primary, 18, 19, 20), 2)
+  end,
   scrollback_wheel_accumulates_fractional_primary_screen_input_per_session = function()
     local wheel = Wheel.new()
     Assert.equal(wheel:consume({ delta = 0.5 }, primary), nil)

@@ -1582,9 +1582,11 @@ function Controller.run(window, host, options)
       elseif not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "motion" then
         encoded = mouse:motion(event, state:input_modes())
       elseif not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "wheel" then
-        local history_lines = scrollback_wheel:consume(event, state:input_modes())
+        local history_lines = scrollback_wheel:consume(event, state:input_modes(),
+          font.cell_height / (font.content_scale or 1), state.history_offset, state.scrollback:size())
         if history_lines ~= nil then
           if state:scroll_history(history_lines) then renderer:invalidate("terminal") end
+          if state.history_offset == 0 or state.history_offset == state.scrollback:size() then scrollback_wheel:reset() end
         else
           encoded = mouse:wheel(event, state:input_modes())
         end
@@ -1602,6 +1604,7 @@ function Controller.run(window, host, options)
         primary_selection:cancel()
         product_actions:reset_sequence()
         selection_pointer:reset()
+        scrollback_wheel:reset()
         scrollback_wheel.scrollbar_pointer:reset()
         state.ime_preedit = nil
         if panel.view and panel.view.model then panel.view.model.ime_preedit = nil end

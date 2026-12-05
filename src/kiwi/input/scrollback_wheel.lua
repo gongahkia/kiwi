@@ -15,18 +15,27 @@ end
 
 function Wheel:reset()
   self.remainder = 0
+  self.precise = nil
 end
 
-function Wheel:consume(event, modes)
+function Wheel:consume(event, modes, cell_points, offset, limit)
   if type(event) ~= "table" or type(modes) ~= "table"
     or modes.alternate_screen == true or modes.mouse_tracking ~= "none" then
     self:reset()
     return nil
   end
-  local delta = event.delta
+  local precise = finite_number(event.precise_points) and finite_number(cell_points) and cell_points > 0
+  local delta = precise and event.precise_points / cell_points or event.delta
   if not finite_number(delta) or delta == 0 then return nil end
+  if limit ~= nil and ((delta > 0 and offset >= limit) or (delta < 0 and offset <= 0)) then
+    self:reset()
+    return nil
+  end
   delta = math.max(-Wheel.maximum_lines_per_event, math.min(Wheel.maximum_lines_per_event, delta))
-  if self.remainder ~= 0 and (self.remainder > 0) ~= (delta > 0) then self:reset() end
+  if self.precise ~= precise or (self.remainder ~= 0 and (self.remainder > 0) ~= (delta > 0)) then
+    self:reset()
+  end
+  self.precise = precise
   self.remainder = self.remainder + delta
   local lines = math.floor(math.abs(self.remainder))
   if lines == 0 then return nil end
