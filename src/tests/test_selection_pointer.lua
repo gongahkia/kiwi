@@ -67,6 +67,13 @@ return {
     Assert.equal(line.finish.column, 7)
   end,
 
+  selection_pointer_only_groups_clicks_with_monotonic_timestamps = function()
+    local pointer = SelectionPointer.new()
+    for _, click in ipairs({ { nil, 1 }, { nil, 1 }, { 2, 1 }, { 1, 1 }, { 1.1, 2 }, { 0 / 0, 1 }, { 1.2, 1 } }) do
+      Assert.equal(pointer:next_click(button("press", 0, 1, click[1])), click[2])
+    end
+  end,
+
   selection_pointer_targets_the_scrollback_viewport_and_clears_when_reflow_evicts_it = function()
     local state = State.new(3, 2, { scrollback_limit = 1 })
     write_row(state, 0, { 0x6f, 0x6e, 0x65 })

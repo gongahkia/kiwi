@@ -286,7 +286,9 @@ function Window:_new_input_callbacks()
       local number = tonumber(button)
       -- GDK left/middle/right = 1/2/3; the shared input contract uses 0/2/1.
       local mapped = number == 2 and 2 or number == 3 and 1 or number - 1
-      self.on_pointer({ kind = "button", x = x, y = y, button = mapped, action = tonumber(action) == 1 and "press" or "release", modifiers = tonumber(modifiers) })
+      self.on_pointer({ kind = "button", x = x, y = y, button = mapped,
+        action = tonumber(action) == 1 and "press" or "release",
+        modifiers = tonumber(modifiers), time = native.kiwi_gtk_host_time() })
     elseif kind == 3 then
       self.on_pointer({ kind = "wheel", x = x, y = y, horizontal_delta = dx, delta = dy, modifiers = tonumber(modifiers) })
     end

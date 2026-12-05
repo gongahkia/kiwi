@@ -62,3 +62,12 @@ Lua tests, 29 real PTY tests across four shells, and the GTK host ABI check.
 The ordinary GTK Wayland single- and multi-window smoke targets also
 passed on a 2200×1200 headless Labwc output. Linux skipped the Cocoa
 accessibility test. Raw logs stay under `.build/quick-terminal/`.
+
+## Pointer follow-up
+
+Two real primary clicks reproduced a crash because GTK omitted the
+button timestamp used to group clicks. With timestamps supplied by the GTK
+host, a double-click published the selected word through Wayland PRIMARY
+both before and after hiding and reopening the terminal. The
+`make gtk-input-wayland-smoke` target checks timestamp delivery and click
+grouping through the GTK input bridge.

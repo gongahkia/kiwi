@@ -1,6 +1,7 @@
 local Window = require("kiwi.platform.gtk_window")
 local glfw = require("kiwi.ffi.glfw").constants
 local Keyboard = require("kiwi.input.keyboard")
+local SelectionPointer = require("kiwi.input.selection_pointer")
 
 local window
 local ok, message = xpcall(function()
@@ -64,8 +65,17 @@ local ok, message = xpcall(function()
     assert(pointer.button == shared_button and pointer.modifiers == 3 and pointer.action == "press",
       "GTK pointer bridge swapped middle/right or lost modifiers")
   end
+  local clicks, count = SelectionPointer.new()
+  window.on_pointer = function(event)
+    assert(type(event.time) == "number" and event.time > 0, "GTK button timestamp is missing")
+    count = clicks:next_click(event)
+  end
+  window.callbacks.pointer(nil, 2, 10, 20, 0, 0, 1, 1, 0)
+  assert(count == 1)
+  window.callbacks.pointer(nil, 2, 10, 20, 0, 0, 1, 1, 0)
+  assert(count == 2, "GTK button events did not form a double click")
 end, debug.traceback)
 
 if window then window:destroy() end
 assert(ok, message)
-print("GTK text-input and alternate-key callback smoke passed.")
+print("GTK text, alternate-key, and pointer callback smoke passed.")
