@@ -11,16 +11,20 @@ when deciding whether to adopt implementation changes by default.
 - [ ] Keep the native resize workload in regression checks and reduce its
   remaining tail latency. Repeat on a verified high-refresh output when
   available.
-- [ ] Qualify GTK split dragging during fractional-scale and mixed-monitor
-  moves, across window groups, and on X11. Check drop feedback, focus,
-  clipboard, and input methods through live desktop workflows. Compare
-  the interaction to Ghostty's GTK split handles.
+- [x] Qualify GTK/WGPU split dragging across windows on mixed-scale nested
+  Wayland outputs and X11, including focus, typing, and clipboard after
+  the drop. [Live verification](evidence/2026-12-05-gtk-split-drag.md)
+- [ ] Repeat GTK split dragging across physical mixed-scale outputs and
+  other desktop focus policies. Compare the gesture and drop feedback with
+  Ghostty's GTK split handles.
 - [ ] Add Ghostty-style quick terminal behavior with a reusable live
   session, keyboard dismissal, and predictable Linux window placement.
 - [x] Implement bounded Kitty OSC 5522 reads, writes, format enumeration,
   and aliases on GTK. [Live Wayland verification](evidence/2026-12-05-gtk-mime-clipboard.md)
-- [ ] Qualify MIME clipboard transfers on GTK/X11 and evaluate the Kitty
-  paste-event mode with a user-initiated, single-use permission grant.
+- [x] Qualify MIME clipboard transfers on GTK/X11.
+  [Live verification](evidence/2026-12-05-gtk-mime-clipboard.md#x11)
+- [ ] Evaluate Kitty paste-event mode with a user-initiated, single-use
+  permission grant.
 - [ ] Qualify the Kitty graphics features applications need most, guided
   by real client workloads and the existing graphics evidence.
 

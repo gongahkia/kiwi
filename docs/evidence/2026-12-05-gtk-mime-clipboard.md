@@ -15,9 +15,8 @@ bounds staging to 64 MiB across writes, reads to 16 MiB per request, and
 requests to 16 formats. The parser's larger per-packet buffer applies to
 OSC 5522. Ordinary OSC 52 uses its established text protocol and selectors.
 
-GTK/X11 MIME transfers still need a live qualification run. GLFW does not
-provide the MIME backend. DEC 5522 unsolicited paste events and password
-grants are outside this direct-request increment.
+The MIME backend is provided by GTK. DEC 5522 unsolicited paste events
+and password grants are outside this direct-request increment.
 
 ## Live validation
 
@@ -54,3 +53,20 @@ The 60 Hz native resize smoke also completed on
 workspace 22 with 62 compositor timestamps. Raw test and placement logs
 are local under `.build/osc5522/`. The resize report is local under
 `.build/resize-followup/`.
+
+## X11
+
+The same clipboard matrix passed with GTK 4.24.1 on a private Xephyr
+21.1.25 display managed by Openbox 3.6.1. The Xephyr window ran on
+workspace 22 of the same external monitor. Independent `xclip` clients
+offered and read binary PNGs, aliases and text. Text used the native
+`UTF8_STRING` selection target. The fixture waited for GDK to finish
+its asynchronous `TARGETS` exchange before issuing a MIME read.
+With reads denied, enumeration still exposed the PNG format and
+permission failures left the external selection intact. With grants,
+WGPU, GL, and GL with native tabs passed on CLIPBOARD and PRIMARY, and
+ordinary Ctrl+Shift+V delivered the published Unicode text to the PTY.
+
+Use the private display setup from the
+[GTK split drag workflow](2026-12-05-gtk-split-drag.md#x11), then run
+`make gtk-clipboard-mime-smoke ARGS='--x11-display :93'`.

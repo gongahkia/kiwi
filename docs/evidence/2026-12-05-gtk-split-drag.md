@@ -50,6 +50,8 @@ destination window, checked the moved pane's ID, Bash PID, title and
 directory, and verified that the other tab kept its pane. It checked X11
 keyboard focus, exact text from an external clipboard owner, and GTK
 Compose committing `é` into the original PTY before closing the session.
+X11 IBus qualification remains open after libpinyin engine-switch failures
+in the private session.
 
 Use a private X11 display for the input and clipboard tests. For example,
 use an unused display number such as `:93` and launch the Xephyr

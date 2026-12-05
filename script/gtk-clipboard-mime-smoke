@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise OSC 5522 through a real Kiwi PTY and private Wayland clipboard."""
+"""Exercise OSC 5522 through a real Kiwi PTY and an isolated desktop clipboard."""
 import argparse
 import base64
 import json
@@ -13,7 +13,9 @@ import time
 import zlib
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--nested", action="store_true", help="display the private Sway session in the current Wayland desktop")
+desktop = parser.add_mutually_exclusive_group()
+desktop.add_argument("--nested", action="store_true", help="display the private Sway session in the current Wayland desktop")
+desktop.add_argument("--x11-display", help="use an existing private X11 display with a window manager, xclip and xdotool")
 parser.add_argument("--placement-ready", type=Path, help="wait for this file before launching any Kiwi test windows")
 args = parser.parse_args()
 if args.placement_ready and not args.nested:
@@ -73,7 +75,10 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                KIWI_LAYOUT_RESTORE="0", KIWI_LAYOUT_PERSISTENCE="0", KIWI_MAX_SECONDS="30")
     env.pop("DISPLAY", None)
     env.pop("SWAYSOCK", None)
-    if args.nested:
+    if args.x11_display:
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(DISPLAY=args.x11_display, GDK_BACKEND="x11")
+    elif args.nested:
         parent = Path(os.environ["WAYLAND_DISPLAY"])
         if not parent.is_absolute():
             parent = Path(os.environ["XDG_RUNTIME_DIR"]) / parent
@@ -85,27 +90,39 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
     def wait_for(probe, description):
         deadline = time.monotonic() + 8
         while not (result := probe()):
-            assert compositor.poll() is None, "private compositor exited"
+            assert compositor is None or compositor.poll() is None, "private compositor exited"
             assert time.monotonic() < deadline, f"timed out waiting for {description}"
             time.sleep(0.02)
         return result
 
+    def x11_selection(primary, target):
+        return ["xclip", "-selection", "primary" if primary else "clipboard", "-target", target]
+
     def offer(data, mime, primary):
-        command = ["wl-copy", "--foreground", "--type", mime]
-        if primary:
-            command.append("--primary")
+        if args.x11_display:
+            # An ordinary X11 client advertises UTF8_STRING for Unicode text.
+            target = "UTF8_STRING" if mime == "text/plain;charset=utf-8" else mime
+            command = x11_selection(primary, target) + ["-in", "-quiet"]
+        else:
+            target = mime
+            command = ["wl-copy", "--foreground", "--type", mime]
+            if primary:
+                command.append("--primary")
         process = subprocess.Popen(command, env=env, stdin=subprocess.PIPE,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         processes.append(process)
         with process.stdin as stream:
             stream.write(data)
-        wait_for(lambda: paste(mime, primary) == data, "external clipboard owner")
+        wait_for(lambda: paste(target, primary) == data, "external clipboard owner")
         return process
 
     def paste(mime, primary, list_types=False):
-        command = ["wl-paste", "--list-types"] if list_types else ["wl-paste", "--no-newline", "--type", mime]
-        if primary:
-            command.append("--primary")
+        if args.x11_display:
+            command = x11_selection(primary, "TARGETS" if list_types else mime) + ["-out"]
+        else:
+            command = ["wl-paste", "--list-types"] if list_types else ["wl-paste", "--no-newline", "--type", mime]
+            if primary:
+                command.append("--primary")
         result = subprocess.run(command, env=env, capture_output=True, timeout=2)
         return result.stdout if result.returncode == 0 else None
 
@@ -122,6 +139,13 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
         wait_for(path.exists, f"PTY statuses {final}")
         return json.loads(path.read_text())
 
+    def wait_for_format(mime, primary):
+        fields = "type=read:id=targets" + (":loc=primary" if primary else "")
+        query = osc(fields, b64(b"."))
+        # GDK learns the new X11 owner's formats in an asynchronous TARGETS exchange.
+        wait_for(lambda: mime in data_from(pty_request(query, ["DONE", "ENOSYS"]), b".").split(),
+                 f"Kiwi to enumerate {mime!r}")
+
     def stop(process):
         if process.poll() is None:
             process.terminate()
@@ -131,23 +155,37 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                 process.kill()
                 process.wait(timeout=3)
 
+    def refresh_input(app):
+        if args.x11_display:
+            # Resolve the toplevel from the process so this never targets a
+            # different test window or relies on mouse focus.
+            window = subprocess.check_output(
+                ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid)],
+                env=env, text=True, timeout=3).splitlines()[0]
+            command = ["xdotool", "windowactivate", "--sync", window, "key", "Shift_L"]
+        else:
+            command = ["wtype", "-k", "Shift_L"]
+        subprocess.run(command, env=env, check=True, timeout=3)
+
     image, external_image = png(5522), png(52)
     processes = []
     config = directory / "kiwi.conf"
     with (directory / "compositor.log").open("w+") as compositor_log, (directory / "kiwi.log").open("w+") as kiwi_log:
-        compositor = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(compositor_config)], env=env,
-                                      stdout=compositor_log, stderr=subprocess.STDOUT)
-        processes.append(compositor)
-        if args.nested:
-            print(f"Private Wayland compositor PID {compositor.pid}", flush=True)
+        compositor = None
         try:
-            sockets = lambda: [path for path in runtime.glob("wayland-*") if path.is_socket()]
-            env["WAYLAND_DISPLAY"] = wait_for(sockets, "private Wayland socket")[0].name
-            if args.placement_ready:
-                wait_for(args.placement_ready.exists, "desktop placement confirmation")
-            keyboard = subprocess.Popen(["wtype", "-s", "60000"], env=env,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            processes.append(keyboard)
+            if not args.x11_display:
+                compositor = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(compositor_config)], env=env,
+                                              stdout=compositor_log, stderr=subprocess.STDOUT)
+                processes.append(compositor)
+                if args.nested:
+                    print(f"Private Wayland compositor PID {compositor.pid}", flush=True)
+                sockets = lambda: [path for path in runtime.glob("wayland-*") if path.is_socket()]
+                env["WAYLAND_DISPLAY"] = wait_for(sockets, "private Wayland socket")[0].name
+                if args.placement_ready:
+                    wait_for(args.placement_ready.exists, "desktop placement confirmation")
+                keyboard = subprocess.Popen(["wtype", "-s", "60000"], env=env,
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                processes.append(keyboard)
             for presenter, tabs, allow in (("wgpu", "0", False), ("wgpu", "0", True),
                                            ("gl", "0", True), ("gl", "1", True)):
                 config.write_text(f"live-config-reload = false\nosc52-read = {'allow' if allow else 'deny'}\n"
@@ -161,17 +199,16 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                                        cwd=root, env=env, stdout=kiwi_log, stderr=subprocess.STDOUT)
                 processes.append(app)
                 wait_for(ready.exists, "Kiwi PTY")
-                subprocess.run(["wtype", "-k", "Shift_L"], env=env, check=True, timeout=3)
+                refresh_input(app)
                 if allow:
                     external_text = "External clipboard ✓".encode()
                     text_owner = offer(external_text, "text/plain;charset=utf-8", False)
+                    wait_for_format(b"text/plain;charset=utf-8", False)
                     frames = pty_request(osc("type=read:id=text", b64(b"text/plain")), ["DONE", "EBUSY"])
                     assert data_from(frames, b"text/plain") == external_text
                     stop(text_owner)
                 owner = offer(external_image, "image/png", False)
-                query = osc("type=read:id=targets", b64(b"."))
-                targets = pty_request(query, ["DONE", "ENOSYS"])
-                assert b"image/png" in data_from(targets, b".").split(), targets
+                wait_for_format(b"image/png", False)
                 if allow:
                     data = "type=wdata:mime=" + b64(b"text/plain")
                     invalid = osc("type=write:id=invalid") + osc(data, "YWJj") + osc(data, "%%") + osc("type=wdata")
@@ -180,6 +217,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                     assert paste("image/png", False) == external_image
                 for primary in (False, True) if allow else (False,):
                     external = offer(external_image, "image/png", True) if primary else owner
+                    if primary:
+                        wait_for_format(b"image/png", True)
                     read = "type=read:id=read" + (":loc=primary" if primary else "")
                     frames = pty_request(osc(read, b64(b"image/png text/html")), ["DONE", "EPERM", "EBUSY"])
                     if not allow:
@@ -191,25 +230,29 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                     assert frames[0][0]["status"] == "OK", frames[0]
                     assert data_from(frames, b"image/png") == external_image
                     assert all(len(base64.b64decode(payload)) <= 4096 for _, payload in frames)
-                    subprocess.run(["wtype", "-k", "Shift_L"], env=env, check=True, timeout=3)
+                    refresh_input(app)
                     write = pty_request(write_program(primary, image), ["DONE", "EINVAL", "ENOSYS", "EIO"])
                     assert write == [[{"type": "write", "status": "DONE", "id": "write"}, ""]], write
                     for mime, data in (("image/png", image), ("image/x-png", image),
                                        ("text/plain;charset=utf-8", "Kiwi 中文".encode())):
-                        wait_for(lambda: paste(mime, primary) == data, f"Kiwi offer of {mime}, available {paste(mime, primary, list_types=True)!r}")
+                        target = "UTF8_STRING" if args.x11_display and mime == "text/plain;charset=utf-8" else mime
+                        wait_for(lambda: paste(target, primary) == data,
+                                 f"Kiwi offer of {target}, available {paste(target, primary, list_types=True)!r}")
                     if primary:
                         assert paste("image/png", False) == image
                     stop(external)
                 if allow:
                     path = start_pty_request({"key_paste": b64("Kiwi 中文".encode())})
-                    subprocess.run(["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"],
-                                   env=env, check=True, timeout=3)
+                    command = (["xdotool", "key", "ctrl+shift+v"] if args.x11_display else
+                               ["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"])
+                    subprocess.run(command, env=env, check=True, timeout=3)
                     wait_for(path.exists, "ordinary paste from the MIME clipboard")
                     assert json.loads(path.read_text()) == {"paste": "success"}
                 (directory / "request.json").write_text('{"quit":true}')
                 assert app.wait(timeout=5) == 0
                 stop(owner)
-                print(f"GTK {presenter} tabs={tabs} allow={allow}: OSC 5522 real PTY and clipboard passed", flush=True)
+                print(f"GTK {env['GDK_BACKEND']} {presenter} tabs={tabs} allow={allow}: OSC 5522 real PTY and clipboard passed",
+                      flush=True)
         except BaseException:
             for name, log in (("compositor", compositor_log), ("Kiwi", kiwi_log)):
                 log.seek(0)

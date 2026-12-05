@@ -39,8 +39,8 @@ product is substantially broader than building a dependable local terminal.
 
 [Kitty's extended clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
 provides the MIME-aware reference for advertising and transferring multiple
-representations in a clipboard operation. Kiwi currently provides the
-documented text clipboard and OSC 52 behavior.
+representations in a clipboard operation. GTK supports direct OSC 5522
+requests alongside the text clipboard and OSC 52.
 
 [Alacritty's README](https://github.com/alacritty/alacritty#readme) includes
 Windows, macOS and Linux, and deliberately delegates tabs and splits to other
@@ -121,11 +121,14 @@ surfaces are additional visibility sources to qualify.
 The macOS WGPU path now draws precise scrollback movement by pixel. The
 benchmark supports an independently drained, bounded PTY reader as an
 experimental comparison path. GTK/WGPU supports live cross-window pane
-drops. Linux WGPU exposes opt-in workspace commands and a Lua client with
-pane-close and shell command-finish events. See the [user guide](USER_GUIDE.md#local-workspace-automation-on-linux)
+drops on Wayland and X11. The [GTK drag evidence](evidence/2026-12-05-gtk-split-drag.md)
+records mixed-scale and focus-policy checks. Linux WGPU exposes opt-in
+workspace commands and a Lua client with pane-close and shell
+command-finish events. See the [user guide](USER_GUIDE.md#local-workspace-automation-on-linux)
 for the interface. GTK supports direct MIME clipboard transfers over Kitty
 OSC 5522 under Kiwi's clipboard permissions. [Linux validation](evidence/2026-12-05-gtk-mime-clipboard.md)
-covers both presenters. Physical high-refresh display timing remains open.
+covers both presenters on Wayland and X11. Physical high-refresh display
+timing remains open.
 
 The [Linux presentation follow-up](evidence/2026-12-05-linux-presentation.md)
 measures compositor feedback on a real 60 Hz external output and reduces
