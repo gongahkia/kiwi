@@ -61,6 +61,25 @@ when deciding whether to adopt implementation changes by default.
   terminal compatibility have stable release gates. Include Windows
   Terminal-style profile behavior and existing-window targeting.
 
+## MacBook verification on resume
+
+The Linux runs through `4b1a5fb4` skipped the native Cocoa accessibility
+contract. On the next MacBook session, record the revision, macOS version,
+and architecture, then run the pending checks on that hardware.
+
+- [ ] Run `make check` and confirm that `test-cocoa-accessibility` passes.
+- [ ] Run `make desktop-workflow-smoke scroll-framebuffer-smoke` in a
+  graphical session.
+- [ ] Run the external accessibility client in the active Space with an
+  existing macOS Accessibility grant. After the native build, run
+  `./script/cocoa-accessibility-smoke --report .build/macos-resume/cocoa-accessibility.json`.
+- [ ] Run `make voiceover-validation` and manually verify VoiceOver
+  navigation, reading the terminal, and focus when switching tabs and panes.
+  Record the manual results separately from the adapter smoke.
+
+See the [Cocoa accessibility evidence](evidence/2026-10-27-cocoa-accessibility.md)
+for the previous Mac run and what each accessibility check covers.
+
 Keep the bounded threaded PTY reader experimental until matched
 full-history trials and profiling establish a repeatable latency benefit.
 Record reproducible commands and findings in the repository and keep raw

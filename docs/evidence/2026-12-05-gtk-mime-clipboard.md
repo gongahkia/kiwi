@@ -48,7 +48,9 @@ opening Kiwi windows. Dropping `ARGS=--nested` runs the same fixture in a
 private headless compositor. The Linux checks passed 757 LuaJIT tests,
 29 real PTY tests covering Bash, Zsh, Fish, and Nushell, the GTK ABI check,
 and the existing native GTK PRIMARY stream tests. Cocoa accessibility was
-skipped on Linux. The 60 Hz native resize smoke also completed on
+skipped on Linux and is queued in the
+[MacBook verification checklist](../PARITY_TODO.md#macbook-verification-on-resume).
+The 60 Hz native resize smoke also completed on
 workspace 22 with 62 compositor timestamps. Raw test and placement logs
 are local under `.build/osc5522/`. The resize report is local under
 `.build/resize-followup/`.
