@@ -280,26 +280,30 @@ function Layout:shape_row(state, row)
   return output
 end
 
+local function append_decoration(layout, output, column, row, flags, style, color, hyperlink)
+  local system = layout.font_system
+  local cached = system.glyph_cache:get_or_insert(system.decoration_face, style, layout)
+  if not cached then return end
+  output[#output + 1] = {
+    x = column, y = row, width = 1, height = 1,
+    u0 = cached.u0, v0 = cached.v0, u1 = cached.u1, v1 = cached.v1,
+    fg = color, flags = bit.bor(bit.band(flags, 0x08), hyperlink and Decoration.hyperlink_flag or 0),
+    glyph_id = cached.glyph_id, face_id = 0, cluster_column = column,
+    atlas_page = 0, cache_entry = cached, row = row, decoration = style,
+  }
+end
+
 function Layout:append_decorations(state, output, column, row, cell)
   local flags = cell.flags or 0
   if bit.band(flags, 0x80) ~= 0 or bit.band(flags, 0x320) == 0 then return end
   local system = self.font_system
   if not system.decoration_face then system.decoration_face = Decoration.new(system.metrics) end
   local foreground = state.presentation_colors and select(1, state:presentation_colors(cell)) or cell.fg
-  local function append(style, color, hyperlink)
-    local cached = system.glyph_cache:get_or_insert(system.decoration_face, style, self)
-    if not cached then return end
-    output[#output + 1] = {
-      x = column, y = row, width = 1, height = 1,
-      u0 = cached.u0, v0 = cached.v0, u1 = cached.u1, v1 = cached.v1,
-      fg = color, flags = bit.bor(bit.band(flags, 0x08), hyperlink and Decoration.hyperlink_flag or 0),
-      glyph_id = cached.glyph_id, face_id = 0, cluster_column = column,
-      atlas_page = 0, cache_entry = cached, row = row, decoration = style,
-    }
+  if bit.band(flags, 0x20) ~= 0 then
+    append_decoration(self, output, column, row, flags, cell.underline_style or 1, cell.underline_color or foreground)
   end
-  if bit.band(flags, 0x20) ~= 0 then append(cell.underline_style or 1, cell.underline_color or foreground) end
-  if bit.band(flags, 0x100) ~= 0 then append(Decoration.strike, foreground) end
-  if bit.band(flags, 0x200) ~= 0 then append(1, foreground, true) end
+  if bit.band(flags, 0x100) ~= 0 then append_decoration(self, output, column, row, flags, Decoration.strike, foreground) end
+  if bit.band(flags, 0x200) ~= 0 then append_decoration(self, output, column, row, flags, 1, foreground, true) end
 end
 
 function Layout:append_preedit(state, output)

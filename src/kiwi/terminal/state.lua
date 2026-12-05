@@ -331,7 +331,8 @@ function State:ascii_cell(glyph, codepoints)
   return cell
 end
 
-function State:set_ascii_cell(column, row, glyph, codepoints)
+function State:set_print_cell(column, row, glyph, codepoints, width, display_text)
+  width = width or 1
   local foreground, background, flags, foreground_slot, background_slot, underline_style, underline_color, underline_slot = Attributes.resolve(self.active_screen.attributes, self.colors)
   local target = self.active_screen:get(column, row)
   local hyperlink_id = self.active_screen.hyperlink_id
@@ -345,12 +346,12 @@ function State:set_ascii_cell(column, row, glyph, codepoints)
     and target.underline_color == underline_color
     and target.underline_slot == underline_slot
     and target.flags == flags
-    and target.codepoints == codepoints
-    and target.width == 1
-    and not target.continuation
+    and target.width == width
+    and target.continuation == nil
     and target.anchor_column == nil
-    and target.display_text == nil
-    and target.hyperlink_id == hyperlink_id then
+    and target.display_text == display_text
+    and target.hyperlink_id == hyperlink_id
+    and same_codepoints(target.codepoints, codepoints) then
     return false
   end
   target.glyph = glyph
@@ -358,23 +359,24 @@ function State:set_ascii_cell(column, row, glyph, codepoints)
   target.bg = background
   target.fg_slot = foreground_slot
   target.bg_slot = background_slot
-  -- Keep ordinary ASCII at eight fields. The glyph is already its display
-  -- text; absent optional keys must not be inserted merely to store nil.
+  -- Avoid adding storage for absent optional fields on ordinary anchors.
   if target.underline_style ~= nil or underline_style ~= nil then target.underline_style = underline_style end
   if target.underline_color ~= nil or underline_color ~= nil then target.underline_color = underline_color end
   if target.underline_slot ~= nil or underline_slot ~= nil then target.underline_slot = underline_slot end
   target.flags = flags
   target.codepoints = codepoints
-  target.width = 1
+  target.width = width
   if target.continuation ~= nil then target.continuation = nil end
   if target.anchor_column ~= nil then target.anchor_column = nil end
-  if target.display_text ~= nil then target.display_text = nil end
+  if target.display_text ~= nil or display_text ~= nil then target.display_text = display_text end
   if target.hyperlink_id ~= nil or hyperlink_id ~= nil then target.hyperlink_id = hyperlink_id end
   self:mark_changed(column, row)
   local counters = self.text_counters
   if counters then counters.cells_changed = (counters.cells_changed or 0) + 1 end
   return true
 end
+
+State.set_ascii_cell = State.set_print_cell
 
 function State:reset_tab_stops()
   self.tab_stops = {}
@@ -1360,7 +1362,7 @@ function State:write_new_cluster(glyph, codepoint)
   local leading = gcb == Properties.grapheme_break.extend
     or gcb == Properties.grapheme_break.zwj
     or gcb == Properties.grapheme_break.spacing_mark
-  local display_text = leading and Utf8.encode(0x25cc) .. glyph or glyph
+  local display_text = leading and Utf8.encode(0x25cc) .. glyph or nil
   local cursor, width = self:prepare_cluster_write(Width.columns(codepoints, self.width_policy))
   local column, row = cursor.column, cursor.row
   self:attach_active_command_region(self.active_screen.rows[row])
@@ -1370,12 +1372,7 @@ function State:write_new_cluster(glyph, codepoint)
     local next_cell = self.active_screen:get(column + 1, row)
     if next_cell.continuation or next_cell.width == 2 then self:clear_cluster_at(column + 1, row) end
   end
-  local anchor = self:cell_from_attributes(glyph, {
-    codepoints = codepoints,
-    width = width,
-    display_text = display_text,
-  })
-  self:set_cell(column, row, anchor)
+  self:set_print_cell(column, row, glyph, codepoints, width, display_text)
   if width == 2 and column + 1 < self.columns then
     self:set_cell(column + 1, row, self:continuation_cell(column))
   end
