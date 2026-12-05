@@ -271,7 +271,7 @@ test: native
 test-primary-selection:
 	./script/test-primary-selection
 
-.PHONY: test-gtk-primary gtk-primary-wayland-smoke gtk-clipboard-mime-smoke gtk-split-drag-x11-smoke gtk-quick-terminal-smoke
+.PHONY: test-gtk-primary gtk-primary-wayland-smoke gtk-clipboard-mime-smoke gtk-split-drag-x11-smoke
 test-gtk-primary:
 	./script/test-gtk-primary
 
@@ -283,9 +283,6 @@ gtk-clipboard-mime-smoke: native gtk-host terminfo
 
 gtk-split-drag-x11-smoke: native gtk-host terminfo
 	LUAJIT="$(LUAJIT)" ./script/gtk-split-drag-x11-smoke $(ARGS)
-
-gtk-quick-terminal-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-quick-terminal-smoke
 
 .PHONY: gtk-ime-wayland-smoke
 gtk-ime-wayland-smoke: native gtk-host terminfo

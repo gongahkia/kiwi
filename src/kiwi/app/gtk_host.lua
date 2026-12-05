@@ -18,8 +18,7 @@ function Host.keyboard_supported_flags_for(window)
 end
 
 function Host.run(options, title, controller)
-  local window = options.quick_terminal and Window.new(800, 360, "Kiwi Quick Terminal", options.quick_terminal)
-    or Host.new(options.geometry, title)
+  local window = Host.new(options.geometry, title)
   for _ = 1, 100 do
     local width, height = window:drawable_size()
     if width > 0 and height > 0 then return controller(window, Host, options) end

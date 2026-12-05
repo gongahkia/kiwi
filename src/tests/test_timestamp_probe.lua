@@ -51,13 +51,6 @@ local function fake_presentation_context(options)
 end
 
 return {
-  presentation_mode_prefers_mailbox_only_when_requested_and_available = function()
-    local Context = require("kiwi.gpu.context")
-    local modes = { [0] = 1, [1] = 4 }
-    Assert.equal(Context.select_present_mode(modes, 2, true), 4)
-    Assert.equal(Context.select_present_mode(modes, 2, false), 1)
-    Assert.equal(Context.select_present_mode(modes, 1, true), 1)
-  end,
   framebuffer_rgb_expectation_is_strictly_bounded = function()
     local expected = Context.parse_framebuffer_expected_rgb("18,171,52")
     Assert.equal(expected.red, 18)

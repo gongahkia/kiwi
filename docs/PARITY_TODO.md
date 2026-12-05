@@ -17,10 +17,10 @@ when deciding whether to adopt implementation changes by default.
 - [ ] Repeat GTK split dragging across physical mixed-scale outputs and
   other desktop focus policies. Compare the gesture and drop feedback with
   Ghostty's GTK split handles.
-- [x] Add a Ghostty-style quick terminal on Linux Wayland with a live
-  session, keyboard dismissal, and placement through the compositor.
-  [Guide](USER_GUIDE.md#quick-terminal-on-wayland) ·
-  [Verification](evidence/2026-12-05-gtk-quick-terminal.md)
+- [x] Settle the Ghostty-style quick terminal audit item. Exclude it from
+  active parity scope and disable it on all platforms after intermittent
+  redraw stalls in manual Linux testing.
+  [Evaluation](evidence/2026-12-05-gtk-quick-terminal.md)
 - [x] Implement bounded Kitty OSC 5522 reads, writes, format enumeration,
   and aliases on GTK. [Live Wayland verification](evidence/2026-12-05-gtk-mime-clipboard.md)
 - [x] Qualify MIME clipboard transfers on GTK/X11.

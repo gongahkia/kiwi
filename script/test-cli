@@ -20,6 +20,7 @@ for mode in -jon -joff; do
 done
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua --help >"$log"
 grep -q '^Usage: kiwi' "$log"
+if grep -q -- '--quick-terminal' "$log"; then cat "$log"; exit 1; fi
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua --version >"$log"
 grep -q '^Kiwi ' "$log"
 status=0
@@ -31,4 +32,13 @@ status=0
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua -- >"$log" 2>&1 || status=$?
 test "$status" = 2
 grep -q -- '-- needs a command' "$log"
+for host in glfw gtk; do
+  for presenter in wgpu gl; do
+    status=0
+    KIWI_HOST="$host" KIWI_GTK_PRESENTER="$presenter" \
+      "${LUAJIT:-luajit}" src/kiwi/app/main.lua --quick-terminal=show --quick-terminal-monitor HDMI-A-1 >"$log" 2>&1 || status=$?
+    test "$status" = 2
+    grep -qx 'Kiwi: the quick terminal is disabled on all platforms' "$log"
+  done
+done
 echo 'CLI tests passed: runtime execution modes, help, version, argument validation without native loading.'

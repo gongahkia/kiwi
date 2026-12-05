@@ -55,8 +55,7 @@ typedef struct KiwiGtkCallbacks {
   KiwiGtkPreeditCallback preedit;
   void* userdata;
 } KiwiGtkCallbacks;
-KiwiGtkHost* kiwi_gtk_host_new(const char* application_id, int width, int height,
-  const char* title, const KiwiGtkCallbacks* callbacks, int (*setup_quick_terminal)(void* window));
+KiwiGtkHost* kiwi_gtk_host_new(const char* application_id, int width, int height, const char* title, const KiwiGtkCallbacks* callbacks);
 uint32_t kiwi_gtk_host_abi_version(void);
 uint32_t kiwi_gtk_host_pc101_base_key(uint32_t keycode);
 uint32_t kiwi_gtk_host_keyboard_supported_flags(const KiwiGtkHost* host);
@@ -73,8 +72,6 @@ int kiwi_gtk_host_should_close(const KiwiGtkHost* host);
 double kiwi_gtk_host_time(void);
 void kiwi_gtk_host_request_close(KiwiGtkHost* host);
 void kiwi_gtk_host_request_focus(KiwiGtkHost* host);
-void kiwi_gtk_host_set_quick_visible(KiwiGtkHost* host, int visible);
-int kiwi_gtk_host_mapped(const KiwiGtkHost* host);
 int kiwi_gtk_host_uses_wayland_subsurface(const KiwiGtkHost* host);
 void kiwi_gtk_host_set_title(KiwiGtkHost* host, const char* title);
 void kiwi_gtk_host_drawable_size(const KiwiGtkHost* host, int* width, int* height);
@@ -138,7 +135,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 6 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 7 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -314,14 +311,12 @@ function Window:_new_input_callbacks()
   return callbacks
 end
 
-function Window.new(width, height, title, quick_terminal)
+function Window.new(width, height, title)
   assert(type(width) == "number" and width >= 1 and width % 1 == 0, "GTK window width must be a positive integer")
   assert(type(height) == "number" and height >= 1 and height % 1 == 0, "GTK window height must be a positive integer")
-  local self = setmetatable({ callbacks = {}, height = height, minimized = false, resized = true,
-    title = title, width = width, quick_terminal = quick_terminal ~= nil }, Window)
+  local self = setmetatable({ callbacks = {}, height = height, minimized = false, resized = true, title = title, width = width }, Window)
   local callbacks = self:_new_input_callbacks()
-  self.handle = native.kiwi_gtk_host_new("org.gongahkia.kiwi", width, height, title, callbacks,
-    quick_terminal and quick_terminal.setup or nil)
+  self.handle = native.kiwi_gtk_host_new("org.gongahkia.kiwi", width, height, title, callbacks)
   if self.handle == nil then
     self:destroy()
     error("Unable to create GTK window: " .. ffi.string(native.kiwi_gtk_host_last_error()))
@@ -818,20 +813,7 @@ function Window:iconify() self.minimized = true end
 
 function Window:restore() self.minimized = false; self.resized = true end
 
-function Window:set_quick_visibility(visible)
-  native.kiwi_gtk_host_set_quick_visible(self.handle, visible and 1 or 0)
-end
-
-function Window:sync_quick_visibility()
-  local minimized = native.kiwi_gtk_host_mapped(self.handle) == 0
-  local appeared = self.minimized and not minimized
-  if appeared then self.resized = true end
-  self.minimized = minimized
-  return appeared
-end
-
 function Window:drawable_size()
-  if self.quick_terminal and native.kiwi_gtk_host_mapped(self.handle) == 0 then return 0, 0 end
   local width, height = ffi.new("int[1]"), ffi.new("int[1]")
   local presentation = native_presentation(self)
   if presentation ~= nil then

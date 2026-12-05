@@ -41,15 +41,6 @@ function Context.select_surface_format(formats, count, constants)
   return tonumber(formats[0]), false
 end
 
-function Context.select_present_mode(modes, count, prefer_mailbox)
-  if prefer_mailbox then
-    for index = 0, count - 1 do
-      if modes[index] == wgpu.constants.present_mailbox then return wgpu.constants.present_mailbox end
-    end
-  end
-  return wgpu.constants.present_fifo
-end
-
 function Context.new(host, window, options)
   options = options or {}
   assert(type(host) == "table" and type(host.create_surface) == "function" and type(host.set_drawable_size) == "function", "GPU context needs a host surface provider")
@@ -60,7 +51,6 @@ function Context.new(host, window, options)
     host = host,
     window = window,
     native = wgpu,
-    prefer_mailbox = options.prefer_mailbox,
     framebuffer_capture_requested = options.framebuffer_capture == true,
     framebuffer_expected_rgb = Context.parse_framebuffer_expected_rgb(options.framebuffer_expected_rgb),
     framebuffer_samples = {},
@@ -165,8 +155,7 @@ function Context:configure_surface()
   config.alphaMode = alpha_mode
   self.transparency_supported = transparent == true and alpha_supported
   self.surface_alpha_mode = tonumber(config.alphaMode)
-  config.presentMode = Context.select_present_mode(capabilities.presentModes,
-    tonumber(capabilities.presentModeCount), self.prefer_mailbox)
+  config.presentMode = self.native.constants.present_fifo
   self.native.lib.wgpuSurfaceConfigure(self.surface, config)
   self.native.lib.wgpuSurfaceCapabilitiesFreeMembers(capabilities)
   if self.framebuffer_capture ~= nil then

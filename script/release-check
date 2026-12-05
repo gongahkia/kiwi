@@ -25,6 +25,9 @@ fi
 tar -xzf "$WORK/first/$NAME.tar.gz" -C "$WORK"
 version_output=$(KIWI_DEVELOPMENT=1 "$WORK/$NAME/bin/kiwi" --version)
 [[ "$version_output" == "Kiwi $VERSION (revision "*", mode release)" ]]
+quick_status=0
+quick_output=$("$WORK/$NAME/bin/kiwi" --quick-terminal 2>&1) || quick_status=$?
+[[ "$quick_status" == 2 && "$quick_output" == "Kiwi: the quick terminal is disabled on all platforms" ]]
 [[ -f "$WORK/$NAME/metadata.json" ]]
 [[ -d "$WORK/$NAME/share/terminfo" ]]
 [[ -f "$WORK/$NAME/lib/libkiwi_surface.$LIBRARY_EXTENSION" ]]

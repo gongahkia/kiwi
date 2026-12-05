@@ -1,5 +1,10 @@
 # Linux GTK quick terminal verification
 
+The quick terminal evaluation is closed. The last experimental build was
+`e0a7a231`. Its commands below are historical. Current builds disable the
+feature across platforms and presenters, and the parity audit treats it
+as outside the active scope.
+
 The quick terminal keeps a live GTK/WGPU window and shell in one process.
 The compositor shortcut launches the CLI, which either creates the
 session or sends a D-Bus action to the existing process on that display.
@@ -241,3 +246,13 @@ bash .build/quick-terminal/manual-draw/run repeat
 ```
 
 The raw local traces are under `.build/quick-terminal/manual-draw/`.
+
+## Audit disposition
+
+The next manual test on the external display still showed an approximately
+three-second redraw delay. In that session Kiwi reported 4.13 ms p95
+from coalesced input through PTY output and a successful WGPU present
+return over 14 samples. The report ends at the application's present
+return. Compositor presentation and physical display timing for the
+delayed frames remain unknown. The manual result is the basis for
+retiring the experiment. Raw data remains in `.build/quick-terminal/`.

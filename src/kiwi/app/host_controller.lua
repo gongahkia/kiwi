@@ -239,8 +239,6 @@ function Controller.run(window, host, options)
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
-      -- The layer-shell Vulkan child can stall on FIFO barriers under Hyprland.
-      prefer_mailbox = options.quick_terminal ~= nil,
     }
     local function prepare_context()
       context = Context.new(host, window, context_options)
@@ -1580,10 +1578,6 @@ function Controller.run(window, host, options)
       local text = Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state))
       handle_committed_text(text)
     end, function(key, action, modifiers, variants)
-      if options.quick_terminal and key == glfw.key_escape and modifiers == bit.bor(glfw.mod_control, glfw.mod_shift) then
-        if action == glfw.press then options.quick_terminal:perform("hide") end
-        return { handled = true, suppress_text = true }
-      end
       if pane_gesture and key == glfw.key_escape then
         if action == glfw.press then pane_gesture, consume_pane_release = nil, true; renderer:invalidate("terminal") end
         return { handled = true, suppress_text = true }
@@ -1903,7 +1897,6 @@ function Controller.run(window, host, options)
       local power_wait_started = power and window:time() or nil
       local power_wait_state = power and (window.minimized and "minimized" or compositor:needs_render(pane_entries, now) and "active" or "idle") or nil
       host.await_events(options.application, window, requested_wait)
-      if options.quick_terminal and options.quick_terminal:sync(window) then renderer:invalidate("terminal") end
       while pending_transfer and not window:should_close() do
         host.await_events(options.application, window, 0)
       end
