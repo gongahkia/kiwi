@@ -147,6 +147,8 @@ function State.new(columns, rows, options)
     cursor_color = default_cursor_color,
     cursor_default_color = default_cursor_color,
     pointer_shape = "default",
+    visibility_supported = options.visibility_reporting == true,
+    potentially_visible = true,
     default_cell = { glyph = " ", fg = colors.foreground, bg = colors.background, fg_slot = 0, bg_slot = 0, flags = 0, width = 1 },
     damage = Damage.new(columns * rows),
     text_damage = Damage.new(columns * rows),
@@ -168,6 +170,7 @@ function State.new(columns, rows, options)
       reverse_wrap = false,
       bracketed_paste = false,
       synchronized_output = false,
+      visibility_reporting = false,
       mouse_tracking = "none",
       mouse_x10 = false,
       mouse_normal = false,
@@ -1928,6 +1931,7 @@ function State:reset()
   self.modes.reverse_wrap = false
   self.modes.bracketed_paste = false
   self.modes.synchronized_output = false
+  self.modes.visibility_reporting = false
   self.modes.mouse_tracking = "none"
   self.modes.mouse_x10 = false
   self.modes.mouse_normal = false
@@ -1991,6 +1995,7 @@ function State:soft_reset()
   self.modes.cursor_blink = true
   self.modes.bracketed_paste = false
   self.modes.synchronized_output = false
+  self.modes.visibility_reporting = false
   self.modes.mouse_tracking = "none"
   self.modes.mouse_x10 = false
   self.modes.mouse_normal = false
@@ -2545,6 +2550,9 @@ function State:apply_private_mode(parameters, enabled)
       self.modes.synchronized_output = enabled
     elseif mode == 2031 then
       self.modes.color_scheme_reporting = enabled
+    elseif mode == 2033 and self.visibility_supported then
+      self.modes.visibility_reporting = enabled
+      if enabled then self:report_visibility() end
     elseif mode == 7727 then
       self.modes.application_escape = enabled
     elseif mode == 1000 then
@@ -2856,6 +2864,8 @@ function State:mode_status(private, mode)
       enabled = modes.synchronized_output
     elseif mode == 2031 then
       enabled = modes.color_scheme_reporting
+    elseif mode == 2033 and self.visibility_supported then
+      enabled = modes.visibility_reporting
     elseif mode == 7727 then
       enabled = modes.application_escape
     else
@@ -2964,6 +2974,16 @@ function State:report_color_scheme()
   self:respond(brightness >= 128 and "\27[?997;2n" or "\27[?997;1n")
 end
 
+function State:report_visibility()
+  self:respond(self.potentially_visible and "\27[?999;1n" or "\27[?999;2n")
+end
+
+function State:set_view_visibility(potentially_visible)
+  if self.potentially_visible == potentially_visible then return end
+  self.potentially_visible = potentially_visible
+  if self.modes.visibility_reporting then self:report_visibility() end
+end
+
 function State:report_device_status(action)
   local parameters = action.parameters
   if #parameters ~= 1 then
@@ -2974,6 +2994,10 @@ function State:report_device_status(action)
   local request = parameters[1]
   if action.private == "?" and request == 996 then
     self:report_color_scheme()
+    return
+  end
+  if action.private == "?" and request == 998 and self.visibility_supported then
+    self:report_visibility()
     return
   end
   if action.private == "" and request == 5 then

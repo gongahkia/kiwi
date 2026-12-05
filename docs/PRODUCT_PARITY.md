@@ -105,6 +105,17 @@ user-visible behavior. A GPU backend alone establishes neither speed nor parity.
 
 ## Scheduler ownership and limits
 
+On WGPU, applications can query or subscribe to terminal visibility with
+DEC mode 2033. Kiwi uses selected tabs, displayed panes, and minimized
+windows. The native macOS desktop regression tests the visible → hidden →
+visible transition through a real PTY. Full occlusion and suspended Wayland
+surfaces are additional visibility sources to qualify.
+
+Remaining Ghostty 1.4 parity work includes cross-window split drop on GTK and
+MIME-aware Kitty clipboard transfers (OSC 5522). The performance work still
+needs a bounded, independently drained PTY reader experiment, pixel-positioned
+scrollback, and physical high-refresh display timing.
+
 Each live native window owns one readiness worker watching up to 64 PTYs,
 64 child-exit descriptors and one configuration event descriptor. The
 worker polls read/close readiness, plus write readiness for buffered input,

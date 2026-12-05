@@ -258,6 +258,7 @@ function Controller.run(window, host, options)
           ambiguous_width = configuration.ambiguous_width,
           osc52_read = configuration.osc52_read == "allow",
           osc52_write = configuration.osc52_write,
+          visibility_reporting = true,
           keyboard_supported_flags = host.keyboard_supported_flags_for and
             host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
           cell_width = font.cell_width,
@@ -1736,6 +1737,10 @@ function Controller.run(window, host, options)
       if primary_bytes then enqueue_input(primary_bytes) end
       if primary_query_changed then renderer:invalidate("search") end
       capture_geometry_change()
+      local window_visible = not window.minimized and last_tab_selected ~= false
+      for _, pane in pairs(workspace.panes) do
+        Terminal.state(pane.session.terminal):set_view_visibility(window_visible and pane_layouts[pane.id] ~= nil)
+      end
       if options.multi_window_smoke and not options.application.multi_window_smoke_reported then
         assert(host.live_count() == 2, "same-process multi-window smoke did not retain two native windows")
         options.application.multi_window_smoke_reported = true

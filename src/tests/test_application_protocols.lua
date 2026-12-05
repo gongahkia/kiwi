@@ -14,6 +14,22 @@ local function palette(background, accent)
 end
 
 return {
+  visibility_queries_and_subscriptions_follow_the_view_without_duplicate_updates = function()
+    local state = State.new(10, 4, { visibility_reporting = true })
+    local parser = Parser.new(state)
+    state:set_view_visibility(false)
+    parser:feed("\27[?2033$p\27[?998n\27[?2033h\27[?2033h")
+    Assert.equal(table.concat(state:pop_responses()), "\27[?2033;2$y\27[?999;2n\27[?999;2n\27[?999;2n")
+    state:set_view_visibility(false)
+    state:set_view_visibility(true)
+    state:set_view_visibility(true)
+    parser:feed("\27[?2033$p\27[?2033l")
+    state:set_view_visibility(false)
+    Assert.equal(table.concat(state:pop_responses()), "\27[?999;1n\27[?2033;1$y")
+    local unsupported = State.new(10, 4)
+    Parser.new(unsupported):feed("\27[?2033$p\27[?998n")
+    Assert.equal(table.concat(unsupported:pop_responses()), "\27[?2033;0$y")
+  end,
   modifier_query_reports_current_encoding_without_changing_it = function()
     local state, parser = terminal()
     for level = 0, 3 do
