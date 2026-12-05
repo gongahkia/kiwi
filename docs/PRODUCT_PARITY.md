@@ -10,13 +10,13 @@ The GitHub description is:
 
 > Cross-platform Terminal with GPU Acceleration
 
-This assessment was updated on 2026-10-27. Implementation, local automated
+This assessment was updated on 2026-12-05. Implementation, local automated
 verification, and desktop qualification are separate claims. The
 [daily-driver ledger](DAILY_DRIVER_COMPATIBILITY.md) remains the release contract.
 This change set improves the application; it does not establish complete parity.
 
-Work is paused at the user's request as of 2026-10-27, after committing the
-current implementation and automated checks. The deferred work is real macOS
+Desktop performance qualification resumed with a measured
+[Linux laptop baseline](evidence/2026-12-05-laptop-desktop.md). Deferred work includes real macOS
 IME qualification, VoiceOver usability, physical monitor/scaling and system
 sleep/resume checks, the macOS endurance run, and the default Linux Wayland IME
 gap. Windows implementation and macOS signing remain deferred too. Existing
@@ -36,6 +36,11 @@ macOS and Linux, local/remote multiplexing, searchable history, font fallback,
 ligatures, colour emoji, richer text attributes, hot configuration reload,
 SSH, serial connections and several image protocols. Matching that whole
 product is substantially broader than building a dependable local terminal.
+
+[Kitty's extended clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
+provides the MIME-aware reference for advertising and transferring multiple
+representations in a clipboard operation. Kiwi currently provides the
+documented text clipboard and OSC 52 behavior.
 
 [Alacritty's README](https://github.com/alacritty/alacritty#readme) includes
 Windows, macOS and Linux, and deliberately delegates tabs and splits to other

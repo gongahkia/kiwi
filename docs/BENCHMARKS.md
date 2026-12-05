@@ -5,6 +5,9 @@ records repeatability gates, real application/desktop checks, hardware history
 soaks and the measured font-reload optimization, with raw reports and limits.
 The shared text corpus is now `kiwi-text-corpus-v2`: it corrects malformed UTF-8
 in the combining scenario. Match corpus versions when comparing text results.
+The [2026-12-05 laptop desktop baseline](evidence/2026-12-05-laptop-desktop.md)
+records the verified external display mode, fresh-process lifecycle, input
+and pacing distributions, and a matched full-history PTY reader comparison.
 
 M1.5 measures the real LuaJIT terminal pipeline in layers instead of inferring terminal performance from the older synthetic renderer model. The benchmarks are reproducible CPU measurements, not a claim of end-to-end terminal or GPU latency.
 
@@ -643,6 +646,32 @@ pane. On the same Mac, the smoke's single-row table took 45.3 ms from synthetic
 input to successful presentation return while switching from an open pager.
 
 ## Fresh-process startup and acknowledged interaction
+
+`script/bench-desktop-timing` complements the acknowledged input fixture
+with a real Bash prompt, a close-to-exit measurement, and two pacing
+workloads. Build with `make native terminfo`. Run on the target output and
+pass its verified current refresh rate. Use a floating window for resize
+where the compositor limits tiled-window size requests.
+
+```sh
+./script/bench-desktop-timing lifecycle --refresh 60 --trials 20 --report .build/lifecycle.json
+./script/bench-desktop-timing scroll --refresh 60 --report .build/scroll.json
+./script/bench-desktop-timing resize --refresh 60 --report .build/resize.json
+```
+
+The fixture uses the GLFW/WGPU controller and a temporary Bash startup
+file. It records the first successful present return and the frame with
+the displayed prompt. An outer monotonic clock starts before process
+creation and uses a blocking wait to time exit after the in-app close
+request. Startup includes ordinary filesystem and driver caches.
+
+Each scroll or resize trial schedules 180 requests at the provided rate.
+Scroll injects one-pixel events into the controller after filling a
+styled history fixture. Resize uses GLFW size requests and checks the
+presented drawable dimensions. Reports include intervals between matched
+present returns and the count of scheduled slots, issued requests, and
+matches. The slot and gap counters describe application cadence. The
+fixture has no compositor feedback, scan-out, or physical input timestamps.
 
 `make bench-interactive` runs three fresh processes per mode, with five warmup
 inputs and 20 measured inputs in each process. Modes are idle and saturated
