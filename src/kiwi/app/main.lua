@@ -54,6 +54,14 @@ elseif options.demo then
   require("kiwi.app.demo").run()
 else
   options.lifecycle = lifecycle
+  if options.quick_terminal_action then
+    local session, reason = require("kiwi.app.quick_terminal").open(options.quick_terminal_action,
+      options.quick_terminal_monitor)
+    if not session then io.stderr:write("Kiwi quick terminal: ", reason, "\n"); os.exit(2) end
+    if session == true then return end
+    options.quick_terminal = session
+    options.maximum_windows = 1
+  end
   if os.getenv("KIWI_COMMAND_TOOLS_SMOKE") == "1" then
     options.command_tools_smoke = true
     options.layout_restore, options.layout_persistence = false, false
@@ -61,7 +69,7 @@ else
   local HostController = require("kiwi.app.host_controller")
   local LayoutStore = require("kiwi.session.layout_store")
   local LiveWindowManager = require("kiwi.app.window_manager")
-  local requested_host = os.getenv("KIWI_HOST") or "glfw"
+  local requested_host = options.quick_terminal and "gtk" or os.getenv("KIWI_HOST") or "glfw"
   local Host
   if requested_host == "glfw" then
     Host = require("kiwi.app.glfw_host")
@@ -71,6 +79,7 @@ else
     error("KIWI_HOST must be glfw or gtk")
   end
   if Host.presentation_backend == "gtk-gl" then
+    if options.quick_terminal then error("--quick-terminal requires the WGPU presenter") end
     if options.workspace_name or options.workspace_file then error("workspace launches require the WGPU presenter") end
     if options.control_name then error("--control requires the WGPU presenter") end
     -- The experimental GtkGLArea path is one terminal surface. It must not
@@ -92,12 +101,17 @@ else
     layout_store = LayoutStore,
     window_api = Host.window_api,
   })
+  local transport
   if options.control_name then
-    local transport, reason = require("kiwi.platform.control_socket").listen(options.control_name)
+    local reason
+    transport, reason = require("kiwi.platform.control_socket").listen(options.control_name)
     if not transport then io.stderr:write("Kiwi control: ", reason, "\n"); os.exit(2) end
     manager.control = require("kiwi.app.workspace_control").new(manager, transport)
+  end
+  if transport or options.quick_terminal then
     local ok, failure = xpcall(function() manager:run() end, debug.traceback)
-    transport:close()
+    if transport then transport:close() end
+    if options.quick_terminal then options.quick_terminal:close() end
     if not ok then error(failure, 0) end
   else
     manager:run()

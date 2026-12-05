@@ -25,6 +25,9 @@ Without a command, Kiwi starts your default shell.
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
   --control NAME              Enable a named local workspace control socket (Linux)
+  --quick-terminal[=ACTION]   Toggle, show, hide or quit the Wayland quick terminal
+  --quick-terminal-monitor NAME
+                              Place the quick terminal on this Wayland output
   --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
   --no-extensions             Disable trusted local renderer extensions
@@ -106,6 +109,17 @@ function Options.parse(arguments, environment, release_mode)
       index = index + 1
     elseif value == "--list-sessions" then
       options.list_sessions = true
+    elseif value == "--quick-terminal" or value:match("^%-%-quick%-terminal=") then
+      assert(not options.quick_terminal_action, "--quick-terminal may be given once")
+      local action = value:match("=(.*)$") or "toggle"
+      assert(action == "toggle" or action == "show" or action == "hide" or action == "quit",
+        "--quick-terminal expects toggle, show, hide or quit")
+      options.quick_terminal_action = action
+    elseif value == "--quick-terminal-monitor" then
+      options.quick_terminal_monitor = option_value(arguments, index, value)
+      assert(#options.quick_terminal_monitor <= 64 and options.quick_terminal_monitor:match("^[%w_.-]+$"),
+        "--quick-terminal-monitor needs a Wayland output name")
+      index = index + 1
     elseif value == "--control" then
       options.control_name = option_value(arguments, index, value)
       assert(#options.control_name <= 32, "--control names must be at most 32 bytes")
@@ -181,6 +195,12 @@ function Options.parse(arguments, environment, release_mode)
   assert(not options.command_table or not (options.command or options.replay or options.record or options.demo),
     "--table cannot be combined with a command, recording, replay or demo")
   local utility = options.command_table or options.list_sessions or options.replay or options.demo
+  assert(not options.quick_terminal_monitor or options.quick_terminal_action, "--quick-terminal-monitor requires --quick-terminal")
+  if options.quick_terminal_action then
+    assert(not (utility or options.record or options.workspace_name or options.workspace_file),
+      "--quick-terminal requires an interactive session without recording or workspace restore")
+    options.layout_persistence, options.layout_restore = false, false
+  end
   assert(not options.control_name or not (utility or options.record), "--control requires an interactive workspace without recording")
   assert(not options.list_sessions or not (options.command_table or options.command or options.replay or options.record or options.demo),
     "--list-sessions must be used as a standalone command")

@@ -50,6 +50,26 @@ return {
       Assert.equal(pcall(Options.parse, args), false)
     end
   end,
+  quick_terminal_options_validate_actions_and_disable_saved_layouts = function()
+    Assert.equal(Options.parse({ "--quick-terminal" }).quick_terminal_action, "toggle")
+    Assert.equal(Options.parse({ "--quick-terminal", "--quick-terminal-monitor", "HDMI-A-1" }).quick_terminal_monitor, "HDMI-A-1")
+    for _, action in ipairs({ "show", "hide", "toggle", "quit" }) do
+      local options = Options.parse({ "--quick-terminal=" .. action })
+      Assert.equal(options.quick_terminal_action, action)
+      Assert.equal(options.layout_restore, false)
+      Assert.equal(options.layout_persistence, false)
+    end
+    for _, arguments in ipairs({
+      { "--quick-terminal=close" }, { "--quick-terminal=" },
+      { "--quick-terminal", "--quick-terminal=show" },
+      { "--quick-terminal", "--workspace", "dev" },
+      { "--quick-terminal", "--record", "/tmp/recording.jsonl" },
+      { "--quick-terminal-monitor", "HDMI-A-1" },
+      { "--quick-terminal", "--quick-terminal-monitor", "invalid name" },
+    }) do
+      Assert.equal(pcall(Options.parse, arguments), false)
+    end
+  end,
   application_options_map_only_the_documented_configuration_flags = function()
     local options = Options.parse({
       "--theme", "dracula",

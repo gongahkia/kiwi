@@ -50,7 +50,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 5,
+  KIWI_GTK_HOST_ABI_VERSION = 6,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -2252,7 +2252,9 @@ void kiwi_gtk_terminal_presentation_set_title(
   }
 }
 
-KiwiGtkHost *kiwi_gtk_host_new(const char *application_id, int width, int height, const char *title, const KiwiGtkCallbacks *callbacks) {
+KiwiGtkHost *kiwi_gtk_host_new(const char *application_id, int width, int height,
+                              const char *title, const KiwiGtkCallbacks *callbacks,
+                              int (*setup_quick_terminal)(void *window)) {
   if (application_id == NULL || title == NULL || callbacks == NULL || width < 1 || height < 1) {
     kiwi_gtk_set_error("GTK host received invalid construction arguments");
     return NULL;
@@ -2280,6 +2282,20 @@ KiwiGtkHost *kiwi_gtk_host_new(const char *application_id, int width, int height
              "kiwi-terminal-osc9-%" G_GUINT64_FORMAT,
              ++kiwi_gtk_next_notification_id);
   host->window = gtk_application_window_new(host->application);
+  if (setup_quick_terminal != NULL) {
+    int setup_status = setup_quick_terminal(host->window);
+    if (setup_status <= 0) {
+      kiwi_gtk_set_error(setup_status == 0
+          ? "the quick terminal requires a Wayland compositor with layer-shell support"
+          : "the quick terminal output is unavailable; check --quick-terminal-monitor");
+      gtk_window_destroy(GTK_WINDOW(host->window));
+      g_object_unref(host->application);
+      g_free(host);
+      return NULL;
+    }
+    gtk_window_set_decorated(GTK_WINDOW(host->window), FALSE);
+    gtk_widget_set_size_request(host->window, -1, height);
+  }
   gtk_window_set_default_size(GTK_WINDOW(host->window), width, height);
   gtk_window_set_title(GTK_WINDOW(host->window), title);
   host->primary_presentation = kiwi_gtk_terminal_presentation_new(host, callbacks);
@@ -2416,6 +2432,17 @@ void kiwi_gtk_host_request_close(KiwiGtkHost *host) { if (host != NULL) host->sh
 
 void kiwi_gtk_host_request_focus(KiwiGtkHost *host) {
   if (host != NULL && host->window != NULL) gtk_window_present(GTK_WINDOW(host->window));
+}
+
+void kiwi_gtk_host_set_quick_visible(KiwiGtkHost *host, int visible) {
+  if (host == NULL || host->window == NULL) return;
+  if (!visible) kiwi_gtk_host_command_palette_remove(host);
+  gtk_widget_set_visible(host->window, visible != 0);
+  if (visible) gtk_widget_grab_focus(GTK_WIDGET(host->primary_presentation->terminal));
+}
+
+int kiwi_gtk_host_mapped(const KiwiGtkHost *host) {
+  return host != NULL && host->window != NULL && gtk_widget_get_mapped(host->window);
 }
 
 int kiwi_gtk_host_uses_wayland_subsurface(const KiwiGtkHost *host) {

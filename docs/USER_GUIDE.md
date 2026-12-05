@@ -870,6 +870,46 @@ keeps the latest result, up to 16 columns, 4,096 rows and 1 MiB. Fields are
 UTF-8 text. For full detail on a truncated cell, copy the field. A direct
 Kiwi terminal session is the supported route for the table control sequence.
 
+## Quick terminal on Wayland
+
+`kiwi --quick-terminal` opens a drop-down terminal or toggles its visibility.
+The desktop places it across the top of the selected output's usable area.
+Hiding it preserves its shell, working directory, scrollback, and running
+commands. The next toggle brings the same session back.
+Add `--quick-terminal-monitor HDMI-A-1` to the launch or shortcut to pin
+it to an output by its Wayland name. If that output is unavailable at
+launch, Kiwi reports it. The compositor chooses the output by default.
+
+Bind the command in the compositor to summon it while another app has focus.
+For example, in a Hyprland Lua configuration:
+
+```lua
+hl.bind("SUPER + grave", hl.dsp.exec_cmd("kiwi --quick-terminal"))
+```
+
+In Sway, the equivalent command is:
+
+```text
+bindsym $mod+grave exec kiwi --quick-terminal
+```
+
+Use **Ctrl+Shift+Escape** to hide it from inside Kiwi. The terminal app still
+receives ordinary **Escape**. Use `kiwi --quick-terminal=show` or
+`kiwi --quick-terminal=hide` for explicit controls. To end the session and
+its processes, use `kiwi --quick-terminal=quit` or exit the last shell.
+
+The Linux quick terminal requires GTK/WGPU, GTK4 Layer Shell, a Wayland
+compositor that supports layer shell, and a session D-Bus connection.
+One process on each Wayland display owns the quick terminal. Its window
+is separate from saved workspaces and starts with your usual terminal
+configuration. Launch arguments such as `--working-directory` and
+`--config` apply when the session starts. For a source checkout, build with
+`make gtk-host native terminfo` and use the command below from the repo root:
+
+```sh
+LUA_PATH='src/?.lua;src/?/init.lua;;' luajit src/kiwi/app/main.lua --quick-terminal
+```
+
 ## Explicit launches
 
 `kiwi --working-directory /absolute/path -- command args...` starts that command

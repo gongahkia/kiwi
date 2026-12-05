@@ -17,8 +17,10 @@ when deciding whether to adopt implementation changes by default.
 - [ ] Repeat GTK split dragging across physical mixed-scale outputs and
   other desktop focus policies. Compare the gesture and drop feedback with
   Ghostty's GTK split handles.
-- [ ] Add Ghostty-style quick terminal behavior with a reusable live
-  session, keyboard dismissal, and predictable Linux window placement.
+- [x] Add a Ghostty-style quick terminal on Linux Wayland with a live
+  session, keyboard dismissal, and placement through the compositor.
+  [Guide](USER_GUIDE.md#quick-terminal-on-wayland) ·
+  [Verification](evidence/2026-12-05-gtk-quick-terminal.md)
 - [x] Implement bounded Kitty OSC 5522 reads, writes, format enumeration,
   and aliases on GTK. [Live Wayland verification](evidence/2026-12-05-gtk-mime-clipboard.md)
 - [x] Qualify MIME clipboard transfers on GTK/X11.
