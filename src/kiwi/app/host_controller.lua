@@ -923,7 +923,7 @@ function Controller.run(window, host, options)
 
     function panel.open(action, region_id)
       local Panel = require("kiwi.app.command_panel")
-      local kind, value, reason
+      local kind, value, reason, details
       if action == "compose-command" then
         kind = "edit"
         if not Panel.prompt(state, pty:is_foreground()) then return nil, "an interactive shell prompt is required" end
@@ -932,14 +932,14 @@ function Controller.run(window, host, options)
         if not value then return nil, "no result table in this pane" end
       elseif action == "page-command-output" then
         kind = "output"
-        value, reason = state:command_output(Panel.output_limit, region_id)
+        value, reason, details = state:command_output(Panel.output_limit, region_id, true)
         if value == nil then return nil, reason end
       elseif action == "browse-command-blocks" then
         kind = "table"
         value, reason = state:command_blocks()
         if value == nil then return nil, reason end
       else return nil, "unknown panel action" end
-      panel.view, panel.owner, panel.prompt = Panel.new(kind, value), active_session, state.command_regions.open
+      panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
       primary_selection:cancel()
       state.ime_preedit = nil
       return true
@@ -1860,9 +1860,9 @@ function Controller.run(window, host, options)
       io.stdout:write("Kiwi key-sequence smoke passed: a press/release prefix created a tab through the host tab controller.\n")
     end
     if options.command_tools_smoke then
-      terminal:write("\27]133;A\7\27]133;B\7\27]133;C\7PAGER-READY\27]133;D;0\7")
+      terminal:write("\27]133;A\7\27]133;B\7\27]133;C\7PAGER-READY\r\nINFO\r\nPAGER-READY AGAIN\27]133;D;0\7")
       assert(handle_product_action("browse-command-blocks"))
-      assert(panel.view and panel.view.result.rows[1][3] == "PAGER-READY")
+      assert(panel.view and panel.view.result.rows[1][3]:find("PAGER-READY", 1, true))
       panel.smoke = "blocks"
     end
     while not window:should_close() do
@@ -2219,10 +2219,19 @@ function Controller.run(window, host, options)
           end
           if rendered and panel.smoke == "blocks" then
             window.on_key(glfw.key_enter, glfw.press, 0)
-            assert(panel.view and panel.view.output == "PAGER-READY")
+            assert(panel.view and panel.view.output == "PAGER-READY\nINFO\nPAGER-READY AGAIN")
             panel.smoke = "pager"
           elseif rendered and panel.smoke == "pager" then
             assert(panel.view.model:get(0, 2).glyph == "P", "pager did not present its command output")
+            window.on_key(string.byte("F"), glfw.press, glfw.mod_control)
+            window.on_text({ string.byte("PAGER", 1, -1) })
+            window.on_key(glfw.key_enter, glfw.press, 0)
+            window.on_key(string.byte("L"), glfw.press, glfw.mod_control)
+            panel.smoke = "pager-search"
+          elseif rendered and panel.smoke == "pager-search" then
+            local view = panel.view
+            assert(view.index == 2 and #view:output_matches().starts == 2 and #view:output_rows() == 2)
+            assert(view.model:get(0, 3).glyph == "P", "pager did not present the filtered result")
             panel.smoke_table_started = window:time()
             terminal:write("\27_KiwiTable1;0123456789abcdef;b;U3RhdHVz\27\\\27_KiwiTable1;0123456789abcdef;r;cmVhZHk=\27\\\27_KiwiTable1;0123456789abcdef;e;\27\\")
             assert(handle_product_action("open-result-table"))
@@ -2244,7 +2253,7 @@ function Controller.run(window, host, options)
             panel.smoke = "return"
           elseif rendered and panel.smoke == "return" then
             panel.smoke = "complete"
-            io.stdout:write("Kiwi command tools smoke passed: blocks, pager, result table, editor and live pane presented.\n")
+            io.stdout:write("Kiwi command tools smoke passed: blocks, pager search and filter, result table, editor and live pane presented.\n")
             window:request_close()
           end
           if rendered and kitty_graphics_report and kitty_first_visible_at == nil then

@@ -624,6 +624,11 @@ heap after collection. The filter-and-copy check finds one failed row and
 copies its exact path through a test clipboard bridge. These measurements end
 before GPU presentation, the platform clipboard and human interaction.
 
+The command-output sample searches a 4,000-line block for 16 occurrences and
+then advances a match, filters to matching lines and redraws the in-memory
+viewport. It checks that copying still returns the complete block. Both timing
+samples stop at the in-memory viewport update.
+
 The same command compares 180 one-line moves through an unchanged 100×36
 viewport with styled Unicode history. Both runs use the renderer's row-offset
 layout path. The reference disables reuse. On Intel macOS, an observed run

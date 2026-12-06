@@ -36,8 +36,9 @@ when deciding whether to adopt implementation changes by default.
   and explicitly configured remote hosts. Reuse Kiwi's tmux attach flow
   and qualify reconnection, stale entries, and SSH failure handling.
   [Linux GTK verification](evidence/2026-12-05-gtk-session-picker.md)
-- [ ] Add Warp-style search and filtering within one command block and a
+- [x] Add Warp-style search and filtering within one command block and a
   sticky command header while inspecting long output.
+  [Linux GTK verification](evidence/2026-12-06-command-output.md)
 - [ ] Add a palette action that saves the current workspace as a reusable
   launch template. Let users review the commands and working directories
   included in the template.

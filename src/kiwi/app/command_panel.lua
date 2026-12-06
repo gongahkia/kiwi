@@ -1,13 +1,14 @@
 local bit = require("bit")
 local Clipboard = require("kiwi.input.clipboard")
 local Chrome = require("kiwi.app.chrome")
+local OutputSearch = require("kiwi.app.command_output_search")
 local Grapheme = require("kiwi.unicode.grapheme")
 local State = require("kiwi.terminal.state")
 local Wheel = require("kiwi.input.scrollback_wheel")
 local Utf8 = require("kiwi.terminal.utf8")
 local Width = require("kiwi.terminal.width")
 
-local Panel = { edit_limit = 8192, output_limit = 256 * 1024 }
+local Panel = { edit_limit = 8192, output_limit = 256 * 1024, query_limit = 256 }
 Panel.__index = Panel
 
 local function clusters(text)
@@ -47,11 +48,11 @@ local function clip(text, columns, policy, offset)
         if skip >= offset then start = cluster.start; break end
         skip = skip + Width.columns(cluster.codepoints, policy)
       end
-      text = text:sub(start)
+      text, offset = text:sub(start), skip
     end
   end
   if not text:find("[\128-\255]") then
-    return text:sub(1, columns):gsub("%c", " "), math.min(#text, columns)
+    return text:sub(1, columns):gsub("%c", " "), math.min(#text, columns), offset
   end
   local parts, width = {}, 0
   for _, cluster in ipairs(clusters(text)) do
@@ -61,13 +62,23 @@ local function clip(text, columns, policy, offset)
     parts[#parts + 1] = (point < 32 or (point >= 127 and point <= 159)) and " " or text:sub(cluster.start, cluster.finish)
     width = width + size
   end
-  return table.concat(parts), width
+  return table.concat(parts), width, offset
 end
 
-function Panel.new(kind, value)
+local function match_columns(text, first, last, policy)
+  if not text:find("[\128-\255]") then return first - 1, last end
+  local start, column = nil, 0
+  for _, cluster in ipairs(clusters(text)) do
+    if not start and cluster.finish >= first then start = column end
+    column = column + Width.columns(cluster.codepoints, policy)
+    if cluster.finish >= last then return start, column end
+  end
+end
+
+function Panel.new(kind, value, details)
   local panel = setmetatable({ kind = kind, text = "", gap = 1, offset = 0, index = 1, column = 1, dirty = true, wheel = Wheel.new() }, Panel)
   if kind == "output" then
-    panel.output, panel.lines = value, {}
+    panel.output, panel.lines, panel.output_details = value, {}, details
     for line in (value .. "\n"):gmatch("([^\n]*)\n") do panel.lines[#panel.lines + 1] = line end
   elseif kind == "table" then
     panel.result = value
@@ -75,16 +86,39 @@ function Panel.new(kind, value)
   return panel
 end
 
+function Panel:output_matches()
+  if not self.matches then self.matches = OutputSearch.collect(self.lines, self.text) end
+  return self.matches
+end
+
+function Panel:output_rows()
+  if self.filter_output and self.text ~= "" then return self:output_matches().rows end
+end
+
+function Panel:query_changed()
+  self.filtered, self.index = nil, 1
+  if self.kind ~= "output" then self.offset = 0 end
+  if self.kind == "output" then
+    self.matches, self.match_position, self.status, self.reveal_match = nil, nil, nil, true
+  end
+end
+
+function Panel:begin_output_search()
+  if self.search_output then return end
+  self.browse_offset, self.browse_horizontal = self.offset, self.horizontal
+  self.search_output, self.status, self.dirty = true, nil, true
+end
+
 function Panel:insert(text)
   text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
-  if self.kind == "table" then text = text:gsub("[\n\t]", " ") end
-  local limit = self.kind == "edit" and Panel.edit_limit or 256
-  if self.kind == "output" or #self.text + #text > limit or text:find("[%z\1-\8\11-\31\127]")
+  if self.kind ~= "edit" then text = text:gsub("[\n\t]", " ") end
+  local limit = self.kind == "edit" and Panel.edit_limit or Panel.query_limit
+  if (self.kind == "output" and not self.search_output) or #self.text + #text > limit or text:find("[%z\1-\8\11-\31\127]")
     or text:find("\194[\128-\159]") or not Clipboard.valid_utf8(text) then return false end
   self.text = self.text:sub(1, self.gap - 1) .. text .. self.text:sub(self.gap)
   self.gap = grapheme_gap(self.text, self.gap + #text)
   self.dirty = true
-  if self.kind == "table" then self.index, self.offset, self.filtered = 1, 0, nil end
+  if self.kind ~= "edit" then self:query_changed() end
   return true
 end
 
@@ -171,6 +205,8 @@ function Panel:pointer(row, column)
   if self.kind == "edit" and self.positions then
     local position = closest(self.positions, row - 1 + self.offset, column)
     if position then self.gap, self.dirty = position.gap, true end
+  elseif self.kind == "output" and row == 1 then
+    self:begin_output_search()
   elseif self.kind == "table" and row >= 2 and row < self.model.rows - 1 then
     self.index = math.max(1, math.min(#self:table_rows(), self.offset + row - 1))
     if self.visible_columns then
@@ -189,7 +225,8 @@ function Panel:scroll(lines)
   if self.kind == "table" then
     self.index = math.max(1, math.min(#self:table_rows(), self.index + lines))
   elseif self.kind == "output" then
-    self.offset = math.max(0, math.min(math.max(0, #self.lines - page), self.offset + lines))
+    local filtered = self:output_rows()
+    self.offset = math.max(0, math.min(math.max(0, #(filtered or self.lines) - page), self.offset + lines))
   end
   self.dirty = true
 end
@@ -202,21 +239,41 @@ end
 function Panel:key(key, modifiers, keys, clipboard)
   local command = bit.band(modifiers, bit.bor(keys.mod_control, keys.mod_super)) ~= 0
   local shift = bit.band(modifiers, keys.mod_shift) ~= 0
-  if key == keys.key_escape then return "close" end
+  local output = self.kind == "output"
+  local left_or_right = key == keys.key_left or key == keys.key_right
+  if key == keys.key_escape then
+    if not self.search_output then return "close" end
+    self.search_output, self.filter_output, self.status = nil, nil, nil
+    self.text, self.gap, self.offset, self.horizontal = "", 1, self.browse_offset, self.browse_horizontal
+    self:query_changed()
+    self.dirty = true
+    return
+  end
   if command and key == string.byte("C") then
     local text = self:copy_text(shift)
     self.status = text and clipboard:copy_text(text) and "Copied" or "Nothing copied"
-  elseif command and key == string.byte("V") and self.kind ~= "output" then
+  elseif command and key == string.byte("V") and (not output or self.search_output) then
     local text = clipboard.bridge:clipboard_read()
     if type(text) == "string" and self:insert(text) then self.status = nil
     else self.status = "Clipboard text unavailable or too large" end
+  elseif output and command and key == string.byte("F") then
+    self:begin_output_search()
+  elseif self.search_output and command and key == string.byte("L") then
+    self.filter_output, self.reveal_match, self.status = not self.filter_output, true, nil
+  elseif self.search_output and (key == keys.key_enter or key == keys.key_kp_enter) then
+    local count = #self:output_matches().starts
+    if count > 0 then
+      self.index = (self.index - 1 + (shift and -1 or 1)) % count + 1
+      self.match_position, self.reveal_match, self.status = nil, true, nil
+    end
   elseif self.kind == "edit" and key == keys.key_enter then
     if command then return shift and "run" or "insert" end
     self:insert("\n")
   elseif self.kind == "table" and self.result.region_ids and key == keys.key_enter then
     local selected = self:table_rows()[self.index]
     if selected then return "open-block", self.result.region_ids[selected] end
-  elseif self.kind ~= "output" and (key == keys.key_left or key == keys.key_right or key == keys.key_backspace or key == keys.key_delete) then
+  elseif (not output or self.search_output and not (shift and left_or_right))
+    and (left_or_right or key == keys.key_backspace or key == keys.key_delete) then
     if self.kind == "table" and (key == keys.key_left or key == keys.key_right) then
       self.column = math.max(1, math.min(#self.result.columns, self.column + (key == keys.key_left and -1 or 1)))
     else
@@ -232,7 +289,7 @@ function Panel:key(key, modifiers, keys, clipboard)
         if key == keys.key_backspace then start, finish = before, self.gap end
         self.text = self.text:sub(1, start - 1) .. self.text:sub(finish)
         self.gap = grapheme_gap(self.text, start)
-        self.filtered, self.index, self.offset = nil, 1, 0
+        self:query_changed()
       end
     end
   elseif self.kind == "edit" and self.positions then
@@ -250,9 +307,11 @@ function Panel:key(key, modifiers, keys, clipboard)
     if candidate then self.gap = candidate.gap end
   elseif self.kind == "table" and command and key == string.byte("S") then
     self.sort, self.filtered, self.index, self.offset = self.column, nil, 1, 0
-  elseif self.kind == "output" and (key == keys.key_left or key == keys.key_right or key == keys.key_home) then
+  elseif self.search_output and (key == keys.key_home or key == keys.key_end) then
+    self.gap = key == keys.key_home and 1 or #self.text + 1
+  elseif output and (left_or_right or key == keys.key_home) then
     local step = key == keys.key_left and -8 or 8
-    self.horizontal = key == keys.key_home and 0 or math.max(0, math.min(65535, (self.horizontal or 0) + step))
+    self.horizontal = key == keys.key_home and 0 or math.max(0, math.min(Panel.output_limit, (self.horizontal or 0) + step))
   elseif key == keys.key_up or key == keys.key_down or key == keys.key_page_up or key == keys.key_page_down then
     local page = (key == keys.key_page_up or key == keys.key_page_down) and (self.page or 1) or 1
     self:scroll((key == keys.key_up or key == keys.key_page_up) and -page or page)
@@ -280,8 +339,67 @@ local function table_columns(panel, columns, policy)
   return fields, widths
 end
 
+function Panel:layout_output(lines, columns, policy, modifier)
+  local details = self.output_details
+  lines[1] = details and ("Command Output  ·  " .. details.label) or "Command Output"
+  if details and details.exit_status ~= nil then
+    lines[1] = "Exit " .. details.exit_status .. "  ·  " .. lines[1]
+  end
+  lines[2] = modifier .. "F  Find in output"
+  local filtered = self:output_rows()
+  local line_count = #(filtered or self.lines)
+  local last_offset = math.max(0, line_count - self.page)
+  local caret, highlight, position
+  if self.search_output then
+    local matches = self:output_matches()
+    local count = #matches.starts
+    local status = count > 0 and string.format("%d/%d matches", self.index, count)
+      or (self.text == "" and "Type to find" or "No matches")
+    if filtered then status = status .. "  ·  " .. line_count .. " matching lines" end
+    local prefix = "Find "
+    local status_width = math.min(#status, math.floor(columns / 2))
+    local query_width = math.max(1, columns - #prefix - status_width - 2)
+    local _, before = clip(self.text:sub(1, self.gap - 1), Panel.query_limit, policy)
+    local query, width, skipped = clip(self.text, query_width, policy, math.max(0, before - query_width + 1))
+    lines[2] = prefix .. query .. string.rep(" ", math.max(2, query_width - width + 2)) .. status
+    caret = { column = math.min(columns - 1, #prefix + before - skipped) }
+    if count > 0 then
+      if not self.match_position then
+        local match_row = OutputSearch.row_for_match(matches.ends, self.index)
+        local line, first = matches.rows[match_row], matches.starts[self.index]
+        local start, finish = match_columns(self.lines[line], first, first + #self.text - 1, policy)
+        self.match_position = { row = match_row, line = line, start = start, finish = finish }
+      end
+      position = self.match_position
+      if self.reveal_match then
+        local row = filtered and position.row or position.line
+        self.offset = math.max(row - self.page, math.min(self.offset, row - 1))
+        local horizontal = self.horizontal or 0
+        self.horizontal = math.min(position.start, math.max(horizontal, position.finish - columns))
+      end
+    end
+  end
+  self.reveal_match = nil
+  self.offset = math.min(last_offset, self.offset)
+  for index = 1, self.page do
+    local row = self.offset + index
+    local line = filtered and filtered[row] or (not filtered and row)
+    local text = line and self.lines[line]
+    if text then
+      local visible, width, skipped = clip(text, columns, policy, self.horizontal)
+      lines[index + 2] = visible
+      if position and position.line == line then
+        local first = math.max(0, position.start - skipped)
+        local last = math.min(width, position.finish - skipped)
+        if last > first then highlight = { row = index + 2, first = first, last = last } end
+      end
+    end
+  end
+  return caret, highlight
+end
+
 function Panel:layout(columns, rows, policy, platform)
-  local lines, caret = {}, nil
+  local lines, caret, highlight = {}, nil, nil
   local modifier, enter, shift = "Ctrl+", "Enter", "Shift+"
   if platform == "OSX" then modifier, enter, shift = "⌘", "↩", "⇧" end
   self.page = math.max(1, rows - 3)
@@ -296,11 +414,7 @@ function Panel:layout(columns, rows, policy, platform)
     lines[2] = self.status or (enter .. " New line   " .. modifier .. enter .. " Insert   " .. modifier .. shift .. enter .. " Run")
     for index = 1, rows - 3 do lines[index + 2] = content[self.offset + index] end
   elseif self.kind == "output" then
-    lines[1], lines[2] = "Command Output", "Page Up / Down   " .. modifier .. "C  Copy output"
-    for index = 1, rows - 3 do
-      local text = self.lines[self.offset + index]
-      if text then lines[index + 2] = clip(text, columns, policy, self.horizontal) end
-    end
+    caret, highlight = self:layout_output(lines, columns, policy, modifier)
   else
     local view, labels = self:table_rows(), self.result.columns
     self.visible_columns, self.column_widths = table_columns(self, columns, policy)
@@ -332,10 +446,14 @@ function Panel:layout(columns, rows, policy, platform)
       local region = selected and self.result.region_ids and self.result.region_ids[selected]
       help = region and ("Esc  Close   " .. enter .. " Page output   ·   Block #" .. region)
         or ("Esc  Close   " .. modifier .. "C  Copy " .. self.result.columns[self.column] .. "   " .. modifier .. "S  Sort")
+    elseif self.kind == "output" then
+      help = self.search_output and (enter .. " / " .. shift .. enter .. "  Next / previous   " .. modifier
+        .. "L  " .. (self.filter_output and "Show all" or "Matching lines") .. "   Esc  Clear Find")
+        or ("Page Up / Down   " .. modifier .. "C  Copy output   Esc  Close")
     end
     lines[rows] = self.kind ~= "edit" and self.status or help
   end
-  return lines, caret
+  return lines, caret, highlight
 end
 
 function Panel:draw(source, configuration, platform)
@@ -344,10 +462,11 @@ function Panel:draw(source, configuration, platform)
     model = State.new(source.columns, source.rows, { scrollback_limit = 0, ambiguous_width = configuration.ambiguous_width,
       colors = { foreground = configuration.foreground, background = configuration.background, palette = configuration.palette } })
     self.model, self.previous = model, {}
+    self.match_position = nil
     model.modes.autowrap = false
   end
   local policy = model.width_policy
-  local lines, caret = self:layout(model.columns, model.rows, policy, platform)
+  local lines, caret, highlight = self:layout(model.columns, model.rows, policy, platform)
   local background, foreground = model.colors.background, model.colors.foreground
   local heading, footer = Chrome.tint(background, foreground, 0.12), Chrome.tint(background, foreground, 0.07)
   local selection, field = Chrome.tint(background, foreground, 0.14), Chrome.tint(background, foreground, 0.30)
@@ -355,10 +474,14 @@ function Panel:draw(source, configuration, platform)
     local text = lines[index] or ""
     local selected = self.kind == "table" and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
     local active_field = selected and self.column or 0
-    local signature = active_field .. ":" .. text
+    local match = highlight and index == highlight.row and highlight
+    local signature = match and (match.first .. ":" .. match.last .. ":" .. text) or (active_field .. ":" .. text)
     if self.previous[index] ~= signature then
       local band = selected and selection or index == 1 and heading or (index == 2 or index == model.rows) and footer
       Chrome.write(model, index - 1, 0, clip(text, model.columns, policy), band or nil, index == 1)
+      if match then
+        Chrome.write(model, index - 1, match.first, clip(text, match.last - match.first, policy, match.first), field, true, true)
+      end
       if selected then
         local start = 0
         local row = self:table_rows()[self.index]
@@ -381,7 +504,8 @@ function Panel:draw(source, configuration, platform)
     end
   end
   model.modes.cursor_visible = caret ~= nil and model.rows >= 4
-  model:set_cursor(caret and caret.column or 0, caret and caret.row - self.offset + 1 or 0)
+  local caret_row = caret and (self.kind == "output" and 1 or caret.row - self.offset + 1) or 0
+  model:set_cursor(caret and caret.column or 0, caret_row)
   self.dirty = false
   return model
 end

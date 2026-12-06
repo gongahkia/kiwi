@@ -13,11 +13,11 @@ function Chrome.tint(background, foreground, amount)
   }
 end
 
-function Chrome.write(model, row, column, text, background, bold)
+function Chrome.write(model, row, column, text, background, bold, preserve_line)
   local attributes = model.active_screen.attributes
   attributes.bg, attributes.bold = background, bold == true
   model:set_cursor(column, row)
-  if column == 0 then model:erase_in_line(2) end
+  if column == 0 and not preserve_line then model:erase_in_line(2) end
   local decoder = Utf8.Decoder.new(function(point, glyph) model:write_codepoint(glyph, point) end)
   for index = 1, #text do decoder:feed_byte(text:byte(index)) end
   decoder:finish()

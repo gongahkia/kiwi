@@ -67,9 +67,38 @@ local function bench_scroll(reuse)
   return { steps = #samples, cpu_ms = cpu_ms, p95_cpu_ms = samples[math.ceil(#samples * 0.95)], rows_reshaped = rows_reshaped }
 end
 
+local function bench_output_search()
+  local lines, expected = {}, 0
+  for row = 1, 4000 do
+    local label = row % 250 == 0 and "ERROR" or "INFO"
+    if label == "ERROR" then expected = expected + 1 end
+    lines[row] = string.format("%04d %s compiling src/entry-%04d.lua with diagnostics", row, label, row)
+  end
+  local output = table.concat(lines, "\n")
+  assert(#output <= Panel.output_limit)
+  local panel = Panel.new("output", output, { label = "build", exit_status = 1 })
+  local state = State.new(100, 36)
+  local keys = { key_enter = 257, mod_control = 2, mod_shift = 1, mod_super = 8 }
+  panel:draw(state, {})
+  local started = Metrics.monotonic_seconds()
+  panel:key(string.byte("F"), keys.mod_control, keys)
+  assert(panel:insert("ERROR"))
+  panel:draw(state, {})
+  local search_ms = (Metrics.monotonic_seconds() - started) * 1000
+  started = Metrics.monotonic_seconds()
+  panel:key(keys.key_enter, 0, keys)
+  panel:key(string.byte("L"), keys.mod_control, keys)
+  panel:draw(state, {})
+  local navigate_and_filter_ms = (Metrics.monotonic_seconds() - started) * 1000
+  assert(#panel:output_rows() == expected and panel.index == 2 and panel:copy_text() == output)
+  return { bytes = #output, lines = #lines, matches = expected, search_ms = search_ms,
+    navigate_and_filter_ms = navigate_and_filter_ms }
+end
+
 io.stdout:write(Json.encode({
   scope = "Local LuaJIT placement and filtering. First row means the in-memory view, and excludes GPU presentation and human action time.",
   result_table = bench_table(),
+  command_output = bench_output_search(),
   scroll_without_row_reuse = bench_scroll(false),
   scroll_with_row_reuse = bench_scroll(true),
 }), "\n")

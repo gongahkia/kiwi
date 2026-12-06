@@ -852,9 +852,17 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   completed command or the command selected with the existing prompt/output
   navigation shortcuts. **Page Command Output** (`Ctrl+Shift+Alt+Y`) opens a
   read-only view. Page Up and Page Down move through the output, Left and Right
-  reveal long lines, and Ctrl+C copies the complete view. The actions read
-  retained primary-screen text between OSC 133 markers. Copy allows 1 MiB and
-  the pager allows 256 KiB.
+  reveal long lines, and Ctrl+C copies the complete output. The command header
+  and any recorded exit status stay visible as you scroll. The header uses the
+  retained input or its echoed prompt line, and falls back to the block number.
+  Both actions read retained primary-screen text between OSC 133 markers. Copy
+  allows 1 MiB and the pager allows 256 KiB.
+- In **Command Output**, press Ctrl+F or click the Find row and type to search
+  the open block. Find uses literal text with ASCII case folding. Enter moves
+  to the next match, Shift+Enter goes back, and Ctrl+L toggles matching lines.
+  While editing the query, Shift+Left and Shift+Right scroll the output
+  horizontally. Ctrl+C still copies the full block. Escape clears Find and
+  returns to the previous scroll position. Press Escape again to close the pager.
 - **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
   their exit status and a retained output preview. Type to filter, use Up and
   Down to select a block, and press Enter to open its output.

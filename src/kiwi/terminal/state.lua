@@ -774,7 +774,35 @@ function State:selection_text(maximum_bytes)
   return self:range_text(view, maximum_bytes)
 end
 
-function State:command_output(maximum_bytes, region_id)
+local function command_label(state, document, region, first_output_row)
+  local command = region.command_start
+  local row = command and document:position(command.line_id)
+  local start = command and command.column
+  if row and row <= first_output_row then
+    local finish = row == first_output_row and region.output_start.column or state.columns
+    -- Hooks that emit B and C together after Enter leave the echoed input on
+    -- the preceding row. Keep that visible line, including any prompt prefix.
+    if row == first_output_row and finish == 0 and start == 0 then
+      local prompt = region.prompt_start
+      local prompt_row = prompt and document:position(prompt.line_id)
+      if prompt_row and prompt_row < row then
+        row = row - 1
+        while row > prompt_row and document:row(row - 1).row.wrapped do row = row - 1 end
+        start, finish = row == prompt_row and prompt.column or 0, state.columns
+      end
+    end
+    if finish > start then
+      local label = state:range_text({ scope = "primary", start = { row_index = row, column = start },
+        finish = { row_index = row, column = math.min(finish, start + 96) } }, 512)
+      label = label and label:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
+        :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
+      if label and label ~= "" then return label end
+    end
+  end
+  return "#" .. region.id
+end
+
+function State:command_output(maximum_bytes, region_id, describe)
   if self.active_screen ~= self.primary then return nil, "alternate-screen" end
   local document = self:document("primary")
   local region
@@ -797,8 +825,10 @@ function State:command_output(maximum_bytes, region_id)
   if not first or not last or last < first or (first == last and finish.column < start.column) then
     return nil, "output-no-longer-retained"
   end
-  return self:range_text({ scope = "primary", start = { row_index = first, column = start.column },
+  local text, reason = self:range_text({ scope = "primary", start = { row_index = first, column = start.column },
     finish = { row_index = last, column = finish.column } }, maximum_bytes)
+  if not text or not describe then return text, reason end
+  return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status }
 end
 
 function State:command_blocks()
@@ -819,19 +849,7 @@ function State:command_blocks()
             finish = { row_index = row, column = finish } }, 4096) or ""
           if preview:find("%S") then break end
         end
-        local label
-        local command = region.command_start
-        local command_row = command and document:position(command.line_id)
-        if command_row and command_row <= first then
-          local finish = command_row == first and region.output_start.column or self.columns
-          if finish > command.column then
-            label = self:range_text({ scope = "primary", start = { row_index = command_row, column = command.column },
-              finish = { row_index = command_row, column = math.min(finish, command.column + 96) } }, 512)
-            label = label and label:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
-              :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
-          end
-        end
-        local fields = { label and label ~= "" and label or ("#" .. region.id),
+        local fields = { command_label(self, document, region, first),
           region.exit_status == nil and "—" or tostring(region.exit_status), preview }
         blocks.rows[#blocks.rows + 1], blocks.region_ids[fields] = fields, region.id
       end
