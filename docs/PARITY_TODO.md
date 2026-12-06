@@ -39,9 +39,9 @@ when deciding whether to adopt implementation changes by default.
 - [x] Add Warp-style search and filtering within one command block and a
   sticky command header while inspecting long output.
   [Linux GTK verification](evidence/2026-12-06-command-output.md)
-- [ ] Add a palette action that saves the current workspace as a reusable
+- [x] Add a palette action that saves the current workspace as a reusable
   launch template. Let users review the commands and working directories
-  included in the template.
+  included in the template. [Linux GTK verification](evidence/2026-12-06-command-output.md#clipboard-feedback-and-workspace-template)
 - [ ] Add opt-in command-block and scrollback restoration, with bounded
   retention and explicit controls for what is persisted. Compare recovery
   behavior to Rex and keep the saved text separate from live PTY state.
@@ -82,6 +82,8 @@ models.
 | Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | Shared actions and models with Kiwi-drawn panels |
 | URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | Shared functionality with Kiwi-drawn controls |
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
+| Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
+| Reusable workspace launch templates | Native pane review and save, plus CLI launch | Shared CLI launch code. Native save dialog and live verification pending |
 | Tabs and live pane moves | Kiwi tab UI, native cross-window split drag on GTK | Native AppKit tab groups, separate live-pane move actions |
 | Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
 | Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
@@ -95,6 +97,7 @@ macOS at that point, including features added after this table was written.
 
 - [ ] Port the native Find, Command Output, Compose Command, Command Blocks
   and Result Table controls. Reuse the shared search and command models.
+- [ ] Port clipboard feedback and the workspace template review dialog.
 - [ ] Port interactive URL badges, the scrollback scrollbar and split
   dividers. Verify modifier-wheel zoom, selection, and keyboard focus.
 - [ ] Qualify native pane movement and the tmux picker. Port OSC 5522

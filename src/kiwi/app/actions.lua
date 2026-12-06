@@ -24,6 +24,7 @@ local known_actions = {
   ["next-tab"] = true,
   ["open-configuration"] = true,
   ["reconnect-session"] = true,
+  ["save-workspace-template"] = true,
   ["reload-config"] = true,
   ["move-session-new-window"] = true,
   ["move-session-next-window"] = true,
@@ -536,11 +537,12 @@ function Actions:shortcut_labels()
   return labels
 end
 
-function Actions.palette_entries(configured, shortcuts, reconnect)
+function Actions.palette_entries(configured, shortcuts, reconnect, save_template)
   configured = configured or {}
   assert(type(configured) == "table", "configured command-palette entries must be a table")
   local entries = {}
   local add_reconnect = reconnect
+  local add_template = save_template
   for index, entry in ipairs(palette_catalog) do
     entries[index] = {
       action = entry.action,
@@ -553,6 +555,7 @@ function Actions.palette_entries(configured, shortcuts, reconnect)
     if entry.clear then
       entries = {}
       add_reconnect = false
+      add_template = false
     else
       assert(type(entry.action) == "string" and known_actions[entry.action] == true and entry.action ~= "command-palette", "configured command-palette entry names an unavailable action")
       assert(valid_palette_text(entry.title, Actions.maximum_palette_title_bytes, true), "configured command-palette title is invalid")
@@ -564,6 +567,7 @@ function Actions.palette_entries(configured, shortcuts, reconnect)
         title = entry.title,
       }
       if entry.action == "reconnect-session" then add_reconnect = false end
+      if entry.action == "save-workspace-template" then add_template = false end
     end
   end
   if add_reconnect and #entries < Actions.maximum_palette_entries then
@@ -572,6 +576,14 @@ function Actions.palette_entries(configured, shortcuts, reconnect)
   elseif reconnect ~= true then
     for index = #entries, 1, -1 do
       if entries[index].action == "reconnect-session" then table.remove(entries, index) end
+    end
+  end
+  if add_template and #entries < Actions.maximum_palette_entries then
+    entries[#entries + 1] = { action = "save-workspace-template", title = "Save Workspace Template",
+      description = "Review the startup commands and directories, then save this window's tabs and splits." }
+  elseif save_template ~= true then
+    for index = #entries, 1, -1 do
+      if entries[index].action == "save-workspace-template" then table.remove(entries, index) end
     end
   end
   if shortcuts then

@@ -1,8 +1,8 @@
 #include "gtk_command_tools.h"
 #include <string.h>
 
-enum { EDIT = 1, BLOCKS, RESULTS };
-enum { CLOSE = 1, INSERT, RUN, OPEN_BLOCK, COPY_FIELD, COPY_ROW };
+enum { EDIT = 1, BLOCKS, RESULTS, TEMPLATE };
+enum { CLOSE = 1, INSERT, RUN, OPEN_BLOCK, COPY_FIELD, COPY_ROW, SAVE_TEMPLATE };
 enum { MAX_DRAFT_BYTES = 8192, MAX_ROWS = 4096, MAX_COLUMNS = 16 };
 
 typedef struct {
@@ -17,6 +17,7 @@ struct KiwiGtkCommandTools {
   GtkLabel *count;
   GtkWidget *editor;
   GtkTextBuffer *draft;
+  GtkEntry *destination;
   GtkSearchEntry *filter_entry;
   GtkCustomFilter *filter;
   char **needle;
@@ -56,6 +57,8 @@ static void refresh_count(KiwiGtkCommandTools *tools) {
 static void emit_action(KiwiGtkCommandTools *tools, uint32_t action) {
   if (action == CLOSE) {
     tools->action(action, 0, 0, NULL);
+  } else if (action == SAVE_TEMPLATE) {
+    tools->action(action, 0, 0, gtk_editable_get_text(GTK_EDITABLE(tools->destination)));
   } else if (tools->draft != NULL) {
     GtkTextIter start, finish;
     gtk_text_buffer_get_bounds(tools->draft, &start, &finish);
@@ -118,6 +121,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code, 
     emit_action(tools, CLOSE);
     return TRUE;
   }
+  if (tools->kind == TEMPLATE) return FALSE;
   if (tools->draft != NULL) {
     if (!control || (key != GDK_KEY_Return && key != GDK_KEY_KP_Enter)) return FALSE;
     emit_action(tools, shift ? RUN : INSERT);
@@ -351,9 +355,47 @@ static GtkWidget *build_table(KiwiGtkCommandTools *tools, GtkBox *content, GtkSc
   return GTK_WIDGET(tools->filter_entry);
 }
 
+static void save_destination(GtkEntry *entry, gpointer data) {
+  (void)entry;
+  emit_action(data, SAVE_TEMPLATE);
+}
+
+static GtkWidget *build_template(KiwiGtkCommandTools *tools, GtkBox *content, GtkScrolledWindow *scroll,
+                                 GtkBox *actions, const char *preview, const char *destination) {
+  GtkWidget *summary = gtk_label_new("Review the startup command and directory for each pane.");
+  gtk_label_set_xalign(GTK_LABEL(summary), 0.0f);
+  gtk_box_prepend(content, summary);
+  GtkWidget *view = gtk_text_view_new();
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+  gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view), FALSE);
+  gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
+  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+  gtk_text_view_set_left_margin(GTK_TEXT_VIEW(view), 8);
+  gtk_text_view_set_top_margin(GTK_TEXT_VIEW(view), 8);
+  char *valid_preview = g_utf8_make_valid(preview, -1);
+  gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), valid_preview, -1);
+  g_free(valid_preview);
+  gtk_scrolled_window_set_child(scroll, view);
+  GtkWidget *entry = gtk_entry_new();
+  tools->destination = GTK_ENTRY(entry);
+  gtk_entry_set_placeholder_text(tools->destination, "Absolute path for the template");
+  gtk_entry_set_max_length(tools->destination, 4096);
+  gtk_editable_set_text(GTK_EDITABLE(entry), destination);
+  gtk_accessible_update_property(GTK_ACCESSIBLE(entry), GTK_ACCESSIBLE_PROPERTY_LABEL, "Save template as", -1);
+  gtk_box_insert_child_after(content, entry, GTK_WIDGET(scroll));
+  gtk_label_set_wrap(tools->status, TRUE);
+  GtkWidget *save = button_new(actions, "Save Template", SAVE_TEMPLATE, tools);
+  gtk_widget_add_css_class(save, "suggested-action");
+  g_signal_connect(entry, "activate", G_CALLBACK(save_destination), tools);
+  GtkEditable *text = gtk_editable_get_delegate(GTK_EDITABLE(entry));
+  if (text != NULL) g_signal_connect(text, "preedit-changed", G_CALLBACK(preedit_changed), tools);
+  return entry;
+}
+
 KiwiGtkCommandTools *kiwi_gtk_command_tools_new(GtkWindow *parent, int kind, const char *const *columns,
                                                 uint32_t count, KiwiGtkToolsAction action) {
-  if (parent == NULL || action == NULL || kind < EDIT || kind > RESULTS ||
+  if (parent == NULL || action == NULL || kind < EDIT || kind > TEMPLATE ||
+      (kind == TEMPLATE && (columns == NULL || count != 2 || !columns[0] || !columns[1])) ||
       (kind != EDIT && (columns == NULL || count == 0 || count > MAX_COLUMNS))) return NULL;
   KiwiGtkCommandTools *tools = g_new0(KiwiGtkCommandTools, 1);
   tools->action = action;
@@ -362,7 +404,8 @@ KiwiGtkCommandTools *kiwi_gtk_command_tools_new(GtkWindow *parent, int kind, con
   tools->finished = kind != RESULTS;
   tools->window = GTK_WINDOW(gtk_window_new());
   g_object_set_data_full(G_OBJECT(tools->window), "kiwi-command-tools", tools, g_free);
-  gtk_window_set_title(tools->window, kind == EDIT ? "Compose Command" : kind == BLOCKS ? "Command Blocks" : "Result Table");
+  const char *titles[] = { "Compose Command", "Command Blocks", "Result Table", "Save Workspace Template" };
+  gtk_window_set_title(tools->window, titles[kind - EDIT]);
   gtk_window_set_transient_for(tools->window, parent);
   gtk_window_set_modal(tools->window, TRUE);
   gtk_window_set_default_size(tools->window, kind == EDIT ? 680 : 800, kind == EDIT ? 340 : 440);
@@ -382,7 +425,10 @@ KiwiGtkCommandTools *kiwi_gtk_command_tools_new(GtkWindow *parent, int kind, con
   gtk_widget_set_hexpand(GTK_WIDGET(tools->status), TRUE);
   gtk_box_append(actions, GTK_WIDGET(tools->status));
 
-  GtkWidget *focus = kind == EDIT ? build_editor(tools, scroll, actions) : build_table(tools, content, scroll, actions, columns);
+  GtkWidget *focus;
+  if (kind == EDIT) focus = build_editor(tools, scroll, actions);
+  else if (kind == TEMPLATE) focus = build_template(tools, content, scroll, actions, columns[0], columns[1]);
+  else focus = build_table(tools, content, scroll, actions, columns);
   GtkEventController *keys = gtk_event_controller_key_new();
   gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
   g_signal_connect(keys, "key-pressed", G_CALLBACK(key_pressed), tools);
@@ -405,6 +451,11 @@ void kiwi_gtk_command_tools_close(KiwiGtkCommandTools *tools) {
     GtkEditable *text = gtk_editable_get_delegate(GTK_EDITABLE(tools->filter_entry));
     if (text != NULL) g_signal_handlers_disconnect_by_data(text, tools);
     g_signal_handlers_disconnect_by_data(tools->filter_entry, tools);
+  }
+  if (tools->destination != NULL) {
+    GtkEditable *text = gtk_editable_get_delegate(GTK_EDITABLE(tools->destination));
+    if (text != NULL) g_signal_handlers_disconnect_by_data(text, tools);
+    g_signal_handlers_disconnect_by_data(tools->destination, tools);
   }
   gtk_window_destroy(tools->window);
 }

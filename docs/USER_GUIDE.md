@@ -977,9 +977,20 @@ for the SSH connection options and fallback behavior.
 ### Named workspaces and startup templates
 
 `kiwi --workspace project` maintains a separate saved window and split layout
-that opens with fresh shells. Use `kiwi --workspace-file project.json` to open
-an explicit reusable startup template. A template has 1–16 tabs and accepts
-an absolute `directory` plus an optional `command` argument array per tab.
+that opens with fresh shells. On GTK/WGPU, open the palette with Ctrl+Shift+P
+and choose **Save Workspace Template** to create a reusable JSON file for the
+current window. Review each pane's startup command and working directory,
+enter an absolute destination path, and choose **Save Template**. Choose a
+new filename if the destination already exists.
+
+Use `kiwi --workspace-file /absolute/path/to/project.json` to launch the
+saved tabs and splits. Kiwi preserves their split ratios and active tab
+and pane. Each pane starts a fresh process using its reviewed command and
+directory. Template files contain launch arguments and directories, so
+review those values before sharing a file.
+
+Kiwi also reads hand-written version 1 templates with 1–16 tabs and an
+absolute `directory` plus an optional `command` argument array per tab.
 Omit `command` to start the default shell. Kiwi launches the argument array
 directly, so shell syntax needs an explicit shell in the array.
 
@@ -993,11 +1004,8 @@ directly, so shell syntax needs an explicit shell in the array.
 }
 ```
 
-The template opens in one WGPU window with the first tab active. Use the
-normal next and previous tab actions to move through it. The file stays
-reusable across launches and is supplied explicitly because it can start
-commands. Named layout restore and saved tmux sessions are separate launch
-options.
+Version 1 templates open in one WGPU window with the first tab active.
+Named layout restore and tmux reattachment remain separate launch options.
 
 ## Background transparency
 

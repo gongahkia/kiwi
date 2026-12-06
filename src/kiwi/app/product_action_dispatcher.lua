@@ -98,7 +98,8 @@ function Dispatcher:handle(action)
       return true, false
     end
     local shortcuts = context.shortcut_labels and context.shortcut_labels()
-    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts, context.session_picker ~= nil)
+    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts,
+      context.session_picker ~= nil, context.save_workspace_template ~= nil)
     local opened, reason = host.show_command_palette(context.window, entries, function(selected)
       local handled, layout_changed = self:handle(selected)
       if handled and layout_changed then mark_layout_dirty(application) end
@@ -110,6 +111,14 @@ function Dispatcher:handle(action)
     local picker = context.session_picker
     if picker then picker:request()
     else rejected(context, "session picker", "requires the GTK WGPU host") end
+    return true, false
+  end
+  if action == "save-workspace-template" then
+    local save = function_capability(context, "workspace template", "save_workspace_template")
+    if save then
+      local opened, reason = save()
+      if not opened then rejected(context, "workspace template", reason) end
+    end
     return true, false
   end
   if action == "next-tab" then

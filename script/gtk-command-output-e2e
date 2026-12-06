@@ -6,10 +6,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 
 root = Path(__file__).resolve().parent.parent
+workspace_workflow = sys.argv[1:] == ["--workspace-template"]
+if sys.argv[1:] and not workspace_workflow:
+    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -104,7 +108,8 @@ with ExitStack() as cleanup:
 
     def native_dialog():
         def find(node):
-            if node.get("name") in ("Compose Command", "Command Blocks", "Result Table") and node.get("focused"):
+            if node.get("name") in ("Compose Command", "Command Blocks", "Result Table",
+                                    "Save Workspace Template") and node.get("focused"):
                 return node
             for child in node.get("nodes", []) + node.get("floating_nodes", []):
                 dialog = find(child)
@@ -144,6 +149,93 @@ with ExitStack() as cleanup:
             print("Rendered text:", display(), flush=True)
             raise
 
+    def clipboard_feedback():
+        pixels = run(["grim", "-s", "2", "-g", "650,936 300x51", "-"])
+        return run(["tesseract", "stdin", "stdout", "--psm", "7"], input=pixels).decode().lower()
+
+    def workspace_template(app, executable):
+        enter("echo clipboard-fixture")
+        screen("clipboard-fixture")
+        chord("a", "ctrl", "shift")
+        chord("c", "ctrl", "shift")
+        time.sleep(0.25)
+        assert "copied to clipboard" in clipboard_feedback()
+        assert b"clipboard-fixture" in run(["wl-paste", "--no-newline", "--type", "text/plain"])
+        start(["wl-copy", "--foreground", "paste-fixture"], "clipboard-owner")
+        wait(lambda: run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"paste-fixture",
+             "clipboard owner did not publish test paste")
+        chord("v", "ctrl", "shift")
+        time.sleep(0.25)
+        assert "pasted from clipboard" in clipboard_feedback()
+        time.sleep(1.8)
+        assert "clipboard" not in clipboard_feedback()
+        screen("paste-fixture")
+        chord("c", "ctrl")
+        (path / "config").write_text("clipboard-toast = false\n")
+        keys("-k", "F6")
+        chord("v", "ctrl", "shift")
+        time.sleep(0.25)
+        assert "clipboard" not in clipboard_feedback()
+        chord("c", "ctrl")
+        print("PASS copy and paste toasts, automatic dismissal and live configuration toggle", flush=True)
+
+        directories = [path / name for name in ("left-pane", "right-pane", "second-tab")]
+        for directory in directories:
+            directory.mkdir()
+        enter(f"cd '{directories[0]}'")
+        chord("Return", "ctrl", "shift")
+        screen("probe>")
+        enter(f"cd '{directories[1]}'")
+        chord("t", "ctrl", "shift")
+        screen("probe>")
+        enter(f"cd '{directories[2]}'")
+        chord("p", "ctrl", "shift")
+        keys("Save Workspace Template", "-k", "Return")
+        screen("save workspace template", "directory", "right-pane", "second-tab", "bash")
+        destination = path / "reviewed-workspace.json"
+        chord("a", "ctrl")
+        enter(str(destination))
+        wait(destination.exists, "native Save Template did not write the reviewed file")
+        saved = destination.read_bytes()
+        template = json.loads(saved)
+        assert template["version"] == 2
+        tabs = template["workspace"]["tabs"]
+        assert len(tabs) == 2 and tabs[0]["root"]["direction"] == "vertical"
+        assert template["workspace"]["active_tab_id"] == tabs[1]["id"]
+        assert [pane["directory"] for pane in template["panes"]] == list(map(str, directories)), template
+        assert all(pane["command"][:2] == ["bash", "--noprofile"] for pane in template["panes"]), template
+        keys("-k", "Return")
+        screen("already exists")
+        assert destination.read_bytes() == saved
+        keys("-k", "Escape")
+        wait(lambda: native_dialog() is None, "Escape did not close the template review")
+        stop(app)
+
+        reopened = start([*executable, "--config", str(path / "config"), "--no-extensions",
+                          "--workspace-file", str(destination), "--control", "template-review"], "reopened")
+
+        def restored():
+            assert reopened.poll() is None, "restored application exited before the control query"
+            output = subprocess.run([*executable, "ctl", "template-review", "list"], cwd=root, env=env,
+                                    timeout=5, capture_output=True)
+            if output.returncode != 0:
+                return
+            windows = json.loads(output.stdout)["windows"]
+            if not windows:
+                return
+            current = windows[0]["tabs"]
+            if [pane.get("cwd") for tab in current for pane in tab["panes"]] == list(map(str, directories)):
+                return current
+
+        current = wait(restored, "template did not reopen the three shells in their reviewed directories")
+        assert [len(tab["panes"]) for tab in current] == [2, 1]
+        assert current[1]["active"]
+        for tab in current:
+            for pane in tab["panes"]:
+                run([*executable, "ctl", "template-review", "close", str(pane["id"])])
+        assert reopened.wait(timeout=5) == 0
+        print("PASS native review, no overwrite, and reopening the template with tabs, split and exact directories", flush=True)
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -153,10 +245,14 @@ with ExitStack() as cleanup:
         env["SWAYSOCK"] = str(wait(lambda: next(runtime.glob("sway-ipc.*.sock"), None), "Sway IPC did not start"))
         run(["swaymsg", "workspace", "number", "5"])
         start(["wtype", "-s", "300000"], "keyboard")
-        app = start([env.get("LUAJIT", "luajit"), "src/kiwi/app/main.lua", "--config", str(path / "config"),
+        executable = [env.get("LUAJIT", "luajit"), "src/kiwi/app/main.lua"]
+        app = start([*executable, "--config", str(path / "config"),
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",
                      "--", "bash", "--noprofile", "--rcfile", str(path / "bashrc"), "-i"], "kiwi")
         screen("probe>")
+        if workspace_workflow:
+            workspace_template(app, executable)
+            raise SystemExit(0)
         chord("e", "ctrl", "shift")
         wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not open")
         keys("-d", "5", r'''printf '%s\n' first > "$KIWI_DRAFT_PROOF"''', "-k", "Return",

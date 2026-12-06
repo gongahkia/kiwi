@@ -114,3 +114,18 @@ The GTK defaults now use Ctrl+Alt+U for Open URL Hints and Ctrl+Alt+Y for
 Copy URL Hints. The private Wayland command-output workflow checks the new
 open shortcut and the exact URL copied from it. On the laptop desktop,
 Fcitx already uses Ctrl+Shift+U for Unicode input.
+
+### Clipboard feedback and workspace template
+
+On a private Wayland workspace 5, the GTK/WGPU test observed both copy and
+paste confirmations in compositor screenshots. It also checked the copied
+bytes, automatic dismissal and disabling the confirmation through live
+configuration reload. The template workflow reviewed and saved two tabs,
+including a split, with distinct working directories. It rejected a
+duplicate filename and reopened all three shells in their reviewed
+directories with the selected tab active.
+
+```sh
+make gtk-host native terminfo
+./script/gtk-command-output-e2e --workspace-template
+```

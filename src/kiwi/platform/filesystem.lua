@@ -7,6 +7,9 @@ long write(int file_descriptor, const void *buffer, unsigned long count);
 int fsync(int file_descriptor);
 int close(int file_descriptor);
 int unlink(const char *path);
+int link(const char *oldpath, const char *newpath);
+int rmdir(const char *path);
+char *mkdtemp(char *template);
 ]]
 
 local Filesystem = {}
@@ -88,6 +91,24 @@ function Filesystem.ensure_new_file(path, contents, operations)
     if not created then return false, reason end
   end
   return operations.create(path, contents)
+end
+
+function Filesystem.write_new_file(path, contents)
+  if not valid_path(path) or path:find("%c") or path:sub(-1) == "/" then
+    return nil, "Enter an absolute file path."
+  end
+  local parent = path:match("^(.*)/[^/]+$")
+  local directory = ffi.new("char[?]", #parent + 24, parent .. "/.kiwi-save-XXXXXX")
+  if ffi.C.mkdtemp(directory) == nil then return nil, "Could not create a temporary file in the destination folder." end
+  local temporary = ffi.string(directory) .. "/template"
+  local written, reason = system_create(temporary, contents)
+  if written and ffi.C.link(temporary, path) ~= 0 then
+    written = false
+    reason = ffi.errno() == errno_exists and "A file already exists at this path." or "Could not save the workspace template to this path."
+  end
+  ffi.C.unlink(temporary)
+  ffi.C.rmdir(directory)
+  return written, reason
 end
 
 return Filesystem

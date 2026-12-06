@@ -9,6 +9,7 @@ void _exit(int status);
 int close(int fd);
 int chdir(const char* path);
 int gethostname(char* name, unsigned long length);
+long readlink(const char* path, char* buffer, unsigned long length);
 long write(int fd, const void* buffer, unsigned long count);
 int waitpid(int pid, int* status, int options);
 int tcgetpgrp(int fd);
@@ -204,6 +205,16 @@ end
 
 function Pty.local_working_directory(directory)
   return ShellMetadata.local_path(directory, Pty.local_hostname())
+end
+
+function Pty.process_directory(pid)
+  if ffi.os ~= "Linux" then return nil end
+  local capacity = Pty.maximum_working_directory_bytes + 1
+  local buffer = ffi.new("char[?]", capacity)
+  local bytes = ffi.C.readlink("/proc/" .. (pid or "self") .. "/cwd", buffer, capacity)
+  if bytes <= 0 or bytes >= capacity then return nil end
+  local path = ffi.string(buffer, bytes)
+  if path:sub(1, 1) == "/" and not path:match(" %(deleted%)$") and not path:find("%c") then return path end
 end
 
 function Pty:start_reader()

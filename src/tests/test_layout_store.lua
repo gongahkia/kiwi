@@ -19,6 +19,36 @@ return {
     layout.windows[1] = false
     Assert.equal(Store.validate(layout), nil)
   end,
+  workspace_templates_keep_split_topology_and_validated_launches = function()
+    local tree = require("kiwi.session.workspace").new()
+    local first = assert(tree:new_tab({}))
+    local second = assert(tree:split("vertical", {}, { ratio = 0.6 }))
+    assert(tree:new_tab({}))
+    assert(tree:focus_pane(second.id))
+    local snapshot = tree:snapshot()
+    local panes = {
+      { id = first.id, directory = "/tmp/a dir", command = { "printf", "%s", "" } },
+      { id = second.id, directory = "/var/tmp" },
+      { id = tree.tabs[2].active_pane_id },
+    }
+    local content = assert(Store.encode_template(snapshot, panes))
+    local path = os.tmpname() .. "-kiwi-template"
+    local filesystem = require("kiwi.platform.filesystem")
+    assert(filesystem.write_new_file(path, content))
+    local overwritten = filesystem.write_new_file(path, "replace")
+    local loaded, reason = Store.load_template(path)
+    os.remove(path)
+    Assert.equal(overwritten, false)
+    assert(loaded, reason)
+    Assert.equal(loaded.initial_pane, second.id)
+    Assert.equal(loaded.workspace.tabs[1].root.ratio, 0.6)
+    Assert.equal(loaded.launches[first.id].command[3], "")
+    Assert.equal(loaded.launches[second.id].directory, "/var/tmp")
+    panes[2].id = first.id
+    Assert.equal(Store.encode_template(snapshot, panes), nil)
+    panes[2] = nil
+    Assert.equal(Store.encode_template(snapshot, panes), nil)
+  end,
   named_workspaces_isolate_saved_topology_and_validate_explicit_startup_tabs = function()
     local environment = function(key) if key == "HOME" then return "/tmp/kiwi-test" end end
     Assert.equal(Store.named_path("project-one", environment, "Linux"), "/tmp/kiwi-test/.local/state/kiwi/workspaces/project-one.json")

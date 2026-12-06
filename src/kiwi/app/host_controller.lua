@@ -250,7 +250,7 @@ function Controller.run(window, host, options)
         io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
       end
     end
-    local native_tabs = host.native_tabs and not options.startup_tabs
+    local native_tabs = host.native_tabs and not options.startup_tabs and not options.startup_template
       and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
     local pane_entries, pane_layouts, dividers = {}, {}, {}
     local pane_gesture, hover_divider, consume_pane_release
@@ -258,6 +258,10 @@ function Controller.run(window, host, options)
     if lifecycle then lifecycle:mark("font-ready") end
     local columns, rows, inset = dimensions(window, font)
     assert(columns ~= nil, "window has no drawable size")
+    if options.startup_template then
+      workspace = Workspace.restore(options.startup_template.workspace, function() return {} end)
+      assert(workspace:fits(columns, rows), "workspace template does not fit this window's terminal grid")
+    end
     local workspace_columns, workspace_rows = columns, rows
     local function new_terminal(child_columns, child_rows)
       return Terminal.new({
@@ -287,6 +291,7 @@ function Controller.run(window, host, options)
     local terminfo_directory = os.getenv("KIWI_TERMINFO") or root .. "/.build/terminfo"
     local integration_directory = os.getenv("KIWI_INTEGRATION_DIR") or root .. "/integrations/v1"
     local function spawn_child(command, child_columns, child_rows, cwd)
+      local startup_command = command
       local environment = require("kiwi.process.environment").terminal(terminfo_directory)
       if command == nil and configuration.shell_integration == "auto" then
         local integration_environment
@@ -296,7 +301,9 @@ function Controller.run(window, host, options)
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
-      return Pty.spawn(command, child_columns, child_rows, environment, { cwd = cwd })
+      local child = Pty.spawn(command, child_columns, child_rows, environment, { cwd = cwd })
+      child.startup_command, child.startup_directory = startup_command, cwd
+      return child
     end
     local native_chrome = window.sync_workspace_chrome and require("kiwi.app.gtk_workspace_chrome").new(window)
     local render_options = renderer_options(options, configuration, native_chrome)
@@ -343,9 +350,19 @@ function Controller.run(window, host, options)
       scrollback_wheel.scrollbar_pointer = scrollback_wheel.scrollbar_pointer or require("kiwi.input.scrollbar_pointer").new()
       selection_pointer = active_session.selection_pointer
     else
-      terminal = new_terminal(columns, rows)
+      local first_columns, first_rows = columns, rows
+      if workspace then
+        for _, grid in ipairs(workspace:layout(columns, rows)) do
+          if grid.active then
+            local pane = PaneLayout.project(grid, font, columns, rows, inset)
+            first_columns, first_rows = pane.columns, pane.rows
+            break
+          end
+        end
+      end
+      terminal = new_terminal(first_columns, first_rows)
       state = Terminal.state(terminal)
-      pty = spawn_child(options.command, columns, rows, options.initial_cwd)
+      pty = spawn_child(options.command, first_columns, first_rows, options.initial_cwd)
       if lifecycle then lifecycle:mark("pty-spawned") end
       -- The child can initialize its shell while the application brings up
       -- the graphics context. PTY output is still parsed after layout settles.
@@ -419,8 +436,12 @@ function Controller.run(window, host, options)
       end
     end
     sync_configuration_watch()
-    workspace = Workspace.new()
-    assert(workspace:new_tab(active_session))
+    if workspace then
+      workspace:active_pane().session = active_session
+    else
+      workspace = Workspace.new()
+      assert(workspace:new_tab(active_session))
+    end
 
     destroy_session = function(session)
       if session.closed then return end
@@ -555,7 +576,7 @@ function Controller.run(window, host, options)
     local function new_session(columns, rows, command, cwd)
       local session_terminal = new_terminal(columns, rows)
       local new_state = Terminal.state(session_terminal)
-      local initial_command = not options.initial_session and not options.startup_tabs and options.command or nil
+      local initial_command = not options.initial_session and not options.startup_tabs and not options.startup_template and options.command or nil
       local selected_command = command
       if command == false then selected_command = nil
       elseif command == nil then selected_command = initial_command end
@@ -585,7 +606,21 @@ function Controller.run(window, host, options)
         return new_session(columns, rows, false)
       end)
     end
-    if options.startup_tabs then
+    if options.startup_template then
+      local first_id = workspace.active_tab_id
+      for _, tab in ipairs(workspace.tabs) do
+        assert(workspace:focus_tab(tab.id))
+        for _, grid in ipairs(workspace:layout(columns, rows)) do
+          local pane = workspace.panes[grid.pane_id]
+          if pane.session ~= active_session then
+            local launch = options.startup_template.launches[pane.id]
+            local projected = PaneLayout.project(grid, font, columns, rows, inset)
+            pane.session = new_session(projected.columns, projected.rows, launch.command or false, launch.directory)
+          end
+        end
+      end
+      assert(workspace:focus_tab(first_id))
+    elseif options.startup_tabs then
       local first_id = workspace.active_tab_id
       for index = 2, #options.startup_tabs do
         local tab = options.startup_tabs[index]
@@ -1212,6 +1247,11 @@ function Controller.run(window, host, options)
         panel.close()
         return
       end
+      if action == "save-template" and view.template then
+        local written, reason = require("kiwi.platform.filesystem").write_new_file(draft, view.template.contents)
+        window:command_tools_status(written and "Template saved." or reason)
+        return
+      end
       if action == "insert" or action == "run" then
         local bytes, reason = view:submission(state, panel.prompt, pty:is_foreground(), action == "run", draft)
         if bytes then panel.close(); enqueue_input(bytes)
@@ -1231,6 +1271,16 @@ function Controller.run(window, host, options)
         local copied = value and clipboard:copy_text(value)
         window:command_tools_status(copied and "Copied" or "Nothing copied")
       end
+    end
+
+    function panel.save_workspace_template()
+      local template, reason = require("kiwi.app.workspace_template").capture(workspace)
+      if not template then return nil, reason end
+      panel.close()
+      local view = { template = template, native = true }
+      if not window:show_command_tools(view, panel.native_action) then return nil, "could not open the template review" end
+      panel.view, panel.owner = view, active_session
+      return true
     end
 
     local function report_clipboard_failure(operation, status)
@@ -1407,6 +1457,7 @@ function Controller.run(window, host, options)
       request_configuration_reload = function() configuration_reload_requested = true end,
       session_move_smoke_requester = options.session_move_smoke_requester,
       session_picker = panel.session_picker,
+      save_workspace_template = window.show_command_tools and panel.save_workspace_template or nil,
       set_configuration_path = function(path)
         configuration_path = path
         configuration.path = path
@@ -2591,7 +2642,7 @@ function Controller.run(window, host, options)
     end
     Pty.shutdown_all(closing)
     for _, pane in pairs(workspace.panes) do
-      if not (preserve_transferred_session and pane.session == options.moved_session) then destroy_session(pane.session) end
+      if pane.session.pty and not (preserve_transferred_session and pane.session == options.moved_session) then destroy_session(pane.session) end
     end
     pty = nil
     terminal = nil

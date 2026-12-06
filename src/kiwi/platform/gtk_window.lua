@@ -557,7 +557,7 @@ function Window:command_palette_invoke_smoke()
   return false, ffi.string(native.kiwi_gtk_host_last_error())
 end
 
-local tool_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row" }
+local tool_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
 
 function Window:show_command_tools(view, handler)
   self.tools_handler = handler
@@ -567,6 +567,10 @@ function Window:show_command_tools(view, handler)
         value ~= nil and ffi.string(value) or nil)
       if not ok then io.stderr:write("Kiwi GTK command tools action failed: ", tostring(message), "\n") end
     end)
+  end
+  if view.template then
+    local fields = ffi.new("const char *[2]", { view.template.preview, view.template.path })
+    return native.kiwi_gtk_host_tools_show(root_window(self).handle, 4, fields, 2, self.callbacks.command_tools) ~= 0
   end
   local result = view.result
   local count = result and #result.columns or 0

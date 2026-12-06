@@ -81,8 +81,14 @@ else
   if options.workspace_file then
     local tabs, reason = LayoutStore.load_template(options.workspace_file)
     if not tabs then io.stderr:write("Kiwi workspace: ", reason, "\n"); os.exit(2) end
-    options.startup_tabs = tabs
-    options.command, options.initial_cwd = tabs[1].command, tabs[1].directory
+    if tabs.version == 2 then
+      local launch = tabs.launches[tabs.initial_pane]
+      options.startup_template = tabs
+      options.command, options.initial_cwd = launch.command, launch.directory
+    else
+      options.startup_tabs = tabs
+      options.command, options.initial_cwd = tabs[1].command, tabs[1].directory
+    end
   end
   local manager = LiveWindowManager.new(function(controller_options)
     return Host.run(controller_options, "Kiwi M2 terminal", HostController.run)
