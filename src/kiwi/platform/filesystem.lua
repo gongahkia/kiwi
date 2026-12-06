@@ -10,11 +10,19 @@ int unlink(const char *path);
 int link(const char *oldpath, const char *newpath);
 int rmdir(const char *path);
 char *mkdtemp(char *template);
+char *realpath(const char *path, char *resolved_path);
 ]]
 
 local Filesystem = {}
 
 Filesystem.maximum_path_bytes = 4096
+
+function Filesystem.realpath(path)
+  if #path > Filesystem.maximum_path_bytes or path:find("%z") then return nil end
+  local buffer = ffi.new("char[?]", Filesystem.maximum_path_bytes + 1)
+  if ffi.C.realpath(path, buffer) == nil then return nil end
+  return ffi.string(buffer)
+end
 
 local errno_exists = 17
 local open_write_only = 1

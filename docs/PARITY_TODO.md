@@ -44,11 +44,12 @@ when deciding whether to adopt implementation changes by default.
   included in the template. [Linux GTK verification](evidence/2026-12-06-command-output.md#clipboard-feedback-and-workspace-template)
 - [x] Show a native GTK tab bar with animated open and close, drag reorder,
   and configurable placement on any edge.
-- [ ] Add opt-in command-block and scrollback restoration, with bounded
+- [x] Add opt-in command-block and scrollback restoration, with bounded
   retention and explicit controls for what is persisted. Compare recovery
   behavior to Rex and keep the saved text separate from live PTY state.
-- [ ] Add Alacritty-style configuration imports with relative resolution,
+- [x] Add Alacritty-style configuration imports with relative resolution,
   cycle detection, and transactional reload across imported files.
+  [Linux live verification](evidence/2026-12-06-command-output.md#workspace-history-and-configuration-imports)
 - [ ] Add configurable regex hints for paths, issue IDs, and other common
   patterns. Reuse the current hints, copy, and open actions.
 - [ ] Add Windows Terminal-style named profiles for shells and SSH hosts.

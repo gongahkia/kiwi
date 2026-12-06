@@ -4,6 +4,37 @@ local Config = require("kiwi.config")
 local Filesystem = require("kiwi.platform.filesystem")
 
 return {
+  configuration_imports_layer_and_track_nested_sources_and_reject_cycles = function()
+    local root = os.tmpname()
+    local first, second, shared = root .. "-first", root .. "-second", root .. "-shared"
+    local function write(path, text)
+      local file = assert(io.open(path, "wb")); assert(file:write(text)); file:close()
+    end
+    local function local_name(path) return path:match("[^/]+$") end
+    local ok, reason = pcall(function()
+      write(root, "font-size = 17\nimport = " .. local_name(first) .. "\nimport = " .. local_name(second))
+      write(first, "import = " .. local_name(shared) .. "\nfont-size = 22\nscrollbar = never")
+      write(second, "import = " .. local_name(shared) .. "\nscrollbar = always")
+      write(shared, "tab-bar-position = bottom\nfont-size = 20")
+      local dependencies = {}
+      local config, path = Config.load(root, function() end, { on_dependency = function(file) dependencies[file] = true end })
+      Assert.equal(path, root)
+      Assert.equal(config.font_size, 17)
+      Assert.equal(config.tab_bar_position, "bottom")
+      Assert.equal(config.scrollbar, "always")
+      for _, dependency in ipairs({ root, first, second, shared }) do Assert.truthy(dependencies[dependency]) end
+      write(shared, "import = ./" .. local_name(root))
+      local valid, err = pcall(Config.load, root, function() end)
+      Assert.equal(valid, false)
+      Assert.truthy(err:find("import cycle", 1, true))
+      os.remove(shared)
+      dependencies = {}
+      Assert.equal(pcall(Config.load, root, function() end, { on_dependency = function(file) dependencies[file] = true end }), false)
+      Assert.truthy(dependencies[shared])
+    end)
+    for _, path in ipairs({ root, first, second, shared }) do os.remove(path) end
+    assert(ok, reason)
+  end,
   tab_bar_position_defaults_to_top_and_accepts_each_edge = function()
     Assert.equal(Config.parse("", "test").tab_bar_position, "top")
     for _, edge in ipairs({ "top", "bottom", "left", "right" }) do

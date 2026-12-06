@@ -163,3 +163,18 @@ and compare the new tab order and original PIDs with the control CLI.
 Click an inactive tab's **×**. Set the edge to `left`, `right`, and
 `bottom`, press **F6** after each edit, and use `stty size` to check the PTY
 grid. With a left or right bar, drag a tab above or below another one.
+
+### Workspace history and configuration imports
+
+The private Wayland workflow edited only an imported file and verified
+that the live Bash grid changed. An invalid edit kept the old grid and
+the same shell PID. A valid replacement recovered without a restart.
+The test then closed Kiwi, checked the snapshot's file mode, relaunched
+with a new Bash process, scrolled to restored output, and opened a
+completed block with its original exit status. Turning off both settings
+removed the stored text on the next save.
+
+```sh
+make gtk-host native terminfo
+./script/gtk-command-output-e2e --workspace-history
+```

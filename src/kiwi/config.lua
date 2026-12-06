@@ -1,5 +1,6 @@
 local Color = require("kiwi.renderer.color")
 local Actions = require("kiwi.app.actions")
+local Filesystem = require("kiwi.platform.filesystem")
 
 local Config = {}
 
@@ -16,6 +17,7 @@ Config.edit_template = [[# Kiwi configuration
 # complete, bounded configuration surface.
 #
 # theme = kiwi
+# import = "common.conf"
 # live-config-reload = true
 # clipboard-toast = true
 # tab-bar-position = top
@@ -27,6 +29,8 @@ Config.edit_template = [[# Kiwi configuration
 # ligatures = false
 # contextual-alternates = false
 # scrollback-limit = 2000
+# restore-scrollback = false
+# restore-command-blocks = false
 # scrollbar = always
 # mouse-shift-capture = false
 # primary-selection = true
@@ -214,6 +218,8 @@ local function defaults()
     ligatures = false,
     contextual_alternates = false,
     scrollback_limit = 2000,
+    restore_scrollback = false,
+    restore_command_blocks = false,
     scrollbar = "always",
     tab_bar_position = "top",
     ambiguous_width = 1,
@@ -404,6 +410,10 @@ local function apply_value(config, key, raw, line)
     config.contextual_alternates = parse_boolean(raw, line)
   elseif key == "scrollback-limit" then
     config.scrollback_limit = parse_integer(raw, line, 0, 1000000)
+  elseif key == "restore-scrollback" then
+    config.restore_scrollback = parse_boolean(raw, line)
+  elseif key == "restore-command-blocks" then
+    config.restore_command_blocks = parse_boolean(raw, line)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
   elseif key == "tab-bar-position" then
@@ -509,7 +519,7 @@ function Config.parse(text, source, base, options)
   options = options or {}
   assert(type(text) == "string", "configuration text must be a string")
   if #text > Config.maximum_bytes then error("configuration " .. (source or "input") .. " exceeds " .. Config.maximum_bytes .. " bytes") end
-  local assignments = {}
+  local assignments, imports = {}, {}
   local count = 0
   for raw_line in (text .. "\n"):gmatch("(.-)\n") do
     count = count + 1
@@ -518,8 +528,17 @@ function Config.parse(text, source, base, options)
     if line ~= "" and line:sub(1, 1) ~= "#" then
       local key, value = line:match("^([a-z][a-z0-9%-]*)%s*=%s*(.-)%s*$")
       if key == nil then error("configuration line " .. count .. " must use key = value") end
-      assignments[#assignments + 1] = { key = key, value = value, line = count }
+      local target = key == "import" and imports or assignments
+      target[#target + 1] = { key = key, value = value, line = count }
     end
+  end
+  for _, assignment in ipairs(imports) do
+    if not options.import then error("configuration line " .. assignment.line .. " import requires a file") end
+    local path = parse_string(assignment.value, assignment.line)
+    if path == "" or path:find("%c") or #path > Filesystem.maximum_path_bytes then
+      error("configuration line " .. assignment.line .. " invalid import path")
+    end
+    base = options.import(path, base)
   end
   local config = base and copy_table(base) or defaults()
   local requested_theme
@@ -693,22 +712,42 @@ function Config.load(path, environment, options)
     dependency(candidate)
     return (options.theme_loader or Config.load_theme)(candidate)
   end
-  local config = Config.parse("", "defaults")
-  local loaded_path = nil
-  for _, candidate in ipairs(paths) do
+  local visiting, depth, files = {}, 0, 0
+  local function read(candidate, base, required)
+    if depth > 0 then dependency(candidate) end
+    if #candidate > Filesystem.maximum_path_bytes then error("configuration path is too long: " .. candidate) end
+    local canonical = Filesystem.realpath(candidate)
+    if canonical and visiting[canonical] then error("configuration import cycle at " .. candidate) end
+    if depth >= 8 or files >= 32 then error("configuration imports exceed 8 levels or 32 files") end
     local handle = io.open(candidate, "rb")
     if handle == nil then
-      if explicit then error("could not open configuration file: " .. candidate) end
-    else
-      local text = handle:read(Config.maximum_bytes + 1)
-      handle:close()
-      if text == nil then error("could not read configuration file: " .. candidate) end
-      config = Config.parse(text, candidate, config, {
-        appearance = options.appearance,
-        theme_loader = theme_loader,
-      })
-      loaded_path = candidate
+      if required then error("could not open configuration file: " .. candidate) end
+      return base, false
     end
+    local text, reason = handle:read(Config.maximum_bytes + 1)
+    handle:close()
+    if reason then error("could not read configuration file: " .. candidate .. ": " .. tostring(reason)) end
+    local identity = canonical or candidate
+    depth, files, visiting[identity] = depth + 1, files + 1, true
+    local result = Config.parse(text or "", candidate, base, {
+      appearance = options.appearance,
+      theme_loader = theme_loader,
+      import = function(imported, inherited)
+        if imported:sub(1, 1) ~= "/" then
+          imported = (candidate:match("^(.*)/[^/]+$") or ".") .. "/" .. imported
+        end
+        return read(imported, inherited, true)
+      end,
+    })
+    depth, visiting[identity] = depth - 1, nil
+    return result, true
+  end
+  local config = Config.parse("", "defaults")
+  local loaded_path
+  for _, candidate in ipairs(paths) do
+    local loaded
+    config, loaded = read(candidate, config, explicit)
+    if loaded then loaded_path = candidate end
   end
   config = Config.apply_environment(config, environment)
   config = Config.apply_command_line(config, options.command_line_overrides or {}, {

@@ -750,6 +750,7 @@ function State:clear_scrollback()
     self:release_kitty_placement_row("primary", self.scrollback:get(index))
   end
   self.scrollback:clear()
+  self.restored_commands = nil
   self.history_offset = 0
   self.history_fraction = nil
   self.command_region_navigation = nil
@@ -802,12 +803,19 @@ local function command_label(state, document, region, first_output_row)
   return "#" .. region.id
 end
 
-function State:command_output(maximum_bytes, region_id, describe)
-  if self.active_screen ~= self.primary then return nil, "alternate-screen" end
+State.restored_command_base = 0x80000000
+
+function State:command_output(maximum_bytes, region_id, describe, inspect_primary)
+  if self.active_screen ~= self.primary and not inspect_primary then return nil, "alternate-screen" end
   local document = self:document("primary")
   local region
-  if region_id then
+  if region_id and region_id < State.restored_command_base then
     region = self.command_regions.by_id[region_id]
+  elseif region_id then
+    local archived = self.restored_commands and self.restored_commands[region_id - State.restored_command_base]
+    if not archived then return nil, "no-completed-output" end
+    if #archived.output > maximum_bytes then return nil, "over-limit" end
+    return archived.output, nil, describe and { label = archived.label, exit_status = archived.exit_status } or nil
   elseif self.command_region_navigation then
     region = self.command_regions.by_id[self.command_region_navigation.id]
   else
@@ -815,6 +823,9 @@ function State:command_output(maximum_bytes, region_id, describe)
     for index = #regions, 1, -1 do
       local candidate = regions[index]
       if candidate.scope == "primary" and candidate.state == "completed" then region = candidate; break end
+    end
+    if not region and self.restored_commands then
+      return self:command_output(maximum_bytes, State.restored_command_base + 1, describe, inspect_primary)
     end
   end
   if not region or region.state ~= "completed" or not region.output_start or not region.finish then
@@ -831,8 +842,8 @@ function State:command_output(maximum_bytes, region_id, describe)
   return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status }
 end
 
-function State:command_blocks()
-  if self.active_screen ~= self.primary then return nil, "alternate-screen" end
+function State:command_blocks(inspect_primary)
+  if self.active_screen ~= self.primary and not inspect_primary then return nil, "alternate-screen" end
   local document, regions = self:document("primary"), self.command_regions.regions
   local blocks = { columns = { "Command", "Exit", "Output preview" }, rows = {}, region_ids = {}, finished = true }
   for index = #regions, 1, -1 do
@@ -854,6 +865,11 @@ function State:command_blocks()
         blocks.rows[#blocks.rows + 1], blocks.region_ids[fields] = fields, region.id
       end
     end
+  end
+  for index, archived in ipairs(self.restored_commands or {}) do
+    local fields = { archived.label, archived.exit_status == nil and "—" or tostring(archived.exit_status),
+      archived.output:match("^[^\n]*"):sub(1, 240) }
+    blocks.rows[#blocks.rows + 1], blocks.region_ids[fields] = fields, State.restored_command_base + index
   end
   if #blocks.rows == 0 then return nil, "no-completed-output" end
   return blocks
@@ -1991,6 +2007,7 @@ function State:reset()
   self.shell:clear()
   if had_current_directory then self:emit_effect("pwd_changed", { cleared = true }) end
   self.command_regions:clear()
+  self.restored_commands = nil
   self.command_region_navigation = nil
   self.hyperlinks = {}
   self.hyperlink_ids = {}

@@ -1,5 +1,6 @@
 local Window = require("kiwi.platform.window")
 local Store = require("kiwi.session.layout_store")
+local History = require("kiwi.session.workspace_history")
 
 local Manager = {}
 Manager.__index = Manager
@@ -104,7 +105,7 @@ function Manager:unregister_controller(id)
   for _, item in ipairs(self.controllers) do
     if item.adapter then registered = registered + 1 end
   end
-  if registered == 1 and controller.adapter and not self.quit_layout then self.final_layout = self:snapshot() end
+  if registered == 1 and controller.adapter and not self.quit_layout then self.final_layout = self:snapshot(true) end
   controller.adapter = nil
   self.layout_dirty = true
   return true
@@ -112,7 +113,7 @@ end
 
 function Manager:quit()
   if self.quit_layout then return end
-  self.quit_layout = self:snapshot()
+  self.quit_layout = self:snapshot(true)
   self.layout_dirty = true
   for _, controller in ipairs(self.controllers) do
     if controller.window then controller.window:request_close() end
@@ -123,13 +124,22 @@ function Manager:mark_layout_dirty()
   self.layout_dirty = true
 end
 
-function Manager:snapshot()
+function Manager:snapshot(with_history)
   local windows, groups, native_groups = {}, {}, {}
+  local version, budget = Store.schema_version, History.maximum_bytes
   for _, controller in ipairs(self.controllers) do
     if controller.adapter then
       local snapshot = controller.adapter.snapshot()
       assert(type(snapshot) == "table" and type(snapshot.geometry) == "table" and type(snapshot.workspace) == "table", "live window controller returned an invalid layout snapshot")
-      windows[#windows + 1] = { geometry = snapshot.geometry, workspace = snapshot.workspace }
+      local entry = { geometry = snapshot.geometry, workspace = snapshot.workspace }
+      windows[#windows + 1] = entry
+      if with_history and self.options.layout_persistence ~= false and controller.adapter.capture_history then
+        local history, used = controller.adapter.capture_history(budget)
+        if history then
+          entry.history, version = history, Store.history_schema_version
+          budget = budget - used
+        end
+      end
       if controller.adapter.native_tab then
         local id, index, count, selected = controller.adapter.native_tab()
         if id then
@@ -150,13 +160,13 @@ function Manager:snapshot()
     end
   end
   table.sort(native_groups, function(a, b) return a.windows[1] < b.windows[1] end)
-  return { schema_version = Store.schema_version, windows = windows,
+  return { schema_version = version, windows = windows,
     native_groups = #native_groups > 0 and native_groups or nil }
 end
 
 function Manager:_write_layout()
   if not self.layout_dirty or not self.layout_store or self.options.layout_persistence == false then return true end
-  local snapshot = self.quit_layout or self.final_layout or self:snapshot()
+  local snapshot = self.quit_layout or self.final_layout or self:snapshot(true)
   local written, reason = self.layout_store.write(self.layout_path, snapshot)
   if not written then return nil, reason end
   self.final_layout = nil
@@ -437,6 +447,7 @@ function Manager:run()
       options.command = nil
       options.geometry = item.geometry
       options.restored_workspace = item.workspace
+      options.restored_history = item.history
       options.layout_restored = true
       options.host_tab = source ~= nil
       options.host_tab_source_id = source and source.id

@@ -2,6 +2,50 @@ local Assert = require("tests.assert")
 local Store = require("kiwi.session.layout_store")
 
 return {
+  opted_in_history_reopens_as_text_and_completed_blocks_in_a_fresh_terminal = function()
+    local Terminal = require("kiwi.session.terminal")
+    local History = require("kiwi.session.workspace_history")
+    local Workspace = require("kiwi.session.workspace")
+    local source = Terminal.new({ columns = 40, rows = 3, scrollback_limit = 16 })
+    source:write("stored scrollback\r\n\27]133;A\7$ \27]133;B\7demo\r\n\27]133;C\7résultat\r\n\27]133;D;7\7")
+    local policy = { restore_scrollback = true, restore_command_blocks = true }
+    local entry = assert(History.capture(Terminal.state(source), policy, History.maximum_bytes))
+    Assert.truthy(entry.scrollback:find("stored scrollback", 1, true))
+    Assert.equal(entry.commands[1].output, "résultat\n")
+    Assert.equal(entry.commands[1].exit_status, 7)
+    local workspace = Workspace.new()
+    entry.pane_id = workspace:new_tab({}).id
+    local saved = { schema_version = Store.history_schema_version, windows = {
+      { geometry = { x = 0, y = 0, width = 800, height = 600 }, workspace = workspace:snapshot(), history = { entry } },
+    } }
+    local path = os.tmpname()
+    local ok, reason = pcall(function()
+      assert(Store.write(path, saved))
+      local disk = assert(Store.load(path)).windows[1].history[1]
+      local state = Terminal.state(Terminal.new({ columns = 22, rows = 5, scrollback_limit = 16 }))
+      History.restore(state, disk, policy)
+      Assert.equal(state.cursor.row, 0)
+      Assert.equal(state.primary:get(0, 0).glyph, " ")
+      Assert.truthy(state.scrollback:size() >= 3)
+      local document = state:document("primary")
+      Assert.equal(state:range_text({ scope = "primary", start = { row_index = 1, column = 0 },
+        finish = { row_index = 1, column = state.columns } }, 100), "stored scrollback")
+      local blocks = assert(state:command_blocks())
+      Assert.equal(state:command_output(8192, blocks.region_ids[blocks.rows[1]]), "résultat\n")
+      Assert.equal(state:command_output(1), nil)
+      state:clear_scrollback()
+      Assert.equal(state:command_blocks(), nil)
+      History.restore(state, disk, { restore_command_blocks = true })
+      Assert.equal(state.scrollback:size(), 0)
+      Assert.truthy(state:command_blocks())
+      entry.pane_id = 2
+      Assert.equal(Store.validate(saved), nil)
+      entry.pane_id, entry.scrollback = 1, "\27[2J"
+      Assert.equal(Store.validate(saved), nil)
+    end)
+    os.remove(path)
+    assert(ok, reason)
+  end,
   layout_store_migrates_v2_and_checks_native_group_membership = function()
     local window = { geometry = { height = 800, width = 1200, x = 0, y = 0 }, workspace = {
       active_tab_id = 1, tabs = { { active_pane_id = 1, id = 1, root = { kind = "leaf", pane_id = 1 } } },

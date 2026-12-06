@@ -127,6 +127,13 @@ lines, has `key = value` syntax, and rejects unknown keys. Environment
 variables remain supported and override file values for compatibility with
 existing wrappers.
 
+Use a line such as `import = "common.conf"` to share settings. Paths are
+relative to the file containing the import unless they start with `/`.
+Later imports override earlier imports. Settings in the importing file
+override its imports regardless of where the import lines appear. Kiwi
+watches the complete import tree. A missing file, invalid setting, or
+cycle leaves the last accepted configuration active during reload.
+
 The native `Settings…` menu item on macOS, `Settings` menu item on GTK, and
 `Open Configuration` palette action open the effective configuration as text.
 If no default source was loaded, that explicit action creates only the
@@ -440,9 +447,9 @@ Kiwi persists bounded window geometry, split topology, AppKit tab order and
 selection, and the active pane on normal live-session changes. Quit Kiwi saves
 the complete window arrangement before closing the windows. Kiwi reports I/O failures to
 stderr. Successful updates use a temporary file and same-directory rename. It
-restores that topology with one fresh default shell per pane at the next launch;
-terminal text, scrollback, running processes, command arguments, clipboard
-data, and environment values are excluded. The current schema is v3 and
+restores that topology with one fresh default shell per pane at the next launch.
+The default snapshot excludes terminal text, command arguments, clipboard data,
+and environment values. The default schema is v3 and
 the default path is `~/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json`
 on macOS and `$XDG_STATE_HOME/kiwi/workspace-v2.json` (or
 `~/.local/state/kiwi/workspace-v2.json`) on Linux. On the default path, Kiwi
@@ -981,6 +988,21 @@ Kiwi's normal workspace restore. A working directory applies to the tmux
 client launch, which uses it when starting a session. The running shell keeps
 its existing directory on reattach. See [SSH terminfo setup](SHELL_INTEGRATION.md#ssh-terminfo-setup)
 for the SSH connection options and fallback behavior.
+
+### Saved scrollback and command output
+
+Set `restore-scrollback = true` to retain recent terminal text with a saved
+WGPU workspace. Set `restore-command-blocks = true` to also retain completed
+command labels, output and exit status for **Browse Command Blocks**. Both
+settings default to `false` and work independently. Kiwi stores plain text in
+the private workspace snapshot and starts a fresh shell in every pane.
+Saved history is capped at 500 scrollback rows and eight completed blocks per
+pane, 16 KiB per pane and 128 KiB across the workspace. Commands with output
+over 8 KiB are skipped. The normal scrollback limit still applies.
+
+Turning either setting off omits that data the next time Kiwi saves the
+workspace. Launch templates continue to contain just the reviewed startup
+commands, working directories and layout.
 
 ### Named workspaces and startup templates
 

@@ -1,7 +1,10 @@
 local Json = require("kiwi.json")
+local Filesystem = require("kiwi.platform.filesystem")
+local History = require("kiwi.session.workspace_history")
 local ffi = require("ffi")
 
-local Store = { maximum_bytes = 64 * 1024, schema_version = 3 }
+local Store = { maximum_bytes = 64 * 1024, schema_version = 3, history_schema_version = 4 }
+local maximum_snapshot_bytes = Store.maximum_bytes + History.maximum_bytes * 6
 
 ffi.cdef[[
 int mkdir(const char* path, unsigned int mode);
@@ -69,24 +72,61 @@ local function validate_workspace(workspace)
   return pane_ids, initial_pane
 end
 
+local function text_bytes(text, maximum)
+  if type(text) ~= "string" or #text > maximum or text:gsub("\n", ""):find("%c") then return nil end
+  return #text
+end
+
+local function validate_history(entries, pane_ids)
+  if not array(entries) or #entries < 1 or #entries > 64 then return nil end
+  local seen, bytes = {}, 0
+  for _, entry in ipairs(entries) do
+    if not exact_keys(entry, { pane_id = true, scrollback = true, commands = true })
+      or not pane_ids[entry.pane_id] or seen[entry.pane_id]
+      or (entry.scrollback == nil and entry.commands == nil) then return nil end
+    local size = entry.scrollback == nil and 0 or text_bytes(entry.scrollback, History.pane_bytes)
+    if not size then return nil end
+    if entry.commands ~= nil then
+      if not array(entry.commands) or #entry.commands < 1 or #entry.commands > History.maximum_blocks then return nil end
+      for _, command in ipairs(entry.commands) do
+        if not exact_keys(command, { label = true, output = true, exit_status = true })
+          or (command.exit_status ~= nil and not valid_integer(command.exit_status, -2147483648, 2147483647)) then return nil end
+        local label, output = text_bytes(command.label, 512), text_bytes(command.output, 8192)
+        if not label or not output then return nil end
+        size = size + label + output + 32
+      end
+    end
+    if size > History.pane_bytes then return nil end
+    seen[entry.pane_id], bytes = true, bytes + size
+  end
+  return bytes
+end
+
 local function validate_snapshot(snapshot, schema_version)
-  if not exact_keys(snapshot, { schema_version = true, windows = true, native_groups = schema_version == 3 })
+  if not exact_keys(snapshot, { schema_version = true, windows = true, native_groups = schema_version >= 3 })
     or snapshot.schema_version ~= schema_version or not array(snapshot.windows) or #snapshot.windows < 1 or #snapshot.windows > 16 then
     return nil, "invalid-layout"
   end
-  local window_ids = {}
+  local window_ids, history_bytes = {}, 0
   for _, window in ipairs(snapshot.windows) do
     if type(window) ~= "table" then return nil, "invalid-layout" end
     local geometry = window.geometry
     local workspace = window.workspace
+    local pane_ids = validate_workspace(workspace)
     local valid_window = schema_version == 1
       and exact_keys(window, { geometry = true, id = true, workspace = true }) and valid_integer(window.id, 1, 4096)
-      or schema_version >= 2 and exact_keys(window, { geometry = true, workspace = true })
+      or schema_version >= 2 and exact_keys(window, { geometry = true, workspace = true, history = schema_version == 4 })
     if not valid_window or (schema_version == 1 and window_ids[window.id]) or not exact_keys(geometry, { height = true, width = true, x = true, y = true })
       or not valid_integer(geometry.x, -32768, 32768) or not valid_integer(geometry.y, -32768, 32768)
       or not valid_integer(geometry.width, 320, 16384) or not valid_integer(geometry.height, 240, 16384)
-      or not validate_workspace(workspace) then
+      or not pane_ids then
       return nil, "invalid-layout"
+    end
+    if window.history ~= nil then
+      local bytes = validate_history(window.history, pane_ids)
+      if not bytes then return nil, "invalid-layout" end
+      history_bytes = history_bytes + bytes
+      if history_bytes > History.maximum_bytes then return nil, "invalid-layout" end
     end
     if schema_version == 1 then window_ids[window.id] = true end
   end
@@ -109,15 +149,17 @@ local function validate_snapshot(snapshot, schema_version)
 end
 
 function Store.validate(snapshot)
-  return validate_snapshot(snapshot, Store.schema_version)
+  local version = type(snapshot) == "table" and snapshot.schema_version
+  if version ~= Store.schema_version and version ~= Store.history_schema_version then return nil, "invalid-layout" end
+  return validate_snapshot(snapshot, version)
 end
 
 function Store.migrate(snapshot)
   if type(snapshot) ~= "table" or type(snapshot.schema_version) ~= "number" or snapshot.schema_version % 1 ~= 0 then
     return nil, "invalid-layout"
   end
-  if snapshot.schema_version == Store.schema_version then
-    if not validate_snapshot(snapshot, Store.schema_version) then return nil, "invalid-layout" end
+  if snapshot.schema_version == Store.schema_version or snapshot.schema_version == Store.history_schema_version then
+    if not Store.validate(snapshot) then return nil, "invalid-layout" end
     return snapshot, false
   end
   if snapshot.schema_version ~= 1 and snapshot.schema_version ~= 2 then return nil, "unsupported-layout-version" end
@@ -175,11 +217,13 @@ function Store.load(path)
   assert(type(path) == "string" and #path > 0, "layout path must be a non-empty string")
   local file = io.open(path, "rb")
   if file == nil then return nil, ffi.errno() == 2 and "missing" or "unavailable" end
-  local text = file:read(Store.maximum_bytes + 1)
+  local text = file:read(maximum_snapshot_bytes + 1)
   file:close()
-  if text == nil or #text > Store.maximum_bytes then return nil, "invalid-layout" end
+  if text == nil or #text > maximum_snapshot_bytes then return nil, "invalid-layout" end
   local decoded, decoded_or_error = pcall(Json.decode, text)
   if not decoded then return nil, "invalid-layout" end
+  if #text > Store.maximum_bytes and (type(decoded_or_error) ~= "table"
+    or decoded_or_error.schema_version ~= Store.history_schema_version) then return nil, "invalid-layout" end
   local migrated, migration_or_reason = Store.migrate(decoded_or_error)
   if migrated == nil then return nil, migration_or_reason end
   return migrated, nil, migration_or_reason
@@ -254,6 +298,13 @@ function Store.write(path, snapshot)
   local directories, directory_reason = make_directories(path)
   if not directories then return nil, directory_reason end
   local temporary = path .. ".tmp-" .. tostring(ffi.C.getpid())
+  if snapshot.schema_version == Store.history_schema_version then
+    local written, reason = Filesystem.write_new_file(temporary, Store.encode(snapshot))
+    if not written then return nil, reason end
+    if os.rename(temporary, path) then return true end
+    os.remove(temporary)
+    return nil, "could not replace layout"
+  end
   local file = io.open(temporary, "wb")
   if file == nil then return nil, "could not create temporary layout" end
   local written = file:write(Store.encode(snapshot))

@@ -614,8 +614,12 @@ function Controller.run(window, host, options)
 
     if options.restored_workspace then
       destroy_session(active_session)
-      workspace = Workspace.restore(options.restored_workspace, function()
-        return new_session(columns, rows, false)
+      local history = {}
+      for _, entry in ipairs(options.restored_history or {}) do history[entry.pane_id] = entry end
+      workspace = Workspace.restore(options.restored_workspace, function(id)
+        local session = new_session(columns, rows, false)
+        if history[id] then require("kiwi.session.workspace_history").restore(Terminal.state(session.terminal), history[id], configuration) end
+        return session
       end)
     end
     if options.startup_template then
@@ -833,6 +837,22 @@ function Controller.run(window, host, options)
       restore_transfer = restore_transfer,
       snapshot = function()
         return { geometry = window:geometry(), workspace = workspace:snapshot() }
+      end,
+      capture_history = function(budget)
+        if not configuration.restore_scrollback and not configuration.restore_command_blocks then return nil end
+        local History = require("kiwi.session.workspace_history")
+        local entries, ids, total = {}, {}, 0
+        for id in pairs(workspace.panes) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+          local model = Terminal.state(workspace.panes[id].session.terminal)
+          local entry, used = History.capture(model, configuration, budget - total)
+          if entry then
+            entry.pane_id = id
+            entries[#entries + 1], total = entry, total + used
+          end
+        end
+        if #entries > 0 then return entries, total end
       end,
       control = options.application.control and {
         workspace = function() return workspace end,
