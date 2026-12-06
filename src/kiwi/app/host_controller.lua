@@ -494,9 +494,12 @@ function Controller.run(window, host, options)
       if session == active_session then renderer = session.renderer end
     end
 
-    local function refresh_workspace_layout()
+    local function refresh_workspace_layout(allow_previous_geometry)
       local columns, rows, padding = dimensions(window, font)
-      if columns == nil then return nil, "zero-sized drawable" end
+      if columns == nil then
+        if not allow_previous_geometry then return nil, "zero-sized drawable" end
+        columns, rows, padding = workspace_columns, workspace_rows, inset
+      end
       workspace_columns = columns
       workspace_rows = rows
       if options.application.control then
@@ -651,32 +654,22 @@ function Controller.run(window, host, options)
       return activate_pane(pane.id)
     end
 
-    local function close_active_tab()
-      if workspace:tab_count() == 1 then
-        window:request_close()
-        return true
+    local function remove_pane(pane)
+      local closed, reason = workspace:close_pane(pane.id)
+      if not closed and reason == "last-pane" and workspace:tab_count() > 1 then
+        closed, reason = workspace:close_tab(pane.tab_id)
       end
-      local tab = assert(workspace:active_tab())
-      local closing, children = {}, {}
-      for _, pane in pairs(workspace.panes) do
-        if pane.tab_id == tab.id then
-          closing[#closing + 1] = pane.session
-          children[#children + 1] = pane.session.pty
-        end
-      end
-      assert(workspace:close_tab(tab.id))
-      Pty.shutdown_all(children)
-      for _, session in ipairs(closing) do destroy_session(session) end
-      assert(refresh_workspace_layout())
-      return activate_pane(assert(workspace:active_pane()).id)
+      if closed then destroy_session(pane.session) end
+      return closed, reason
     end
 
     local function close_active_pane()
-      local pane = assert(workspace:active_pane())
-      local closed, reason = workspace:close_pane(pane.id)
-      if closed == nil and reason == "last-pane" then return close_active_tab() end
+      local closed, reason = remove_pane(assert(workspace:active_pane()))
+      if closed == nil and reason == "last-pane" then
+        window:request_close()
+        return true
+      end
       if closed == nil then return nil, reason end
-      destroy_session(pane.session)
       assert(refresh_workspace_layout())
       return activate_pane(assert(workspace:active_pane()).id)
     end
@@ -2126,7 +2119,30 @@ function Controller.run(window, host, options)
         options.application.cwd_smoke_reported = true
         io.stdout:write("Kiwi native proxy-URL smoke passed: active local OSC 7 metadata reached the titlebar and remote metadata cleared it.\n")
       end
-      local child_status = active_session.child_status
+      local removed_pane, close_after_frame = false, false
+      for _, pane in pairs(workspace.panes) do
+        local session = pane.session
+        if session.child_status and session.pty.eof then
+          local closed, reason = remove_pane(pane)
+          if closed then
+            removed_pane = true
+          else
+            assert(reason == "last-pane")
+            close_after_frame = true
+          end
+        end
+      end
+      if removed_pane then
+        -- Children can exit while the window has no drawable size.
+        assert(refresh_workspace_layout(true))
+        assert(activate_pane(workspace:active_pane().id))
+      end
+      -- A finished window should not wait on another swapchain acquisition.
+      -- First-frame and explicit capture/inspection runs still need a frame.
+      if close_after_frame and metrics.frame_number > 0 and not options.inspect and not context.framebuffer_capture_requested then
+        window:request_close()
+        break
+      end
       pending_navigation = {}
       for _, pane in pairs(workspace.panes) do
         if Terminal.state(pane.session.terminal):navigation_pending() then pending_navigation[#pending_navigation + 1] = pane.session end
@@ -2250,9 +2266,7 @@ function Controller.run(window, host, options)
           power:defer(window.minimized and "minimized" or "synchronized-output")
         end
       end
-      if child_status and pty.eof and workspace:tab_count() == 1 then
-        window:request_close()
-      end
+      if close_after_frame then window:request_close() end
     end
     if terminal and (transferred_away == nil or terminal ~= transferred_away.terminal) then terminal:finish() end
     if options.command_tools_smoke then assert(panel.smoke == "complete", "command tools smoke did not complete") end

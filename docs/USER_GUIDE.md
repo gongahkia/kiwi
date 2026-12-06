@@ -903,6 +903,9 @@ tmux server.
 
 To detach, close the Kiwi pane or use the tmux detach binding (normally `Ctrl+B`
 then `D`). Run the same launch again to return to the running shell and jobs.
+In the WGPU terminal, a finished shell or detached tmux client closes its
+pane once its output has been read. The last pane in a tab closes that tab,
+and the last pane in the window closes the window.
 List sessions with `tmux -L kiwi list-sessions` on the machine that owns them.
 `kiwi --list-sessions` lists the local names and `kiwi-ssh --list-sessions --
 user@host` lists remote names before connecting. Pass a name to `--session` to

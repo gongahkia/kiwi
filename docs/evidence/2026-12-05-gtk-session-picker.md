@@ -26,3 +26,25 @@ make gtk-host native terminfo
 ./script/gtk-session-picker-e2e --output HDMI-A-1 --workspace 22
 KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check test-ssh-applications gtk-host-check gtk-gl-renderer-check release-check
 ```
+
+## Palette and shell exit follow-up
+
+On December 6, the same ThinkPad reproduced an exited Bash pane staying open
+in a multi-tab WGPU window after Kiwi reaped the child and drained its PTY.
+The updated controller closes the exited pane and retains the surviving tab.
+The picker workflow now checks that tmux detach closes each client tab while
+Neovim keeps running, that an exited split leaves the other shell's process
+in place, and that `exit` in the last pane terminates Kiwi.
+
+One isolated Labwc Wayland trace took 42 ms from the GTK Enter callback to
+process teardown. The longer delay reported on the desktop did not recur in
+that fixture. Raw traces remain local. Isolated Wayland and X11 sessions also
+verified click-away dismissal for empty and unmatched searches. The full picker
+workflow ran on isolated X11 with Openbox and Xvfb. The physical Hyprland run
+was interrupted when its focus guard detected a different window.
+
+```sh
+KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check gtk-host-check gtk-gl-renderer-check
+KIWI_HOST=gtk make gtk-palette-smoke gtk-session-target-smoke underline-framebuffer-smoke truecolour-framebuffer-smoke
+./script/gtk-session-picker-e2e --output eDP-1 --workspace 5
+```

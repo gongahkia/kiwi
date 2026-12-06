@@ -303,7 +303,20 @@ ForceCommand /bin/sh {forced}
             keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
             wait_for(lambda: proof.is_file() and proof.read_text() == (path / "remote project.initial").read_text(),
                      "same Neovim process after a second SSH attachment")
+            for count, environment, name in ((2, remote, "remote project"), (1, local, "local project")):
+                keys("-M", "ctrl", "-k", "b", "-m", "ctrl", "-s", "100", "-k", "d")
+                wait_for(lambda: len(tabs()) == count, "detached tmux client tab closing")
+                assert tmux(environment, "display-message", "-p", "-t", "=" + name + ":",
+                            "#{pane_current_command}") == "nvim"
+            keys("-M", "ctrl", "-M", "shift", "-k", "Return", "-m", "shift", "-m", "ctrl")
+            wait_for(lambda: len(tabs()[0]["panes"]) == 2, "split shell")
+            select("exit")
+            wait_for(lambda: len(tabs()[0]["panes"]) == 1, "exited split closing")
+            assert tabs()[0]["panes"][0]["pid"] == original_pid
+            select("exit")
+            assert app.wait(timeout=3) == 0, "Kiwi did not exit successfully when its last shell ended"
             print("PASS empty listing, cancellation, stale result, responsive SSH failure, and session survival after tab close", flush=True)
+            print("PASS tmux client exit closes its tab, split shell exit preserves the other pane, and the last shell closes Kiwi", flush=True)
         except Exception:
             print(f"Active window title: {host_info('activewindow').get('title')}", flush=True)
             if (child_home / "commands").exists():
