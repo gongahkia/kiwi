@@ -642,9 +642,10 @@ function Controller.run(window, host, options)
 
     local function create_split(direction)
       if recorder then return nil, "splits are unavailable while --record is active" end
-      local fits, fit_reason = workspace:can_split(direction, workspace_columns, workspace_rows)
+      local fits, fit_reason, grid = workspace:can_split(direction, workspace_columns, workspace_rows)
       if not fits then return nil, fit_reason end
-      local session = new_session(1, 1)
+      local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset)
+      local session = new_session(child.columns, child.rows)
       local pane, reason = workspace:split(direction, session)
       if pane == nil then
         destroy_session(session)

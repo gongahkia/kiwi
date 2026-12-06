@@ -388,7 +388,15 @@ function Workspace:can_split(direction, width, height, target_pane_id)
   for _, pane in ipairs(layout) do
     if (target_pane_id and pane.pane_id == target_pane_id) or (target_pane_id == nil and pane.active) then
       if (direction == "vertical" and pane.width or pane.height) < 2 then return nil, "insufficient-space" end
-      return true
+      local second = { x = pane.x, y = pane.y, width = pane.width, height = pane.height }
+      if direction == "vertical" then
+        local half = math.ceil(pane.width / 2)
+        second.x, second.width = pane.x + half, pane.width - half
+      else
+        local half = math.ceil(pane.height / 2)
+        second.y, second.height = pane.y + half, pane.height - half
+      end
+      return true, nil, second
     end
   end
   return nil, "no-active-pane"
