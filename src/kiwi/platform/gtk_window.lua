@@ -24,6 +24,7 @@ typedef void (*KiwiGtkFocusCallback)(void* userdata, int focused);
 typedef void (*KiwiGtkResizeCallback)(void* userdata, int width, int height, double scale);
 typedef void (*KiwiGtkProductActionCallback)(void* userdata, uint32_t action);
 typedef void (*KiwiGtkOutputActionCallback)(uint32_t action, const char* query);
+typedef void (*KiwiGtkToolsAction)(uint32_t action, uint32_t row, uint32_t column, const char* text);
 typedef int (*KiwiGtkNativeTabCloseCallback)(void* userdata, KiwiGtkTerminalPresentation* presentation);
 typedef struct KiwiGtkCommandPaletteEntry { uint32_t action; const char* title; const char* description; const char* shortcut; } KiwiGtkCommandPaletteEntry;
 typedef struct KiwiGtkGlCellUpdate {
@@ -67,6 +68,10 @@ void kiwi_gtk_host_set_pane_drag(KiwiGtkHost* host, uint32_t id,
 int kiwi_gtk_host_product_action_invoke_smoke(KiwiGtkHost* host, uint32_t action);
 int kiwi_gtk_host_command_palette_show(KiwiGtkHost* host, const KiwiGtkCommandPaletteEntry* entries, size_t count, const char* heading, KiwiGtkProductActionCallback callback, void* userdata);
 void kiwi_gtk_host_command_palette_remove(KiwiGtkHost* host);
+int kiwi_gtk_host_tools_show(KiwiGtkHost* host, int kind, const char* const* columns, uint32_t count, KiwiGtkToolsAction action);
+void kiwi_gtk_host_tools_close(KiwiGtkHost* host);
+void kiwi_gtk_host_tools_rows(KiwiGtkHost* host, const char* const* cells, uint32_t count, int finished, int partial);
+void kiwi_gtk_host_tools_status(KiwiGtkHost* host, const char* message);
 int kiwi_gtk_host_command_palette_invoke_smoke(KiwiGtkHost* host);
 void kiwi_gtk_host_pump(KiwiGtkHost* host, uint32_t timeout_milliseconds);
 int kiwi_gtk_host_should_close(const KiwiGtkHost* host);
@@ -141,7 +146,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 10 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 11 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -536,6 +541,48 @@ end
 function Window:command_palette_invoke_smoke()
   if native.kiwi_gtk_host_command_palette_invoke_smoke(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_gtk_host_last_error())
+end
+
+local tool_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row" }
+
+function Window:show_command_tools(view, handler)
+  self.tools_handler = handler
+  if not self.callbacks.command_tools then
+    self.callbacks.command_tools = ffi.cast("KiwiGtkToolsAction", function(action, row, column, value)
+      local ok, message = pcall(self.tools_handler, tool_actions[tonumber(action)], tonumber(row), tonumber(column),
+        value ~= nil and ffi.string(value) or nil)
+      if not ok then io.stderr:write("Kiwi GTK command tools action failed: ", tostring(message), "\n") end
+    end)
+  end
+  local result = view.result
+  local count = result and #result.columns or 0
+  local columns = result and ffi.new("const char *[?]", count + 1) or nil
+  if columns then
+    for index, title in ipairs(result.columns) do columns[index - 1] = title end
+  end
+  local kind = not result and 1 or result.region_ids and 2 or 3
+  return native.kiwi_gtk_host_tools_show(root_window(self).handle, kind, columns, count, self.callbacks.command_tools) ~= 0
+end
+
+function Window:update_command_tools(result, offset)
+  local total = #result.rows
+  local width = #result.columns
+  local cells = total > offset and ffi.new("const char *[?]", (total - offset) * width) or nil
+  for row = offset + 1, total do
+    for column = 1, width do
+      cells[(row - offset - 1) * width + column - 1] = result.rows[row][column]
+    end
+  end
+  native.kiwi_gtk_host_tools_rows(root_window(self).handle, cells, total - offset,
+    result.finished and 1 or 0, result.truncated and 1 or 0)
+end
+
+function Window:command_tools_status(message)
+  native.kiwi_gtk_host_tools_status(root_window(self).handle, message)
+end
+
+function Window:close_command_tools()
+  native.kiwi_gtk_host_tools_close(root_window(self).handle)
 end
 
 function Window:set_text_input_caret(x, y, width, height)

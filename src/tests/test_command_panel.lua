@@ -260,6 +260,20 @@ return {
     Assert.equal(reason, "Prompt changed")
     Assert.equal(panel.text, "show\nmore")
   end,
+  validates_native_drafts_at_the_original_shell_prompt = function()
+    local state = State.new(80, 5)
+    local parser = Parser.new(state)
+    parser:feed(marker("A") .. "\27[?2004h")
+    local prompt = state.command_regions.open
+    local panel = Panel.new("edit")
+    Assert.equal(panel:submission(state, prompt, true, false, "echo one\r\necho two"),
+      "\27[200~echo one\necho two\27[201~")
+    Assert.equal(panel:submission(state, prompt, true, true, "\27[201~"), nil)
+    parser:feed(marker("A"))
+    local bytes, reason = panel:submission(state, prompt, true, true, "echo stale")
+    Assert.equal(bytes, nil)
+    Assert.equal(reason, "Prompt changed")
+  end,
   evicted_block_does_not_open_a_newer_commands_output = function()
     local state = State.new(32, 2, { scrollback_limit = 1 })
     local parser = Parser.new(state)

@@ -118,12 +118,20 @@ function Panel:set_output_query(text)
   end
 end
 
-function Panel:insert(text)
+local function normalized_text(text, kind)
   text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
-  if self.kind ~= "edit" then text = text:gsub("[\n\t]", " ") end
+  if kind ~= "edit" then text = text:gsub("[\n\t]", " ") end
+  return text
+end
+
+local function valid_text(text)
+  return not text:find("[%z\1-\8\11-\31\127]") and not text:find("\194[\128-\159]") and Clipboard.valid_utf8(text)
+end
+
+function Panel:insert(text)
+  text = normalized_text(text, self.kind)
   local limit = self.kind == "edit" and Panel.edit_limit or Panel.query_limit
-  if (self.kind == "output" and not self.search_output) or #self.text + #text > limit or text:find("[%z\1-\8\11-\31\127]")
-    or text:find("\194[\128-\159]") or not Clipboard.valid_utf8(text) then return false end
+  if (self.kind == "output" and not self.search_output) or #self.text + #text > limit or not valid_text(text) then return false end
   self.text = self.text:sub(1, self.gap - 1) .. text .. self.text:sub(self.gap)
   self.gap = grapheme_gap(self.text, self.gap + #text)
   self.dirty = true
@@ -138,10 +146,12 @@ function Panel.prompt(state, foreground)
   if region and (region.state == "prompt" or (region.state == "command" and region.prompt_start)) then return region end
 end
 
-function Panel:submission(state, prompt, foreground, run)
+function Panel:submission(state, prompt, foreground, run, draft)
   if self.kind ~= "edit" or not prompt or Panel.prompt(state, foreground) ~= prompt then return nil, "Prompt changed" end
   if not state.modes.bracketed_paste then return nil, "Shell needs bracketed paste" end
-  local paste, reason = Clipboard.prepare_paste(self.text, state.modes, Panel.edit_limit)
+  local text = draft and normalized_text(draft, "edit") or self.text
+  if not valid_text(text) then return nil, "Invalid command text" end
+  local paste, reason = Clipboard.prepare_paste(text, state.modes, Panel.edit_limit)
   if not paste then return nil, reason == "empty" and "Enter a command" or "Invalid command text" end
   return run and paste .. "\r" or paste
 end

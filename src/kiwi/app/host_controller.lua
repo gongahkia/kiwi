@@ -935,6 +935,7 @@ function Controller.run(window, host, options)
     end
 
     function panel.close()
+      if panel.view and panel.view.native then window:close_command_tools() end
       if panel.view and panel.view.native_rows then window:hide_output_bar() end
       panel.release()
       panel.view, panel.owner, panel.prompt = nil, nil, nil
@@ -1028,6 +1029,14 @@ function Controller.run(window, host, options)
       end
       if panel.owner ~= active_session then panel.close(); return pane_entries end
       local view = panel.view
+      if view.native then
+        if view.result and view.dirty then
+          window:update_command_tools(view.result, view.native_count)
+          view.native_count = #view.result.rows
+          view.dirty = false
+        end
+        return pane_entries
+      end
       panel.place_output_bar(view)
       if panel.renderer and (panel.columns ~= state.columns or panel.rows ~= state.rows) then panel.release() end
       if view.model and (view.model.columns ~= state.columns or view.model.rows ~= state.rows) then panel.release() end
@@ -1068,9 +1077,14 @@ function Controller.run(window, host, options)
         value, reason = state:command_blocks()
         if value == nil then return nil, reason end
       else return nil, "unknown panel action" end
-      if panel.view and panel.view.native_rows then panel.close() end
+      if panel.view and (panel.view.native_rows or panel.view.native) then panel.close() end
       find.hide_native()
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
+      -- The framebuffer smoke exercises the inline panels shared with GLFW.
+      if kind ~= "output" and window.show_command_tools and not options.command_tools_smoke then
+        panel.view.native = window:show_command_tools(panel.view, panel.native_action)
+        panel.view.native_count = 0
+      end
       primary_selection:cancel()
       state.ime_preedit = nil
       return true
@@ -1185,6 +1199,34 @@ function Controller.run(window, host, options)
       pty:enqueue(bytes)
     end
 
+    function panel.native_action(action, row, column, draft)
+      local view = panel.view
+      if not view or not view.native then return end
+      if action == "close" or panel.owner ~= active_session then
+        panel.close()
+        return
+      end
+      if action == "insert" or action == "run" then
+        local bytes, reason = view:submission(state, panel.prompt, pty:is_foreground(), action == "run", draft)
+        if bytes then panel.close(); enqueue_input(bytes)
+        else window:command_tools_status(reason) end
+        return
+      end
+      local fields = view.result and view.result.rows[row]
+      if not fields then return end
+      if action == "open-block" then
+        local region = view.result.region_ids and view.result.region_ids[fields]
+        if region then
+          local opened, reason = panel.open("page-command-output", region)
+          if not opened then window:command_tools_status(reason:gsub("-", " ")) end
+        end
+      elseif action == "copy-field" or action == "copy-row" then
+        local value = action == "copy-row" and table.concat(fields, "\t") or fields[column]
+        local copied = value and clipboard:copy_text(value)
+        window:command_tools_status(copied and "Copied" or "Nothing copied")
+      end
+    end
+
     local function report_clipboard_failure(operation, status)
       io.stderr:write("Kiwi clipboard ", operation, " rejected: ", status:gsub("_", " "), "\n")
     end
@@ -1263,7 +1305,7 @@ function Controller.run(window, host, options)
     local function handle_committed_text(text)
       if text == nil or #text == 0 then return end
       if panel.view then
-        if not panel.view.native_rows then panel.view:insert(text) end
+        if not panel.view.native_rows and not panel.view.native then panel.view:insert(text) end
         return
       end
       local captured, status = ModalInput.commit(state, text, clipboard, hyperlink)
@@ -1723,6 +1765,7 @@ function Controller.run(window, host, options)
         return { handled = true, suppress_text = true }
       end
       if panel.view then
+        if panel.view.native then return { handled = true, suppress_text = true } end
         if action == glfw.press or action == glfw.repeat_action then
           if panel.view.native_rows and key == string.byte("F")
             and bit.band(modifiers, glfw.mod_control) ~= 0 then
@@ -1800,6 +1843,7 @@ function Controller.run(window, host, options)
       return { handled = true, suppress_text = encoded.suppress_text }
     end, function(event)
       if panel.view then
+        if panel.view.native then return end
         local active = workspace:active_pane()
         local placement = active and pane_layouts[active.id]
         if not placement then return end
@@ -2182,7 +2226,7 @@ function Controller.run(window, host, options)
       if panel.view and panel.view.kind == "table" and not panel.view.result.region_ids then
         local current = state.command_table
         local view = panel.view
-        if current and current.id == view.result.id then view.result = current end
+        if not view.native and current and current.id == view.result.id then view.result = current end
         local result = view.result
         if view.observed_rows ~= #result.rows or view.observed_finished ~= result.finished or view.observed_partial ~= result.truncated then
           view.observed_rows, view.observed_finished, view.observed_partial = #result.rows, result.finished, result.truncated
@@ -2461,7 +2505,8 @@ function Controller.run(window, host, options)
     window:set_input_handlers(nil, nil, nil, nil)
   end
   if options.application then options.application:unregister_controller(options.controller_id) end
-  if panel.release then panel.release() end
+  if panel.view and panel.close then panel.close()
+  elseif panel.release then panel.release() end
   local preserve_transferred_session = options.moved_session ~= nil and not options.transfer_confirmed
   if preserve_transferred_session and options.moved_session.renderer then
     options.moved_session.renderer:destroy()

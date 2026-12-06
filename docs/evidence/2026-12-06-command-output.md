@@ -54,3 +54,19 @@ The private Wayland workflow checks clipboard paste into Find, matches in an
 to Bash before exercising the command-output pager. The isolated X11 check
 opens Find, submits a regex, dismisses it, and opens the pager in the same
 window. No physical-display measurements were taken.
+
+## Native Compose, Command Blocks and Result Table
+
+The GTK/WGPU host now presents Compose Command in a GTK text editor and
+Command Blocks and Result Table in GTK column views. The shell controller
+still validates the foreground prompt and bracketed paste before sending a
+draft. The block browser opens the pager using the selected region ID.
+Result Table keeps stable source row IDs while GTK filters and sorts the
+list, so clipboard actions read the original field or row.
+
+The private Wayland workflow proves that Insert leaves a multiline draft
+unexecuted until Enter, Run submits it, and Escape discards the draft. It
+opens a streaming table before its final rows arrive, sorts and filters the
+rows, compares exact field and TSV clipboard bytes, and opens an older block
+from the GTK browser. The isolated X11 check exercises a click on **Run**,
+block activation, and the native result table in the same session.

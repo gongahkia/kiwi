@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise command-output search through real GTK input on private Wayland."""
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import re
@@ -39,8 +40,13 @@ with ExitStack() as cleanup:
     (path / "bashrc").write_text(
         'PS1="probe> "\n'
         'buildlog() { cat "$KIWI_OUTPUT_FIXTURE"; return 7; }\n'
+        'results() { { printf "Name\\tStatus\\nZulu\\tSkipped\\n"; '
+        'while [[ ! -e "$KIWI_TABLE_RELEASE" ]]; do sleep .05; done; '
+        'printf "Alpha\\tPassed\\nBravo\\tFailed\\n"; } | make -s table; }\n'
         'source "$KIWI_ROOT/integrations/v1/kiwi.bash"\n')
     env["KIWI_OUTPUT_FIXTURE"] = str(path / "build.log")
+    env["KIWI_TABLE_RELEASE"] = str(path / "table-release")
+    env["KIWI_DRAFT_PROOF"] = str(path / "draft-proof")
     logs = {}
     output_width = 1600
 
@@ -86,7 +92,26 @@ with ExitStack() as cleanup:
     def enter(text):
         keys("-d", "5", text, "-s", "140", "-k", "Return")
 
+    def native_dialog():
+        def find(node):
+            if node.get("name") in ("Compose Command", "Command Blocks", "Result Table") and node.get("focused"):
+                return node
+            for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                dialog = find(child)
+                if dialog:
+                    return dialog
+
+        return find(json.loads(run(["swaymsg", "-t", "get_tree"])))
+
     def display():
+        dialog = native_dialog()
+        if dialog:
+            box = dialog["rect"]
+            bounds = f'{box["x"]},{box["y"]} {box["width"]}x{box["height"]}'
+            screenshot = run(["grim", "-s", "2", "-g", bounds, "-"])
+            text = run(["tesseract", "stdin", "stdout", "--psm", "11"], input=screenshot).decode()
+            text = re.sub(r"\s+", " ", (dialog["name"] + " " + text).lower())
+            return re.sub(r"\b(\d+)\s*[o0]f\s*(\d+)\s*rows\b", r"\1 of \2 rows", text)
         screenshot = run(["grim", "-o", "HEADLESS-1", "-"])
         header = run(["grim", "-s", "2", "-g", f"0,25 {output_width}x105", "-"])
         text = " ".join(run(["tesseract", "stdin", "stdout", "--psm", "11"], input=image).decode()
@@ -122,6 +147,52 @@ with ExitStack() as cleanup:
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",
                      "--", "bash", "--noprofile", "--rcfile", str(path / "bashrc"), "-i"], "kiwi")
         screen("probe>")
+        chord("e", "ctrl", "shift")
+        wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not open")
+        keys("-d", "5", r'''printf '%s\n' first > "$KIWI_DRAFT_PROOF"''', "-k", "Return",
+             r'''printf '%s\n' second >> "$KIWI_DRAFT_PROOF"''')
+        chord("Return", "ctrl")
+        wait(lambda: native_dialog() is None, "Insert did not return to the shell")
+        proof = path / "draft-proof"
+        assert not proof.exists(), "Insert must leave the multiline draft at the shell prompt"
+        keys("-k", "Return")
+        wait(lambda: proof.exists() and proof.read_text() == "first\nsecond\n", "the inserted draft did not execute exactly")
+        chord("e", "ctrl", "shift")
+        wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not reopen")
+        keys("-d", "5", r'''printf '%s\n' third >> "$KIWI_DRAFT_PROOF"''')
+        chord("Return", "ctrl", "shift")
+        wait(lambda: proof.read_text() == "first\nsecond\nthird\n", "Run did not execute the draft")
+        chord("e", "ctrl", "shift")
+        wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not open for cancellation")
+        keys("-d", "5", r'''printf '%s\n' discarded >> "$KIWI_DRAFT_PROOF"''', "-k", "Escape")
+        screen("probe>", absent=("compose command",))
+        assert proof.read_text() == "first\nsecond\nthird\n"
+        print("PASS native Compose Command multiline insert, explicit run, and Escape cancellation", flush=True)
+
+        enter("results")
+        chord("b", "ctrl", "shift")
+        screen("result table", "zulu", "streaming", "copy row")
+        (path / "table-release").touch()
+        screen("result table", "alpha", "bravo", "zulu", absent=("streaming",))
+        chord("s", "ctrl")
+        keys("a")
+        screen("2 of 3 rows", "alpha", "bravo", absent=("zulu",))
+        chord("c", "ctrl", "shift")
+        assert run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"Alpha\tPassed"
+        chord("a", "ctrl")
+        keys("-d", "5", "passed")
+        screen("1 of 3 rows", "alpha", absent=("bravo", "zulu"))
+        chord("c", "ctrl", "shift")
+        assert run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"Alpha\tPassed"
+        keys("-k", "Down", "-s", "120", "-k", "Right")
+        chord("c", "ctrl")
+        field = run(["wl-paste", "--no-newline", "--type", "text/plain"])
+        assert field == b"Passed", field
+        keys("-k", "Escape")
+        wait(lambda: native_dialog() is None, "Result Table did not return to the shell")
+        screen("probe>")
+        print("PASS native Result Table streaming, filtering, row and field copy, and focus return", flush=True)
+
         enter("buildlog")
         screen("compile row 0840", "probe>")
         chord("f", "ctrl", "shift")

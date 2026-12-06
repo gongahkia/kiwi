@@ -876,6 +876,12 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   click to select a column. Ctrl+S sorts by that column as text. Ctrl+C copies
   its value and Ctrl+Shift+C copies the entire selected row as TSV.
 
+On GTK/WGPU, Compose Command opens a GTK editor with **Insert** and **Run**.
+The block browser and result table use GTK columns with clickable sort
+headers. In Result Table, the column picker chooses the field for **Copy
+Field** and Ctrl+S. **Copy Row** copies all fields in the selected row.
+The macOS WGPU host uses the inline versions of these tools.
+
 Send an opt-in result from a program that produces TSV with a header row.
 From an installed Kiwi shell, use `producer | kiwi --table`. From a checkout,
 use `producer | make -s table` with Make pointed at the project directory.

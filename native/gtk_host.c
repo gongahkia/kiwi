@@ -10,6 +10,7 @@
 #endif
 #include <webgpu/webgpu.h>
 #include "gtk_gl_renderer.h"
+#include "gtk_command_tools.h"
 #include "kiwi_render_model.h"
 #include "pty_watch.h"
 #include "gtk_primary.h"
@@ -50,7 +51,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 10,
+  KIWI_GTK_HOST_ABI_VERSION = 11,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -150,6 +151,7 @@ struct KiwiGtkHost {
   KiwiGtkProductActionCallback product_action;
   void *product_action_userdata;
   KiwiGtkCommandPalette *command_palette;
+  KiwiGtkCommandTools *command_tools;
   KiwiGtkPaneDragCallback pane_drag;
   uint32_t drag_window;
   uint32_t drag_pane;
@@ -827,6 +829,30 @@ int kiwi_gtk_host_command_palette_invoke_smoke(KiwiGtkHost *host) {
   }
   kiwi_gtk_command_palette_invoke(host->command_palette, row);
   return 1;
+}
+
+void kiwi_gtk_host_tools_close(KiwiGtkHost *host) {
+  if (host == NULL) return;
+  KiwiGtkCommandTools *tools = host->command_tools;
+  host->command_tools = NULL;
+  kiwi_gtk_command_tools_close(tools);
+}
+
+int kiwi_gtk_host_tools_show(KiwiGtkHost *host, int kind, const char *const *columns,
+                              uint32_t count, KiwiGtkToolsAction action) {
+  if (host == NULL || host->window == NULL) return 0;
+  kiwi_gtk_host_tools_close(host);
+  host->command_tools = kiwi_gtk_command_tools_new(GTK_WINDOW(host->window), kind, columns, count, action);
+  return host->command_tools != NULL;
+}
+
+void kiwi_gtk_host_tools_rows(KiwiGtkHost *host, const char *const *cells, uint32_t count,
+                               int finished, int partial) {
+  if (host != NULL) kiwi_gtk_command_tools_rows(host->command_tools, cells, count, finished, partial);
+}
+
+void kiwi_gtk_host_tools_status(KiwiGtkHost *host, const char *message) {
+  if (host != NULL) kiwi_gtk_command_tools_status(host->command_tools, message);
 }
 
 static void kiwi_gtk_product_action_activate(GSimpleAction *action, GVariant *parameter,
@@ -2574,6 +2600,7 @@ KiwiGtkHost *kiwi_gtk_host_new(const char *application_id, int width, int height
 void kiwi_gtk_host_destroy(KiwiGtkHost *host) {
   if (host == NULL) return;
   kiwi_gtk_host_command_palette_remove(host);
+  kiwi_gtk_host_tools_close(host);
   if (host->application != NULL && host->notification_id[0] != '\0') {
     g_application_withdraw_notification(G_APPLICATION(host->application),
                                         host->notification_id);
