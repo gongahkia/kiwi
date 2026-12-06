@@ -206,6 +206,8 @@ struct KiwiGtkTerminalPresentation {
   GQueue key_events;
   gboolean processing_keys;
   gboolean focus_when_mapped;
+  double pointer_x, pointer_y;
+  gboolean pointer_located;
   KiwiGtkGlPresentation *gl_presentation;
   AdwTabPage *tab_page;
 };
@@ -1377,8 +1379,23 @@ static void kiwi_gtk_focus_leave(GtkEventControllerFocus *controller, gpointer u
   }
 }
 
+static void kiwi_gtk_pointer_enter(GtkEventControllerMotion *controller, double x, double y, gpointer userdata) {
+  (void)controller;
+  KiwiGtkTerminalPresentation *presentation = userdata;
+  presentation->pointer_located = isfinite(x) && isfinite(y);
+  presentation->pointer_x = x;
+  presentation->pointer_y = y;
+}
+
+static void kiwi_gtk_pointer_leave(GtkEventControllerMotion *controller, gpointer userdata) {
+  (void)controller;
+  KiwiGtkTerminalPresentation *presentation = userdata;
+  presentation->pointer_located = FALSE;
+}
+
 static void kiwi_gtk_motion(GtkEventControllerMotion *controller, double x, double y, gpointer userdata) {
   KiwiGtkTerminalPresentation *presentation = userdata;
+  kiwi_gtk_pointer_enter(controller, x, y, userdata);
   if (presentation->callbacks.pointer != NULL) {
     presentation->callbacks.pointer(presentation->callbacks.userdata,
                                     KIWI_GTK_POINTER_MOTION, x, y, 0.0, 0.0, 0, 0,
@@ -1414,8 +1431,14 @@ static gboolean kiwi_gtk_scroll(GtkEventControllerScroll *controller, double dx,
   KiwiGtkTerminalPresentation *presentation = userdata;
   if (presentation->callbacks.pointer != NULL) {
     GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
-    double x = 0.0, y = 0.0;
-    if (event != NULL) gdk_event_get_position(event, &x, &y);
+    double x, y;
+    /* Wayland axis events can lack coordinates even while the pointer is
+     * over this widget. Route those events using its last local position. */
+    if (!event || !gdk_event_get_position(event, &x, &y) || !isfinite(x) || !isfinite(y)) {
+      GtkWidget *terminal = GTK_WIDGET(presentation->terminal);
+      x = presentation->pointer_located ? presentation->pointer_x : gtk_widget_get_width(terminal) / 2.0;
+      y = presentation->pointer_located ? presentation->pointer_y : gtk_widget_get_height(terminal) / 2.0;
+    }
     int kind = gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_SURFACE
         ? KIWI_GTK_POINTER_PRECISE_SCROLL : KIWI_GTK_POINTER_SCROLL;
     presentation->callbacks.pointer(presentation->callbacks.userdata,
@@ -2343,6 +2366,8 @@ static KiwiGtkTerminalPresentation *kiwi_gtk_terminal_presentation_new(
   g_signal_connect(focus, "leave", G_CALLBACK(kiwi_gtk_focus_leave), presentation);
   gtk_widget_add_controller(GTK_WIDGET(presentation->terminal), focus);
   GtkEventController *motion = gtk_event_controller_motion_new();
+  g_signal_connect(motion, "enter", G_CALLBACK(kiwi_gtk_pointer_enter), presentation);
+  g_signal_connect(motion, "leave", G_CALLBACK(kiwi_gtk_pointer_leave), presentation);
   g_signal_connect(motion, "motion", G_CALLBACK(kiwi_gtk_motion), presentation);
   gtk_widget_add_controller(GTK_WIDGET(presentation->terminal), motion);
   GtkGesture *click = gtk_gesture_click_new();
