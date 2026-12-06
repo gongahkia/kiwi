@@ -191,12 +191,12 @@ with ExitStack() as cleanup:
 
         enter(r"printf '\033[2J\033[H'; links")
         screen("example.com/alpha", "example.org/bravo", "probe>", absent=("draft-charlie",))
-        chord("u", "ctrl", "shift")
+        chord("u", "ctrl", "alt")
         keys("a")
         chord("c", "ctrl", "shift")
         assert run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"https://example.com/alpha"
         screen("probe>")
-        print("PASS Ctrl+Shift+U reaches URL hints and copies the selected URL", flush=True)
+        print("PASS Ctrl+Alt+U reaches URL hints and copies the selected URL", flush=True)
 
         enter("results")
         chord("b", "ctrl", "shift")

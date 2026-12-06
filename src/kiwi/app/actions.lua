@@ -416,6 +416,12 @@ function Actions.new(configured, keymap, platform)
     apply("shift+insert=paste-primary", "Linux default")
     apply("ctrl+shift+insert=copy-primary", "Linux default")
   end
+  if platform == "GTK" then
+    apply("ctrl+shift+u=none", "GTK default")
+    apply("ctrl+shift+alt+u=none", "GTK default")
+    apply("ctrl+alt+u=open-url-hints", "GTK default")
+    apply("ctrl+alt+y=copy-url-hints", "GTK default")
+  end
   if platform == "OSX" then
     for _, specification in ipairs({
       "cmd+shift+p=command-palette", "cmd+t=new-tab", "cmd+n=new-window", "cmd+w=close-pane",

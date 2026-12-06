@@ -764,9 +764,11 @@ X11 primary selection is described below.
 clipboard bridge. `make selection-smoke` checks rectangular and linear highlight
 coverage through native GPU framebuffer readback; both require a graphical session.
 
-**Open URL Hints** in the palette, Ctrl+Shift+U, or Command+Shift+U on macOS labels
-links in the current viewport. **Copy URL Hints** uses Ctrl+Shift+Alt+U or
-Command+Shift+Option+U. Type a displayed label to preview its destination in the
+**Open URL Hints** in the palette labels links in the current viewport.
+On GTK use Ctrl+Alt+U to open or Ctrl+Alt+Y for **Copy URL Hints**. These
+bindings leave Ctrl+Shift+U available for Unicode entry. The GLFW shortcuts
+are Ctrl+Shift+U and Ctrl+Shift+Alt+U on Linux, and Command+Shift+U and
+Command+Shift+Option+U on macOS. Type a displayed label to preview its destination in the
 window title, then press Enter to open or copy it. Tab/Shift+Tab and Up/Down cycle
 the remaining labels. Backspace removes a typed letter; Escape or Ctrl+C cancels;
 Ctrl+R rescans. Ctrl+Shift+C or Command+C copies the selected destination in either
