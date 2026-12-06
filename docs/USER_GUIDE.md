@@ -217,6 +217,11 @@ GTK/WGPU uses a native GTK scrollbar. Cocoa and the experimental GTK OpenGL
 presenter use Kiwi's drawn scrollbar. The alternate screen hides the control.
 `KIWI_SCROLLBAR` accepts the same two values.
 
+GTK/WGPU shows a short animated confirmation after a successful clipboard
+copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi applies the
+setting on configuration reload. Clipboard operations issued by terminal
+programs through OSC 52 or OSC 5522 do not show the confirmation.
+
 At launch, these documented command-line settings use the same validation as
 the file and take precedence over file and `KIWI_*` environment values:
 

@@ -42,6 +42,7 @@ function Clipboard.new(bridge, options)
   assert(type(maximum_bytes) == "number" and maximum_bytes >= 1 and maximum_bytes % 1 == 0, "clipboard byte limit must be a positive integer")
   return setmetatable({
     bridge = bridge,
+    on_success = options.on_success,
     maximum_bytes = maximum_bytes,
     counters = {
       copy_success = 0,
@@ -95,6 +96,7 @@ function Clipboard:copy_text(text)
     return false, status
   end
   self:record("copy", "success")
+  if self.on_success then self.on_success("copy") end
   return true, "success"
 end
 
@@ -164,6 +166,7 @@ function Clipboard:paste(state, maximum_bytes)
   end
   if state.modes.bracketed_paste then text = opening .. text .. closing end
   self:record("paste", "success")
+  if self.on_success then self.on_success("paste") end
   return text, "success"
 end
 

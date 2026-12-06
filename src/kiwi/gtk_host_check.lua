@@ -1,7 +1,7 @@
 local GtkWindow = require("kiwi.platform.gtk_window")
 
 assert(GtkWindow.bridge ~= nil, "GTK host bridge was not loaded")
-assert(GtkWindow.bridge.kiwi_gtk_host_abi_version() == 12, "GTK host ABI is unavailable or incompatible")
+assert(GtkWindow.bridge.kiwi_gtk_host_abi_version() == 13, "GTK host ABI is unavailable or incompatible")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_tools_show) == "cdata", "GTK command tools ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_new) == "cdata", "GTK host constructor ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_keyboard_supported_flags) == "cdata", "GTK keyboard-capability ABI is unavailable")

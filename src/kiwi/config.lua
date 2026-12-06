@@ -17,6 +17,7 @@ Config.edit_template = [[# Kiwi configuration
 #
 # theme = kiwi
 # live-config-reload = true
+# clipboard-toast = true
 # font-family = "monospace"
 # font-size = 20
 # background-opacity = 1.0
@@ -233,6 +234,7 @@ local function defaults()
     osc52_read = "deny",
     osc52_write = false,
     osc9_notifications = "off",
+    clipboard_toast = true,
     osc9_progress = "off",
     notify_on_command_finish = "never",
     notify_on_command_finish_after = 5,
@@ -390,6 +392,8 @@ local function apply_value(config, key, raw, line)
     config.font_path = parse_string(raw, line)
   elseif key == "live-config-reload" then
     config.live_config_reload = parse_boolean(raw, line)
+  elseif key == "clipboard-toast" then
+    config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "font-size" then
     config.font_size = parse_integer(raw, line, 1, 256)
   elseif key == "ligatures" then

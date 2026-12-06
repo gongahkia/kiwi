@@ -25,6 +25,18 @@ local function bridge(read_text, read_status)
 end
 
 return {
+  clipboard_feedback_is_limited_to_successful_user_copy_and_paste = function()
+    local effects = {}
+    local clipboard = Clipboard.new(bridge("data"), { maximum_bytes = 8, on_success = function(kind)
+      effects[#effects + 1] = kind
+    end })
+    Assert.truthy(clipboard:copy_text("text"))
+    Assert.truthy(clipboard:write_osc52("text"))
+    Assert.truthy(not clipboard:copy_text("oversized"))
+    Assert.equal(clipboard:paste({ modes = {} }), "data")
+    Assert.equal(clipboard:paste({ modes = {} }, 1), nil)
+    Assert.equal(table.concat(effects, ","), "copy,paste")
+  end,
   clipboard_omits_unused_padding_but_preserves_printed_trailing_spaces = function()
     local state = State.new(8, 2)
     write_row(state, 0, { 0x61, 0x20, 0x20 })

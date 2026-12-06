@@ -129,6 +129,7 @@ int kiwi_gtk_terminal_output_bar_height(KiwiGtkTerminalPresentation* presentatio
 void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation* presentation, const char* command, const char* query, const char* status, int filter);
 void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentation, int entry);
 void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation* presentation);
+void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation* presentation, int action);
 typedef struct KiwiGtkChromeItem {
   int kind, id, x, y, width, height;
   double value, upper, page;
@@ -154,7 +155,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 12 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 13 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -634,6 +635,10 @@ end
 
 function Window:hide_output_bar()
   native.kiwi_gtk_terminal_output_bar_hide(native_presentation(self))
+end
+
+function Window:clipboard_toast(kind)
+  native.kiwi_gtk_terminal_clipboard_toast(native_presentation(self), kind == "copy" and 1 or kind == "paste" and 2 or 0)
 end
 
 function Window:sync_workspace_chrome(items, handler)

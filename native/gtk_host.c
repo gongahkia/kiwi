@@ -51,7 +51,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 12,
+  KIWI_GTK_HOST_ABI_VERSION = 13,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -193,6 +193,10 @@ struct KiwiGtkTerminalPresentation {
   GtkWidget *content;
   GtkProgressBar *progress;
   KiwiGtkOutputBar output_bar;
+  GtkPopover *clipboard_toast;
+  GtkRevealer *clipboard_revealer;
+  GtkLabel *clipboard_label;
+  guint clipboard_timeout;
   GHashTable *chrome;
   guint progress_pulse_source;
   KiwiGtkTerminal *terminal;
@@ -2186,9 +2190,97 @@ void kiwi_gtk_terminal_workspace_chrome(KiwiGtkTerminalPresentation *presentatio
   }
 }
 
+static void kiwi_gtk_clipboard_toast_input(GdkSurface *surface, int width, int height, gpointer data) {
+  (void)width;
+  (void)height;
+  (void)data;
+  cairo_region_t *empty = cairo_region_create();
+  gdk_surface_set_input_region(surface, empty);
+  cairo_region_destroy(empty);
+}
+
+static void kiwi_gtk_clipboard_toast_hidden(GObject *object, GParamSpec *spec, gpointer data) {
+  (void)spec;
+  GtkRevealer *revealer = GTK_REVEALER(object);
+  if (!gtk_revealer_get_reveal_child(revealer) && !gtk_revealer_get_child_revealed(revealer))
+    gtk_popover_popdown(GTK_POPOVER(data));
+}
+
+static gboolean kiwi_gtk_clipboard_toast_expire(gpointer userdata) {
+  KiwiGtkTerminalPresentation *presentation = userdata;
+  presentation->clipboard_timeout = 0;
+  gtk_revealer_set_reveal_child(presentation->clipboard_revealer, FALSE);
+  if (!gtk_revealer_get_child_revealed(presentation->clipboard_revealer))
+    gtk_popover_popdown(presentation->clipboard_toast);
+  return G_SOURCE_REMOVE;
+}
+
+void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation *presentation, int action) {
+  if (!presentation) return;
+  g_clear_handle_id(&presentation->clipboard_timeout, g_source_remove);
+  if (action == 0) {
+    if (presentation->clipboard_toast) {
+      gtk_revealer_set_reveal_child(presentation->clipboard_revealer, FALSE);
+      gtk_popover_popdown(presentation->clipboard_toast);
+    }
+    return;
+  }
+  GtkWidget *parent = presentation->content;
+  if (!gtk_widget_get_mapped(parent)) return;
+  if (!presentation->clipboard_toast) {
+    GdkDisplay *display = gtk_widget_get_display(parent);
+    if (!g_object_get_data(G_OBJECT(display), "kiwi-clipboard-toast-css")) {
+      GtkCssProvider *style = gtk_css_provider_new();
+      gtk_css_provider_load_from_string(style,
+          "popover.kiwi-clipboard-toast > contents { background: transparent; box-shadow: none;"
+          " border: 0; padding: 0; }"
+          "label.kiwi-clipboard-feedback { background: #383c44; color: white; border-radius: 24px;"
+          " padding: 10px 18px; font-weight: bold; }");
+      gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+      g_object_unref(style);
+      g_object_set_data(G_OBJECT(display), "kiwi-clipboard-toast-css", GINT_TO_POINTER(1));
+    }
+    GtkWidget *popup = gtk_popover_new();
+    GtkWidget *revealer = gtk_revealer_new();
+    GtkWidget *label = gtk_label_new(NULL);
+    presentation->clipboard_toast = GTK_POPOVER(popup);
+    presentation->clipboard_revealer = GTK_REVEALER(revealer);
+    presentation->clipboard_label = GTK_LABEL(label);
+    gtk_widget_add_css_class(popup, "kiwi-clipboard-toast");
+    gtk_widget_add_css_class(label, "kiwi-clipboard-feedback");
+    gtk_widget_set_can_focus(popup, FALSE);
+    gtk_widget_set_can_target(popup, FALSE);
+    gtk_popover_set_has_arrow(GTK_POPOVER(popup), FALSE);
+    gtk_popover_set_autohide(GTK_POPOVER(popup), FALSE);
+    gtk_popover_set_position(GTK_POPOVER(popup), GTK_POS_TOP);
+    gtk_popover_set_child(GTK_POPOVER(popup), revealer);
+    gtk_revealer_set_child(GTK_REVEALER(revealer), label);
+    gtk_revealer_set_transition_type(GTK_REVEALER(revealer), GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 160);
+    g_signal_connect(revealer, "notify::child-revealed", G_CALLBACK(kiwi_gtk_clipboard_toast_hidden), popup);
+    gtk_widget_set_parent(popup, parent);
+    gtk_widget_realize(popup);
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(popup));
+    g_signal_connect_after(surface, "layout", G_CALLBACK(kiwi_gtk_clipboard_toast_input), NULL);
+  }
+  GtkPopover *popup = presentation->clipboard_toast;
+  GdkRectangle anchor = { gtk_widget_get_width(parent) / 2, MAX(0, gtk_widget_get_height(parent) - 16), 1, 1 };
+  gtk_label_set_text(presentation->clipboard_label, action == 1 ? "Copied to clipboard" : "Pasted from clipboard");
+  gtk_popover_set_pointing_to(popup, &anchor);
+  gtk_popover_popup(popup);
+  gtk_popover_present(popup);
+  gtk_revealer_set_reveal_child(presentation->clipboard_revealer, TRUE);
+  presentation->clipboard_timeout = g_timeout_add(1700, kiwi_gtk_clipboard_toast_expire, presentation);
+}
+
 static void kiwi_gtk_terminal_presentation_dispose(
     KiwiGtkTerminalPresentation *presentation) {
   if (presentation == NULL) return;
+  g_clear_handle_id(&presentation->clipboard_timeout, g_source_remove);
+  if (presentation->clipboard_toast) {
+    gtk_widget_unparent(GTK_WIDGET(presentation->clipboard_toast));
+    presentation->clipboard_toast = NULL;
+  }
   g_clear_pointer(&presentation->chrome, g_hash_table_unref);
   if (presentation->output_bar.popover != NULL) {
     presentation->output_bar.action = NULL;

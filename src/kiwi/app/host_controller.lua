@@ -300,7 +300,9 @@ function Controller.run(window, host, options)
     end
     local native_chrome = window.sync_workspace_chrome and require("kiwi.app.gtk_workspace_chrome").new(window)
     local render_options = renderer_options(options, configuration, native_chrome)
-    local clipboard = Clipboard.new(window)
+    local clipboard = Clipboard.new(window, { on_success = window.clipboard_toast and function(kind)
+      if configuration.clipboard_toast then window:clipboard_toast(kind) end
+    end })
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
     configuration.host_effects = require("kiwi.app.host_effects").new(configuration, host, window)
@@ -1133,6 +1135,7 @@ function Controller.run(window, host, options)
       context_options.custom_shader_animation = reloaded.custom_shader_animation
       font = plan.font
       configuration, configuration_path = reloaded, path
+      if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
       workspace_columns, workspace_rows = plan.columns, plan.rows
