@@ -4,9 +4,9 @@ local Terminal = require("kiwi.session.terminal")
 local Tabs = {}
 Tabs.__index = Tabs
 
-function Tabs.new(window, workspace, action)
-  local self = setmetatable({ window = window, entries = {}, marks = {} }, Tabs)
-  self.handler = function(kind, id, target, flag)
+function Tabs.new(window, workspace, window_id, action)
+  local self = setmetatable({ window = window, window_id = window_id, entries = {}, marks = {} }, Tabs)
+  self.handler = function(kind, id, target, flag, source)
     if kind == "select" then
       local anchor = self:anchor_for(workspace)
       self.anchor = flag and anchor or id
@@ -27,9 +27,9 @@ function Tabs.new(window, workspace, action)
       self.active = id
     elseif kind == "reorder" then
       if workspace:move_tabs(self.marks[id] and self.marks or { [id] = true }, target, flag) then action("reordered") end
-      return
+      return true
     end
-    action(kind, id)
+    return action(kind, id, target, flag, source)
   end
   return self
 end
@@ -71,7 +71,7 @@ function Tabs:sync(workspace, edge)
   if not changed or #workspace.tabs == 0 then return end
   for index = #self.entries, #workspace.tabs + 1, -1 do self.entries[index] = nil end
   self.width, self.height, self.edge, self.selected = width, height, edge, selected
-  self.window:sync_workspace_tabs(self.entries, selected, edge, Layout.tab_bar_extent(width, height, 1, edge), self.handler)
+  self.window:sync_workspace_tabs(self.entries, selected, edge, Layout.tab_bar_extent(width, height, 1, edge), self.window_id, self.handler)
 end
 
 return Tabs

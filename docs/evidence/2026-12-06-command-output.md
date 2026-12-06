@@ -178,3 +178,24 @@ removed the stored text on the next save.
 make gtk-host native terminfo
 ./script/gtk-command-output-e2e --workspace-history
 ```
+
+### Live tab dragging
+
+On a private Sway Wayland desktop, compositor pixels confirmed that the
+label and close button share their hover background. The bar showed the
+pending order with the pointer held down, while the control API still
+reported the original order. Releasing an interior tab moved the entire
+Shift-click range and preserved all shell PIDs.
+
+The live window transfer moved a tab containing two splits into a second
+window, then tore it out into a third. The control API confirmed both pane
+IDs and PIDs survived. A separate Xvfb/Openbox run exercised single-tab
+reordering and checked all four bar edges.
+
+To reproduce, start one Kiwi instance with `--control tabs-demo`, open
+two windows with at least two tabs each, and split a pane in one tab.
+Use `kiwi ctl tabs-demo list` before and after dragging that tab to the
+other window, then drag it from the bar into its own terminal area to make a new
+window. Compare pane IDs and PIDs, and check the split in the new window.
+On Wayland, a drop on bare desktop is allowed to cancel because GDK can
+report the same result when the user presses Escape.

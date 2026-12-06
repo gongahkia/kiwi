@@ -1,6 +1,9 @@
 #include "gtk_workspace_tabs.h"
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
 
-enum { TAB_SELECT = 1, TAB_CLOSE, TAB_NEW, TAB_REORDER };
+enum { TAB_SELECT = 1, TAB_CLOSE, TAB_NEW, TAB_REORDER, TAB_TRANSFER, TAB_DETACH };
 
 struct KiwiGtkWorkspaceTabs {
   GtkWidget *parent;
@@ -13,7 +16,15 @@ struct KiwiGtkWorkspaceTabs {
   GtkPositionType edge;
   GdkRectangle anchor;
   int width, height;
-  uint32_t selected;
+  uint32_t selected, window, dragged, drop_id;
+  unsigned drag_count;
+  gboolean drop_before;
+  GdkDrag *drag;
+  GtkDragSource *drag_source;
+  GtkDropTargetAsync *window_drop;
+  GdkDrop *popup_offer;
+  GWeakRef popup_target;
+  gboolean performed, committed, cancelled, disposing;
   guint scroll_tick;
 };
 
@@ -24,15 +35,14 @@ typedef struct {
   GtkButton *button;
   GtkLabel *label;
   GtkWidget *row;
-  uint32_t drop_id;
-  gboolean dragging, drop_before;
+  unsigned order;
   gboolean seen, marked, extend;
 } WorkspaceTab;
 
 static void add_tab(GtkButton *button, gpointer data) {
   (void)button;
   KiwiGtkWorkspaceTabs *bar = data;
-  bar->action(TAB_NEW, 0, 0, 0);
+  bar->action(TAB_NEW, 0, 0, 0, 0);
 }
 
 static void select_tab(GtkButton *button, gpointer data) {
@@ -40,7 +50,7 @@ static void select_tab(GtkButton *button, gpointer data) {
   WorkspaceTab *tab = data;
   gboolean extend = tab->extend;
   tab->extend = FALSE;
-  tab->bar->action(TAB_SELECT, tab->id, 0, extend);
+  tab->bar->action(TAB_SELECT, tab->id, 0, extend, 0);
 }
 
 static gboolean tab_button_event(GtkEventControllerLegacy *controller, GdkEvent *event, gpointer data) {
@@ -55,89 +65,289 @@ static gboolean tab_button_event(GtkEventControllerLegacy *controller, GdkEvent 
 static void close_tab(GtkButton *button, gpointer data) {
   (void)button;
   WorkspaceTab *tab = data;
-  tab->bar->action(TAB_CLOSE, tab->id, 0, 0);
+  tab->bar->action(TAB_CLOSE, tab->id, 0, 0, 0);
 }
 
-static void set_drop(WorkspaceTab *tab, WorkspaceTab *target, gboolean before) {
-  WorkspaceTab *old = g_hash_table_lookup(tab->bar->items, GUINT_TO_POINTER(tab->drop_id));
+static WorkspaceTab *find_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
+  return g_hash_table_lookup(bar->items, GUINT_TO_POINTER(id));
+}
+
+static void set_drop(KiwiGtkWorkspaceTabs *bar, WorkspaceTab *target, gboolean before) {
+  WorkspaceTab *old = find_tab(bar, bar->drop_id);
   if (old) {
     gtk_widget_remove_css_class(old->row, "drop-before");
     gtk_widget_remove_css_class(old->row, "drop-after");
   }
-  tab->drop_id = target ? target->id : 0;
-  tab->drop_before = before;
+  bar->drop_id = target ? target->id : 0;
+  bar->drop_before = before;
   if (target) gtk_widget_add_css_class(target->row, before ? "drop-before" : "drop-after");
 }
 
-static void style_drag(WorkspaceTab *source, gboolean active) {
+static gboolean in_drag(WorkspaceTab *tab, WorkspaceTab *source) {
+  return tab == source || (source->marked && tab->marked);
+}
+
+static void restore_order(KiwiGtkWorkspaceTabs *bar) {
+  WorkspaceTab *ordered[32] = {0};
   GHashTableIter iter;
   gpointer value;
-  g_hash_table_iter_init(&iter, source->bar->items);
+  g_hash_table_iter_init(&iter, bar->items);
   while (g_hash_table_iter_next(&iter, NULL, &value)) {
     WorkspaceTab *tab = value;
-    if (active && (tab == source || (source->marked && tab->marked)))
-      gtk_widget_add_css_class(tab->row, "dragging");
-    else
-      gtk_widget_remove_css_class(tab->row, "dragging");
+    ordered[tab->order] = tab;
+    gtk_widget_remove_css_class(tab->row, "dragging");
+  }
+  GtkWidget *previous = NULL;
+  for (unsigned index = 0; index < G_N_ELEMENTS(ordered); index++) {
+    WorkspaceTab *tab = ordered[index];
+    if (!tab) continue;
+    gtk_box_reorder_child_after(bar->tabs, GTK_WIDGET(tab->revealer), previous);
+    previous = GTK_WIDGET(tab->revealer);
   }
 }
 
-static void update_drag(GtkGestureDrag *drag, double dx, double dy, gpointer data) {
-  WorkspaceTab *tab = data;
-  GtkWidget *button = GTK_WIDGET(tab->button);
-  double x, y;
-  if (!gtk_gesture_drag_get_start_point(drag, &x, &y)) return;
-  if (!tab->dragging) {
-    if (!gtk_drag_check_threshold(button, x, y, x + dx, y + dy)) return;
-    if (!gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_CLAIMED)) return;
-    tab->dragging = TRUE;
-    style_drag(tab, TRUE);
-    gtk_widget_set_cursor_from_name(button, "grabbing");
-  }
-  graphene_point_t origin = GRAPHENE_POINT_INIT(x + dx, y + dy), point;
-  GtkWidget *scroll = GTK_WIDGET(tab->bar->scroll);
-  if (gtk_widget_compute_point(button, scroll, &origin, &point)
-      && gtk_widget_contains(scroll, point.x, point.y)) {
-    GHashTableIter iter;
-    gpointer value;
-    g_hash_table_iter_init(&iter, tab->bar->items);
-    while (g_hash_table_iter_next(&iter, NULL, &value)) {
-      WorkspaceTab *target = value;
-      if (target == tab || (tab->marked && target->marked)
-          || !gtk_widget_compute_point(button, target->row, &origin, &point)
-          || !gtk_widget_contains(target->row, point.x, point.y)) continue;
-      gboolean before = tab->bar->orientation == GTK_ORIENTATION_HORIZONTAL
-          ? point.x < gtk_widget_get_width(target->row) / 2.0
-          : point.y < gtk_widget_get_height(target->row) / 2.0;
-      if (target->id != tab->drop_id || before != tab->drop_before) set_drop(tab, target, before);
-      return;
+static void preview_order(KiwiGtkWorkspaceTabs *bar, WorkspaceTab *source, WorkspaceTab *target, gboolean before) {
+  GtkWidget *moving[32];
+  unsigned count = 0;
+  GtkWidget *previous = NULL;
+  GtkWidget *insertion = NULL;
+  for (GtkWidget *widget = gtk_widget_get_first_child(GTK_WIDGET(bar->tabs)); widget;
+       widget = gtk_widget_get_next_sibling(widget)) {
+    WorkspaceTab *tab = g_object_get_data(G_OBJECT(widget), "kiwi-workspace-tab");
+    if (find_tab(bar, tab->id) != tab) continue;
+    if (in_drag(tab, source)) {
+      moving[count++] = widget;
+    } else {
+      if (tab == target) insertion = before ? previous : widget;
+      previous = widget;
     }
   }
-  if (tab->drop_id) set_drop(tab, NULL, FALSE);
+  for (unsigned index = 0; index < count; index++) {
+    gtk_box_reorder_child_after(bar->tabs, moving[index], insertion);
+    insertion = moving[index];
+  }
 }
 
-static void reset_drag(WorkspaceTab *tab) {
-  tab->dragging = FALSE;
-  set_drop(tab, NULL, FALSE);
-  style_drag(tab, FALSE);
-  gtk_widget_set_cursor(GTK_WIDGET(tab->button), NULL);
+static GdkContentProvider *prepare_drag(GtkDragSource *source, double x, double y, gpointer data) {
+  (void)source;
+  (void)x;
+  (void)y;
+  (void)data;
+  GBytes *payload = g_bytes_new_static("", 0);
+  GdkContentProvider *provider = gdk_content_provider_new_for_bytes("application/x-kiwi-workspace-tab", payload);
+  g_bytes_unref(payload);
+  return provider;
 }
 
-static void end_drag(GtkGestureDrag *drag, double dx, double dy, gpointer data) {
+typedef struct {
+  GdkDrop *drop;
+  GWeakRef popup;
+  uint32_t target;
+  gboolean before;
+} PopupDrop;
+
+static KiwiGtkWorkspaceTabs *drop_source(GdkDrop *drop);
+static gboolean finish_drop(GdkDrop *drop, KiwiGtkWorkspaceTabs *bar, uint32_t target, gboolean strip,
+                            gboolean before, GdkDragAction action, guint32 time);
+
+static gboolean finish_popup_drop(gpointer data) {
+  PopupDrop *pending = data;
+  GtkWidget *popup = g_weak_ref_get(&pending->popup);
+  if (popup) {
+    KiwiGtkWorkspaceTabs *bar = g_object_get_data(G_OBJECT(popup), "kiwi-workspace-tabs");
+    GdkDragAction action = gdk_drop_get_actions(pending->drop) & GDK_ACTION_MOVE ? GDK_ACTION_MOVE : GDK_ACTION_COPY;
+    if (bar) finish_drop(pending->drop, bar, pending->target, TRUE, pending->before, action, GDK_CURRENT_TIME);
+    g_object_unref(popup);
+  }
+  g_weak_ref_clear(&pending->popup);
+  g_object_unref(pending->drop);
+  g_free(pending);
+  return G_SOURCE_REMOVE;
+}
+
+static void source_drop(GdkDrag *drag, gpointer data) {
+  (void)data;
+  KiwiGtkWorkspaceTabs *source = g_object_get_data(G_OBJECT(drag), "kiwi-workspace-tab-source");
+  if (!source) return;
+  source->performed = TRUE;
+  if (!source->popup_offer || source->committed) return;
+  GtkWidget *popup = g_weak_ref_get(&source->popup_target);
+  if (!popup) return;
+  KiwiGtkWorkspaceTabs *target = g_object_get_data(G_OBJECT(popup), "kiwi-workspace-tabs");
+  if (target) {
+    /* GTK can deliver popup motion without dispatching the queued drop to
+     * the widget. Finish that already accepted Wayland offer on release. */
+    PopupDrop *pending = g_new0(PopupDrop, 1);
+    pending->drop = g_object_ref(source->popup_offer);
+    g_weak_ref_init(&pending->popup, popup);
+    pending->target = target->drop_id;
+    pending->before = target->drop_before;
+    g_idle_add(finish_popup_drop, pending);
+  }
+  g_object_unref(popup);
+}
+
+static void start_native_drag(GtkDragSource *source, GdkDrag *drag, gpointer data) {
   WorkspaceTab *tab = data;
-  if (!tab->dragging) return;
-  update_drag(drag, dx, dy, tab);
-  uint32_t drop_id = tab->drop_id;
-  gboolean before = tab->drop_before;
-  reset_drag(tab);
-  if (drop_id) tab->bar->action(TAB_REORDER, tab->id, drop_id, before);
+  KiwiGtkWorkspaceTabs *bar = tab->bar;
+  bar->drag = drag;
+  bar->committed = bar->performed = bar->cancelled = FALSE;
+  tab->extend = FALSE;
+  bar->drag_count = 0;
+  g_signal_connect(drag, "drop-performed", G_CALLBACK(source_drop), NULL);
+  bar->dragged = tab->id;
+  bar->drag_source = source;
+  g_object_set_data(G_OBJECT(drag), "kiwi-workspace-tab-source", bar);
+  GtkWidget *icon = gtk_box_new(bar->orientation, 4);
+  gtk_widget_add_css_class(icon, "kiwi-tab-drag");
+  for (GtkWidget *widget = gtk_widget_get_first_child(GTK_WIDGET(bar->tabs)); widget;
+       widget = gtk_widget_get_next_sibling(widget)) {
+    WorkspaceTab *item = g_object_get_data(G_OBJECT(widget), "kiwi-workspace-tab");
+    if (find_tab(bar, item->id) != item || !in_drag(item, tab)) continue;
+    bar->drag_count++;
+    gtk_widget_add_css_class(item->row, "dragging");
+    GtkWidget *label = gtk_label_new(gtk_label_get_text(item->label));
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 18);
+    gtk_box_append(GTK_BOX(icon), label);
+  }
+  gtk_drag_icon_set_child(GTK_DRAG_ICON(gtk_drag_icon_get_for_drag(drag)), icon);
+  gdk_drag_set_hotspot(drag, 12, 12);
 }
 
-static void cancel_drag(GtkGesture *gesture, GdkEventSequence *sequence, gpointer data) {
-  (void)gesture;
-  (void)sequence;
+static void finish_native_drag(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, gpointer data) {
+  (void)source;
+  (void)delete_data;
   WorkspaceTab *tab = data;
-  if (tab->dragging) reset_drag(tab);
+  KiwiGtkWorkspaceTabs *bar = tab->bar;
+  g_object_set_data(G_OBJECT(drag), "kiwi-workspace-tab-source", NULL);
+  g_clear_object(&bar->popup_offer);
+  g_weak_ref_set(&bar->popup_target, NULL);
+  bar->drag = NULL;
+  bar->dragged = 0;
+  bar->drag_source = NULL;
+  set_drop(bar, NULL, FALSE);
+  restore_order(bar);
+  if (!bar->disposing && gtk_widget_get_mapped(bar->parent) && !gtk_widget_get_visible(GTK_WIDGET(bar->popup)))
+    gtk_popover_popup(bar->popup);
+}
+
+static gboolean cancel_native_drag(GtkDragSource *controller, GdkDrag *drag, GdkDragCancelReason reason, gpointer data) {
+  (void)controller;
+  (void)drag;
+  WorkspaceTab *tab = data;
+  KiwiGtkWorkspaceTabs *bar = tab->bar;
+  if (bar->cancelled || bar->performed || bar->committed || bar->drag_count != 1) return FALSE;
+  return reason == GDK_DRAG_CANCEL_NO_TARGET && bar->action(TAB_DETACH, tab->id, 0, 0, 0);
+}
+
+gboolean kiwi_gtk_workspace_tabs_cancel(KiwiGtkWorkspaceTabs *bar) {
+  if (!bar || !bar->drag_source) return FALSE;
+  bar->cancelled = TRUE;
+  gtk_drag_source_drag_cancel(bar->drag_source);
+  return TRUE;
+}
+
+static KiwiGtkWorkspaceTabs *drop_source(GdkDrop *drop) {
+  GdkDrag *drag = gdk_drop_get_drag(drop);
+  return drag ? g_object_get_data(G_OBJECT(drag), "kiwi-workspace-tab-source") : NULL;
+}
+
+static gboolean accept_drop(GtkDropTargetAsync *target, GdkDrop *drop, gpointer data) {
+  KiwiGtkWorkspaceTabs *bar = data;
+  KiwiGtkWorkspaceTabs *source = drop_source(drop);
+  return source && (source->drag_count == 1 ||
+      (source == bar && gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)) == GTK_WIDGET(bar->box)));
+}
+
+static GdkDragAction preview_drop(GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, gpointer data) {
+  KiwiGtkWorkspaceTabs *bar = data;
+  KiwiGtkWorkspaceTabs *source = drop_source(drop);
+  if (!source || !accept_drop(target, drop, data)) return 0;
+  GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+  if (widget == GTK_WIDGET(bar->box)) {
+#ifdef GDK_WINDOWING_WAYLAND
+    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+      g_set_object(&source->popup_offer, drop);
+      g_weak_ref_set(&source->popup_target, bar->popup);
+    }
+#endif
+    WorkspaceTab *origin = find_tab(source, source->dragged);
+    if (!origin) return 0;
+    graphene_point_t point = GRAPHENE_POINT_INIT(x, y), local;
+    GHashTableIter iter;
+    gpointer value;
+    g_hash_table_iter_init(&iter, bar->items);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+      WorkspaceTab *tab = value;
+      if ((source == bar && in_drag(tab, origin)) || !gtk_widget_compute_point(widget, tab->row, &point, &local)
+          || !gtk_widget_contains(tab->row, local.x, local.y)) continue;
+      gboolean before = bar->orientation == GTK_ORIENTATION_HORIZONTAL
+          ? local.x < gtk_widget_get_width(tab->row) / 2.0 : local.y < gtk_widget_get_height(tab->row) / 2.0;
+      if (tab->id != bar->drop_id || before != bar->drop_before) {
+        set_drop(bar, tab, before);
+        if (bar == source) preview_order(bar, origin, tab, before);
+      }
+      break;
+    }
+  }
+  return gdk_drop_get_actions(drop) & GDK_ACTION_MOVE ? GDK_ACTION_MOVE : GDK_ACTION_COPY;
+}
+
+static void leave_drop(GtkDropTargetAsync *target, GdkDrop *drop, gpointer data) {
+  KiwiGtkWorkspaceTabs *bar = data;
+  KiwiGtkWorkspaceTabs *source = drop_source(drop);
+  if (source && source->popup_offer == drop) {
+    g_clear_object(&source->popup_offer);
+    g_weak_ref_set(&source->popup_target, NULL);
+  }
+  if (source == bar && gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)) == GTK_WIDGET(bar->box)) {
+    restore_order(bar);
+  }
+  set_drop(bar, NULL, FALSE);
+}
+
+static gboolean finish_drop(GdkDrop *drop, KiwiGtkWorkspaceTabs *bar, uint32_t target, gboolean strip,
+                            gboolean before, GdkDragAction action, guint32 time) {
+  KiwiGtkWorkspaceTabs *source = drop_source(drop);
+  if (!source || !action) return FALSE;
+  if (source->committed) return TRUE;
+  source->committed = TRUE;
+  set_drop(bar, NULL, FALSE);
+  gboolean accepted;
+  if (source != bar)
+    accepted = bar->action(TAB_TRANSFER, source->dragged, target, before, source->window);
+  else if (strip)
+    accepted = !target || bar->action(TAB_REORDER, source->dragged, target, before, 0);
+  else
+    accepted = bar->action(TAB_DETACH, source->dragged, 0, 0, 0);
+  if (accepted && source != bar) {
+    GtkNative *native = gtk_widget_get_native(bar->parent);
+    GdkSurface *surface = native ? gtk_native_get_surface(native) : NULL;
+    if (surface && GDK_IS_TOPLEVEL(surface)) gdk_toplevel_focus(GDK_TOPLEVEL(surface), time);
+  }
+  gdk_drop_finish(drop, accepted ? action : 0);
+  return TRUE;
+}
+
+static gboolean commit_drop(GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, gpointer data) {
+  KiwiGtkWorkspaceTabs *bar = data;
+  GdkDragAction action = preview_drop(target, drop, x, y, data);
+  gboolean strip = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)) == GTK_WIDGET(bar->box);
+  return finish_drop(drop, bar, bar->drop_id, strip, bar->drop_before, action,
+                     gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(target)));
+}
+
+static GtkDropTargetAsync *add_drop_target(GtkWidget *widget, KiwiGtkWorkspaceTabs *bar) {
+  const char *types[] = { "application/x-kiwi-workspace-tab" };
+  GtkDropTargetAsync *drop = gtk_drop_target_async_new(gdk_content_formats_new(types, 1), GDK_ACTION_MOVE | GDK_ACTION_COPY);
+  g_signal_connect(drop, "accept", G_CALLBACK(accept_drop), bar);
+  g_signal_connect(drop, "drag-enter", G_CALLBACK(preview_drop), bar);
+  g_signal_connect(drop, "drag-motion", G_CALLBACK(preview_drop), bar);
+  g_signal_connect(drop, "drag-leave", G_CALLBACK(leave_drop), bar);
+  g_signal_connect(drop, "drop", G_CALLBACK(commit_drop), bar);
+  gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(drop));
+  return drop;
 }
 
 static void remove_hidden(GObject *object, GParamSpec *spec, gpointer data) {
@@ -184,13 +394,12 @@ static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
   gtk_accessible_update_property(GTK_ACCESSIBLE(close), GTK_ACCESSIBLE_PROPERTY_LABEL, "Close tab", -1);
   g_signal_connect(close, "clicked", G_CALLBACK(close_tab), tab);
   gtk_box_append(GTK_BOX(tab->row), close);
-  /* keep the gesture local to the bar's popup on both GDK backends */
-  GtkGesture *drag = gtk_gesture_drag_new();
-  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(drag), GDK_BUTTON_PRIMARY);
-  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(drag), GTK_PHASE_CAPTURE);
-  g_signal_connect(drag, "drag-update", G_CALLBACK(update_drag), tab);
-  g_signal_connect(drag, "drag-end", G_CALLBACK(end_drag), tab);
-  g_signal_connect(drag, "cancel", G_CALLBACK(cancel_drag), tab);
+  GtkDragSource *drag = gtk_drag_source_new();
+  gtk_drag_source_set_actions(drag, GDK_ACTION_MOVE | GDK_ACTION_COPY);
+  g_signal_connect(drag, "prepare", G_CALLBACK(prepare_drag), tab);
+  g_signal_connect(drag, "drag-begin", G_CALLBACK(start_native_drag), tab);
+  g_signal_connect(drag, "drag-end", G_CALLBACK(finish_native_drag), tab);
+  g_signal_connect(drag, "drag-cancel", G_CALLBACK(cancel_native_drag), tab);
   gtk_widget_add_controller(GTK_WIDGET(tab->button), GTK_EVENT_CONTROLLER(drag));
   gtk_revealer_set_child(tab->revealer, tab->row);
   set_direction(tab, bar->orientation);
@@ -247,7 +456,9 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
         ".kiwi-tab.selected { background: #47566b; }"
         ".kiwi-tab:hover, .kiwi-tab-strip > button:hover { background: #50596a; }"
         ".kiwi-tab button:hover, .kiwi-tab button:active { background: transparent; }"
-        ".kiwi-tab.dragging { opacity: 0.6; }"
+        ".kiwi-tab.dragging { opacity: 0.4; }"
+        ".kiwi-tab-drag label { background: #47566b; color: #d8dee9; border-radius: 6px;"
+        " padding: 7px 12px; font-weight: bold; }"
         ".kiwi-tab-strip.horizontal .drop-before { box-shadow: inset 3px 0 #93bbfc; }"
         ".kiwi-tab-strip.horizontal .drop-after { box-shadow: inset -3px 0 #93bbfc; }"
         ".kiwi-tab-strip.vertical .drop-before { box-shadow: inset 0 3px #93bbfc; }"
@@ -258,6 +469,8 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
   }
   GtkWidget *popup = gtk_popover_new();
   bar->popup = GTK_POPOVER(popup);
+  g_weak_ref_init(&bar->popup_target, NULL);
+  g_object_set_data(G_OBJECT(popup), "kiwi-workspace-tabs", bar);
   gtk_widget_add_css_class(popup, "kiwi-tab-bar");
   gtk_widget_set_can_focus(popup, FALSE);
   gtk_popover_set_has_arrow(bar->popup, FALSE);
@@ -282,6 +495,8 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
   g_signal_connect(add, "clicked", G_CALLBACK(add_tab), bar);
   gtk_box_append(bar->box, add);
   gtk_popover_set_child(bar->popup, GTK_WIDGET(bar->box));
+  add_drop_target(GTK_WIDGET(bar->box), bar);
+  bar->window_drop = add_drop_target(parent, bar);
   return bar;
 }
 
@@ -293,7 +508,7 @@ static void place_bar(KiwiGtkWorkspaceTabs *bar, GtkPositionType edge, int thick
   int bar_width = horizontal ? width : thickness;
   int bar_height = horizontal ? thickness : height;
   if (bar->width == bar_width && bar->height == bar_height && bar->edge == edge &&
-      gdk_rectangle_equal(&bar->anchor, &anchor)) return;
+      gdk_rectangle_equal(&bar->anchor, &anchor) && gtk_widget_get_visible(GTK_WIDGET(bar->popup))) return;
   bar->width = bar_width;
   bar->height = bar_height;
   bar->edge = edge;
@@ -309,8 +524,9 @@ static void place_bar(KiwiGtkWorkspaceTabs *bar, GtkPositionType edge, int thick
 
 void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorkspaceTab *entries,
                                    unsigned count, uint32_t selected, GtkPositionType edge,
-                                   int thickness, KiwiGtkTabAction action) {
+                                   int thickness, uint32_t window, KiwiGtkTabAction action) {
   bar->action = action;
+  bar->window = window;
   GtkOrientation orientation = edge == GTK_POS_TOP || edge == GTK_POS_BOTTOM
       ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
   bar->orientation = orientation;
@@ -337,6 +553,7 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
       g_hash_table_insert(bar->items, key, tab);
     }
     tab->seen = TRUE;
+    tab->order = index;
     set_direction(tab, orientation);
     char *title = g_utf8_make_valid(entry->title, -1);
     gtk_label_set_text(tab->label, title);
@@ -356,7 +573,7 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
       if (candidate->seen && g_hash_table_contains(bar->items, GUINT_TO_POINTER(candidate->id))) break;
       sibling = gtk_widget_get_prev_sibling(sibling);
     }
-    if (sibling != previous)
+    if (!bar->drag && sibling != previous)
       gtk_box_reorder_child_after(bar->tabs, widget, previous);
     gtk_revealer_set_reveal_child(tab->revealer, TRUE);
     previous = widget;
@@ -383,6 +600,12 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
 
 void kiwi_gtk_workspace_tabs_destroy(KiwiGtkWorkspaceTabs *bar) {
   if (!bar) return;
+  bar->disposing = TRUE;
+  kiwi_gtk_workspace_tabs_cancel(bar);
+  g_object_set_data(G_OBJECT(bar->popup), "kiwi-workspace-tabs", NULL);
+  g_clear_object(&bar->popup_offer);
+  g_weak_ref_clear(&bar->popup_target);
+  gtk_widget_remove_controller(bar->parent, GTK_EVENT_CONTROLLER(bar->window_drop));
   if (bar->scroll_tick) gtk_widget_remove_tick_callback(GTK_WIDGET(bar->tabs), bar->scroll_tick);
   gtk_widget_unparent(GTK_WIDGET(bar->popup));
   g_hash_table_unref(bar->items);

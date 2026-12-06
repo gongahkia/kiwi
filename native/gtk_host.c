@@ -52,7 +52,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 15,
+  KIWI_GTK_HOST_ABI_VERSION = 16,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -1234,6 +1234,7 @@ static void kiwi_gtk_resize(GtkWidget *widget, int width, int height, gpointer u
 static void kiwi_gtk_key_pressed(KiwiGtkTerminalPresentation *presentation, GdkEvent *event) {
   guint keyval = gdk_key_event_get_keyval(event);
   guint keycode = gdk_key_event_get_keycode(event);
+  if (keyval == GDK_KEY_Escape && kiwi_gtk_workspace_tabs_cancel(presentation->workspace_tabs)) return;
   GtkDragSource *source = presentation->host->pane_drag_source;
   if (keyval == GDK_KEY_Escape && source) {
     GdkDrag *drag = gtk_drag_source_get_drag(source);
@@ -2283,14 +2284,14 @@ void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation *presentation
 
 void kiwi_gtk_terminal_workspace_tabs(KiwiGtkTerminalPresentation *presentation,
                                       const KiwiGtkWorkspaceTab *tabs, uint32_t count, uint32_t selected,
-                                      int edge, int thickness, KiwiGtkTabAction action) {
+                                      int edge, int thickness, uint32_t window, KiwiGtkTabAction action) {
   if (!presentation || !action || !tabs || count == 0 || count > 32 || thickness <= 0 ||
       edge < GTK_POS_LEFT || edge > GTK_POS_BOTTOM || !gtk_widget_get_mapped(presentation->content)) return;
   if (!presentation->workspace_tabs)
     presentation->workspace_tabs = kiwi_gtk_workspace_tabs_new(presentation->content);
   presentation->workspace_tab_edge = edge;
   presentation->workspace_tab_extent = thickness;
-  kiwi_gtk_workspace_tabs_sync(presentation->workspace_tabs, tabs, count, selected, edge, thickness, action);
+  kiwi_gtk_workspace_tabs_sync(presentation->workspace_tabs, tabs, count, selected, edge, thickness, window, action);
 }
 
 static void kiwi_gtk_terminal_presentation_dispose(

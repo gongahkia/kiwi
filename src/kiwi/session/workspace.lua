@@ -355,7 +355,52 @@ function Workspace:adopt_split(tab_id, direction, session, options)
   return pane, reason
 end
 
-function Workspace:close_tab(id)
+function Workspace:live_tab(id)
+  local tab = self:tab(id)
+  if not tab then return nil, "unknown-tab" end
+  local leaves, sessions = {}, {}
+  collect_leaves(tab.root, leaves)
+  for _, item in ipairs(leaves) do sessions[item.pane_id] = self.panes[item.pane_id].session end
+  return { root = tab.root, active_pane_id = tab.active_pane_id, sessions = sessions, zoomed = tab.zoomed }
+end
+
+function Workspace:adopt_live_tab(live, target, before, width, height, replace_id)
+  local minimum_width, minimum_height = minimum_dimensions(live.root)
+  if width < minimum_width or height < minimum_height then return nil, "insufficient-space" end
+  local replace = replace_id and self:tab(replace_id)
+  if not replace and self:tab_count() >= self.maximum_tabs then return nil, "tab-limit" end
+  if self:pane_count() + pane_count(live.root) - (replace and pane_count(replace.root) or 0) > self.maximum_panes then
+    return nil, "pane-limit"
+  end
+  if target and not self:tab(target) then return nil, "unknown-target-tab" end
+  if replace then assert(self:close_tab(replace.id)) end
+  self.next_tab_id = self.next_tab_id + 1
+  local tab = { id = self.next_tab_id, zoomed = live.zoomed }
+  local function copy(node, parent)
+    if node.kind == "leaf" then
+      self.next_pane_id = self.next_pane_id + 1
+      local id = self.next_pane_id
+      self.panes[id] = { id = id, tab_id = tab.id, session = live.sessions[node.pane_id] }
+      if node.pane_id == live.active_pane_id then tab.active_pane_id = id end
+      return { kind = "leaf", pane_id = id, parent = parent }
+    end
+    local split = { kind = "split", direction = node.direction, ratio = node.ratio, parent = parent }
+    split.first, split.second = copy(node.first, split), copy(node.second, split)
+    return split
+  end
+  tab.root = copy(live.root)
+  local index = #self.tabs + 1
+  if target then
+    for position, candidate in ipairs(self.tabs) do
+      if candidate.id == target then index = position + (before and 0 or 1); break end
+    end
+  end
+  table.insert(self.tabs, index, tab)
+  self.active_tab_id = tab.id
+  return tab
+end
+
+function Workspace:close_tab(id, keep_sessions)
   local index
   for candidate_index, tab in ipairs(self.tabs) do
     if tab.id == id then index = candidate_index break end
@@ -367,7 +412,7 @@ function Workspace:close_tab(id)
   for _, item in ipairs(leaves) do
     local pane = self.panes[item.pane_id]
     self.panes[item.pane_id] = nil
-    if self.on_close then self.on_close(pane.session, { pane_id = pane.id, tab_id = tab.id }) end
+    if self.on_close and not keep_sessions then self.on_close(pane.session, { pane_id = pane.id, tab_id = tab.id }) end
   end
   table.remove(self.tabs, index)
   if self.active_tab_id == id then

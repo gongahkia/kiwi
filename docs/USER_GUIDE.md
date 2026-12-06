@@ -292,7 +292,11 @@ reorder the live tabs in that window. Tabs animate when they open or close,
 following GTK's animation setting. Click a tab, then **Shift-click** another
 label to select both tabs and every tab between them. Drag any selected
 label to move the whole range in order. Click a label without Shift to
-clear the range. For a different edge, set
+clear the range. The dragged labels follow the pointer and the bar
+previews the order before you release. Drag a single tab from the strip
+onto its own terminal area and release to open a new window. To move it into an existing window,
+drop it on that Kiwi window in the same running instance. Live tabs keep
+their splits and running processes during a move. For a different edge, set
 `tab-bar-position = left`, `right`, or `bottom` in the Kiwi config and
 press **F6** to reload. Set `tab-bar-position = top` to return to the default.
 

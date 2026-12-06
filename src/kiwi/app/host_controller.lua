@@ -835,6 +835,48 @@ function Controller.run(window, host, options)
       destroy_session = destroy_session,
       new_session = function() return new_session(1, 1, false, active_working_directory()) end,
       restore_transfer = restore_transfer,
+      live_tab = window.sync_workspace_tabs and function(id)
+        if recorder or pending_transfer or window:should_close() then return nil, "tab-transfer-unavailable" end
+        return workspace:live_tab(id)
+      end or nil,
+      accept_live_tab = window.sync_workspace_tabs and function(live, target, before, replace)
+        if recorder or pending_transfer or window:should_close() or panel.view then return nil, "tab-transfer-unavailable" end
+        local columns, rows = dimensions(window, font, configuration)
+        if not columns then return nil, "zero-sized-drawable" end
+        local previous_tab = workspace.active_tab_id
+        local placeholder = replace and workspace:active_pane()
+        local tab, reason = workspace:adopt_live_tab(live, target, before, columns, rows, placeholder and placeholder.tab_id)
+        if not tab then return nil, reason end
+        local ok, failure = pcall(function()
+          for _, session in pairs(live.sessions) do rebind_session_to_this_window(session) end
+          assert(refresh_workspace_layout())
+          assert(activate_pane(tab.active_pane_id))
+        end)
+        if not ok then
+          assert(workspace:close_tab(tab.id, true))
+          if placeholder then assert(workspace:new_tab(placeholder.session))
+          else assert(workspace:focus_tab(previous_tab)) end
+          local recovered, problem = pcall(refresh_workspace_layout, true)
+          if not recovered then io.stderr:write("Kiwi could not refresh the target after a rejected tab: ", tostring(problem), "\n") end
+          return nil, failure, true
+        end
+        if placeholder then destroy_session(placeholder.session) end
+        return true
+      end or nil,
+      recover_live_tab = window.sync_workspace_tabs and function(live)
+        for _, session in pairs(live.sessions) do rebind_session_to_this_window(session) end
+        assert(refresh_workspace_layout(true))
+      end or nil,
+      release_live_tab = window.sync_workspace_tabs and function(id)
+        assert(workspace:close_tab(id, true))
+        if workspace:tab_count() == 0 then
+          assert(options.application:unregister_controller(options.controller_id))
+          window:request_close()
+        else
+          assert(refresh_workspace_layout(true))
+          activate_pane(workspace:active_pane().id)
+        end
+      end or nil,
       snapshot = function()
         return { geometry = window:geometry(), workspace = workspace:snapshot() }
       end,
@@ -1520,7 +1562,14 @@ function Controller.run(window, host, options)
     end
 
     if window.sync_workspace_tabs then
-      local tabs = require("kiwi.app.gtk_workspace_tabs").new(window, workspace, function(action, id)
+      local tabs = require("kiwi.app.gtk_workspace_tabs").new(window, workspace, options.controller_id,
+          function(action, id, target, before, source)
+        if action == "transfer" then
+          return options.application:move_live_tab(source, id, options.controller_id, target ~= 0 and target or nil, before)
+        end
+        if action == "detach" then
+          return options.application:move_live_tab(options.controller_id, id)
+        end
         if action == "reordered" then
           options.application:mark_layout_dirty()
           return

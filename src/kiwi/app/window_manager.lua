@@ -231,6 +231,38 @@ function Manager:move_active_to_new_window(source_id)
   return true
 end
 
+function Manager:move_live_tab(source_id, tab_id, target_id, target_tab, before)
+  local source = self:controller(source_id)
+  if not source or not source.adapter or not source.adapter.live_tab then return nil, "unknown-source-tab" end
+  local live, reason = source.adapter.live_tab(tab_id)
+  if not live then return nil, reason end
+  if target_id then
+    local target = self:controller(target_id)
+    if not target or target == source or not target.adapter or not target.adapter.accept_live_tab then
+      return nil, "unknown-target-window"
+    end
+    local accepted, failure, rebind = target.adapter.accept_live_tab(live, target_tab, before, target.tab_transfer ~= nil)
+    if not accepted then
+      if rebind then source.adapter.recover_live_tab(live) end
+      return nil, failure
+    end
+    source.adapter.release_live_tab(tab_id)
+    self.layout_dirty = true
+    return true
+  end
+  local options = copy_options(self.options)
+  options.application = self
+  -- initialize the target without running startup scripts before it can accept the tab
+  options.command = { "/bin/sleep", "60" }
+  options.config = source.options.config
+  options.geometry = moved_window_geometry(source.adapter)
+  clear_one_shot_smokes(options)
+  local target, failure = self:_start(options)
+  if not target then return nil, failure end
+  target.tab_transfer = { source_id = source_id, tab_id = tab_id }
+  return true
+end
+
 local function transfer_endpoints(manager, source_id, destination_id)
   local source = manager:controller(source_id)
   local destination = manager:controller(destination_id)
@@ -382,12 +414,25 @@ function Manager:_start_pending()
   local index = 1
   while index <= #self.controllers do
     if self.controllers[index].state == "new" then
+      local controller = self.controllers[index]
       local resumed, reason = self:_resume(index)
-      if not resumed then return nil, reason end
+      if not resumed and not controller.tab_transfer then return nil, reason end
+      if not resumed then
+        self:_remove(index)
+        io.stderr:write("Kiwi could not open a detached tab window: ", tostring(reason), "\n")
+      elseif controller.tab_transfer and controller.state == "waiting" then
+        local transfer = controller.tab_transfer
+        local moved, failure = self:move_live_tab(transfer.source_id, transfer.tab_id, controller.id)
+        controller.tab_transfer = nil
+        if not moved then
+          io.stderr:write("Kiwi could not detach tab: ", tostring(failure), "\n")
+          controller.window:request_close()
+        end
+      end
       if self.controllers[index] and self.controllers[index].state == "new" then
         return nil, "live window controller did not enter the event scheduler"
       end
-      if self.controllers[index] == nil then
+      if self.controllers[index] ~= controller then
         -- The controller ended during initialization, so the next entry shifted into this index.
       else
         index = index + 1

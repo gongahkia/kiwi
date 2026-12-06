@@ -44,6 +44,9 @@ when deciding whether to adopt implementation changes by default.
   included in the template. [Linux GTK verification](evidence/2026-12-06-command-output.md#clipboard-feedback-and-workspace-template)
 - [x] Show a native GTK tab bar with animated open and close, drag reorder,
   and configurable placement on any edge.
+- [x] Select tab ranges and preview their order during a drag. Move
+  individual GTK tabs between windows in the same instance or tear one
+  out into a new window. [Linux live verification](evidence/2026-12-06-command-output.md#live-tab-dragging)
 - [x] Add opt-in command-block and scrollback restoration, with bounded
   retention and explicit controls for what is persisted. Compare recovery
   behavior to Rex and keep the saved text separate from live PTY state.
@@ -87,7 +90,7 @@ models.
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Shared CLI launch code. Native save dialog and live verification pending |
-| Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, drag reorder within a window, and native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
+| Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
 | Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
 | Drop-down quick terminal | Disabled | Disabled |

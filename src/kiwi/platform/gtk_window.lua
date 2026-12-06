@@ -131,9 +131,9 @@ void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentatio
 void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation* presentation);
 void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation* presentation, int action);
 typedef struct { uint32_t id; const char* title; int marked; } KiwiGtkWorkspaceTab;
-typedef void (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int before);
+typedef int (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int before, uint32_t source);
 void kiwi_gtk_terminal_workspace_tabs(KiwiGtkTerminalPresentation* presentation,
-    const KiwiGtkWorkspaceTab* tabs, uint32_t count, uint32_t selected, int edge, int thickness, KiwiGtkTabAction action);
+    const KiwiGtkWorkspaceTab* tabs, uint32_t count, uint32_t selected, int edge, int thickness, uint32_t window, KiwiGtkTabAction action);
 typedef struct KiwiGtkChromeItem {
   int kind, id, x, y, width, height;
   double value, upper, page;
@@ -159,7 +159,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 15 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 16 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -650,13 +650,14 @@ function Window:clipboard_toast(kind)
 end
 
 local tab_edges = { left = 0, right = 1, top = 2, bottom = 3 }
-local tab_actions = { "select", "close", "new", "reorder" }
+local tab_actions = { "select", "close", "new", "reorder", "transfer", "detach" }
 
-function Window:sync_workspace_tabs(entries, selected, edge, thickness, handler)
+function Window:sync_workspace_tabs(entries, selected, edge, thickness, window_id, handler)
   if not self.callbacks.workspace_tabs then
-    self.callbacks.workspace_tabs = ffi.cast("KiwiGtkTabAction", function(action, id, target, before)
-      local ok, reason = pcall(handler, tab_actions[tonumber(action)], tonumber(id), tonumber(target), before ~= 0)
-      if not ok then io.stderr:write("Kiwi GTK tab action failed: ", tostring(reason), "\n") end
+    self.callbacks.workspace_tabs = ffi.cast("KiwiGtkTabAction", function(action, id, target, before, source)
+      local ok, result = pcall(handler, tab_actions[tonumber(action)], tonumber(id), tonumber(target), before ~= 0, tonumber(source))
+      if not ok then io.stderr:write("Kiwi GTK tab action failed: ", tostring(result), "\n") end
+      return ok and result and 1 or 0
     end)
   end
   local values = ffi.new("KiwiGtkWorkspaceTab[?]", #entries)
@@ -665,7 +666,7 @@ function Window:sync_workspace_tabs(entries, selected, edge, thickness, handler)
     values[index - 1].marked = entry.marked and 1 or 0
   end
   native.kiwi_gtk_terminal_workspace_tabs(native_presentation(self), values, #entries, selected,
-    tab_edges[edge], thickness, self.callbacks.workspace_tabs)
+    tab_edges[edge], thickness, window_id, self.callbacks.workspace_tabs)
 end
 
 function Window:sync_workspace_chrome(items, handler)
