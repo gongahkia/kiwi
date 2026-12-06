@@ -4,6 +4,13 @@ local Config = require("kiwi.config")
 local Filesystem = require("kiwi.platform.filesystem")
 
 return {
+  tab_bar_position_defaults_to_top_and_accepts_each_edge = function()
+    Assert.equal(Config.parse("", "test").tab_bar_position, "top")
+    for _, edge in ipairs({ "top", "bottom", "left", "right" }) do
+      Assert.equal(Config.parse("tab-bar-position = " .. edge, "test").tab_bar_position, edge)
+    end
+    Assert.equal(pcall(Config.parse, "tab-bar-position = middle", "test"), false)
+  end,
   custom_shader_files_are_relative_watched_bounded_and_compared_by_contents = function()
     local path = os.tmpname()
     local shader = path .. ".wgsl"

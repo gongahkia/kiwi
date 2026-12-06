@@ -39,7 +39,9 @@ implementation has one application group leader, but retaining the source
 identity now avoids baking that shortcut into the application contract. A GTK
 container must use it to find the group that owns the requested tab.
 
-GTK does **not** advertise `native_tabs` yet. The opt-in GL route selected by
+GTK/WGPU presents the workspace's tabs through a native GTK tab bar. The
+workspace owns tab order, selection, and PTYs. The `native_tabs` capability
+describes host-level grouping of separate controllers. The opt-in GL route selected by
 `KIWI_GTK_NATIVE_TABS=1` has an internal `AdwTabView` owner: `New Tab` creates
 a distinct terminal session with its own VT, PTY, Lua input correlation state,
 GTK input/IME controllers, accessibility projection, font, and `GtkGLArea`
@@ -196,8 +198,9 @@ native text widget or a replacement renderer.
    through that handler. Its searchable GTK dialog uses the same default and
    configuration-augmented bounded catalogue; `make gtk-palette-smoke` opens
    it and dispatches the first entry through the live controller on a graphical
-   Linux session. Its default WGPU route does not advertise host-native tabs:
-   `New Tab` remains a renderer-workspace tab. The separately gated
+   Linux session. In its default WGPU route, `New Tab` adds a tab to the
+   same workspace. GTK displays the workspace's tab bar and dispatches
+   selection, drag reorder, and close to that workspace. The separately gated
    `KIWI_GTK_NATIVE_TABS=1` GL route owns real libadwaita pages with independent
    terminal sessions, but does not yet implement the manager group-owner
    lifecycle or its attach/select/detach/close qualification.

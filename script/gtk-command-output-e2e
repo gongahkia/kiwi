@@ -45,6 +45,7 @@ with ExitStack() as cleanup:
         'PS1="probe> "\n'
         'stty size >> "$KIWI_SIZE_LOG"\n'
         'buildlog() { cat "$KIWI_OUTPUT_FIXTURE"; return 7; }\n'
+        'paste-fixture() { printf "%s" pasted > "$KIWI_PASTE_PROOF"; }\n'
         'links() { printf "%s\\n" https://example.com/alpha https://example.org/bravo; }\n'
         'results() { { printf "Name\\tStatus\\nZulu\\tSkipped\\n"; '
         'while [[ ! -e "$KIWI_TABLE_RELEASE" ]]; do sleep .05; done; '
@@ -53,6 +54,7 @@ with ExitStack() as cleanup:
     env["KIWI_OUTPUT_FIXTURE"] = str(path / "build.log")
     env["KIWI_TABLE_RELEASE"] = str(path / "table-release")
     env["KIWI_DRAFT_PROOF"] = str(path / "draft-proof")
+    env["KIWI_PASTE_PROOF"] = str(path / "paste-proof")
     env["KIWI_SIZE_LOG"] = str(path / "size-log")
     logs = {}
     output_width = 1600
@@ -158,19 +160,17 @@ with ExitStack() as cleanup:
         screen("clipboard-fixture")
         chord("a", "ctrl", "shift")
         chord("c", "ctrl", "shift")
-        time.sleep(0.25)
-        assert "copied to clipboard" in clipboard_feedback()
+        wait(lambda: "copied to clipboard" in clipboard_feedback(), "copy confirmation did not appear")
         assert b"clipboard-fixture" in run(["wl-paste", "--no-newline", "--type", "text/plain"])
         start(["wl-copy", "--foreground", "paste-fixture"], "clipboard-owner")
         wait(lambda: run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"paste-fixture",
              "clipboard owner did not publish test paste")
         chord("v", "ctrl", "shift")
-        time.sleep(0.25)
-        assert "pasted from clipboard" in clipboard_feedback()
-        time.sleep(1.8)
-        assert "clipboard" not in clipboard_feedback()
-        screen("paste-fixture")
-        chord("c", "ctrl")
+        wait(lambda: "pasted from clipboard" in clipboard_feedback(), "paste confirmation did not appear")
+        wait(lambda: "clipboard" not in clipboard_feedback(), "clipboard confirmation did not dismiss")
+        keys("-k", "Return")
+        proof = path / "paste-proof"
+        wait(lambda: proof.exists() and proof.read_text() == "pasted", "Bash did not receive the pasted command")
         (path / "config").write_text("clipboard-toast = false\n")
         keys("-k", "F6")
         chord("v", "ctrl", "shift")

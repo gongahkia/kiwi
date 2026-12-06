@@ -18,6 +18,7 @@ Config.edit_template = [[# Kiwi configuration
 # theme = kiwi
 # live-config-reload = true
 # clipboard-toast = true
+# tab-bar-position = top
 # font-family = "monospace"
 # font-size = 20
 # background-opacity = 1.0
@@ -214,6 +215,7 @@ local function defaults()
     contextual_alternates = false,
     scrollback_limit = 2000,
     scrollbar = "always",
+    tab_bar_position = "top",
     ambiguous_width = 1,
     foreground = nil,
     background = nil,
@@ -404,6 +406,12 @@ local function apply_value(config, key, raw, line)
     config.scrollback_limit = parse_integer(raw, line, 0, 1000000)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
+  elseif key == "tab-bar-position" then
+    local edge = parse_string(raw, line):lower()
+    if edge ~= "top" and edge ~= "bottom" and edge ~= "left" and edge ~= "right" then
+      error("configuration line " .. line .. " tab-bar-position must be top, bottom, left, or right")
+    end
+    config.tab_bar_position = edge
   elseif key == "ambiguous-width" then
     config.ambiguous_width = parse_integer(raw, line, 1, 2)
   elseif key == "foreground" then

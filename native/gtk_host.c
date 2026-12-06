@@ -11,6 +11,7 @@
 #include <webgpu/webgpu.h>
 #include "gtk_gl_renderer.h"
 #include "gtk_command_tools.h"
+#include "gtk_workspace_tabs.h"
 #include "kiwi_render_model.h"
 #include "pty_watch.h"
 #include "gtk_primary.h"
@@ -51,7 +52,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 13,
+  KIWI_GTK_HOST_ABI_VERSION = 14,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -193,6 +194,9 @@ struct KiwiGtkTerminalPresentation {
   GtkWidget *content;
   GtkProgressBar *progress;
   KiwiGtkOutputBar output_bar;
+  KiwiGtkWorkspaceTabs *workspace_tabs;
+  GtkPositionType workspace_tab_edge;
+  int workspace_tab_extent;
   GtkPopover *clipboard_toast;
   GtkRevealer *clipboard_revealer;
   GtkLabel *clipboard_label;
@@ -2264,7 +2268,11 @@ void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation *presentation
     g_signal_connect_after(surface, "layout", G_CALLBACK(kiwi_gtk_clipboard_toast_input), NULL);
   }
   GtkPopover *popup = presentation->clipboard_toast;
-  GdkRectangle anchor = { gtk_widget_get_width(parent) / 2, MAX(0, gtk_widget_get_height(parent) - 16), 1, 1 };
+  int width = gtk_widget_get_width(parent), height = gtk_widget_get_height(parent);
+  int left = presentation->workspace_tab_edge == GTK_POS_LEFT ? presentation->workspace_tab_extent : 0;
+  int right = presentation->workspace_tab_edge == GTK_POS_RIGHT ? presentation->workspace_tab_extent : 0;
+  int bottom = presentation->workspace_tab_edge == GTK_POS_BOTTOM ? presentation->workspace_tab_extent : 0;
+  GdkRectangle anchor = { (width + left - right) / 2, MAX(0, height - bottom - 16), 1, 1 };
   gtk_label_set_text(presentation->clipboard_label, action == 1 ? "Copied to clipboard" : "Pasted from clipboard");
   gtk_popover_set_pointing_to(popup, &anchor);
   gtk_popover_popup(popup);
@@ -2273,9 +2281,22 @@ void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation *presentation
   presentation->clipboard_timeout = g_timeout_add(1700, kiwi_gtk_clipboard_toast_expire, presentation);
 }
 
+void kiwi_gtk_terminal_workspace_tabs(KiwiGtkTerminalPresentation *presentation,
+                                      const KiwiGtkWorkspaceTab *tabs, uint32_t count, uint32_t selected,
+                                      int edge, int thickness, KiwiGtkTabAction action) {
+  if (!presentation || !action || !tabs || count == 0 || count > 32 || thickness <= 0 ||
+      edge < GTK_POS_LEFT || edge > GTK_POS_BOTTOM || !gtk_widget_get_mapped(presentation->content)) return;
+  if (!presentation->workspace_tabs)
+    presentation->workspace_tabs = kiwi_gtk_workspace_tabs_new(presentation->content);
+  presentation->workspace_tab_edge = edge;
+  presentation->workspace_tab_extent = thickness;
+  kiwi_gtk_workspace_tabs_sync(presentation->workspace_tabs, tabs, count, selected, edge, thickness, action);
+}
+
 static void kiwi_gtk_terminal_presentation_dispose(
     KiwiGtkTerminalPresentation *presentation) {
   if (presentation == NULL) return;
+  g_clear_pointer(&presentation->workspace_tabs, kiwi_gtk_workspace_tabs_destroy);
   g_clear_handle_id(&presentation->clipboard_timeout, g_source_remove);
   if (presentation->clipboard_toast) {
     gtk_widget_unparent(GTK_WIDGET(presentation->clipboard_toast));

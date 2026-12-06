@@ -55,7 +55,8 @@ function Chrome:sync(spec, handler)
   for index, split in ipairs(spec.dividers) do
     local cell = split.vertical and font.cell_width or font.cell_height
     local cross_cell = split.vertical and font.cell_height or font.cell_width
-    local axis, cross = spec.inset + split.at * cell - grip / 2, spec.inset + split.from * cross_cell
+    local axis_inset, cross_inset = split.vertical and spec.inset or spec.inset_y, split.vertical and spec.inset_y or spec.inset
+    local axis, cross = axis_inset + split.at * cell - grip / 2, cross_inset + split.from * cross_cell
     local extent = (split.to - split.from) * cross_cell
     if split.vertical then add(Chrome.vertical, index, axis, cross, grip, extent)
     else add(Chrome.horizontal, index, cross, axis, extent, grip) end

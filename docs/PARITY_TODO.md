@@ -42,6 +42,8 @@ when deciding whether to adopt implementation changes by default.
 - [x] Add a palette action that saves the current workspace as a reusable
   launch template. Let users review the commands and working directories
   included in the template. [Linux GTK verification](evidence/2026-12-06-command-output.md#clipboard-feedback-and-workspace-template)
+- [x] Show a native GTK tab bar with animated open and close, drag reorder,
+  and configurable placement on any edge.
 - [ ] Add opt-in command-block and scrollback restoration, with bounded
   retention and explicit controls for what is persisted. Compare recovery
   behavior to Rex and keep the saved text separate from live PTY state.
@@ -84,7 +86,7 @@ models.
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Shared CLI launch code. Native save dialog and live verification pending |
-| Tabs and live pane moves | Kiwi tab UI, native cross-window split drag on GTK | Native AppKit tab groups, separate live-pane move actions |
+| Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, drag reorder within a window, and native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
 | Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
 | Drop-down quick terminal | Disabled | Disabled |
@@ -98,6 +100,8 @@ macOS at that point, including features added after this table was written.
 - [ ] Port the native Find, Command Output, Compose Command, Command Blocks
   and Result Table controls. Reuse the shared search and command models.
 - [ ] Port clipboard feedback and the workspace template review dialog.
+- [ ] Review adjustable tab bar placement for AppKit and verify native tab
+  reordering, detach, and close with split tabs.
 - [ ] Port interactive URL badges, the scrollback scrollbar and split
   dividers. Verify modifier-wheel zoom, selection, and keyboard focus.
 - [ ] Qualify native pane movement and the tmux picker. Port OSC 5522

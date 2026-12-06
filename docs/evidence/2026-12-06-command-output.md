@@ -122,10 +122,44 @@ paste confirmations in compositor screenshots. It also checked the copied
 bytes, automatic dismissal and disabling the confirmation through live
 configuration reload. The template workflow reviewed and saved two tabs,
 including a split, with distinct working directories. It rejected a
-duplicate filename and reopened all three shells in their reviewed
-directories with the selected tab active.
+duplicate filename without changing the file. The test moves focus to Save
+Template and checks that Ctrl+A still selects the path. A successful save
+closes the review, and the saved file reopens all three shells in their
+reviewed directories with the selected tab active.
 
 ```sh
 make gtk-host native terminfo
 ./script/gtk-command-output-e2e --workspace-template
 ```
+
+### Native GTK workspace tab bar
+
+The Linux GTK/WGPU bar uses the workspace's existing tab and pane IDs. On
+private Sway 1.12 Wayland and Xvfb/Openbox X11 sessions, the pointer selected
+tabs, reordered them, and opened and closed tabs with the bar's buttons.
+The control CLI confirmed the shell PIDs survived a reorder. Closing an
+inactive tab kept the selected shell in focus. The bar rendered on each
+edge, and moving between horizontal and vertical placement updated the
+Bash PTY grid on Wayland. Compositor screenshots showed intermediate
+positions during both the opening and closing animations. The laptop,
+GTK version and display availability were the same as above. macOS
+retains its AppKit tab groups.
+
+To repeat the live check in a test desktop, run the following from Kiwi's
+checkout.
+
+```sh
+make check gtk-host-check gtk-gl-renderer-check
+kiwi_tabs_config=$(mktemp)
+printf 'tab-bar-position = top\n' > "$kiwi_tabs_config"
+make gtk-run ARGS="--config $kiwi_tabs_config --no-restore-layout --control tabs-demo"
+luajit src/kiwi/app/main.lua ctl tabs-demo list
+```
+
+Run the control query in a second terminal while Kiwi is open. Open two
+new tabs with **+**, run `echo first` or another unique command in each,
+and click each label to return to its shell. Drag a tab past another
+and compare the new tab order and original PIDs with the control CLI.
+Click an inactive tab's **×**. Set the edge to `left`, `right`, and
+`bottom`, press **F6** after each edit, and use `stty size` to check the PTY
+grid. With a left or right bar, drag a tab above or below another one.

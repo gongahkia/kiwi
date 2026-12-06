@@ -276,14 +276,19 @@ windows again, drag the tab into the destination's tab bar. Use
 hidden. The tab keeps its split layout, running shells, and scrollback. Use
 **Move Session to New Window** to move only the active pane. AppKit manages
 window movement and transitions, and Kiwi follows the system Reduce Motion
-setting when presenting a window. On Linux, the default GTK route keeps
-renderer-workspace tabs; the
-separately gated `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` route has
-experimental libadwaita pages with independent VT/PTY sessions. That prototype
-supports New Tab, Next Tab, and non-final-page Close Pane: it has no splits,
-detach/transfer, persistence, manager `host-tab` lifecycle, or graphical Linux
-qualification. Session movement to an already open target and a restored
-multi-tab workspace still use the existing custom workspace topology.
+setting when presenting a window.
+
+On Linux with GTK/WGPU, the tab bar is always visible and starts at the top.
+Click a tab to focus it, click **+** to open one, or click its **×** to close
+the tab and all its panes. Drag a tab label to either side of another tab to
+reorder the live tabs in that window. Tabs animate when they open or close,
+following GTK's animation setting. For a different edge, set
+`tab-bar-position = left`, `right`, or `bottom` in the Kiwi config and
+press **F6** to reload. Set `tab-bar-position = top` to return to the default.
+
+The experimental `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` mode has its
+own libadwaita tab strip for independent sessions. See the
+[native host notes](NATIVE_HOSTS.md#host-tab-contract) for its supported actions.
 
 In WGPU windows, drag a divider to resize its two sides. GTK/WGPU uses a
 native GTK divider. Hold **Option+Command** on macOS or **Alt+Ctrl** on
@@ -980,8 +985,10 @@ for the SSH connection options and fallback behavior.
 that opens with fresh shells. On GTK/WGPU, open the palette with Ctrl+Shift+P
 and choose **Save Workspace Template** to create a reusable JSON file for the
 current window. Review each pane's startup command and working directory,
-enter an absolute destination path, and choose **Save Template**. Choose a
-new filename if the destination already exists.
+enter an absolute destination path, and choose **Save Template**. Use
+**Ctrl+A** to select the entire path. The dialog closes after saving. If
+the destination already exists, the dialog keeps the path selected so you can
+choose a new filename.
 
 Use `kiwi --workspace-file /absolute/path/to/project.json` to launch the
 saved tabs and splits. Kiwi preserves their split ratios and active tab
