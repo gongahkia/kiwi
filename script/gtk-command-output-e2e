@@ -192,10 +192,18 @@ with ExitStack() as cleanup:
         chord("p", "ctrl", "shift")
         keys("Save Workspace Template", "-k", "Return")
         screen("save workspace template", "directory", "right-pane", "second-tab", "bash")
+        existing = path / "existing-workspace.json"
+        existing.write_text("keep this file")
+        keys("-k", "Tab")
+        chord("a", "ctrl")
+        enter(str(existing))
+        screen("already exists")
+        assert existing.read_text() == "keep this file"
         destination = path / "reviewed-workspace.json"
         chord("a", "ctrl")
-        enter(str(destination))
+        keys(str(destination), "-k", "Tab", "-k", "space")
         wait(destination.exists, "native Save Template did not write the reviewed file")
+        wait(lambda: native_dialog() is None, "successful save did not close the template review")
         saved = destination.read_bytes()
         template = json.loads(saved)
         assert template["version"] == 2
@@ -204,11 +212,6 @@ with ExitStack() as cleanup:
         assert template["workspace"]["active_tab_id"] == tabs[1]["id"]
         assert [pane["directory"] for pane in template["panes"]] == list(map(str, directories)), template
         assert all(pane["command"][:2] == ["bash", "--noprofile"] for pane in template["panes"]), template
-        keys("-k", "Return")
-        screen("already exists")
-        assert destination.read_bytes() == saved
-        keys("-k", "Escape")
-        wait(lambda: native_dialog() is None, "Escape did not close the template review")
         stop(app)
 
         reopened = start([*executable, "--config", str(path / "config"), "--no-extensions",

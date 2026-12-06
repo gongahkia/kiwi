@@ -121,7 +121,14 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code, 
     emit_action(tools, CLOSE);
     return TRUE;
   }
-  if (tools->kind == TEMPLATE) return FALSE;
+  if (tools->kind == TEMPLATE) {
+    if (control && (key == GDK_KEY_a || key == GDK_KEY_A)) {
+      gtk_widget_grab_focus(GTK_WIDGET(tools->destination));
+      gtk_editable_select_region(GTK_EDITABLE(tools->destination), 0, -1);
+      return TRUE;
+    }
+    return FALSE;
+  }
   if (tools->draft != NULL) {
     if (!control || (key != GDK_KEY_Return && key != GDK_KEY_KP_Enter)) return FALSE;
     emit_action(tools, shift ? RUN : INSERT);
@@ -488,5 +495,10 @@ void kiwi_gtk_command_tools_rows(KiwiGtkCommandTools *tools, const char *const *
 }
 
 void kiwi_gtk_command_tools_status(KiwiGtkCommandTools *tools, const char *message) {
-  if (tools != NULL) gtk_label_set_text(tools->status, message);
+  if (tools == NULL) return;
+  gtk_label_set_text(tools->status, message);
+  if (tools->destination != NULL) {
+    gtk_widget_grab_focus(GTK_WIDGET(tools->destination));
+    gtk_editable_select_region(GTK_EDITABLE(tools->destination), 0, -1);
+  }
 }

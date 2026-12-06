@@ -1249,7 +1249,8 @@ function Controller.run(window, host, options)
       end
       if action == "save-template" and view.template then
         local written, reason = require("kiwi.platform.filesystem").write_new_file(draft, view.template.contents)
-        window:command_tools_status(written and "Template saved." or reason)
+        if written then panel.close()
+        else window:command_tools_status(reason) end
         return
       end
       if action == "insert" or action == "run" then
