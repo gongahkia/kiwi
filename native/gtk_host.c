@@ -579,6 +579,7 @@ struct KiwiGtkCommandPalette {
   GtkWidget *dialog;
   GtkSearchEntry *search;
   GtkListBox *list;
+  gboolean received_focus;
   KiwiGtkProductActionCallback callback;
   void *userdata;
 };
@@ -609,6 +610,8 @@ static void kiwi_gtk_command_palette_refresh(KiwiGtkCommandPalette *palette) {
   g_free(needle);
   GtkListBoxRow *first = kiwi_gtk_command_palette_first_visible(palette);
   gtk_list_box_select_row(palette->list, first);
+  /* An empty search or result set can yield focus to a click outside. */
+  gtk_window_set_modal(GTK_WINDOW(palette->dialog), first != NULL && query != NULL && query[0] != '\0');
 }
 
 static void kiwi_gtk_command_palette_destroyed(GtkWidget *widget, gpointer userdata) {
@@ -661,18 +664,15 @@ static void kiwi_gtk_command_palette_row_activated(GtkListBox *list, GtkListBoxR
   kiwi_gtk_command_palette_invoke(userdata, row);
 }
 
-static void kiwi_gtk_command_palette_run(GtkButton *button, gpointer userdata) {
-  (void)button;
+static void kiwi_gtk_command_palette_focus_changed(GtkWindow *window, GParamSpec *property,
+                                                    gpointer userdata) {
+  (void)property;
   KiwiGtkCommandPalette *palette = userdata;
-  GtkListBoxRow *row = gtk_list_box_get_selected_row(palette->list);
-  if (row == NULL) row = kiwi_gtk_command_palette_first_visible(palette);
-  kiwi_gtk_command_palette_invoke(palette, row);
-}
-
-static void kiwi_gtk_command_palette_cancel(GtkButton *button, gpointer userdata) {
-  (void)button;
-  KiwiGtkCommandPalette *palette = userdata;
-  kiwi_gtk_host_command_palette_remove(palette->host);
+  if (gtk_window_is_active(window)) {
+    palette->received_focus = TRUE;
+  } else if (palette->received_focus && !gtk_window_get_modal(window)) {
+    kiwi_gtk_host_command_palette_remove(palette->host);
+  }
 }
 
 static gboolean kiwi_gtk_command_palette_close(GtkWindow *window, gpointer userdata) {
@@ -723,7 +723,6 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   palette->userdata = userdata;
   palette->dialog = gtk_window_new();
   gtk_window_set_title(GTK_WINDOW(palette->dialog), heading == NULL ? "Command Palette" : heading);
-  gtk_window_set_modal(GTK_WINDOW(palette->dialog), TRUE);
   gtk_window_set_transient_for(GTK_WINDOW(palette->dialog), GTK_WINDOW(host->window));
   gtk_window_set_default_size(GTK_WINDOW(palette->dialog), 520, 340);
   GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -740,6 +739,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   gtk_widget_set_margin_top(scroll, 8);
   palette->list = GTK_LIST_BOX(gtk_list_box_new());
   gtk_list_box_set_selection_mode(palette->list, GTK_SELECTION_SINGLE);
+  gtk_list_box_set_activate_on_single_click(palette->list, TRUE);
   gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(palette->list));
   gtk_box_append(GTK_BOX(content), scroll);
   for (size_t index = 0; index < count; index += 1) {
@@ -777,17 +777,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
                            g_strdup(entries[index].description), g_free);
     gtk_list_box_append(palette->list, row);
   }
-  GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-  gtk_widget_set_halign(actions, GTK_ALIGN_END);
-  gtk_widget_set_margin_top(actions, 12);
-  GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-  GtkWidget *run = gtk_button_new_with_label("Run");
-  gtk_widget_add_css_class(run, "suggested-action");
-  gtk_box_append(GTK_BOX(actions), cancel);
-  gtk_box_append(GTK_BOX(actions), run);
-  gtk_box_append(GTK_BOX(content), actions);
   gtk_window_set_child(GTK_WINDOW(palette->dialog), content);
-  gtk_window_set_default_widget(GTK_WINDOW(palette->dialog), run);
   GtkEventController *key = gtk_event_controller_key_new();
   /* Escape dismisses the palette even when its search entry has a query. */
   gtk_event_controller_set_propagation_phase(key, GTK_PHASE_CAPTURE);
@@ -796,8 +786,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
   g_signal_connect(palette->search, "changed", G_CALLBACK(kiwi_gtk_command_palette_query_changed), palette);
   g_signal_connect(palette->search, "activate", G_CALLBACK(kiwi_gtk_command_palette_activate), palette);
   g_signal_connect(palette->list, "row-activated", G_CALLBACK(kiwi_gtk_command_palette_row_activated), palette);
-  g_signal_connect(cancel, "clicked", G_CALLBACK(kiwi_gtk_command_palette_cancel), palette);
-  g_signal_connect(run, "clicked", G_CALLBACK(kiwi_gtk_command_palette_run), palette);
+  g_signal_connect(palette->dialog, "notify::is-active", G_CALLBACK(kiwi_gtk_command_palette_focus_changed), palette);
   g_signal_connect(palette->dialog, "close-request", G_CALLBACK(kiwi_gtk_command_palette_close), palette);
   g_signal_connect(palette->dialog, "destroy", G_CALLBACK(kiwi_gtk_command_palette_destroyed), palette);
   host->command_palette = palette;

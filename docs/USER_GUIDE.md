@@ -333,8 +333,10 @@ and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
 Down, Commands, and Settings), and a searchable AppKit palette. On Linux,
 `KIWI_HOST=gtk` exposes the same actions through the GTK application menu,
 resolving each `win.*` action against the active window, and opens the palette
-in a searchable GTK dialog. The palette shows current keyboard shortcuts and
-matches title and description text case-insensitively. It accepts up to 64
+in a searchable GTK dialog. Press Enter or click a result to run it. Press
+Escape to dismiss the dialog, or click outside when the search is empty or
+has no matches. The palette shows current keyboard shortcuts and matches
+title and description text case-insensitively. It accepts up to 64
 total entries after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
