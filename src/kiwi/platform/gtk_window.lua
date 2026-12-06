@@ -130,7 +130,7 @@ void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation* presentati
 void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentation, int entry);
 void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation* presentation);
 void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation* presentation, int action);
-typedef struct { uint32_t id; const char* title; } KiwiGtkWorkspaceTab;
+typedef struct { uint32_t id; const char* title; int marked; } KiwiGtkWorkspaceTab;
 typedef void (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int before);
 void kiwi_gtk_terminal_workspace_tabs(KiwiGtkTerminalPresentation* presentation,
     const KiwiGtkWorkspaceTab* tabs, uint32_t count, uint32_t selected, int edge, int thickness, KiwiGtkTabAction action);
@@ -159,7 +159,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 14 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 15 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -662,6 +662,7 @@ function Window:sync_workspace_tabs(entries, selected, edge, thickness, handler)
   local values = ffi.new("KiwiGtkWorkspaceTab[?]", #entries)
   for index, entry in ipairs(entries) do
     values[index - 1].id, values[index - 1].title = entry.id, entry.title
+    values[index - 1].marked = entry.marked and 1 or 0
   end
   native.kiwi_gtk_terminal_workspace_tabs(native_presentation(self), values, #entries, selected,
     tab_edges[edge], thickness, self.callbacks.workspace_tabs)

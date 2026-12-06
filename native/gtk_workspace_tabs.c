@@ -26,7 +26,7 @@ typedef struct {
   GtkWidget *row;
   uint32_t drop_id;
   gboolean dragging, drop_before;
-  gboolean seen;
+  gboolean seen, marked, extend;
 } WorkspaceTab;
 
 static void add_tab(GtkButton *button, gpointer data) {
@@ -38,7 +38,18 @@ static void add_tab(GtkButton *button, gpointer data) {
 static void select_tab(GtkButton *button, gpointer data) {
   (void)button;
   WorkspaceTab *tab = data;
-  tab->bar->action(TAB_SELECT, tab->id, 0, 0);
+  gboolean extend = tab->extend;
+  tab->extend = FALSE;
+  tab->bar->action(TAB_SELECT, tab->id, 0, extend);
+}
+
+static gboolean tab_button_event(GtkEventControllerLegacy *controller, GdkEvent *event, gpointer data) {
+  (void)controller;
+  WorkspaceTab *tab = data;
+  if (gdk_event_get_event_type(event) == GDK_BUTTON_PRESS
+      && gdk_button_event_get_button(event) == GDK_BUTTON_PRIMARY)
+    tab->extend = (gdk_event_get_modifier_state(event) & GDK_SHIFT_MASK) != 0;
+  return FALSE;
 }
 
 static void close_tab(GtkButton *button, gpointer data) {
@@ -58,6 +69,19 @@ static void set_drop(WorkspaceTab *tab, WorkspaceTab *target, gboolean before) {
   if (target) gtk_widget_add_css_class(target->row, before ? "drop-before" : "drop-after");
 }
 
+static void style_drag(WorkspaceTab *source, gboolean active) {
+  GHashTableIter iter;
+  gpointer value;
+  g_hash_table_iter_init(&iter, source->bar->items);
+  while (g_hash_table_iter_next(&iter, NULL, &value)) {
+    WorkspaceTab *tab = value;
+    if (active && (tab == source || (source->marked && tab->marked)))
+      gtk_widget_add_css_class(tab->row, "dragging");
+    else
+      gtk_widget_remove_css_class(tab->row, "dragging");
+  }
+}
+
 static void update_drag(GtkGestureDrag *drag, double dx, double dy, gpointer data) {
   WorkspaceTab *tab = data;
   GtkWidget *button = GTK_WIDGET(tab->button);
@@ -67,7 +91,7 @@ static void update_drag(GtkGestureDrag *drag, double dx, double dy, gpointer dat
     if (!gtk_drag_check_threshold(button, x, y, x + dx, y + dy)) return;
     if (!gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_CLAIMED)) return;
     tab->dragging = TRUE;
-    gtk_widget_add_css_class(tab->row, "dragging");
+    style_drag(tab, TRUE);
     gtk_widget_set_cursor_from_name(button, "grabbing");
   }
   graphene_point_t origin = GRAPHENE_POINT_INIT(x + dx, y + dy), point;
@@ -79,7 +103,8 @@ static void update_drag(GtkGestureDrag *drag, double dx, double dy, gpointer dat
     g_hash_table_iter_init(&iter, tab->bar->items);
     while (g_hash_table_iter_next(&iter, NULL, &value)) {
       WorkspaceTab *target = value;
-      if (target == tab || !gtk_widget_compute_point(button, target->row, &origin, &point)
+      if (target == tab || (tab->marked && target->marked)
+          || !gtk_widget_compute_point(button, target->row, &origin, &point)
           || !gtk_widget_contains(target->row, point.x, point.y)) continue;
       gboolean before = tab->bar->orientation == GTK_ORIENTATION_HORIZONTAL
           ? point.x < gtk_widget_get_width(target->row) / 2.0
@@ -94,7 +119,7 @@ static void update_drag(GtkGestureDrag *drag, double dx, double dy, gpointer dat
 static void reset_drag(WorkspaceTab *tab) {
   tab->dragging = FALSE;
   set_drop(tab, NULL, FALSE);
-  gtk_widget_remove_css_class(tab->row, "dragging");
+  style_drag(tab, FALSE);
   gtk_widget_set_cursor(GTK_WIDGET(tab->button), NULL);
 }
 
@@ -148,6 +173,10 @@ static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
   gtk_label_set_max_width_chars(tab->label, 18);
   gtk_button_set_child(GTK_BUTTON(tab->button), GTK_WIDGET(tab->label));
   g_signal_connect(tab->button, "clicked", G_CALLBACK(select_tab), tab);
+  GtkEventController *events = gtk_event_controller_legacy_new();
+  gtk_event_controller_set_propagation_phase(events, GTK_PHASE_CAPTURE);
+  g_signal_connect(events, "event", G_CALLBACK(tab_button_event), tab);
+  gtk_widget_add_controller(GTK_WIDGET(tab->button), events);
   gtk_box_append(GTK_BOX(tab->row), GTK_WIDGET(tab->button));
   GtkWidget *close = gtk_button_new_from_icon_name("window-close-symbolic");
   gtk_widget_set_focus_on_click(close, FALSE);
@@ -214,8 +243,10 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
         ".kiwi-tab-strip button { color: #d8dee9; border: 0; box-shadow: none;"
         " min-height: 28px; min-width: 22px; padding: 0 5px; background: transparent; }"
         ".kiwi-tab { background: #303640; border-radius: 6px; }"
+        ".kiwi-tab.marked { background: #3e4c60; }"
         ".kiwi-tab.selected { background: #47566b; }"
-        ".kiwi-tab-strip button:hover { background: #50596a; }"
+        ".kiwi-tab:hover, .kiwi-tab-strip > button:hover { background: #50596a; }"
+        ".kiwi-tab button:hover, .kiwi-tab button:active { background: transparent; }"
         ".kiwi-tab.dragging { opacity: 0.6; }"
         ".kiwi-tab-strip.horizontal .drop-before { box-shadow: inset 3px 0 #93bbfc; }"
         ".kiwi-tab-strip.horizontal .drop-after { box-shadow: inset -3px 0 #93bbfc; }"
@@ -311,7 +342,11 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
     gtk_label_set_text(tab->label, title);
     gtk_widget_set_tooltip_text(GTK_WIDGET(tab->button), title);
     g_free(title);
-    gtk_accessible_update_state(GTK_ACCESSIBLE(tab->button), GTK_ACCESSIBLE_STATE_SELECTED, entry->id == selected, -1);
+    tab->marked = entry->marked;
+    gtk_accessible_update_state(GTK_ACCESSIBLE(tab->button), GTK_ACCESSIBLE_STATE_SELECTED,
+                                tab->marked || entry->id == selected, -1);
+    if (tab->marked) gtk_widget_add_css_class(tab->row, "marked");
+    else gtk_widget_remove_css_class(tab->row, "marked");
     if (entry->id == selected) gtk_widget_add_css_class(tab->row, "selected");
     else gtk_widget_remove_css_class(tab->row, "selected");
     GtkWidget *widget = GTK_WIDGET(tab->revealer);

@@ -8,6 +8,7 @@ typedef struct KiwiGtkWorkspaceTabs KiwiGtkWorkspaceTabs;
 typedef struct {
   uint32_t id;
   const char *title;
+  int marked;
 } KiwiGtkWorkspaceTab;
 typedef void (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int before);
 

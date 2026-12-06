@@ -4,13 +4,51 @@ local Terminal = require("kiwi.session.terminal")
 local Tabs = {}
 Tabs.__index = Tabs
 
-function Tabs.new(window, handler)
-  return setmetatable({ window = window, handler = handler, entries = {} }, Tabs)
+function Tabs.new(window, workspace, action)
+  local self = setmetatable({ window = window, entries = {}, marks = {} }, Tabs)
+  self.handler = function(kind, id, target, flag)
+    if kind == "select" then
+      local anchor = self:anchor_for(workspace)
+      self.anchor = flag and anchor or id
+      self.marks = {}
+      if flag then
+        local in_range = false
+        for _, tab in ipairs(workspace.tabs) do
+          if tab.id == anchor or tab.id == id then
+            self.marks[tab.id] = true
+            if tab.id == anchor and tab.id == id then break end
+            in_range = not in_range
+            if not in_range then break end
+          elseif in_range then
+            self.marks[tab.id] = true
+          end
+        end
+      end
+      self.active = id
+    elseif kind == "reorder" then
+      if workspace:move_tabs(self.marks[id] and self.marks or { [id] = true }, target, flag) then action("reordered") end
+      return
+    end
+    action(kind, id)
+  end
+  return self
+end
+
+function Tabs:anchor_for(workspace)
+  if self.active == workspace.active_tab_id and workspace:tab(self.anchor) then return self.anchor end
+  return workspace.active_tab_id
 end
 
 function Tabs:sync(workspace, edge)
   local width, height = self.window.width, self.window.height
   local selected = workspace.active_tab_id
+  if self.active ~= selected then
+    self.marks, self.anchor, self.active = {}, selected, selected
+  else
+    for id in pairs(self.marks) do
+      if not workspace:tab(id) then self.marks[id] = nil end
+    end
+  end
   local changed = self.width ~= width or self.height ~= height or self.edge ~= edge
     or self.selected ~= selected or #self.entries ~= #workspace.tabs
   for index, tab in ipairs(workspace.tabs) do
@@ -24,8 +62,9 @@ function Tabs:sync(workspace, edge)
       title = directory and directory.path:match("([^/]+)/?$") or "Tab " .. index
     end
     local entry = self.entries[index]
-    if not entry or entry.title ~= title or entry.id ~= tab.id then
-      self.entries[index] = { title = title, id = tab.id }
+    local marked = self.marks[tab.id] == true
+    if not entry or entry.title ~= title or entry.id ~= tab.id or entry.marked ~= marked then
+      self.entries[index] = { title = title, id = tab.id, marked = marked }
       changed = true
     end
   end

@@ -52,7 +52,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 14,
+  KIWI_GTK_HOST_ABI_VERSION = 15,
 };
 
 typedef struct KiwiGtkKeyEvent {

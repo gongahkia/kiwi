@@ -282,7 +282,10 @@ On Linux with GTK/WGPU, the tab bar is always visible and starts at the top.
 Click a tab to focus it, click **+** to open one, or click its **×** to close
 the tab and all its panes. Drag a tab label to either side of another tab to
 reorder the live tabs in that window. Tabs animate when they open or close,
-following GTK's animation setting. For a different edge, set
+following GTK's animation setting. Click a tab, then **Shift-click** another
+label to select both tabs and every tab between them. Drag any selected
+label to move the whole range in order. Click a label without Shift to
+clear the range. For a different edge, set
 `tab-bar-position = left`, `right`, or `bottom` in the Kiwi config and
 press **F6** to reload. Set `tab-bar-position = top` to return to the default.
 

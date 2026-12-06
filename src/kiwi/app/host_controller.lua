@@ -1500,9 +1500,9 @@ function Controller.run(window, host, options)
     end
 
     if window.sync_workspace_tabs then
-      local tabs = require("kiwi.app.gtk_workspace_tabs").new(window, function(action, id, target, before)
-        if action == "reorder" then
-          if workspace:move_tab(id, target, before) then options.application:mark_layout_dirty() end
+      local tabs = require("kiwi.app.gtk_workspace_tabs").new(window, workspace, function(action, id)
+        if action == "reordered" then
+          options.application:mark_layout_dirty()
           return
         end
         if action == "new" then handle_native_product_action("new-tab"); return end

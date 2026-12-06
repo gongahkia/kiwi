@@ -159,17 +159,30 @@ function Workspace:focus_tab(id)
 end
 
 function Workspace:move_tab(id, target, before)
-  if id == target then return false end
-  local from, to
-  for index, tab in ipairs(self.tabs) do
-    if tab.id == id then from = index end
-    if tab.id == target then to = index end
+  if not self:tab(id) then return nil, "unknown-tab" end
+  return self:move_tabs({ [id] = true }, target, before)
+end
+
+function Workspace:move_tabs(ids, target, before)
+  if ids[target] then return false end
+  local moving, remaining, destination = {}, {}
+  for _, tab in ipairs(self.tabs) do
+    if ids[tab.id] then
+      moving[#moving + 1] = tab
+    else
+      remaining[#remaining + 1] = tab
+      if tab.id == target then destination = #remaining + (before and 0 or 1) end
+    end
   end
-  if not from or not to then return nil, "unknown-tab" end
-  local destination = to + (before and 0 or 1) - (from < to and 1 or 0)
-  if from == destination then return false end
-  table.insert(self.tabs, destination, table.remove(self.tabs, from))
-  return true
+  if not destination or #moving == 0 then return nil, "unknown-tab" end
+  for index = #moving, 1, -1 do table.insert(remaining, destination, moving[index]) end
+  for index, tab in ipairs(remaining) do
+    if self.tabs[index] ~= tab then
+      self.tabs = remaining
+      return true
+    end
+  end
+  return false
 end
 
 function Workspace:focus_pane(id)
