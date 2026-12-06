@@ -119,7 +119,7 @@ int kiwi_gtk_terminal_presentation_set_text_input_caret(KiwiGtkTerminalPresentat
 int kiwi_gtk_terminal_presentation_set_pointer_shape(KiwiGtkTerminalPresentation* presentation, const char* shape);
 int kiwi_gtk_terminal_presentation_set_progress(KiwiGtkTerminalPresentation* presentation, uint32_t progress, uint32_t state);
 int kiwi_gtk_terminal_presentation_progress_round_trip(KiwiGtkTerminalPresentation* presentation);
-int kiwi_gtk_terminal_output_bar_place(KiwiGtkTerminalPresentation* presentation, int x, int y, int width, int height, KiwiGtkOutputActionCallback callback);
+int kiwi_gtk_terminal_output_bar_place(KiwiGtkTerminalPresentation* presentation, int x, int y, int width, int height, int scrollback, KiwiGtkOutputActionCallback callback);
 int kiwi_gtk_terminal_output_bar_height(KiwiGtkTerminalPresentation* presentation);
 void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation* presentation, const char* command, const char* query, const char* status, int filter);
 void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentation, int entry);
@@ -141,7 +141,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 9 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 10 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -547,15 +547,17 @@ function Window:set_text_input_caret(x, y, width, height)
   return false, ffi.string(native.kiwi_gtk_host_last_error())
 end
 
-local output_actions = { "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down" }
+local output_actions = { "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit" }
 
-function Window:place_output_bar(x, y, width, height, handler)
+function Window:place_output_bar(x, y, width, height, handler, scrollback)
+  self.output_bar_handler = handler
   if not self.callbacks.output_bar then
     self.callbacks.output_bar = ffi.cast("KiwiGtkOutputActionCallback", function(action, query)
-      handler(output_actions[tonumber(action)], query ~= nil and ffi.string(query) or nil)
+      self.output_bar_handler(output_actions[tonumber(action)], query ~= nil and ffi.string(query) or nil)
     end)
   end
-  return native.kiwi_gtk_terminal_output_bar_place(native_presentation(self), x, y, width, height, self.callbacks.output_bar)
+  return native.kiwi_gtk_terminal_output_bar_place(native_presentation(self), x, y, width, height,
+    scrollback and 1 or 0, self.callbacks.output_bar)
 end
 
 function Window:update_output_bar(command, query, status, filter)

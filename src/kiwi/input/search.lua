@@ -72,6 +72,16 @@ function Search:append(text)
   edited(self)
   return true, "query"
 end
+function Search:replace_query(text)
+  if not self.editing then return false, "inactive" end
+  if #text > self.maximum_query_bytes then return false, "over-limit" end
+  if not valid_utf8(text) then return false, "invalid-text" end
+  if self.query ~= text then
+    self.query = text
+    edited(self)
+  end
+  return true, "query"
+end
 function Search:backspace()
   if not self.editing then return false, "inactive" end
   local first = #self.query

@@ -859,6 +859,74 @@ function Controller.run(window, host, options)
       end
     end
 
+    function find.hide_native()
+      if find.native then window:hide_output_bar() end
+      find.native, find.native_geometry, find.native_session = nil, nil, nil
+      find.native_editing, find.native_signature = nil, nil
+    end
+
+    function find.action(action, query)
+      local search = state:search_view(true)
+      if not search.visible then return end
+      if action == "close" or action == "escape" then
+        state:clear_search()
+        find.hide_native()
+      elseif action == "filter" then
+        state:search_toggle_mode()
+        if find.native then window:focus_output_bar(true) end
+      elseif action == "edit" then
+        state.search.editing = true
+      elseif action == "query" then
+        state.search.editing = true
+        if not state.search:replace_query(query) then find.native_signature = nil end
+      elseif action == "next" or action == "previous" then
+        local direction = action == "next" and "forward" or "backward"
+        if search.editing then
+          state:search_submit(direction)
+          if find.native and not state.search.editing then window:focus_output_bar(false) end
+        else
+          state:search_navigate(direction)
+        end
+      end
+      renderer:invalidate("search")
+    end
+
+    function find.sync_native(search, viewport)
+      if not window.place_output_bar then return false end
+      if find.native_session ~= active_session then find.hide_native() end
+      local scale = font.content_scale or 1
+      local width = math.min(580, math.floor(viewport.width / scale))
+      local x = math.floor((viewport.x + viewport.width) / scale) - width
+      local y = math.floor(viewport.y / scale)
+      local height = math.floor(viewport.height / scale)
+      local geometry = table.concat({ x, y, width, height, scale }, ":")
+      if geometry ~= find.native_geometry then
+        local placed = window:place_output_bar(x, y, width, height, find.action, true)
+        if placed <= 0 then
+          find.hide_native()
+          if placed == 0 then find.native_geometry, find.native_session = geometry, active_session end
+          return false
+        end
+        find.native, find.native_geometry, find.native_session = true, geometry, active_session
+      end
+      if not find.native then return false end
+      local status = search.match_count > 0 and not search.editing and
+        string.format("Match %d of %d%s", search.current_index, search.match_count, search.truncated and "+" or "")
+        or FindBar.status(search)
+      local mode = search.mode == "regex"
+      local signature = table.concat({ search.query, status, search.mode }, "\0")
+      if signature ~= find.native_signature then
+        window:update_output_bar("", search.query, status, mode)
+        find.native_signature = signature
+      end
+      if search.editing and not find.native_editing then
+        find.native_editing = true
+        window:focus_output_bar(true)
+      end
+      find.native_editing = search.editing
+      return true
+    end
+
     function panel.release()
       if panel.renderer then panel.renderer:destroy(); panel.renderer = nil end
       if panel.view then panel.view.model = nil end
@@ -927,7 +995,13 @@ function Controller.run(window, host, options)
         local active = workspace:active_pane()
         local placement = active and pane_layouts[active.id]
         if not placement or not FindBar.visible(search, state.columns, state.rows) then
+          find.hide_native()
           if find.viewport and renderer then renderer:invalidate("search") end
+          find.viewport = nil
+          return pane_entries
+        end
+        if find.sync_native(search, placement.viewport) then
+          if find.viewport then renderer:invalidate("search") end
           find.viewport = nil
           return pane_entries
         end
@@ -995,6 +1069,7 @@ function Controller.run(window, host, options)
         if value == nil then return nil, reason end
       else return nil, "unknown panel action" end
       if panel.view and panel.view.native_rows then panel.close() end
+      find.hide_native()
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
       primary_selection:cancel()
       state.ime_preedit = nil
@@ -1752,15 +1827,8 @@ function Controller.run(window, host, options)
         if PaneLayout.contains(find.viewport, x, y) then
           x, y = x - find.viewport.x, y - find.viewport.y
           local action = FindBar.action(find.model.columns, math.floor(y / font.cell_height), math.floor(x / font.cell_width))
-          if action == "close" then state:clear_search()
-          elseif action == "mode" then state:search_toggle_mode()
-          elseif action == "edit" then state.search.editing = true
-          else
-            local direction = action == "next" and "forward" or "backward"
-            if state.search.editing then state:search_submit(direction) else state:search_navigate(direction) end
-          end
+          find.action(action == "mode" and "filter" or action)
           find_pointer = true
-          renderer:invalidate("search")
           return
         end
       end

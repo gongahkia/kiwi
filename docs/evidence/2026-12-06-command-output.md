@@ -41,3 +41,16 @@ right pane and both shells remained usable. An isolated X11 session with
 Openbox and Xvfb exercised Find, filtering and return to the live shell.
 Xvfb emitted EGL/DRI3 and GDK frame-timing warnings. The Wayland and X11
 checks used virtual displays because the external monitor was disconnected.
+
+## Native scrollback Find
+
+GTK/WGPU shares the native popover between the scrollback Find bar and the
+command-output pager. Scrollback Find still uses the terminal's bounded
+literal and regex search, and the renderer still highlights the matching
+cells. GTK provides the entry, regex toggle, navigation and close controls.
+
+The private Wayland workflow checks clipboard paste into Find, matches in an
+840-line Bash log, keyboard navigation after submitting the query, and return
+to Bash before exercising the command-output pager. The isolated X11 check
+opens Find, submits a regex, dismisses it, and opens the pager in the same
+window. No physical-display measurements were taken.

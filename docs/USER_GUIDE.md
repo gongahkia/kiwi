@@ -699,11 +699,12 @@ Expression** palette action, Ctrl+Shift+Alt+F, or Command+Option+F on macOS to
 start a regex query. Alt+R toggles literal/regex mode while editing and preserves
 the query. Enter searches forward; Shift+Enter searches backward. Escape clears
 Find and cancels pending work. Clipboard paste goes into the query while editing.
-In WGPU windows, the Find bar shows the query, mode, progress, and result count.
-Click the query to edit, the heading to switch modes, the arrows to navigate,
-or the close button to dismiss. Very small panes and the experimental GtkGLArea
-host show Find status in the window title. Restart Find after output or resizing
-invalidates the results.
+On GTK/WGPU, Find opens a native GTK entry above the active pane. Use **Regex**
+to switch modes, the arrows to navigate, or the close button to dismiss it.
+The entry supports ordinary GTK editing and clipboard shortcuts. Other WGPU
+hosts and narrow GTK panes use the inline Find bar. Very small panes and the
+experimental GtkGLArea host show Find status in the window title. Restart Find
+after output or resizing invalidates the results.
 
 Matching is case-sensitive over Unicode scalars, without normalization or case
 folding. Soft-wrapped rows form one logical line; hard newlines separate searches.

@@ -61,6 +61,18 @@ return {
     Assert.equal(descriptor.start_row, 0); Assert.equal(descriptor.finish_row, 1)
     Assert.truthy(descriptor.active)
   end,
+  replaces_native_entry_text_without_appending_or_losing_bounds = function()
+    local state = State.new(30, 5)
+    state:search_begin("forward", "regex")
+    assert(state:search_append("before"))
+    assert(state.search:replace_query("中|after"))
+    Assert.equal(state:search_view().query, "中|after")
+    Assert.equal(state:search_view().mode, "regex")
+    Assert.equal(state.search:replace_query(string.rep("中", 400)), false)
+    Assert.equal(state:search_view().query, "中|after")
+    state:search_submit()
+    Assert.equal(state.search:replace_query("inactive"), false)
+  end,
   regex_anchors_ignore_erased_padding_and_preserve_explicit_spaces = function()
     local terminal = Terminal.new({ columns = 12, rows = 3 })
     terminal:write("cat\r\ncat ")
