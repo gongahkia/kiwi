@@ -97,3 +97,20 @@ destination with Ctrl+Shift+C. Run `seq -w 400`, then drag the scrollbar thumb
 from the bottom to the top and use Ctrl+Shift+End to return to live output.
 Run `stty size` before and after Ctrl+wheel up and down. Open a split with
 Ctrl+Shift+Enter, drag its divider, and run `stty size` again in the right pane.
+
+### Wayland wheel and GTK shortcut follow-up
+
+The physical desktop run exited when a wheel event supplied non-finite
+coordinates to the pane hit test. GTK now falls back to the pointer's last
+known position in the terminal widget. A private Sway run with a single
+virtual wheel device scrolled retained Bash output up and back down.
+Ctrl+wheel increased the font size and changed the PTY grid from 40×144 to
+38×144. Ctrl+0 restored the original grid. With two splits open, the wheel
+moved the history in the pane under the pointer. A separate test that recreated
+the virtual pointer between scroll gestures hit a GTK segmentation fault.
+Physical pointer hotplug remains unverified.
+
+The GTK defaults now use Ctrl+Alt+U for Open URL Hints and Ctrl+Alt+Y for
+Copy URL Hints. The private Wayland command-output workflow checks the new
+open shortcut and the exact URL copied from it. On the laptop desktop,
+Fcitx already uses Ctrl+Shift+U for Unicode input.
