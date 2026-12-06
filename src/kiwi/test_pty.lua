@@ -569,6 +569,18 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
     local output = assert(state:command_output(4096, blocks.region_ids[blocks.rows[1]]))
     Assert.equal(output, contents, "completed block must contain the exact command output")
 
+    if shell == "bash" then
+      local idle = prompt()
+      local draft = Panel.new("edit")
+      assert(draft:insert("printf '%s\\n' draft-first\nprintf '%s\\n' draft-second"))
+      child:enqueue(assert(draft:submission(state, idle, child:is_foreground(), true)))
+      wait("the completed multiline submission", function() return prompt() and prompt() ~= idle end)
+      local blocks = assert(state:command_blocks())
+      Assert.equal(#blocks.rows, 2, "a multiline submission should create one completed block")
+      local region = blocks.region_ids[blocks.rows[1]]
+      Assert.equal(assert(state:command_output(4096, region)), "draft-first\ndraft-second\n")
+    end
+
     if shell == "zsh" and command_path("less") then
       local idle = prompt()
       child:enqueue("less composer-output.txt\r")

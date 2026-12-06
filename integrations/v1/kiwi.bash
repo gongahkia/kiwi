@@ -40,6 +40,7 @@ __kiwi_bash_prompt() {
   local status=$?
   if [[ -n ${__kiwi_bash_prompt_seen-} ]]; then __kiwi_bash_marker "D;$status"; fi
   __kiwi_bash_prompt_seen=1
+  unset __kiwi_bash_execution_seen
   __kiwi_bash_cwd
   __kiwi_bash_marker A
   return "$status"
@@ -58,7 +59,8 @@ if [[ $__kiwi_bash_saved_prompt_command == 'declare -a'* ]]; then
 else
   PROMPT_COMMAND="__kiwi_bash_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 fi
-PS0=$'\e]133;B\a\e]133;C\a'"${PS0-}"
+# Bash can expand PS0 several times for one multiline Readline submission.
+PS0='${__kiwi_bash_execution_seen-'$'\e]133;B\a\e]133;C\a''}${__kiwi_bash_execution_seen=}'"${PS0-}"
 
 kiwi_shell_integration_uninstall() {
   local index
@@ -82,5 +84,6 @@ kiwi_shell_integration_uninstall() {
   if [[ $__kiwi_bash_saved_ps0_set ]]; then PS0=$__kiwi_bash_saved_ps0; else unset PS0; fi
   unset __kiwi_bash_active __kiwi_bash_prompt_seen __kiwi_bash_saved_prompt_command __kiwi_bash_saved_ps0 __kiwi_bash_saved_ps0_set
   unset __kiwi_bash_saved_prompt_indices __kiwi_bash_saved_prompt_entries
+  unset __kiwi_bash_execution_seen
   unset -f __kiwi_bash_marker __kiwi_bash_cwd __kiwi_bash_prompt kiwi_shell_integration_uninstall
 }
