@@ -69,6 +69,40 @@ when deciding whether to adopt implementation changes by default.
   terminal compatibility have stable release gates. Include Windows
   Terminal-style profile behavior and existing-window targeting.
 
+## Desktop platform coverage
+
+The Linux column describes the default GTK/WGPU presenter. Native controls
+in this table are separate from the shared terminal, search, and workspace
+models.
+
+| Feature | Linux GTK/WGPU | macOS Cocoa/WGPU |
+| --- | --- | --- |
+| Command palette | Native GTK dialog | Native AppKit panel |
+| Scrollback Find and per-block Command Output controls | Native GTK entry and toolbar | Shared search, navigation and filtering with Kiwi-drawn controls |
+| Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | Shared actions and models with Kiwi-drawn panels |
+| URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | Shared functionality with Kiwi-drawn controls |
+| Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
+| Tabs and live pane moves | Kiwi tab UI, native cross-window split drag on GTK | Native AppKit tab groups, separate live-pane move actions |
+| Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
+| Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
+| Drop-down quick terminal | Disabled | Disabled |
+
+## macOS parity pass
+
+After the active reference parity work, use the table above to port the missing
+GTK controls and desktop flows to AppKit. Recheck the full parity backlog on
+macOS at that point, including features added after this table was written.
+
+- [ ] Port the native Find, Command Output, Compose Command, Command Blocks
+  and Result Table controls. Reuse the shared search and command models.
+- [ ] Port interactive URL badges, the scrollback scrollbar and split
+  dividers. Verify modifier-wheel zoom, selection, and keyboard focus.
+- [ ] Qualify native pane movement and the tmux picker. Port OSC 5522
+  multi-format clipboard support through the macOS pasteboard.
+- [ ] Run the corresponding live workflows on a MacBook, including Cocoa
+  keyboard input, input methods, clipboard, tab groups, splits and physical
+  multi-display behavior. Record results by feature and host.
+
 ## MacBook verification on resume
 
 The Linux runs through `4b1a5fb4` skipped the native Cocoa accessibility

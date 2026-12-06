@@ -85,7 +85,7 @@ function Renderer.new(context, font, model, options)
     capacity = prepared_frame.allocated_cells,
     resize_headroom = options.resize_headroom == true,
     glyph_capacity = prepared_frame.glyph_capacity,
-    hints_enabled = true,
+    hints_enabled = options.hints_enabled ~= false,
     cells = prepared_frame.cells,
     glyphs = prepared_frame.glyphs,
     frame = prepared_frame.frame,

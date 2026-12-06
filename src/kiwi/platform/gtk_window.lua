@@ -129,6 +129,14 @@ int kiwi_gtk_terminal_output_bar_height(KiwiGtkTerminalPresentation* presentatio
 void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation* presentation, const char* command, const char* query, const char* status, int filter);
 void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentation, int entry);
 void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation* presentation);
+typedef struct KiwiGtkChromeItem {
+  int kind, id, x, y, width, height;
+  double value, upper, page;
+  const char* label;
+} KiwiGtkChromeItem;
+typedef int (*KiwiGtkChromeAction)(int kind, int id, int action, double x, double y);
+void kiwi_gtk_terminal_workspace_chrome(KiwiGtkTerminalPresentation* presentation,
+    const KiwiGtkChromeItem* items, int count, KiwiGtkChromeAction callback);
 int kiwi_gtk_terminal_presentation_accessibility_update(KiwiGtkTerminalPresentation* presentation, const char* text, size_t text_bytes, uint32_t character_count, int32_t caret_offset, int32_t selection_start, int32_t selection_end, int focused, const char* title);
 void kiwi_gtk_terminal_presentation_set_title(KiwiGtkTerminalPresentation* presentation, const char* title);
 int kiwi_gtk_host_request_gl_area_render(KiwiGtkHost* host);
@@ -146,7 +154,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 11 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 12 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -248,6 +256,9 @@ function Window:_new_input_callbacks()
     if self.on_key == nil then return 0 end
     local keyval = tonumber(event.keyval)
     local key = key_from_gdk(keyval, tonumber(event.unicode_key))
+    if event.action == 2 then
+      return self.on_pre_key and callback_flags(self.on_pre_key(key, tonumber(event.modifiers))) or 0
+    end
     local key_action = tonumber(event.action) == 1 and glfw.press or glfw.release
     local variants = {
       unicode_key = tonumber(event.unicode_key),
@@ -297,8 +308,9 @@ function Window:_new_input_callbacks()
       self.on_pointer({ kind = "button", x = x, y = y, button = mapped,
         action = tonumber(action) == 1 and "press" or "release",
         modifiers = tonumber(modifiers), time = native.kiwi_gtk_host_time() })
-    elseif kind == 3 then
-      self.on_pointer({ kind = "wheel", x = x, y = y, horizontal_delta = dx, delta = dy, modifiers = tonumber(modifiers) })
+    elseif kind == 3 or kind == 4 then
+      self.on_pointer({ kind = "wheel", x = x, y = y, horizontal_delta = dx, delta = dy,
+        precise_points = kind == 4 and dy or nil, modifiers = tonumber(modifiers) })
     end
   end)
   self.callbacks.focus = ffi.cast("KiwiGtkFocusCallback", function(_, focused)
@@ -453,6 +465,7 @@ end
 
 function Window:clear_input_handlers()
   self.on_text, self.on_key, self.on_pointer, self.on_focus = nil, nil, nil, nil
+  self.on_pre_key = nil
   self.on_preedit, self.on_commit = nil, nil
   if self.callbacks.pane_drag then native.kiwi_gtk_host_set_pane_drag(self.handle, 0, nil) end
 end
@@ -621,6 +634,24 @@ end
 
 function Window:hide_output_bar()
   native.kiwi_gtk_terminal_output_bar_hide(native_presentation(self))
+end
+
+function Window:sync_workspace_chrome(items, handler)
+  if not self.callbacks.chrome then
+    self.callbacks.chrome = ffi.cast("KiwiGtkChromeAction", function(kind, id, action, x, y)
+      return self.chrome_handler(kind, id, action, x, y) and 1 or 0
+    end)
+  end
+  self.chrome_handler = handler
+  local entries = #items > 0 and ffi.new("KiwiGtkChromeItem[?]", #items) or nil
+  for index, item in ipairs(items) do
+    local entry = entries[index - 1]
+    entry.kind, entry.id = item.kind, item.id
+    entry.x, entry.y, entry.width, entry.height = item.x, item.y, item.width, item.height
+    entry.value, entry.upper, entry.page, entry.label = item.value or 0, item.upper or 0, item.page or 0, item.label
+  end
+  -- The native widgets copy the labels during the call.
+  native.kiwi_gtk_terminal_workspace_chrome(native_presentation(self), entries, #items, self.callbacks.chrome)
 end
 
 function Window:set_pointer_shape(shape)

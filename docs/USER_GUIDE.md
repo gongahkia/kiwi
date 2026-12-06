@@ -208,16 +208,14 @@ and non-Shift modifiers do not override mouse reporting. The setting reloads
 with the rest of the local input policy. `KIWI_MOUSE_SHIFT_CAPTURE` accepts the
 same four values.
 
-`scrollbar = always|never` controls Kiwi's renderer-drawn primary-screen
-scrollback overlay; it defaults to `always`. `always` means the overlay is
-eligible when the primary screen has retained history, not that an empty
-history displays a disabled track. The overlay's track click and thumb drag
-move only the local history viewport, including when an application has mouse
-tracking enabled; normal pointer events outside it retain the application's
-mouse-mode ownership. It is hidden on the alternate screen. This is presently
-implemented by the WGPU and experimental `KIWI_GTK_PRESENTER=gl` presenters,
-not as a Cocoa/GTK platform scrollbar widget or accessibility range/value
-control. `KIWI_SCROLLBAR` accepts the same two values.
+`scrollbar = always|never` controls the primary-screen scrollback scrollbar
+and defaults to `always`. It appears when the primary screen has retained
+history. Clicking the track or dragging the thumb moves the local history
+viewport even while an application has mouse tracking enabled. Normal pointer
+events outside the scrollbar retain the application's mouse-mode ownership.
+GTK/WGPU uses a native GTK scrollbar. Cocoa and the experimental GTK OpenGL
+presenter use Kiwi's drawn scrollbar. The alternate screen hides the control.
+`KIWI_SCROLLBAR` accepts the same two values.
 
 At launch, these documented command-line settings use the same validation as
 the file and take precedence over file and `KIWI_*` environment values:
@@ -282,8 +280,9 @@ detach/transfer, persistence, manager `host-tab` lifecycle, or graphical Linux
 qualification. Session movement to an already open target and a restored
 multi-tab workspace still use the existing custom workspace topology.
 
-In WGPU windows, drag a divider to resize its two sides. Hold **Option+Command**
-on macOS or **Alt+Ctrl** on Linux and drag a pane onto another pane in the
+In WGPU windows, drag a divider to resize its two sides. GTK/WGPU uses a
+native GTK divider. Hold **Option+Command** on macOS or **Alt+Ctrl** on
+Linux and drag a pane onto another pane in the
 current tab to exchange their positions. The highlighted outline marks the drop
 target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
 gesture and applies the new geometry when you release the pointer.
@@ -690,6 +689,10 @@ Command+G and Command+Shift+G navigate results; Command+K clears history;
 Command+Plus/Minus/0 controls font size; Command+Comma opens configuration.
 Command+T/N/W creates a tab/window or closes the pane, Command+D splits right,
 Command+Shift+D splits down, and Command+Shift+Enter toggles pane zoom.
+On the WGPU presenters, hold Ctrl on Linux or Command on macOS and scroll up
+or down over the terminal to change font size. GTK tabs in the same window
+share the window's zoom level. Each native Cocoa tab has its own zoom level.
+Use Ctrl+0 or Command+0 to return to the configured font size.
 Configuration bindings override these defaults, including `cmd+c=none`.
 The `copy`, `paste`, `search`, `search-regex`, `search-next`, and `search-previous` actions can also
 be assigned to custom bindings or palette entries.
@@ -768,7 +771,9 @@ window title, then press Enter to open or copy it. Tab/Shift+Tab and Up/Down cyc
 the remaining labels. Backspace removes a typed letter; Escape or Ctrl+C cancels;
 Ctrl+R rescans. Ctrl+Shift+C or Command+C copies the selected destination in either
 mode. Typing a label never opens a link by itself. With only one result, Enter
-activates it directly. Paste and pointer input are captured while hints are active.
+activates it directly. GTK/WGPU shows native badge buttons. Click one to select
+its destination, then press Enter to open or copy it. Press Escape to leave
+Command Output before invoking URL Hints on the terminal viewport.
 
 Discovery recognizes ASCII `http://`, `https://`, and `mailto:` text and eligible
 OSC 8 links. An OSC 8 link's actual destination takes precedence over displayed

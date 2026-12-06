@@ -85,10 +85,10 @@ Interaction.entries[#Interaction.entries + 1] = {
 }
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
-function Interaction.font_target(action, current, configured)
+function Interaction.font_target(action, current, configured, steps)
   if action == "reset-font-size" then return configured end
-  if action == "increase-font-size" then return math.min(256, current + 1) end
-  if action == "decrease-font-size" then return math.max(1, current - 1) end
+  if action == "increase-font-size" then return math.min(256, current + (steps or 1)) end
+  if action == "decrease-font-size" then return math.max(1, current - (steps or 1)) end
   error("unknown font action")
 end
 

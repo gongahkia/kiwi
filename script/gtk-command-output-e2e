@@ -39,7 +39,9 @@ with ExitStack() as cleanup:
     (path / "build.log").write_text(build_output)
     (path / "bashrc").write_text(
         'PS1="probe> "\n'
+        'stty size >> "$KIWI_SIZE_LOG"\n'
         'buildlog() { cat "$KIWI_OUTPUT_FIXTURE"; return 7; }\n'
+        'links() { printf "%s\\n" https://example.com/alpha https://example.org/bravo; }\n'
         'results() { { printf "Name\\tStatus\\nZulu\\tSkipped\\n"; '
         'while [[ ! -e "$KIWI_TABLE_RELEASE" ]]; do sleep .05; done; '
         'printf "Alpha\\tPassed\\nBravo\\tFailed\\n"; } | make -s table; }\n'
@@ -47,6 +49,7 @@ with ExitStack() as cleanup:
     env["KIWI_OUTPUT_FIXTURE"] = str(path / "build.log")
     env["KIWI_TABLE_RELEASE"] = str(path / "table-release")
     env["KIWI_DRAFT_PROOF"] = str(path / "draft-proof")
+    env["KIWI_SIZE_LOG"] = str(path / "size-log")
     logs = {}
     output_width = 1600
 
@@ -91,6 +94,13 @@ with ExitStack() as cleanup:
 
     def enter(text):
         keys("-d", "5", text, "-s", "140", "-k", "Return")
+
+    def size():
+        report = path / "size"
+        report.unlink(missing_ok=True)
+        enter('stty size > "' + str(report) + '"')
+        line = wait(lambda: report.exists() and report.read_text().strip(), "shell did not report its grid size")
+        return tuple(map(int, line.split()))
 
     def native_dialog():
         def find(node):
@@ -168,6 +178,25 @@ with ExitStack() as cleanup:
         screen("probe>", absent=("compose command",))
         assert proof.read_text() == "first\nsecond\nthird\n"
         print("PASS native Compose Command multiline insert, explicit run, and Escape cancellation", flush=True)
+
+        chord("e", "ctrl", "shift")
+        wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not reopen")
+        keys("-d", "5", "echo draft-alpha", "-k", "Return", "echo draft-bravo", "-k", "Return", "echo draft-charlie")
+        chord("Return", "ctrl", "shift")
+        screen("draft-charlie", "probe>")
+        chord("y", "ctrl", "shift", "alt")
+        screen("command output", "draft-alpha", "draft-bravo", "draft-charlie")
+        keys("-k", "Escape")
+        print("PASS a multiline Bash draft retains all three output lines in one command block", flush=True)
+
+        enter(r"printf '\033[2J\033[H'; links")
+        screen("example.com/alpha", "example.org/bravo", "probe>", absent=("draft-charlie",))
+        chord("u", "ctrl", "shift")
+        keys("a")
+        chord("c", "ctrl", "shift")
+        assert run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"https://example.com/alpha"
+        screen("probe>")
+        print("PASS Ctrl+Shift+U reaches URL hints and copies the selected URL", flush=True)
 
         enter("results")
         chord("b", "ctrl", "shift")
@@ -269,6 +298,27 @@ with ExitStack() as cleanup:
         screen("matching lines", "compile row", "buildlog", absent=("compile row 0001",))
         keys("-k", "Escape")
         screen("other-block-sentinel", "probe>", absent=("command output",))
+
+        original = size()
+        chord("plus", "ctrl")
+        zoomed = size()
+        assert zoomed != original and all(a <= b for a, b in zip(zoomed, original)), (zoomed, original)
+        chord("minus", "ctrl")
+        assert size() == original
+        chord("plus", "ctrl")
+        chord("0", "ctrl")
+        assert size() == original
+        print("PASS Ctrl+Plus, Ctrl+Minus and Ctrl+0 update the Bash PTY grid", flush=True)
+
+        chord("Return", "ctrl", "shift")
+        startup = path / "size-log"
+        dimensions = wait(lambda: len(lines := startup.read_text().splitlines()) == 2 and lines[-1],
+                          "new split did not launch Bash")
+        split_size = tuple(map(int, dimensions.split()))
+        assert min(split_size) > 1 and split_size == size(), split_size
+        enter("exit")
+        screen("other-block-sentinel", "probe>")
+        print("PASS a new split starts with the same PTY dimensions it reports after layout", flush=True)
         enter("exit")
         assert app.wait(timeout=5) == 0
         print("PASS GTK block selection, search, filtered resize and copy, pinned header, and return to Bash")

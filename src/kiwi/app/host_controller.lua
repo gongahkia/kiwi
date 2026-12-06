@@ -93,7 +93,7 @@ local function extension_limit_from_env(name, minimum, maximum, integer)
   return number
 end
 
-local function renderer_options(runtime_options, configuration)
+local function renderer_options(runtime_options, configuration, native_chrome)
   local release_mode = runtime_options.release_mode == true
   local options = {
     resize_headroom = true,
@@ -107,7 +107,8 @@ local function renderer_options(runtime_options, configuration)
     hyperlink_color = configuration.hyperlink_color,
     command_region_visual_enabled = configuration.command_regions,
     command_region_color = configuration.command_region_color,
-    scrollbar_policy = configuration.scrollbar,
+    scrollbar_policy = native_chrome and "never" or configuration.scrollbar,
+    hints_enabled = not native_chrome,
     text_backend = TextLab.requested_backend(),
     extensions_enabled = not runtime_options.no_extensions,
     extensions = {},
@@ -297,7 +298,8 @@ function Controller.run(window, host, options)
       end
       return Pty.spawn(command, child_columns, child_rows, environment, { cwd = cwd })
     end
-    local render_options = renderer_options(options, configuration)
+    local native_chrome = window.sync_workspace_chrome and require("kiwi.app.gtk_workspace_chrome").new(window)
+    local render_options = renderer_options(options, configuration, native_chrome)
     local clipboard = Clipboard.new(window)
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
@@ -1100,7 +1102,7 @@ function Controller.run(window, host, options)
         return true
       end
       local candidate_actions = ProductActions.new(reloaded.keybindings, glfw, host.platform)
-      local candidate_options = renderer_options(options, reloaded)
+      local candidate_options = renderer_options(options, reloaded, native_chrome)
       local candidate_effects = require("kiwi.app.host_effects").new(reloaded, host, window)
       local plan, reason = require("kiwi.app.configuration_reload").prepare({
         current = configuration, candidate = reloaded, font = font, workspace = workspace,
@@ -1344,8 +1346,8 @@ function Controller.run(window, host, options)
       return changed, reason
     end
 
-    local function perform_font_action(action)
-      local size = Interaction.font_target(action, configuration.font_size, configured_font_size)
+    local function perform_font_action(action, steps)
+      local size = Interaction.font_target(action, configuration.font_size, configured_font_size, steps)
       if size == configuration.font_size then return false end
       local candidate = {}
       for key, value in pairs(configuration) do candidate[key] = value end
@@ -1353,6 +1355,23 @@ function Controller.run(window, host, options)
       local ok, applied, reason = pcall(apply_configuration, candidate, configuration_path)
       if not ok then return nil, tostring(applied) end
       return applied, reason
+    end
+
+    local zoom_wheel = require("kiwi.input.scrollback_wheel").new()
+    local zoom_modes = { mouse_tracking = "none" }
+    local zoom_modifier = host.platform == "OSX" and glfw.mod_super or glfw.mod_control
+    local function zoom_from_wheel(event)
+      local modifiers = bit.band(event.modifiers or 0, glfw.mod_shift + glfw.mod_control + glfw.mod_super + glfw.mod_alt)
+      if modifiers ~= zoom_modifier or math.abs(event.horizontal_delta or 0) > math.abs(event.delta or 0) then
+        zoom_wheel:reset()
+        return false
+      end
+      local steps = zoom_wheel:consume(event, zoom_modes, font.cell_height / (font.content_scale or 1))
+      if steps then
+        local _, reason = perform_font_action(steps > 0 and "increase-font-size" or "decrease-font-size", math.abs(steps))
+        if reason then io.stderr:write("Kiwi font zoom: ", tostring(reason), "\n") end
+      end
+      return true
     end
 
     action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
@@ -1650,14 +1669,16 @@ function Controller.run(window, host, options)
         local bounds = active and pane_layouts[active.id] and pane_layouts[active.id].bounds
         if bounds then add(bounds.x, bounds.y - stroke, bounds.width, stroke, 0.38) end
       end
-      for _, split in ipairs(dividers) do
-        local cell = split.vertical and font.cell_width or font.cell_height
-        local cross_cell = split.vertical and font.cell_height or font.cell_width
-        local at = inset + split.at * cell
-        local from, extent = inset + split.from * cross_cell, (split.to - split.from) * cross_cell
-        local opacity = hover_divider and hover_divider.node == split.node and 0.45 or 0.20
-        if split.vertical then add(at, from, stroke, extent, opacity)
-        else add(from, at, extent, stroke, opacity) end
+      if not native_chrome then
+        for _, split in ipairs(dividers) do
+          local cell = split.vertical and font.cell_width or font.cell_height
+          local cross_cell = split.vertical and font.cell_height or font.cell_width
+          local at = inset + split.at * cell
+          local from, extent = inset + split.from * cross_cell, (split.to - split.from) * cross_cell
+          local opacity = hover_divider and hover_divider.node == split.node and 0.45 or 0.20
+          if split.vertical then add(at, from, stroke, extent, opacity)
+          else add(from, at, extent, stroke, opacity) end
+        end
       end
       local target = pane_gesture and pane_gesture.target and pane_layouts[pane_gesture.target]
       if target then
@@ -1734,6 +1755,46 @@ function Controller.run(window, host, options)
       return false
     end
 
+    local function workspace_chrome_action(kind, id, action, x, y)
+      if action == 5 then
+        return zoom_from_wheel({ delta = x, precise_points = y ~= 0 and x or nil, modifiers = zoom_modifier })
+      end
+      if kind == native_chrome.scrollbar then
+        if not pane_layouts[id] then return false end
+        if workspace:active_pane().id ~= id then activate_pane(id) end
+        scrollback_wheel:reset()
+        local offset = state.scrollback:size() - math.floor(x + 0.5)
+        if state:scroll_history(offset - state.history_offset) then renderer:invalidate("terminal") end
+      elseif kind == native_chrome.hint then
+        for _, label in ipairs(state.hints:labels(state)) do
+          if label.index == id then
+            state.hints.prefix, state.hints.selected = label.code, id
+            state.hints:changed()
+            renderer:invalidate("terminal")
+            break
+          end
+        end
+      elseif action == 4 then
+        if pane_gesture and pane_gesture.divider then
+          pane_gesture = nil
+          renderer:invalidate("terminal")
+        end
+      else
+        local event = { x = x, y = y, modifiers = 0 }
+        if action == 2 then event.kind = "motion"
+        else event.kind, event.button, event.action = "button", 0, action == 1 and "press" or "release" end
+        return route_pane_gesture(event)
+      end
+      return true
+    end
+
+    local function claim_workspace_key(key, action, modifiers)
+      if not handle_workspace_key(key, action, modifiers) then return nil end
+      modal_input:claim(key)
+      options.application:mark_layout_dirty()
+      return { handled = true, suppress_text = true }
+    end
+
     window:set_input_handlers(function(codepoints, key_event)
       if panel.view then
         handle_committed_text(Keyboard.text_sequence(codepoints, {}))
@@ -1788,11 +1849,8 @@ function Controller.run(window, host, options)
         local suppress_text = key < 32 or key >= 256 or bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0
         return { handled = true, suppress_text = suppress_text }
       end
-      if handle_workspace_key(key, action, modifiers) then
-        modal_input:claim(key)
-        options.application:mark_layout_dirty()
-        return { handled = true, suppress_text = true }
-      end
+      local workspace_key = claim_workspace_key(key, action, modifiers)
+      if workspace_key then return workspace_key end
       local search_key = handle_search_key(key, action, modifiers)
       if search_key then renderer:invalidate("search"); return search_key end
       if Keyboard.should_defer_text(key, action, modifiers, state.modes, glfw, variants) then
@@ -1843,6 +1901,7 @@ function Controller.run(window, host, options)
       end
       return { handled = true, suppress_text = encoded.suppress_text }
     end, function(event)
+      if event.kind == "wheel" and zoom_from_wheel(event) then return end
       if panel.view then
         if panel.view.native then return end
         local active = workspace:active_pane()
@@ -1953,6 +2012,7 @@ function Controller.run(window, host, options)
         product_actions:reset_sequence()
         selection_pointer:reset()
         scrollback_wheel:reset()
+        zoom_wheel:reset()
         scrollback_wheel.scrollbar_pointer:reset()
         state.ime_preedit = nil
         if panel.view and panel.view.model then panel.view.model.ime_preedit = nil end
@@ -1965,6 +2025,9 @@ function Controller.run(window, host, options)
       local encoded = mouse:focus(focused, state:input_modes())
       if encoded then enqueue_input(encoded) end
     end)
+    window.on_pre_key = function(key, modifiers)
+      if not panel.view then return claim_workspace_key(key, glfw.press, modifiers) end
+    end
     if host.enable_text_input then
       local enabled, reason = host.enable_text_input(window, apply_preedit, function(text)
         local committed = apply_commit(text)
@@ -2342,6 +2405,11 @@ function Controller.run(window, host, options)
       update_search_title()
       sync_accessibility()
       sync_text_input_caret()
+      if native_chrome then
+        native_chrome:sync({ workspace = workspace, state = state, layouts = pane_layouts, font = font,
+          dividers = dividers, inset = inset, scrollbar = configuration.scrollbar,
+          visible = window_visible and panel.view == nil }, workspace_chrome_action)
+      end
 
       for _, entry in ipairs(pane_entries) do
         if entry.model.kitty_graphics:advance(now) then entry.renderer:invalidate("kitty_images") end

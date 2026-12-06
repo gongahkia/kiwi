@@ -68,6 +68,9 @@ the active parity scope. Kiwi ships it disabled on all platforms after
 manual Linux testing showed intermittent delays of about three seconds
 in visible redraw. [Quick terminal evaluation](evidence/2026-12-05-gtk-quick-terminal.md)
 
+The backlog tracks the native controls available on each platform and the
+AppKit work scheduled after the active parity items. [Desktop platform coverage](PARITY_TODO.md#desktop-platform-coverage)
+
 ## Current application baseline
 
 | User need | Kiwi implementation | Evidence and remaining gap |
@@ -75,7 +78,7 @@ in visible redraw. [Quick terminal evaluation](evidence/2026-12-05-gtk-quick-ter
 | Start a shell or explicit program | POSIX PTYs, arguments, absolute working directory, headless help/version; explicit commands/directories bypass saved layouts | Options and real PTY tests. Failed `chdir` exits before executing the command. Windows ConPTY is absent. |
 | Tabs, splits, windows | Bounded workspace tree, independent PTYs, same-process windows, session movement, saved topology with fresh shells, explicit tmux attach/create, and a searchable GTK/WGPU tmux session picker | Model/manager tests, Cocoa smokes, and [live GTK session reconnection](evidence/2026-12-05-gtk-session-picker.md). Linux native tab chrome remains experimental. |
 | Navigate and arrange panes | Previous tab, cyclic/directional pane focus, nearest-divider resize, equalize and temporary zoom | Nested-layout tests and `interaction-smoke`; minimum geometry is checked before spawning another shell. Dragging native dividers and Linux desktop qualification remain open. |
-| Comfortable font size | Increase/decrease/reset per window, including Command shortcuts on macOS | Bounds tests and live font changes; reset uses configured size. Changes are transient and do not rewrite config. |
+| Comfortable font size | Ctrl/Command plus and minus, Ctrl/Command scroll, and reset on WGPU | GTK zoom applies to the window and its tabs. Cocoa zoom applies to the current native tab. Reset restores the configured size. |
 | Copy, paste, history | Unicode selection, bracketed paste, select all, oldest/live history, clear history while retaining visible text | Clipboard/state tests, alternate-screen isolation, private Cocoa pasteboard smoke. X11 and GTK/Wayland PRIMARY checks cover pointer/keyboard paste and completed vi publication. GTK Wayland external-client transfers and real PTY input pass on isolated Sway; GLFW/Wayland support and physical-desktop qualification remain open. [Contract and limits](adr/0048-gtk-wayland-primary-selection.md). |
 | Search | Bounded literal/regex retained-text search, cancellation, next/previous result, palette/menu/shortcut routing | Model tests and a raw-PTY native controller fixture. Indexing remains absent; bounded vi navigation/selection and keyboard URL hints are implemented with native fixtures. |
 | Responsive output | Bounded PTY reads, immediate continuation after budget exhaustion, expired-deadline handling, one-shot host readiness notifications | Real PTY tests, sanitizer-tested C watcher, native host-wake smoke, and numbered callback/PTY/presentation baselines under idle/saturated output. Physical display latency and comparative performance remain unqualified. |

@@ -70,3 +70,30 @@ opens a streaming table before its final rows arrive, sorts and filters the
 rows, compares exact field and TSV clipboard bytes, and opens an older block
 from the GTK browser. The isolated X11 check exercises a click on **Run**,
 block activation, and the native result table in the same session.
+
+## Native URL badges, scrollbar, dividers and zoom
+
+The Wayland workflow also submits three Bash commands in one Compose draft
+and verifies that their output remains in one block. It exercises Ctrl+Shift+U
+and checks the exact copied URL. The PTY tests independently verify the
+multiline Bash block count and output bytes. The Wayland fixture compares
+`stty size` before and after keyboard zoom, then checks that a newly opened
+split reports its final grid as soon as Bash starts.
+
+Pointer checks used the same laptop and isolated desktops. The Wayland check
+clicked a native badge and verified the exact destination copied with
+Ctrl+Shift+C. Dragging a native scrollbar thumb switched between the first
+and last visible ranges of a 400-line fixture. On a private Xvfb/Openbox
+display, Ctrl+Plus and Ctrl+wheel up each changed the first Bash grid from
+28×98 to 27×98. Ctrl+Minus and Ctrl+wheel down restored 28×98. Dragging the
+vertical divider changed the right split from 28×48 to 28×34. Measurements
+are PTY rows by columns. The external output and macOS were unavailable.
+The GTK Wayland IME smoke failed before preedit. System libpinyin reported
+the same Lua error as the [earlier laptop run](2026-11-21-laptop/ime-initial-failure.log).
+
+To repeat the pointer checks, launch `make gtk-run` in a private GTK desktop.
+Print two URLs, press Ctrl+Shift+U, click the second badge, and copy its
+destination with Ctrl+Shift+C. Run `seq -w 400`, then drag the scrollbar thumb
+from the bottom to the top and use Ctrl+Shift+End to return to live output.
+Run `stty size` before and after Ctrl+wheel up and down. Open a split with
+Ctrl+Shift+Enter, drag its divider, and run `stty size` again in the right pane.

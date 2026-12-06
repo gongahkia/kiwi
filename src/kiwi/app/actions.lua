@@ -69,7 +69,11 @@ local default_specs = {
   "ctrl+shift+z=toggle-pane-zoom",
   "ctrl+equal=increase-font-size",
   "ctrl+shift+equal=increase-font-size",
+  "ctrl+plus=increase-font-size",
+  "ctrl+shift+plus=increase-font-size",
+  "ctrl+kp-add=increase-font-size",
   "ctrl+minus=decrease-font-size",
+  "ctrl+kp-subtract=decrease-font-size",
   "ctrl+0=reset-font-size",
   "ctrl+shift+home=scroll-to-top",
   "ctrl+shift+end=scroll-to-bottom",
@@ -110,6 +114,9 @@ local special_keys = {
   comma = "key_comma",
   equal = "key_equal",
   minus = "key_minus",
+  plus = "key_plus",
+  kp_add = "key_kp_add",
+  kp_subtract = "key_kp_subtract",
   backspace = "key_backspace",
   delete = "key_delete",
   down = "key_down",
@@ -336,6 +343,7 @@ local function key_code(name, keymap)
   if #name == 1 then return string.byte(name:upper()) end
   if name == "equal" then return 61 end
   if name == "minus" then return 45 end
+  if name == "plus" then return 43 end
   if name == "comma" then return 44 end
   if name:match("^f%d+$") then return keymap["key_" .. name] end
   return keymap[special_keys[name]]
@@ -416,7 +424,8 @@ function Actions.new(configured, keymap, platform)
       "cmd+c=copy", "cmd+v=paste", "cmd+a=select-all", "cmd+f=search", "cmd+alt+f=search-regex",
       "cmd+g=search-next", "cmd+shift+g=search-previous", "cmd+k=clear-scrollback",
       "cmd+equal=increase-font-size", "cmd+shift+equal=increase-font-size",
-      "cmd+minus=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration",
+      "cmd+plus=increase-font-size", "cmd+shift+plus=increase-font-size", "cmd+kp-add=increase-font-size",
+      "cmd+minus=decrease-font-size", "cmd+kp-subtract=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration",
       "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
       "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
       "cmd+shift+alt+b=browse-command-blocks",

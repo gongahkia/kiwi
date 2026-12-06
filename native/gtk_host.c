@@ -51,7 +51,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 11,
+  KIWI_GTK_HOST_ABI_VERSION = 12,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -104,6 +104,25 @@ typedef struct {
   gboolean updating;
   gboolean preedit;
 } KiwiGtkOutputBar;
+
+typedef struct KiwiGtkChromeItem {
+  int kind, id, x, y, width, height;
+  double value, upper, page;
+  const char *label;
+} KiwiGtkChromeItem;
+
+typedef int (*KiwiGtkChromeAction)(int kind, int id, int action, double x, double y);
+
+typedef struct KiwiGtkChromeControl {
+  GtkPopover *popover;
+  GtkWidget *widget;
+  GtkAdjustment *adjustment;
+  KiwiGtkChromeAction callback;
+  GdkRectangle position;
+  int kind, id;
+  gboolean updating, seen;
+  double drag_x, drag_y;
+} KiwiGtkChromeControl;
 
 typedef struct KiwiGtkCallbacks {
   KiwiGtkFocusCallback focus;
@@ -174,6 +193,7 @@ struct KiwiGtkTerminalPresentation {
   GtkWidget *content;
   GtkProgressBar *progress;
   KiwiGtkOutputBar output_bar;
+  GHashTable *chrome;
   guint progress_pulse_source;
   KiwiGtkTerminal *terminal;
   KiwiGtkCallbacks callbacks;
@@ -581,6 +601,7 @@ typedef struct KiwiGtkWaylandRegistry {
 
 enum {
   KIWI_GTK_ACTION_PRESS = 1,
+  KIWI_GTK_ACTION_BEFORE_IM = 2,
   KIWI_GTK_ACTION_RELEASE = 0,
   KIWI_GTK_INPUT_HANDLED = 1,
   KIWI_GTK_INPUT_SUPPRESS_TEXT = 2,
@@ -588,6 +609,7 @@ enum {
   KIWI_GTK_POINTER_MOTION = 1,
   KIWI_GTK_POINTER_BUTTON = 2,
   KIWI_GTK_POINTER_SCROLL = 3,
+  KIWI_GTK_POINTER_PRECISE_SCROLL = 4,
 };
 
 static void kiwi_gtk_set_error(const char *message) {
@@ -1215,6 +1237,16 @@ static void kiwi_gtk_key_pressed(KiwiGtkTerminalPresentation *presentation, GdkE
   GdkModifierType state = gdk_event_get_modifier_state(event);
   int group = (int)gdk_key_event_get_layout(event);
   gboolean composing = presentation->preedit_active;
+  GdkModifierType shortcut_modifiers = GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK |
+      GDK_SUPER_MASK | GDK_META_MASK | GDK_HYPER_MASK;
+  if (!composing && (keyval == GDK_KEY_U || keyval == GDK_KEY_u) &&
+      (state & shortcut_modifiers) == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) &&
+      (kiwi_gtk_dispatch_key(presentation, group, keyval, keycode, state,
+                             KIWI_GTK_ACTION_BEFORE_IM) & KIWI_GTK_INPUT_HANDLED)) {
+    if (g_hash_table_size(presentation->reported_keys) < 256)
+      g_hash_table_add(presentation->reported_keys, GUINT_TO_POINTER(keycode));
+    return;
+  }
   g_string_truncate(presentation->filtered_commit, 0);
   presentation->filtering_key = TRUE;
   gboolean filtered = gtk_im_context_filter_keypress(presentation->im_context, event);
@@ -1381,8 +1413,13 @@ static void kiwi_gtk_click_released(GtkGestureClick *gesture, int presses, doubl
 static gboolean kiwi_gtk_scroll(GtkEventControllerScroll *controller, double dx, double dy, gpointer userdata) {
   KiwiGtkTerminalPresentation *presentation = userdata;
   if (presentation->callbacks.pointer != NULL) {
+    GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+    double x = 0.0, y = 0.0;
+    if (event != NULL) gdk_event_get_position(event, &x, &y);
+    int kind = gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_SURFACE
+        ? KIWI_GTK_POINTER_PRECISE_SCROLL : KIWI_GTK_POINTER_SCROLL;
     presentation->callbacks.pointer(presentation->callbacks.userdata,
-                                    KIWI_GTK_POINTER_SCROLL, 0.0, 0.0, dx, dy, 0, 0,
+                                    kind, x, y, -dx, -dy, 0, 0,
                                     kiwi_gtk_modifiers(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller))));
   }
   return TRUE;
@@ -1933,9 +1970,203 @@ void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation *presentation
   gtk_widget_grab_focus(GTK_WIDGET(presentation->terminal));
 }
 
+enum { KIWI_CHROME_SCROLLBAR = 1, KIWI_CHROME_VERTICAL, KIWI_CHROME_HORIZONTAL, KIWI_CHROME_HINT };
+
+static void kiwi_gtk_chrome_destroy(gpointer userdata) {
+  KiwiGtkChromeControl *control = userdata;
+  control->callback = NULL;
+  gtk_widget_unparent(GTK_WIDGET(control->popover));
+  g_free(control);
+}
+
+static void kiwi_gtk_chrome_value(GtkAdjustment *adjustment, gpointer userdata) {
+  KiwiGtkChromeControl *control = userdata;
+  if (!control->updating && control->callback)
+    control->callback(control->kind, control->id, 0, gtk_adjustment_get_value(adjustment), 0);
+}
+
+static void kiwi_gtk_chrome_click(GtkButton *button, gpointer userdata) {
+  (void)button;
+  KiwiGtkChromeControl *control = userdata;
+  if (control->callback) control->callback(control->kind, control->id, 0, 0, 0);
+}
+
+static gboolean kiwi_gtk_chrome_wheel(GtkEventControllerScroll *scroll, double dx, double dy, gpointer userdata) {
+  KiwiGtkChromeControl *control = userdata;
+  if (dy == 0 || fabs(dx) > fabs(dy) || !control->callback) return FALSE;
+  GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(scroll));
+  GdkModifierType mask = GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK |
+      GDK_SUPER_MASK | GDK_META_MASK | GDK_HYPER_MASK;
+  return (state & mask) == GDK_CONTROL_MASK &&
+      control->callback(control->kind, control->id, 5, -dy,
+                        gtk_event_controller_scroll_get_unit(scroll) == GDK_SCROLL_UNIT_SURFACE);
+}
+
+static void kiwi_gtk_chrome_drag_begin(GtkGestureDrag *gesture, double x, double y, gpointer userdata) {
+  (void)x;
+  (void)y;
+  KiwiGtkChromeControl *control = userdata;
+  control->drag_x = control->position.x + control->position.width / 2.0;
+  control->drag_y = control->position.y + control->position.height / 2.0;
+  if (control->callback)
+    control->callback(control->kind, control->id, 1, control->drag_x, control->drag_y);
+  gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void kiwi_gtk_chrome_drag_update(GtkGestureDrag *gesture, double x, double y, gpointer userdata) {
+  (void)gesture;
+  KiwiGtkChromeControl *control = userdata;
+  if (control->callback)
+    control->callback(control->kind, control->id, 2, control->drag_x + x, control->drag_y + y);
+}
+
+static void kiwi_gtk_chrome_drag_end(GtkGestureDrag *gesture, double x, double y, gpointer userdata) {
+  (void)gesture;
+  KiwiGtkChromeControl *control = userdata;
+  if (control->callback)
+    control->callback(control->kind, control->id, 3, control->drag_x + x, control->drag_y + y);
+}
+
+static void kiwi_gtk_chrome_drag_cancel(GtkGesture *gesture, GdkEventSequence *sequence, gpointer userdata) {
+  (void)gesture;
+  (void)sequence;
+  KiwiGtkChromeControl *control = userdata;
+  if (control->callback) control->callback(control->kind, control->id, 4, 0, 0);
+}
+
+static KiwiGtkChromeControl *kiwi_gtk_chrome_create(KiwiGtkTerminalPresentation *presentation,
+                                                  int kind, int id) {
+  KiwiGtkChromeControl *control = g_new0(KiwiGtkChromeControl, 1);
+  control->kind = kind;
+  control->id = id;
+  control->popover = GTK_POPOVER(gtk_popover_new());
+  gtk_widget_add_css_class(GTK_WIDGET(control->popover), "kiwi-workspace-chrome");
+  gtk_popover_set_has_arrow(control->popover, FALSE);
+  gtk_popover_set_autohide(control->popover, FALSE);
+  gtk_popover_set_position(control->popover, GTK_POS_BOTTOM);
+  /* The terminal retains keyboard navigation while these controls handle pointer input. */
+  gtk_widget_set_can_focus(GTK_WIDGET(control->popover), FALSE);
+  gtk_widget_set_parent(GTK_WIDGET(control->popover), presentation->content);
+
+  if (kind == KIWI_CHROME_SCROLLBAR) {
+    control->adjustment = gtk_adjustment_new(0, 0, 1, 1, 1, 1);
+    control->widget = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, control->adjustment);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(control->widget),
+                                   GTK_ACCESSIBLE_PROPERTY_LABEL, "Terminal scrollback", -1);
+    g_signal_connect(control->adjustment, "value-changed", G_CALLBACK(kiwi_gtk_chrome_value), control);
+  } else if (kind == KIWI_CHROME_HINT) {
+    control->widget = gtk_button_new();
+    gtk_widget_add_css_class(control->widget, "kiwi-link-hint");
+    g_signal_connect(control->widget, "clicked", G_CALLBACK(kiwi_gtk_chrome_click), control);
+  } else {
+    gboolean vertical = kind == KIWI_CHROME_VERTICAL;
+    GtkWidget *box = gtk_box_new(vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *line = gtk_separator_new(vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+    if (vertical) gtk_widget_set_halign(line, GTK_ALIGN_CENTER);
+    else gtk_widget_set_valign(line, GTK_ALIGN_CENTER);
+    gtk_widget_set_hexpand(line, TRUE);
+    gtk_widget_set_vexpand(line, TRUE);
+    gtk_box_append(GTK_BOX(box), line);
+    gtk_widget_add_css_class(box, "kiwi-split-divider");
+    control->widget = box;
+    gtk_widget_set_cursor_from_name(box, vertical ? "col-resize" : "row-resize");
+    GtkGesture *drag = gtk_gesture_drag_new();
+    g_signal_connect(drag, "drag-begin", G_CALLBACK(kiwi_gtk_chrome_drag_begin), control);
+    g_signal_connect(drag, "drag-update", G_CALLBACK(kiwi_gtk_chrome_drag_update), control);
+    g_signal_connect(drag, "drag-end", G_CALLBACK(kiwi_gtk_chrome_drag_end), control);
+    g_signal_connect(drag, "cancel", G_CALLBACK(kiwi_gtk_chrome_drag_cancel), control);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(drag));
+  }
+  gtk_widget_set_focus_on_click(control->widget, FALSE);
+  gtk_popover_set_child(control->popover, control->widget);
+  GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  gtk_event_controller_set_propagation_phase(scroll, GTK_PHASE_CAPTURE);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(kiwi_gtk_chrome_wheel), control);
+  gtk_widget_add_controller(control->widget, scroll);
+  return control;
+}
+
+void kiwi_gtk_terminal_workspace_chrome(KiwiGtkTerminalPresentation *presentation,
+                                      const KiwiGtkChromeItem *items, int count, KiwiGtkChromeAction callback) {
+  if (!presentation) return;
+  if (count == 0 || !gtk_widget_get_mapped(presentation->content)) {
+    if (presentation->chrome) g_hash_table_remove_all(presentation->chrome);
+    return;
+  }
+  GdkDisplay *display = gtk_widget_get_display(presentation->content);
+  if (!g_object_get_data(G_OBJECT(display), "kiwi-workspace-chrome-css")) {
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(provider,
+        "popover.kiwi-workspace-chrome > contents { padding: 0; margin: 0; border: 0;"
+        " border-radius: 0; box-shadow: none; background: transparent; }"
+        "popover.kiwi-workspace-chrome scrollbar { background: transparent; padding: 0; margin: 0; }"
+        "popover.kiwi-workspace-chrome scrollbar trough { background: alpha(#8a94a6, 0.16); }"
+        "popover.kiwi-workspace-chrome scrollbar slider { background: alpha(#d8dee9, 0.64);"
+        " min-width: 6px; min-height: 24px; }"
+        "popover.kiwi-workspace-chrome scrollbar slider:hover { background: #d8dee9; }"
+        ".kiwi-split-divider separator { background: alpha(#d8dee9, 0.30); }"
+        ".kiwi-split-divider:hover separator { background: alpha(#d8dee9, 0.65); }"
+        "button.kiwi-link-hint { min-width: 0; min-height: 0; padding: 0; border: 0;"
+        " border-radius: 3px; font: bold 10px monospace;"
+        " background: #eacc78; color: #22232a; }"
+        "button.kiwi-link-hint:hover, button.kiwi-link-hint.suggested-action {"
+        " background: #8edbe6; color: #22232a; }");
+    gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(provider),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_set_data(G_OBJECT(display), "kiwi-workspace-chrome-css", GINT_TO_POINTER(1));
+    g_object_unref(provider);
+  }
+  if (!presentation->chrome) {
+    presentation->chrome = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, kiwi_gtk_chrome_destroy);
+  }
+  GHashTableIter iterator;
+  gpointer value;
+  g_hash_table_iter_init(&iterator, presentation->chrome);
+  while (g_hash_table_iter_next(&iterator, NULL, &value)) ((KiwiGtkChromeControl *)value)->seen = FALSE;
+  for (int i = 0; i < count; i++) {
+    const KiwiGtkChromeItem *item = &items[i];
+    gpointer key = GUINT_TO_POINTER(((guint)item->id << 3) | item->kind);
+    KiwiGtkChromeControl *control = g_hash_table_lookup(presentation->chrome, key);
+    if (!control) {
+      control = kiwi_gtk_chrome_create(presentation, item->kind, item->id);
+      g_hash_table_insert(presentation->chrome, key, control);
+    }
+    control->seen = TRUE;
+    control->callback = callback;
+    if (control->adjustment &&
+        (gtk_adjustment_get_value(control->adjustment) != item->value ||
+         gtk_adjustment_get_upper(control->adjustment) != item->upper ||
+         gtk_adjustment_get_page_size(control->adjustment) != item->page)) {
+      control->updating = TRUE;
+      gtk_adjustment_configure(control->adjustment, item->value, 0, item->upper, 1,
+                               MAX(1, item->page - 1), item->page);
+      control->updating = FALSE;
+    } else if (item->kind == KIWI_CHROME_HINT) {
+      GtkButton *button = GTK_BUTTON(control->widget);
+      if (g_strcmp0(gtk_button_get_label(button), item->label) != 0) gtk_button_set_label(button, item->label);
+      if (item->value) gtk_widget_add_css_class(control->widget, "suggested-action");
+      else gtk_widget_remove_css_class(control->widget, "suggested-action");
+    }
+    GdkRectangle position = { item->x, item->y, item->width, item->height };
+    if (!gdk_rectangle_equal(&control->position, &position)) {
+      control->position = position;
+      GdkRectangle anchor = { item->x, item->y - 1, item->width, 1 };
+      gtk_widget_set_size_request(control->widget, item->width, item->height);
+      gtk_popover_set_pointing_to(control->popover, &anchor);
+      if (!gtk_widget_get_visible(GTK_WIDGET(control->popover))) gtk_popover_popup(control->popover);
+      gtk_popover_present(control->popover);
+    }
+  }
+  g_hash_table_iter_init(&iterator, presentation->chrome);
+  while (g_hash_table_iter_next(&iterator, NULL, &value)) {
+    if (!((KiwiGtkChromeControl *)value)->seen) g_hash_table_iter_remove(&iterator);
+  }
+}
+
 static void kiwi_gtk_terminal_presentation_dispose(
     KiwiGtkTerminalPresentation *presentation) {
   if (presentation == NULL) return;
+  g_clear_pointer(&presentation->chrome, g_hash_table_unref);
   if (presentation->output_bar.popover != NULL) {
     presentation->output_bar.action = NULL;
     gtk_widget_unparent(GTK_WIDGET(presentation->output_bar.popover));
