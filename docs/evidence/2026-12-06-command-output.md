@@ -26,3 +26,18 @@ KIWI_HOST=gtk make command-tools-smoke
 KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check gtk-host-check gtk-gl-renderer-check
 make bench-command-tools
 ```
+
+## Native GTK toolbar
+
+The GTK/WGPU pager now keeps the command header and search controls in a
+GTK popover above the Vulkan surface. The log still uses the existing text
+renderer and bounded output snapshot. The pane stays attached to its shell
+while the toolbar and log are open.
+
+The Wayland workflow also checks Ctrl+A and replacement in the GTK entry,
+query focus after opening the pager, and the pinned controls after resize.
+A separate live split check verified the toolbar stayed within the active
+right pane and both shells remained usable. An isolated X11 session with
+Openbox and Xvfb exercised Find, filtering and return to the live shell.
+Xvfb emitted EGL/DRI3 and GDK frame-timing warnings. The Wayland and X11
+checks used virtual displays because the external monitor was disconnected.

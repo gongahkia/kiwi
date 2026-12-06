@@ -50,7 +50,7 @@ typedef struct KiwiGtkGlPresentation {
 } KiwiGtkGlPresentation;
 
 enum {
-  KIWI_GTK_HOST_ABI_VERSION = 8,
+  KIWI_GTK_HOST_ABI_VERSION = 9,
 };
 
 typedef struct KiwiGtkKeyEvent {
@@ -73,6 +73,7 @@ typedef void (*KiwiGtkPointerCallback)(void *userdata, int kind, double x, doubl
 typedef void (*KiwiGtkFocusCallback)(void *userdata, int focused);
 typedef void (*KiwiGtkResizeCallback)(void *userdata, int width, int height, double scale);
 typedef void (*KiwiGtkProductActionCallback)(void *userdata, uint32_t action);
+typedef void (*KiwiGtkOutputActionCallback)(uint32_t action, const char *query);
 typedef uint32_t (*KiwiGtkPaneDragCallback)(int phase, uint32_t source, uint32_t pane, double x, double y);
 enum KiwiGtkPaneDragPhase {
   KIWI_GTK_PANE_PREPARE, KIWI_GTK_PANE_MOTION, KIWI_GTK_PANE_LEAVE, KIWI_GTK_PANE_DROP
@@ -86,6 +87,18 @@ typedef struct KiwiGtkCommandPaletteEntry {
 } KiwiGtkCommandPaletteEntry;
 
 typedef struct KiwiGtkCommandPalette KiwiGtkCommandPalette;
+
+typedef struct {
+  GtkPopover *popover;
+  GtkLabel *command;
+  GtkLabel *status;
+  GtkEntry *entry;
+  GtkToggleButton *filter;
+  KiwiGtkOutputActionCallback action;
+  int anchor_y;
+  int height;
+  gboolean updating;
+} KiwiGtkOutputBar;
 
 typedef struct KiwiGtkCallbacks {
   KiwiGtkFocusCallback focus;
@@ -154,6 +167,7 @@ struct KiwiGtkTerminalPresentation {
   KiwiGtkHost *host;
   GtkWidget *content;
   GtkProgressBar *progress;
+  KiwiGtkOutputBar output_bar;
   guint progress_pulse_source;
   KiwiGtkTerminal *terminal;
   KiwiGtkCallbacks callbacks;
@@ -1645,9 +1659,203 @@ int kiwi_gtk_terminal_presentation_progress_round_trip(
   return 1;
 }
 
+enum {
+  KIWI_OUTPUT_QUERY = 1, KIWI_OUTPUT_PREVIOUS, KIWI_OUTPUT_NEXT, KIWI_OUTPUT_FILTER,
+  KIWI_OUTPUT_COPY, KIWI_OUTPUT_ESCAPE, KIWI_OUTPUT_CLOSE,
+  KIWI_OUTPUT_PAGE_UP, KIWI_OUTPUT_PAGE_DOWN,
+};
+
+static void kiwi_gtk_output_query(GtkEditable *entry, gpointer data) {
+  KiwiGtkOutputBar *bar = data;
+  if (!bar->updating && bar->action != NULL)
+    bar->action(KIWI_OUTPUT_QUERY, gtk_editable_get_text(entry));
+}
+
+static void kiwi_gtk_output_clicked(GtkButton *button, gpointer data) {
+  KiwiGtkOutputBar *bar = data;
+  uint32_t action = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "kiwi-output-action"));
+  if (!bar->updating && bar->action != NULL) bar->action(action, NULL);
+}
+
+static gboolean kiwi_gtk_output_key(GtkEventControllerKey *controller, guint key,
+                                    guint keycode, GdkModifierType modifiers, gpointer data) {
+  (void)controller;
+  (void)keycode;
+  KiwiGtkOutputBar *bar = data;
+  if (bar->action == NULL) return FALSE;
+  uint32_t action = 0;
+  switch (key) {
+    case GDK_KEY_Escape: action = KIWI_OUTPUT_ESCAPE; break;
+    case GDK_KEY_Page_Up: action = KIWI_OUTPUT_PAGE_UP; break;
+    case GDK_KEY_Page_Down: action = KIWI_OUTPUT_PAGE_DOWN; break;
+    case GDK_KEY_Return:
+    case GDK_KEY_KP_Enter: {
+      GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(bar->entry));
+      GtkWidget *focus = root == NULL ? NULL : gtk_root_get_focus(root);
+      if (focus != NULL && (focus == GTK_WIDGET(bar->entry) ||
+                            gtk_widget_is_ancestor(focus, GTK_WIDGET(bar->entry))))
+        action = (modifiers & GDK_SHIFT_MASK) ? KIWI_OUTPUT_PREVIOUS : KIWI_OUTPUT_NEXT;
+      break;
+    }
+    case GDK_KEY_f: case GDK_KEY_F:
+      if ((modifiers & GDK_CONTROL_MASK) != 0)
+        return gtk_widget_grab_focus(GTK_WIDGET(bar->entry));
+      break;
+    case GDK_KEY_l: case GDK_KEY_L:
+      if ((modifiers & GDK_CONTROL_MASK) != 0) action = KIWI_OUTPUT_FILTER;
+      break;
+    case GDK_KEY_c: case GDK_KEY_C:
+      if ((modifiers & GDK_CONTROL_MASK) != 0 &&
+          !gtk_editable_get_selection_bounds(GTK_EDITABLE(bar->entry), NULL, NULL))
+        action = KIWI_OUTPUT_COPY;
+      break;
+  }
+  if (action == 0) return FALSE;
+  bar->action(action, NULL);
+  return TRUE;
+}
+
+static GtkWidget *kiwi_gtk_output_button(GtkBox *row, const char *icon, const char *name,
+                                         KiwiGtkOutputBar *bar, uint32_t action) {
+  GtkWidget *button = gtk_button_new_from_icon_name(icon);
+  gtk_widget_set_tooltip_text(button, name);
+  gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+  g_object_set_data(G_OBJECT(button), "kiwi-output-action", GUINT_TO_POINTER(action));
+  g_signal_connect(button, "clicked", G_CALLBACK(kiwi_gtk_output_clicked), bar);
+  gtk_box_append(row, button);
+  return button;
+}
+
+static void kiwi_gtk_output_bar_create(KiwiGtkTerminalPresentation *presentation) {
+  KiwiGtkOutputBar *bar = &presentation->output_bar;
+  bar->popover = GTK_POPOVER(gtk_popover_new());
+  /* GTK popups have their own surface above the Vulkan presentation. */
+  gtk_widget_set_parent(GTK_WIDGET(bar->popover), presentation->content);
+  gtk_popover_set_autohide(bar->popover, FALSE);
+  gtk_popover_set_has_arrow(bar->popover, FALSE);
+  gtk_popover_set_position(bar->popover, GTK_POS_BOTTOM);
+  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  GtkBox *header = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
+  GtkWidget *title = gtk_label_new("Command Output");
+  gtk_widget_add_css_class(title, "heading");
+  gtk_box_append(header, title);
+  bar->command = GTK_LABEL(gtk_label_new(NULL));
+  gtk_label_set_ellipsize(bar->command, PANGO_ELLIPSIZE_END);
+  gtk_label_set_xalign(bar->command, 0.0f);
+  gtk_widget_set_hexpand(GTK_WIDGET(bar->command), TRUE);
+  gtk_box_append(header, GTK_WIDGET(bar->command));
+  kiwi_gtk_output_button(header, "edit-copy-symbolic", "Copy full output", bar, KIWI_OUTPUT_COPY);
+  kiwi_gtk_output_button(header, "window-close-symbolic", "Close command output", bar, KIWI_OUTPUT_CLOSE);
+  gtk_box_append(GTK_BOX(content), GTK_WIDGET(header));
+
+  GtkBox *find = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4));
+  bar->entry = GTK_ENTRY(gtk_entry_new());
+  gtk_entry_set_placeholder_text(bar->entry, "Find in output");
+  gtk_entry_set_max_length(bar->entry, 256);
+  gtk_entry_set_icon_from_icon_name(bar->entry, GTK_ENTRY_ICON_PRIMARY, "system-search-symbolic");
+  gtk_accessible_update_property(GTK_ACCESSIBLE(bar->entry), GTK_ACCESSIBLE_PROPERTY_LABEL, "Find in output", -1);
+  gtk_widget_set_hexpand(GTK_WIDGET(bar->entry), TRUE);
+  gtk_editable_set_width_chars(GTK_EDITABLE(bar->entry), 10);
+  g_signal_connect(bar->entry, "changed", G_CALLBACK(kiwi_gtk_output_query), bar);
+  gtk_box_append(find, GTK_WIDGET(bar->entry));
+  kiwi_gtk_output_button(find, "go-up-symbolic", "Previous match", bar, KIWI_OUTPUT_PREVIOUS);
+  kiwi_gtk_output_button(find, "go-down-symbolic", "Next match", bar, KIWI_OUTPUT_NEXT);
+  bar->filter = GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("Matching lines"));
+  g_object_set_data(G_OBJECT(bar->filter), "kiwi-output-action", GUINT_TO_POINTER(KIWI_OUTPUT_FILTER));
+  g_signal_connect(bar->filter, "clicked", G_CALLBACK(kiwi_gtk_output_clicked), bar);
+  gtk_box_append(find, GTK_WIDGET(bar->filter));
+  bar->status = GTK_LABEL(gtk_label_new(NULL));
+  gtk_label_set_ellipsize(bar->status, PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars(bar->status, 38);
+  gtk_widget_set_margin_start(GTK_WIDGET(bar->status), 6);
+  gtk_widget_add_css_class(GTK_WIDGET(bar->status), "heading");
+  gtk_box_append(find, GTK_WIDGET(bar->status));
+  gtk_box_append(GTK_BOX(content), GTK_WIDGET(find));
+  gtk_popover_set_child(bar->popover, content);
+  GtkEventController *keys = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+  g_signal_connect(keys, "key-pressed", G_CALLBACK(kiwi_gtk_output_key), bar);
+  gtk_widget_add_controller(GTK_WIDGET(bar->popover), keys);
+}
+
+int kiwi_gtk_terminal_output_bar_place(KiwiGtkTerminalPresentation *presentation,
+                                      int x, int y, int width, int height,
+                                      KiwiGtkOutputActionCallback callback) {
+  if (presentation == NULL || width < 300 || height < 140) return 0;
+  if (!gtk_widget_get_mapped(presentation->content)) return -1;
+  KiwiGtkOutputBar *bar = &presentation->output_bar;
+  if (bar->popover == NULL) kiwi_gtk_output_bar_create(presentation);
+  GtkWidget *widget = GTK_WIDGET(bar->popover);
+  GtkWidget *content = gtk_popover_get_child(bar->popover);
+  gtk_widget_set_size_request(content, -1, -1);
+  int minimum_width = 0;
+  gtk_widget_measure(content, GTK_ORIENTATION_HORIZONTAL, -1, &minimum_width, NULL, NULL, NULL);
+  if (width < minimum_width + 32) return 0;
+  gtk_widget_set_size_request(content, width - 32, -1);
+  int natural = 0;
+  gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, width - 32, NULL, &natural, NULL, NULL);
+  GdkRectangle anchor = { x, y, width, 1 };
+  gtk_popover_set_pointing_to(bar->popover, &anchor);
+  bar->anchor_y = y;
+  bar->height = MAX(natural + 12, 90);
+  gboolean already_visible = gtk_widget_get_visible(widget);
+  bar->action = callback;
+  if (!already_visible) {
+    gtk_popover_popup(bar->popover);
+    gtk_widget_grab_focus(GTK_WIDGET(presentation->terminal));
+  } else {
+    gtk_popover_present(bar->popover);
+  }
+  return bar->height;
+}
+
+int kiwi_gtk_terminal_output_bar_height(KiwiGtkTerminalPresentation *presentation) {
+  if (presentation == NULL || presentation->output_bar.action == NULL) return 0;
+  KiwiGtkOutputBar *bar = &presentation->output_bar;
+  GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(bar->popover));
+  if (surface == NULL || !gdk_surface_get_mapped(surface) || !GDK_IS_POPUP(surface)) return bar->height;
+  int bottom = gdk_popup_get_position_y(GDK_POPUP(surface)) + gdk_surface_get_height(surface);
+  return MAX(bar->height, bottom - bar->anchor_y);
+}
+
+void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation *presentation,
+                                        const char *command, const char *query,
+                                        const char *status, int filter) {
+  if (presentation == NULL) return;
+  KiwiGtkOutputBar *bar = &presentation->output_bar;
+  if (bar->popover == NULL) return;
+  bar->updating = TRUE;
+  gtk_label_set_text(bar->command, command);
+  gtk_label_set_text(bar->status, status);
+  if (g_strcmp0(query, gtk_editable_get_text(GTK_EDITABLE(bar->entry))) != 0)
+    gtk_editable_set_text(GTK_EDITABLE(bar->entry), query);
+  gtk_toggle_button_set_active(bar->filter, filter != 0);
+  bar->updating = FALSE;
+}
+
+void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation *presentation, int entry) {
+  if (presentation == NULL || presentation->output_bar.popover == NULL) return;
+  gtk_widget_grab_focus(entry ? GTK_WIDGET(presentation->output_bar.entry)
+                             : GTK_WIDGET(presentation->terminal));
+}
+
+void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation *presentation) {
+  if (presentation == NULL || presentation->output_bar.popover == NULL) return;
+  KiwiGtkOutputBar *bar = &presentation->output_bar;
+  if (bar->action == NULL) return;
+  bar->action = NULL;
+  gtk_popover_popdown(bar->popover);
+  gtk_widget_grab_focus(GTK_WIDGET(presentation->terminal));
+}
+
 static void kiwi_gtk_terminal_presentation_dispose(
     KiwiGtkTerminalPresentation *presentation) {
   if (presentation == NULL) return;
+  if (presentation->output_bar.popover != NULL) {
+    presentation->output_bar.action = NULL;
+    gtk_widget_unparent(GTK_WIDGET(presentation->output_bar.popover));
+    presentation->output_bar.popover = NULL;
+  }
   kiwi_gtk_terminal_progress_stop(presentation);
   kiwi_gtk_gl_presentation_prepare_destroy(presentation->gl_presentation);
 }

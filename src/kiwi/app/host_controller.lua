@@ -867,9 +867,58 @@ function Controller.run(window, host, options)
     end
 
     function panel.close()
+      if panel.view and panel.view.native_rows then window:hide_output_bar() end
       panel.release()
       panel.view, panel.owner, panel.prompt = nil, nil, nil
       if renderer then renderer:invalidate("terminal") end
+    end
+
+    function panel.output_action(action, query)
+      local view = panel.view
+      if not view or not view.native_rows then return end
+      if action == "query" then
+        view:set_output_query(query)
+      elseif action == "close" then
+        panel.close()
+      elseif action == "escape" then
+        view:begin_output_search()
+        view:key(glfw.key_escape, 0, glfw, clipboard)
+        window:focus_output_bar(false)
+      elseif action == "previous" or action == "next" then
+        view:begin_output_search()
+        view:key(glfw.key_enter, action == "previous" and glfw.mod_shift or 0, glfw, clipboard)
+      elseif action == "filter" then
+        view:begin_output_search()
+        view:key(string.byte("L"), glfw.mod_control, glfw, clipboard)
+      elseif action == "copy" then
+        view:key(string.byte("C"), glfw.mod_control, glfw, clipboard)
+      elseif action == "page-up" or action == "page-down" then
+        view:key(action == "page-up" and glfw.key_page_up or glfw.key_page_down, 0, glfw, clipboard)
+      end
+    end
+
+    function panel.place_output_bar(view)
+      if view.kind ~= "output" or not window.place_output_bar then return end
+      local pane = workspace:active_pane()
+      local placement = pane and pane_layouts[pane.id]
+      if not placement then return end
+      local scale = font.content_scale or 1
+      local rect = placement.viewport
+      local x, y = math.floor(rect.x / scale), math.floor(rect.y / scale)
+      local width, height = math.floor(rect.width / scale), math.floor(rect.height / scale)
+      local geometry = table.concat({ x, y, width, height, scale, font.cell_height }, ":")
+      local placed = view.native_geometry == geometry and window:output_bar_height()
+        or window:place_output_bar(x, y, width, height, panel.output_action)
+      local rows = placed > 0 and math.ceil(placed * scale / font.cell_height) or nil
+      if rows and rows >= placement.rows then
+        window:hide_output_bar()
+        rows = nil
+      end
+      if rows ~= view.native_rows then
+        if not rows then window:hide_output_bar() end
+        view.native_rows, view.dirty = rows, true
+      end
+      view.native_geometry = placed >= 0 and geometry or nil
     end
 
     function panel.entries()
@@ -905,9 +954,15 @@ function Controller.run(window, host, options)
       end
       if panel.owner ~= active_session then panel.close(); return pane_entries end
       local view = panel.view
+      panel.place_output_bar(view)
       if panel.renderer and (panel.columns ~= state.columns or panel.rows ~= state.rows) then panel.release() end
       if view.model and (view.model.columns ~= state.columns or view.model.rows ~= state.rows) then panel.release() end
-      if not view.model or view.dirty then view:draw(state, configuration, host.platform) end
+      if not view.model or view.dirty then
+        view:draw(state, configuration, host.platform)
+        if view.native_rows then
+          window:update_output_bar(view:output_heading(), view.text, view:output_search_status(), view.filter_output)
+        end
+      end
       if not panel.renderer then
         local panel_options = { extensions_enabled = false, scrollbar_policy = "never" }
         panel.renderer = Renderer.new(context, font, view.model, panel_options)
@@ -939,6 +994,7 @@ function Controller.run(window, host, options)
         value, reason = state:command_blocks()
         if value == nil then return nil, reason end
       else return nil, "unknown panel action" end
+      if panel.view and panel.view.native_rows then panel.close() end
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
       primary_selection:cancel()
       state.ime_preedit = nil
@@ -1131,7 +1187,10 @@ function Controller.run(window, host, options)
 
     local function handle_committed_text(text)
       if text == nil or #text == 0 then return end
-      if panel.view then panel.view:insert(text); return end
+      if panel.view then
+        if not panel.view.native_rows then panel.view:insert(text) end
+        return
+      end
       local captured, status = ModalInput.commit(state, text, clipboard, hyperlink)
       if captured then
         if status and status ~= "query" then report_search_status(status) end
@@ -1590,6 +1649,12 @@ function Controller.run(window, host, options)
       end
       if panel.view then
         if action == glfw.press or action == glfw.repeat_action then
+          if panel.view.native_rows and key == string.byte("F")
+            and bit.band(modifiers, glfw.mod_control) ~= 0 then
+            panel.view:begin_output_search()
+            window:focus_output_bar(true)
+            return { handled = true, suppress_text = true }
+          end
           local result, region_id = panel.view:key(key, modifiers, glfw, clipboard)
           if result == "close" then panel.close()
           elseif result == "open-block" and action == glfw.press then
@@ -1668,7 +1733,9 @@ function Controller.run(window, host, options)
         local column = math.floor((event.x * scale - viewport.x) / font.cell_width)
         local row = math.floor((event.y * scale - viewport.y) / font.cell_height)
         if event.kind == "button" and event.button == 0 and event.action == "press" then
-          if row >= 0 and row < placement.rows and column >= 0 and column < placement.columns then panel.view:pointer(row, column)
+          if row >= 0 and row < placement.rows and column >= 0 and column < placement.columns then
+            if panel.view.native_rows then window:focus_output_bar(false)
+            else panel.view:pointer(row, column) end
           else panel.close() end
         elseif event.kind == "wheel" then
           panel.view:scroll_wheel(event)
@@ -2222,16 +2289,17 @@ function Controller.run(window, host, options)
             assert(panel.view and panel.view.output == "PAGER-READY\nINFO\nPAGER-READY AGAIN")
             panel.smoke = "pager"
           elseif rendered and panel.smoke == "pager" then
-            assert(panel.view.model:get(0, 2).glyph == "P", "pager did not present its command output")
+            assert(panel.view.model:get(0, panel.view.native_rows or 2).glyph == "P", "pager did not present its command output")
             window.on_key(string.byte("F"), glfw.press, glfw.mod_control)
-            window.on_text({ string.byte("PAGER", 1, -1) })
+            if panel.view.native_rows then panel.output_action("query", "PAGER")
+            else window.on_text({ string.byte("PAGER", 1, -1) }) end
             window.on_key(glfw.key_enter, glfw.press, 0)
             window.on_key(string.byte("L"), glfw.press, glfw.mod_control)
             panel.smoke = "pager-search"
           elseif rendered and panel.smoke == "pager-search" then
             local view = panel.view
             assert(view.index == 2 and #view:output_matches().starts == 2 and #view:output_rows() == 2)
-            assert(view.model:get(0, 3).glyph == "P", "pager did not present the filtered result")
+            assert(view.model:get(0, (view.native_rows or 2) + 1).glyph == "P", "pager did not present the filtered result")
             panel.smoke_table_started = window:time()
             terminal:write("\27_KiwiTable1;0123456789abcdef;b;U3RhdHVz\27\\\27_KiwiTable1;0123456789abcdef;r;cmVhZHk=\27\\\27_KiwiTable1;0123456789abcdef;e;\27\\")
             assert(handle_product_action("open-result-table"))

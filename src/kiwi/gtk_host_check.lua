@@ -1,7 +1,7 @@
 local GtkWindow = require("kiwi.platform.gtk_window")
 
 assert(GtkWindow.bridge ~= nil, "GTK host bridge was not loaded")
-assert(GtkWindow.bridge.kiwi_gtk_host_abi_version() == 8, "GTK host ABI is unavailable or incompatible")
+assert(GtkWindow.bridge.kiwi_gtk_host_abi_version() == 9, "GTK host ABI is unavailable or incompatible")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_new) == "cdata", "GTK host constructor ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_keyboard_supported_flags) == "cdata", "GTK keyboard-capability ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_key_variants_inject_smoke) == "cdata", "GTK key-variant smoke ABI is unavailable")
@@ -27,6 +27,7 @@ assert(type(GtkWindow.bridge.kiwi_gtk_host_gl_area_submit_snapshot) == "cdata", 
 assert(type(GtkWindow.bridge.kiwi_gtk_host_notify) == "cdata", "GTK notification ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_terminal_presentation_set_progress) == "cdata", "GTK progress ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_terminal_presentation_progress_round_trip) == "cdata", "GTK progress smoke ABI is unavailable")
+assert(type(GtkWindow.bridge.kiwi_gtk_terminal_output_bar_place) == "cdata", "GTK command output toolbar ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_text_input_inject_smoke) == "cdata", "GTK text-input smoke ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_key_text_inject_smoke) == "cdata", "GTK key/text smoke ABI is unavailable")
 assert(type(GtkWindow.bridge.kiwi_gtk_host_set_product_action_handler) == "cdata", "GTK product-action ABI is unavailable")

@@ -23,6 +23,7 @@ typedef void (*KiwiGtkPointerCallback)(void* userdata, int kind, double x, doubl
 typedef void (*KiwiGtkFocusCallback)(void* userdata, int focused);
 typedef void (*KiwiGtkResizeCallback)(void* userdata, int width, int height, double scale);
 typedef void (*KiwiGtkProductActionCallback)(void* userdata, uint32_t action);
+typedef void (*KiwiGtkOutputActionCallback)(uint32_t action, const char* query);
 typedef int (*KiwiGtkNativeTabCloseCallback)(void* userdata, KiwiGtkTerminalPresentation* presentation);
 typedef struct KiwiGtkCommandPaletteEntry { uint32_t action; const char* title; const char* description; const char* shortcut; } KiwiGtkCommandPaletteEntry;
 typedef struct KiwiGtkGlCellUpdate {
@@ -118,6 +119,11 @@ int kiwi_gtk_terminal_presentation_set_text_input_caret(KiwiGtkTerminalPresentat
 int kiwi_gtk_terminal_presentation_set_pointer_shape(KiwiGtkTerminalPresentation* presentation, const char* shape);
 int kiwi_gtk_terminal_presentation_set_progress(KiwiGtkTerminalPresentation* presentation, uint32_t progress, uint32_t state);
 int kiwi_gtk_terminal_presentation_progress_round_trip(KiwiGtkTerminalPresentation* presentation);
+int kiwi_gtk_terminal_output_bar_place(KiwiGtkTerminalPresentation* presentation, int x, int y, int width, int height, KiwiGtkOutputActionCallback callback);
+int kiwi_gtk_terminal_output_bar_height(KiwiGtkTerminalPresentation* presentation);
+void kiwi_gtk_terminal_output_bar_update(KiwiGtkTerminalPresentation* presentation, const char* command, const char* query, const char* status, int filter);
+void kiwi_gtk_terminal_output_bar_focus(KiwiGtkTerminalPresentation* presentation, int entry);
+void kiwi_gtk_terminal_output_bar_hide(KiwiGtkTerminalPresentation* presentation);
 int kiwi_gtk_terminal_presentation_accessibility_update(KiwiGtkTerminalPresentation* presentation, const char* text, size_t text_bytes, uint32_t character_count, int32_t caret_offset, int32_t selection_start, int32_t selection_end, int focused, const char* title);
 void kiwi_gtk_terminal_presentation_set_title(KiwiGtkTerminalPresentation* presentation, const char* title);
 int kiwi_gtk_host_request_gl_area_render(KiwiGtkHost* host);
@@ -135,7 +141,7 @@ const char* kiwi_gtk_host_last_error(void);
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_GTK_HOST_LIB") or root .. "/.build/native/libkiwi_gtk_host.so")
 if not loaded then error("Unable to load the Kiwi GTK host bridge; run make gtk-host: " .. tostring(native)) end
-if tonumber(native.kiwi_gtk_host_abi_version()) ~= 8 then
+if tonumber(native.kiwi_gtk_host_abi_version()) ~= 9 then
   error("Kiwi GTK host bridge has an incompatible ABI; run make gtk-host")
 end
 if tonumber(native.kiwi_gtk_gl_renderer_abi_version()) ~= 4 then
@@ -539,6 +545,33 @@ function Window:set_text_input_caret(x, y, width, height)
     math.floor(x), math.floor(y), math.max(1, math.floor(width)), math.max(1, math.floor(height)))
   if result ~= 0 then return true end
   return false, ffi.string(native.kiwi_gtk_host_last_error())
+end
+
+local output_actions = { "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down" }
+
+function Window:place_output_bar(x, y, width, height, handler)
+  if not self.callbacks.output_bar then
+    self.callbacks.output_bar = ffi.cast("KiwiGtkOutputActionCallback", function(action, query)
+      handler(output_actions[tonumber(action)], query ~= nil and ffi.string(query) or nil)
+    end)
+  end
+  return native.kiwi_gtk_terminal_output_bar_place(native_presentation(self), x, y, width, height, self.callbacks.output_bar)
+end
+
+function Window:update_output_bar(command, query, status, filter)
+  native.kiwi_gtk_terminal_output_bar_update(native_presentation(self), command, query, status, filter and 1 or 0)
+end
+
+function Window:output_bar_height()
+  return native.kiwi_gtk_terminal_output_bar_height(native_presentation(self))
+end
+
+function Window:focus_output_bar(entry)
+  native.kiwi_gtk_terminal_output_bar_focus(native_presentation(self), entry and 1 or 0)
+end
+
+function Window:hide_output_bar()
+  native.kiwi_gtk_terminal_output_bar_hide(native_presentation(self))
 end
 
 function Window:set_pointer_shape(shape)

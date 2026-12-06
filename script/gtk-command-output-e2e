@@ -42,6 +42,7 @@ with ExitStack() as cleanup:
         'source "$KIWI_ROOT/integrations/v1/kiwi.bash"\n')
     env["KIWI_OUTPUT_FIXTURE"] = str(path / "build.log")
     logs = {}
+    output_width = 1600
 
     def stop(process):
         if process.poll() is None:
@@ -87,8 +88,12 @@ with ExitStack() as cleanup:
 
     def display():
         screenshot = run(["grim", "-o", "HEADLESS-1", "-"])
-        text = run(["tesseract", "stdin", "stdout", "--psm", "11"], input=screenshot).decode()
-        return re.sub(r"\s+", " ", text.lower())
+        header = run(["grim", "-s", "2", "-g", f"0,25 {output_width}x105", "-"])
+        text = " ".join(run(["tesseract", "stdin", "stdout", "--psm", "11"], input=image).decode()
+                        for image in (header, screenshot))
+        text = re.sub(r"\s+", " ", text.lower())
+        # OCR can merge a match index and the following "of" in the GTK label.
+        return re.sub(r"\bmatch (\d+)\s*[o0]f (\d+)\b", r"match \1 of \2", text)
 
     def screen(*words, absent=()):
         words = tuple(word.lower() for word in words)
@@ -128,26 +133,34 @@ with ExitStack() as cleanup:
         chord("b", "ctrl", "shift", "alt")
         screen("command blocks", "buildlog")
         keys("-d", "5", "buildlog", "-k", "Return")
-        screen("exit 7", "command output", "buildlog", "compile row", absent=("other-block-sentinel",))
+        screen("exit 7", "command output", "buildlog", "compile row", "matching lines",
+               absent=("other-block-sentinel",))
         print("PASS the direct pager and block browser open the correct commands", flush=True)
         chord("f", "ctrl")
         keys("-d", "5", "error-fixture")
-        screen("1/4 matches", "alpha")
+        screen("match 1 of 4", "alpha")
+        chord("a", "ctrl")
+        keys("omega")
+        screen("match 1 of 1", "omega")
+        chord("a", "ctrl")
+        keys("error-fixture")
+        screen("match 1 of 4", "alpha")
         keys("-k", "Return")
-        screen("2/4 matches", "repeat")
+        screen("match 2 of 4", "repeat")
         keys("-k", "Return")
-        screen("3/4 matches", "middle", "buildlog")
+        screen("match 3 of 4", "middle", "buildlog")
         chord("Return", "shift")
-        screen("2/4 matches", "alpha", "buildlog")
+        screen("match 2 of 4", "alpha", "buildlog")
         keys("-k", "Return", "-k", "Return")
-        screen("4/4 matches", "omega", "exit 7", "buildlog")
+        screen("match 4 of 4", "omega", "exit 7", "buildlog")
         keys("-k", "Return")
-        screen("1/4 matches", "alpha", "buildlog")
-        print("PASS native keyboard search advances, reverses, and wraps between four occurrences", flush=True)
+        screen("match 1 of 4", "alpha", "buildlog")
+        print("PASS native entry editing and search advance, reverse, and wrap between four occurrences", flush=True)
 
         chord("l", "ctrl")
         screen("3 matching lines", "alpha", "middle", "omega", "buildlog", absent=("compile row",))
         run(["swaymsg", "output", "HEADLESS-1", "mode", "1280x800"])
+        output_width = 1280
         screen("3 matching lines", "omega", "buildlog", absent=("compile row",))
         chord("c", "ctrl")
         copied = run(["wl-paste", "--no-newline", "--type", "text/plain"]).decode()
@@ -157,9 +170,9 @@ with ExitStack() as cleanup:
         keys("-d", "5", "unmatched")
         screen("no matches", "0 matching lines", "buildlog", absent=("alpha", "omega", "compile row"))
         keys("-k", "Escape")
-        screen("find in output", "compile row", "buildlog")
+        screen("matching lines", "compile row", "buildlog", absent=("no matches",))
         keys("-k", "Page_Down")
-        screen("find in output", "compile row", "buildlog", absent=("compile row 0001",))
+        screen("matching lines", "compile row", "buildlog", absent=("compile row 0001",))
         keys("-k", "Escape")
         screen("other-block-sentinel", "probe>", absent=("command output",))
         enter("exit")

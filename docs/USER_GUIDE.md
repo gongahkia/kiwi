@@ -857,12 +857,16 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   retained input or its echoed prompt line, and falls back to the block number.
   Both actions read retained primary-screen text between OSC 133 markers. Copy
   allows 1 MiB and the pager allows 256 KiB.
-- In **Command Output**, press Ctrl+F or click the Find row and type to search
+- In **Command Output**, press Ctrl+F or click the Find field and type to search
   the open block. Find uses literal text with ASCII case folding. Enter moves
   to the next match, Shift+Enter goes back, and Ctrl+L toggles matching lines.
-  While editing the query, Shift+Left and Shift+Right scroll the output
-  horizontally. Ctrl+C still copies the full block. Escape clears Find and
-  returns to the previous scroll position. Press Escape again to close the pager.
+  Escape clears Find and returns to the previous scroll position. Press Escape
+  again to close the pager.
+- On GTK/WGPU the header, Find field, match buttons, filter, copy and close are
+  GTK controls above the log. Click the log to use Left and Right for horizontal
+  scrolling. **Copy full output** always copies the entire block, even with a
+  filter or selected query text. The inline pager on other hosts and in tight
+  GTK splits uses Shift+Left and Shift+Right to scroll while editing Find.
 - **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
   their exit status and a retained output preview. Type to filter, use Up and
   Down to select a block, and press Enter to open its output.

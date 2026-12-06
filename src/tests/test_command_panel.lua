@@ -68,6 +68,23 @@ return {
     Assert.equal(details.exit_status, 7)
     Assert.equal(assert(state:command_blocks()).rows[1][1], details.label)
   end,
+  reserves_native_toolbar_rows_and_preserves_match_navigation = function()
+    local state = State.new(72, 8)
+    local panel = Panel.new("output", "info\nERROR first\nerror second", { label = "build", exit_status = 7 })
+    panel.native_rows = 3
+    panel:set_output_query("error")
+    panel:key(keys.key_enter, 0, keys)
+    panel:key(string.byte("L"), keys.mod_control, keys)
+    local lines, caret, highlight = panel:layout(state.columns, state.rows, state.width_policy)
+    Assert.equal(lines[1], nil)
+    Assert.equal(lines[3], nil)
+    Assert.equal(lines[4], "ERROR first")
+    Assert.equal(lines[5], "error second")
+    Assert.equal(caret, nil)
+    Assert.equal(highlight.row, 5)
+    Assert.equal(panel:output_search_status(), "Match 2 of 2  ·  2 matching lines")
+    Assert.equal(panel:output_heading(), "Exit 7  ·  build")
+  end,
   searches_occurrences_filters_lines_and_preserves_the_unfiltered_copy = function()
     local state = State.new(80, 7)
     local output = "info\nERROR one error two\nskept on exit\ninfo\ninfo\ninfo\nerror three\ntrailer"
