@@ -24,6 +24,7 @@ Without a command, Kiwi starts your default shell.
   --list-sessions             List local Kiwi tmux sessions
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
+  --profile NAME              Launch a profile defined in the Kiwi configuration
   --control NAME              Enable a named local workspace control socket (Linux)
   --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
@@ -121,6 +122,11 @@ function Options.parse(arguments, environment, release_mode)
     elseif value == "--workspace-file" then
       options.workspace_file = option_value(arguments, index, value)
       index = index + 1
+    elseif value == "--profile" then
+      assert(options.profile_name == nil, "--profile may be given once")
+      options.profile_name = option_value(arguments, index, value)
+      validate_name(options.profile_name, value)
+      index = index + 1
     elseif value == "--no-extensions" then
       options.no_extensions = true
     elseif value == "--workspace-smoke" then
@@ -191,8 +197,12 @@ function Options.parse(arguments, environment, release_mode)
   if options.workspace_name or options.workspace_file then
     assert(not (utility or options.command or options.record or options.initial_cwd), "workspace options cannot be combined with another launch mode")
   end
+  if options.profile_name then
+    assert(not (utility or options.command or options.workspace_name or options.workspace_file or options.record),
+      "--profile cannot be combined with another launch mode")
+  end
   -- An explicit launch intent must never silently restore unrelated shells.
-  if options.command or options.initial_cwd or options.workspace_file then
+  if options.command or options.initial_cwd or options.workspace_file or options.profile_name then
     options.layout_restore = false
     options.layout_persistence = false
   end

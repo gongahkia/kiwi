@@ -242,6 +242,9 @@ function Controller.run(window, host, options)
   local destroy_session
   local primary_selection = PrimarySelection.new(window)
   local ok, result = xpcall(function()
+    local function launch_profile(name)
+      if name then return assert(Config.find_profile(configuration, name)) end
+    end
     local lifecycle = options.lifecycle
     local PollSchedule = require("kiwi.app.poll_schedule")
     local OutputService = require("kiwi.process.output_service")
@@ -275,7 +278,7 @@ function Controller.run(window, host, options)
       assert(workspace:fits(columns, rows), "workspace template does not fit this window's terminal grid")
     end
     local workspace_columns, workspace_rows = columns, rows
-    local function new_terminal(child_columns, child_rows)
+    local function new_terminal(child_columns, child_rows, profile)
       return Terminal.new({
         columns = child_columns,
         rows = child_rows,
@@ -291,11 +294,7 @@ function Controller.run(window, host, options)
             host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
           cell_width = font.cell_width,
           cell_height = font.cell_height,
-          colors = {
-            foreground = configuration.foreground,
-            background = configuration.background,
-            palette = configuration.palette,
-          },
+          colors = Config.profile_colors(configuration, profile),
         },
       })
     end
@@ -362,6 +361,20 @@ function Controller.run(window, host, options)
       scrollback_wheel.scrollbar_pointer = scrollback_wheel.scrollbar_pointer or require("kiwi.input.scrollbar_pointer").new()
       selection_pointer = active_session.selection_pointer
     else
+      local initial_launch
+      if options.startup_template then
+        for _, launch in pairs(options.startup_template.launches) do launch_profile(launch.profile) end
+        initial_launch = options.startup_template.launches[options.startup_template.initial_pane]
+      elseif options.startup_tabs then
+        for _, launch in ipairs(options.startup_tabs) do launch_profile(launch.profile) end
+        initial_launch = options.startup_tabs[1]
+      end
+      local initial_profile = launch_profile(options.profile_name or (initial_launch and initial_launch.profile))
+      local command, cwd = options.command, options.initial_cwd
+      if initial_profile then
+        command = initial_profile.command
+        cwd = cwd or initial_profile.directory
+      end
       local first_columns, first_rows = columns, rows
       if workspace then
         for _, grid in ipairs(workspace:layout(columns, rows)) do
@@ -372,9 +385,9 @@ function Controller.run(window, host, options)
           end
         end
       end
-      terminal = new_terminal(first_columns, first_rows)
+      terminal = new_terminal(first_columns, first_rows, initial_profile)
       state = Terminal.state(terminal)
-      pty = spawn_child(options.command, first_columns, first_rows, options.initial_cwd)
+      pty = spawn_child(command, first_columns, first_rows, cwd)
       if lifecycle then lifecycle:mark("pty-spawned") end
       -- The child can initialize its shell while the application brings up
       -- the graphics context. PTY output is still parsed after layout settles.
@@ -390,6 +403,7 @@ function Controller.run(window, host, options)
       scrollback_wheel.scrollbar_pointer = require("kiwi.input.scrollbar_pointer").new()
       selection_pointer = SelectionPointer.new()
       active_session = {
+        profile = initial_profile,
         metrics = metrics,
         mouse = mouse,
         mouse_generation = mouse_generation,
@@ -585,17 +599,22 @@ function Controller.run(window, host, options)
       return true
     end
 
-    local function new_session(columns, rows, command, cwd)
-      local session_terminal = new_terminal(columns, rows)
+    local function new_session(columns, rows, command, cwd, profile)
+      local session_terminal = new_terminal(columns, rows, profile)
       local new_state = Terminal.state(session_terminal)
       local initial_command = not options.initial_session and not options.startup_tabs and not options.startup_template and options.command or nil
       local selected_command = command
       if command == false then selected_command = nil
       elseif command == nil then selected_command = initial_command end
+      if profile then
+        selected_command = profile.command
+        cwd = cwd or profile.directory
+      end
       if cwd == nil and command ~= false then cwd = active_working_directory() end
       local new_pty = spawn_child(selected_command, columns, rows, cwd or nil)
       local new_recovery = Recovery.new()
       return {
+        profile = profile,
         metrics = Metrics.new(context, font, new_state, { clipboard = clipboard, pty = new_pty, parser = Terminal.parser(session_terminal), recovery = new_recovery }),
         mouse = Mouse.new(),
         mouse_generation = new_state.modes.mouse_generation,
@@ -631,7 +650,8 @@ function Controller.run(window, host, options)
           if pane.session ~= active_session then
             local launch = options.startup_template.launches[pane.id]
             local projected = PaneLayout.project(grid, font, columns, rows, inset, inset_y)
-            pane.session = new_session(projected.columns, projected.rows, launch.command or false, launch.directory)
+            pane.session = new_session(projected.columns, projected.rows, launch.command or false, launch.directory,
+              launch_profile(launch.profile))
           end
         end
       end
@@ -640,7 +660,7 @@ function Controller.run(window, host, options)
       local first_id = workspace.active_tab_id
       for index = 2, #options.startup_tabs do
         local tab = options.startup_tabs[index]
-        local session = new_session(columns, rows, tab.command or false, tab.directory)
+        local session = new_session(columns, rows, tab.command or false, tab.directory, launch_profile(tab.profile))
         local pane, reason = workspace:new_tab(session)
         if not pane then destroy_session(session); error(reason) end
       end
@@ -665,16 +685,17 @@ function Controller.run(window, host, options)
       return false
     end
 
-    local function create_tab(command)
+    local function create_tab(command, profile)
       if recorder then return nil, "tabs are unavailable while --record is active" end
       if native_tabs then
         return options.application:request_window(configuration_path, {
-          initial_cwd = active_working_directory(),
+          initial_cwd = profile and profile.directory or active_working_directory(),
+          profile_name = profile and profile.name,
           kind = "host-tab",
           source_controller_id = options.controller_id,
         })
       end
-      local session = new_session(state.columns, state.rows, command, command and false)
+      local session = new_session(state.columns, state.rows, command, command and false, profile)
       local pane, reason = workspace:new_tab(session)
       if pane == nil then
         destroy_session(session)
@@ -693,6 +714,20 @@ function Controller.run(window, host, options)
         release = options.release_mode,
         report = function(message) io.stderr:write(message, "\n") end,
       })
+    end
+
+    local function open_profile()
+      if #configuration.profiles == 0 then return nil, "configure a profile first" end
+      local entries = {}
+      for _, profile in ipairs(configuration.profiles) do
+        entries[#entries + 1] = { action = profile.name, title = profile.label, description = "Profile " .. profile.name }
+      end
+      return host.show_command_palette(window, entries, function(name)
+        local profile, reason = Config.find_profile(configuration, name)
+        local opened
+        if profile then opened, reason = create_tab(nil, profile) end
+        if not opened then io.stderr:write("Kiwi profile launch rejected: ", tostring(reason), "\n") end
+      end, "New Tab from Profile")
     end
 
     local function create_split(direction)
@@ -902,7 +937,7 @@ function Controller.run(window, host, options)
           local model = Terminal.state(session.terminal)
           return {
             pid = tonumber(session.pty.pid),
-            title = session.control_title or model.title,
+            title = session.control_title or (session.profile and session.profile.label) or model.title,
             cwd = Pty.local_working_directory(model.shell.current_directory),
           }
         end,
@@ -1423,7 +1458,8 @@ function Controller.run(window, host, options)
     end
 
     local function update_search_title()
-      local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title or state.title or default_title
+      local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
+        or (active_session.profile and active_session.profile.label) or state.title or default_title
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
@@ -1512,6 +1548,7 @@ function Controller.run(window, host, options)
       create_split = create_split,
       shortcut_labels = function() return product_actions:shortcut_labels() end,
       create_tab = create_tab,
+      open_profile = host.show_command_palette and not recorder and open_profile or nil,
       explicit_configuration_path = options.config,
       focus_next_tab = focus_next_tab,
       perform_workspace_action = perform_workspace_action,

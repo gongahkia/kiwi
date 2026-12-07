@@ -56,9 +56,10 @@ when deciding whether to adopt implementation changes by default.
 - [x] Add configurable regex hints for paths, issue IDs, and other common
   patterns. Reuse the current hints, copy, and open actions.
   [Linux live verification](evidence/2026-12-07-regex-hints.md)
-- [ ] Add Windows Terminal-style named profiles for shells and SSH hosts.
+- [x] Add Windows Terminal-style named profiles for shells and SSH hosts.
   Allow a profile to set the launch command, directory, appearance, and
   label. Make profiles available to the palette, templates, and CLI.
+  [Linux live verification](evidence/2026-12-07-launch-profiles.md)
 
 ## Automation and sessions
 
@@ -93,6 +94,7 @@ models.
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Shared CLI launch code. Native save dialog and live verification pending |
 | Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
+| Named launch profiles | Native palette picker, CLI launch and template references verified | Shared WGPU CLI and template launch. Native palette and tab behavior pending live verification |
 | Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
 | Drop-down quick terminal | Disabled | Disabled |
 

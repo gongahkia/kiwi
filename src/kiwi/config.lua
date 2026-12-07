@@ -2,6 +2,7 @@ local Color = require("kiwi.renderer.color")
 local Actions = require("kiwi.app.actions")
 local Filesystem = require("kiwi.platform.filesystem")
 local Regex = require("kiwi.input.regex")
+local Launch = require("kiwi.session.launch")
 
 local Config = {}
 
@@ -23,6 +24,7 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-toast = true
 # tab-bar-position = top
 # hint-regex = copy | \bKIWI-[0-9]+\b
+# profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
 # font-family = "monospace"
 # font-size = 20
 # background-opacity = 1.0
@@ -239,6 +241,7 @@ local function defaults()
     keybindings = {},
     command_palette_entries = {},
     session_ssh_hosts = {},
+    profiles = {},
     hint_regexes = {},
     mouse_shift_capture = false,
     primary_selection = true,
@@ -332,6 +335,50 @@ local function apply_theme(config, name, line)
   config.background = Config.parse_color(theme.background, line)
   config.palette = {}
   for index, value in pairs(theme.palette or {}) do config.palette[index] = Config.parse_color(value, line) end
+end
+
+function Config.profile_colors(config, profile)
+  if profile and profile.theme then
+    local colors = {}
+    apply_theme(colors, profile.theme, "profile " .. profile.name)
+    return colors
+  end
+  return { foreground = config.foreground, background = config.background, palette = config.palette }
+end
+
+local function parse_profile(raw, line)
+  local prefix = "configuration line " .. line .. " profile "
+  local decoded, profile = pcall(require("kiwi.json").decode, raw, true)
+  if not decoded or type(profile) ~= "table" then error(prefix .. "needs a JSON object") end
+  local allowed = { name = true, label = true, command = true, directory = true, theme = true }
+  for key in pairs(profile) do
+    if not allowed[key] then error(prefix .. "has an unknown field: " .. tostring(key)) end
+  end
+  if not Launch.valid_profile_name(profile.name) then error(prefix .. "has an invalid name") end
+  profile.label = profile.label == nil and profile.name or profile.label
+  local valid_label = type(profile.label) == "string" and #profile.label <= 96
+    and profile.label:find("%S") and not profile.label:find("%c")
+  if valid_label then
+    local decoder = require("kiwi.terminal.utf8").Decoder.new(function(_, _, replaced)
+      if replaced then valid_label = false end
+    end)
+    for index = 1, #profile.label do decoder:feed_byte(profile.label:byte(index)) end
+    decoder:finish()
+  end
+  if not valid_label then error(prefix .. "has an invalid label") end
+  if profile.theme ~= nil and (type(profile.theme) ~= "string" or not themes[profile.theme]) then
+    error(prefix .. "needs a built-in theme")
+  end
+  local accepted, reason = Launch.validate(profile)
+  if not accepted then error(prefix .. reason) end
+  return profile
+end
+
+function Config.find_profile(configuration, name)
+  for _, profile in ipairs(configuration.profiles) do
+    if profile.name == name then return profile end
+  end
+  return nil, "unknown profile: " .. name
 end
 
 local external_theme_keys = {
@@ -489,6 +536,13 @@ local function apply_value(config, key, raw, line)
     local program, reason = Regex.compile(pattern)
     if not program then error("configuration line " .. line .. " invalid hint regex: " .. reason) end
     config.hint_regexes[#config.hint_regexes + 1] = { action = action, program = program }
+  elseif key == "profile" then
+    if #config.profiles >= 16 then error("configuration line " .. line .. " exceeds 16 profiles") end
+    local profile = parse_profile(raw, line)
+    if Config.find_profile(config, profile.name) then
+      error("configuration line " .. line .. " repeats profile " .. profile.name)
+    end
+    config.profiles[#config.profiles + 1] = profile
   elseif key == "session-ssh-host" then
     local host = parse_string(raw, line)
     if #host > 64 or not host:match("^[A-Za-z0-9][A-Za-z0-9._@%-]*$") then

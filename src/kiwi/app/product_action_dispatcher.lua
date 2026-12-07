@@ -98,13 +98,23 @@ function Dispatcher:handle(action)
       return true, false
     end
     local shortcuts = context.shortcut_labels and context.shortcut_labels()
-    local entries = Actions.palette_entries(configuration().command_palette_entries, shortcuts,
-      context.session_picker ~= nil, context.save_workspace_template ~= nil)
+    local current = configuration()
+    local entries = Actions.palette_entries(current.command_palette_entries, shortcuts,
+      context.session_picker ~= nil, context.save_workspace_template ~= nil,
+      context.open_profile ~= nil and #(current.profiles or {}) > 0)
     local opened, reason = host.show_command_palette(context.window, entries, function(selected)
       local handled, layout_changed = self:handle(selected)
       if handled and layout_changed then mark_layout_dirty(application) end
     end)
     if not opened then report(context, "Kiwi command palette unavailable: " .. (reason or "unknown error")) end
+    return true, false
+  end
+  if action == "open-profile" then
+    local choose = function_capability(context, "profile picker", "open_profile")
+    if choose then
+      local opened, reason = choose()
+      if not opened then rejected(context, "profile picker", reason) end
+    end
     return true, false
   end
   if action == "reconnect-session" then

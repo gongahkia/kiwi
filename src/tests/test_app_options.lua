@@ -40,6 +40,20 @@ return {
       Assert.equal(pcall(Options.parse, arguments), false)
     end
   end,
+  profile_launch_disables_layout_restore_and_allows_a_directory_override = function()
+    local options = Options.parse({ "--profile", "build", "--working-directory", "/tmp" })
+    Assert.equal(options.profile_name, "build")
+    Assert.equal(options.initial_cwd, "/tmp")
+    Assert.equal(options.layout_restore, false)
+    Assert.equal(options.layout_persistence, false)
+    for _, arguments in ipairs({
+      { "--profile", "../build" }, { "--profile", "build", "--profile", "other" },
+      { "--profile", "build", "--session", "tmux" }, { "--profile", "build", "--", "bash" },
+      { "--profile", "build", "--workspace-file", "/tmp/workspace.json" },
+    }) do
+      Assert.equal(pcall(Options.parse, arguments), false)
+    end
+  end,
   workspace_control_requires_an_explicit_valid_name = function()
     Assert.equal(Options.parse({}).control_name, nil)
     Assert.equal(Options.parse({ "--control", "dev_1" }).control_name, "dev_1")

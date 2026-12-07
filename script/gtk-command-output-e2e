@@ -14,8 +14,9 @@ root = Path(__file__).resolve().parent.parent
 workspace_workflow = sys.argv[1:] == ["--workspace-template"]
 history_workflow = sys.argv[1:] == ["--workspace-history"]
 hints_workflow = sys.argv[1:] == ["--regex-hints"]
-if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow):
-    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints]")
+profiles_workflow = sys.argv[1:] == ["--profiles"]
+if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow):
+    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints | --profiles]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -130,7 +131,7 @@ with ExitStack() as cleanup:
 
     def native_dialog():
         def find(node):
-            if node.get("name") in ("Compose Command", "Command Blocks", "Result Table",
+            if node.get("name") in ("Compose Command", "Command Blocks", "Result Table", "New Tab from Profile",
                                     "Save Workspace Template") and node.get("focused"):
                 return node
             for child in node.get("nodes", []) + node.get("floating_nodes", []):
@@ -367,6 +368,103 @@ with ExitStack() as cleanup:
         assert app.wait(timeout=5) == 0
         print("PASS Regex Hints via the palette and keybind copied the exact ID and opened the local file only on Enter", flush=True)
 
+    def profiles(executable):
+        base = [*executable, "--config", str(path / "config"), "--control", "profiles",
+                "--no-extensions", "--no-restore-layout", "--font-size", "18"]
+        directories = [path / "shell-workdir", path / "ssh-workdir", path / "relaunch-workdir"]
+        for directory in directories:
+            directory.mkdir()
+        local_shell = ["bash", "--noprofile", "--rcfile", str(path / "bashrc"), "-i"]
+        ssh = path / "ssh"
+        ssh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$KIWI_SSH_ARGS"\nexec "$KIWI_PROFILE_SHELL" --noprofile --rcfile "$KIWI_PROFILE_RC" -i\n')
+        ssh.chmod(0o700)
+        env.update(KIWI_SSH_ARGS=str(path / "ssh-args"), KIWI_PROFILE_SHELL="/bin/bash",
+                   KIWI_PROFILE_RC=str(path / "bashrc"), SHELL="/bin/bash", HOME=str(path))
+        commands = [local_shell, [str(ssh), "dev@profile.test", "literal $argument with spaces"]]
+        configured = [
+            dict(name="local", label="Local Shell", theme="nord", command=commands[0], directory=str(directories[0])),
+            dict(name="ssh", label="Build SSH", theme="light", command=commands[1], directory=str(directories[1])),
+        ]
+        (path / "config").write_text("".join("profile = " + json.dumps(profile) + "\n" for profile in configured))
+
+        def pane_list():
+            reply = subprocess.run([*executable, "ctl", "profiles", "list"], cwd=root, env=env,
+                                   timeout=5, capture_output=True)
+            if reply.returncode != 0:
+                return []
+            return [pane for window in json.loads(reply.stdout)["windows"] for tab in window["tabs"]
+                    for pane in tab["panes"]]
+
+        def expect_panes(*expected):
+            wait(lambda: [(pane.get("title"), pane.get("cwd")) for pane in pane_list()] == list(expected),
+                 f"did not find panes {expected}")
+
+        def close_profiles(app):
+            for pane in pane_list():
+                run([*executable, "ctl", "profiles", "close", str(pane["id"])])
+            assert app.wait(timeout=5) == 0
+
+        def color(rgb):
+            wait(lambda: run(["grim", "-t", "ppm", "-g", "1100,800 1x1", "-"])[-3:] == bytes(rgb),
+                 f"did not present background RGB {rgb}")
+
+        app = start([*base, "--profile", "local"], "cli-profile")
+        expect_panes(("Local Shell", str(directories[0])))
+        wait(lambda: kiwi_title() == "Local Shell", "profile label did not become the window title")
+        screen("probe>")
+        color((46, 52, 64))
+        chord("p", "ctrl", "shift")
+        keys("New Tab from Profile", "-k", "Return")
+        screen("new tab from profile", "build ssh")
+        keys("Build SSH", "-k", "Return")
+        expect_panes(("Local Shell", str(directories[0])), ("Build SSH", str(directories[1])))
+        assert (path / "ssh-args").read_text().splitlines() == commands[1][1:]
+        color((236, 239, 244))
+        with (path / "config").open("a") as config:
+            config.write("background = #112233\n")
+        keys("-k", "F6")
+        chord("t", "ctrl", "shift")
+        color((17, 34, 51))
+        chord("w", "ctrl", "shift")
+        color((236, 239, 244))
+        chord("Tab", "ctrl")
+        color((46, 52, 64))
+        chord("Tab", "ctrl")
+        enter(f"cd '{directories[2]}'")
+        expect_panes(("Local Shell", str(directories[0])), ("Build SSH", str(directories[2])))
+        chord("p", "ctrl", "shift")
+        keys("Save Workspace Template", "-k", "Return")
+        screen("save workspace template", "profile", "dev@profile.test")
+        destination = path / "profiles.json"
+        keys("-k", "Tab")
+        chord("a", "ctrl")
+        enter(str(destination))
+        wait(destination.exists, "profile template did not save")
+        launches = json.loads(destination.read_text())["panes"]
+        assert [launch["profile"] for launch in launches] == ["local", "ssh"]
+        assert all("command" not in launch for launch in launches)
+        close_profiles(app)
+
+        app = start([*base, "--workspace-file", str(destination)], "reopened-profiles")
+        expect_panes(("Local Shell", str(directories[0])), ("Build SSH", str(directories[2])))
+        color((236, 239, 244))
+        chord("Tab", "ctrl")
+        color((46, 52, 64))
+        close_profiles(app)
+        simple = path / "simple-profiles.json"
+        simple.write_text(json.dumps({"version": 1, "tabs": [{"profile": "local", "directory": str(directories[2])}]}))
+        app = start([*base, "--workspace-file", str(simple)], "simple-profiles")
+        expect_panes(("Local Shell", str(directories[2])))
+        color((46, 52, 64))
+        close_profiles(app)
+        simple.write_text(json.dumps({"version": 1, "tabs": [{"profile": "ssh"}, {"profile": "missing"}]}))
+        (path / "ssh-args").unlink()
+        invalid = start([*base, "--workspace-file", str(simple)], "missing-profile")
+        assert invalid.wait(timeout=5) != 0
+        assert "unknown profile: missing" in (path / "missing-profile.log").read_text()
+        assert not (path / "ssh-args").exists(), "a command started before all profile names were validated"
+        print("PASS CLI and palette profiles, exact SSH arguments, independent tab colors, and both template versions", flush=True)
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -379,6 +477,9 @@ with ExitStack() as cleanup:
         executable = [env.get("LUAJIT", "luajit"), "src/kiwi/app/main.lua"]
         if history_workflow:
             workspace_history(executable)
+            raise SystemExit(0)
+        if profiles_workflow:
+            profiles(executable)
             raise SystemExit(0)
         app = start([*executable, "--config", str(path / "config"),
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",

@@ -1,6 +1,7 @@
 local Window = require("kiwi.platform.window")
 local Store = require("kiwi.session.layout_store")
 local History = require("kiwi.session.workspace_history")
+local Launch = require("kiwi.session.launch")
 
 local Manager = {}
 Manager.__index = Manager
@@ -18,6 +19,7 @@ end
 local function clear_one_shot_smokes(options)
   options.startup_tabs = nil
   options.startup_template = nil
+  options.profile_name = nil
   options.automation_smoke = false
   options.cwd_smoke = false
   options.key_sequence_smoke = false
@@ -43,7 +45,9 @@ local function window_request(manager, request)
     return nil, "invalid-source-window"
   end
   if manager:controller(source_controller_id) == nil then return nil, "unknown-source-window" end
-  return { initial_cwd = initial_cwd, kind = "host-tab", source_controller_id = source_controller_id }
+  if request.profile_name and not Launch.valid_profile_name(request.profile_name) then return nil, "invalid-profile-name" end
+  return { initial_cwd = initial_cwd, kind = "host-tab", source_controller_id = source_controller_id,
+    profile_name = request.profile_name }
 end
 
 function Manager.new(run_window, options, dependencies)
@@ -372,6 +376,7 @@ function Manager:request_window(configuration_path, request)
   options.host_tab_source_id = intent.source_controller_id
   options.initial_cwd = intent.initial_cwd
   clear_one_shot_smokes(options)
+  options.profile_name = intent.profile_name
   options.config = configuration_path or self.options.config
   local controller, reason = self:_start(options)
   if controller == nil then return nil, reason end

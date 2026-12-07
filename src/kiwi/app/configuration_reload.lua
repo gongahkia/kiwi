@@ -1,5 +1,6 @@
 local Terminal = require("kiwi.session.terminal")
 local StateTransaction = require("kiwi.terminal.state_transaction")
+local Config = require("kiwi.config")
 
 local Reload = {}
 Reload.__index = Reload
@@ -56,7 +57,7 @@ function Reload.prepare(options)
       entry.transaction = transaction
       local state = transaction.state
       state:set_cell_metrics(self.font.cell_width, self.font.cell_height)
-      state:configure_palette({ foreground = candidate.foreground, background = candidate.background, palette = candidate.palette })
+      state:configure_palette(Config.profile_colors(candidate, session.profile))
       state:configure_osc52_read(candidate.osc52_read == "allow")
       state:configure_osc52_write(candidate.osc52_write)
       if state.hints.action == "regex" and state.hints.active then state.hints:clear() end

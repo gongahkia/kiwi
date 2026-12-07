@@ -16,13 +16,16 @@ function Template.capture(workspace)
     local session = workspace.panes[node.pane_id].session
     local child = session.pty
     local model = Terminal.state(session.terminal)
-    local launch = { id = node.pane_id, command = child.startup_command,
+    local launch = { id = node.pane_id,
       directory = Pty.local_working_directory(model.shell.current_directory)
         or Pty.process_directory(child.pid) or child.startup_directory }
+    if session.profile then launch.profile = session.profile.name
+    else launch.command = child.startup_command end
     launches[#launches + 1] = launch
     review[#review + 1] = "  Pane " .. launch.id .. "\n"
       .. "    Directory  " .. (launch.directory and Json.encode(launch.directory) or "Inherited at launch") .. "\n"
-      .. "    Command    " .. (launch.command and Json.encode(launch.command) or "Default shell")
+      .. (launch.profile and ("    Profile    " .. launch.profile .. "\n") or "")
+      .. "    Command    " .. (child.startup_command and Json.encode(child.startup_command) or "Default shell")
   end
   for index, tab in ipairs(snapshot.tabs) do
     review[#review + 1] = "Tab " .. index

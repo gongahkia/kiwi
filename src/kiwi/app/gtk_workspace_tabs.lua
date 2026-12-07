@@ -57,7 +57,7 @@ function Tabs:sync(workspace, edge)
     local directory = state.shell.current_directory
     local title = state.title
     if title and title:match("^[^%s@]+@[^:%s]+:[~/]") then title = nil end
-    title = session.control_title or title
+    title = session.control_title or (session.profile and session.profile.label) or title
     if not title or title == "" then
       title = directory and directory.path:match("([^/]+)/?$") or "Tab " .. index
     end

@@ -339,6 +339,27 @@ command-palette-entry = title:Reload, action:reload-config
     Assert.equal(entries[1].title, "Reload")
     Assert.truthy(not pcall(Config.parse, "command-palette-entry = title:Unsafe, action:command-palette", "test"))
   end,
+  configuration_validates_named_launch_profiles = function()
+    local config = Config.parse([[profile = {"name":"build","label":"Build host","command":["ssh","dev@build","an argument"],"directory":"/tmp/build dir","theme":"nord"}
+profile = {"name":"shell"}
+]], "test")
+    local build = Config.find_profile(config, "build")
+    Assert.equal(build.label, "Build host")
+    Assert.equal(build.command[3], "an argument")
+    Assert.equal(build.directory, "/tmp/build dir")
+    Assert.equal(Color.unpack(Config.profile_colors(config, build).background).red, 0x2e)
+    Assert.equal(Config.find_profile(config, "shell").label, "shell")
+    Assert.equal(Config.find_profile(config, "missing"), nil)
+    for _, value in ipairs({
+      '{"name":"../bad"}', '{"name":"build","label":false}', '{"name":"build","directory":"relative"}',
+      '{"name":"build","command":"ssh dev@build"}', '{"name":"build","command":[]}',
+      '{"name":"build","command":["ssh",null]}', '{"name":"build","theme":"missing"}',
+      '{"name":"build","profile":"shell"}',
+    }) do
+      Assert.truthy(not pcall(Config.parse, "profile = " .. value, "test"))
+    end
+    Assert.truthy(not pcall(Config.parse, 'profile = {"name":"build"}', "test", config))
+  end,
   configuration_allows_a_cleared_full_command_palette_and_bounds_directives = function()
     local Actions = require("kiwi.app.actions")
     local entries = { "command-palette-entry =" }

@@ -1,6 +1,7 @@
 local Json = require("kiwi.json")
 local Filesystem = require("kiwi.platform.filesystem")
 local History = require("kiwi.session.workspace_history")
+local Launch = require("kiwi.session.launch")
 local ffi = require("ffi")
 
 local Store = { maximum_bytes = 64 * 1024, schema_version = 3, history_schema_version = 4 }
@@ -231,17 +232,10 @@ end
 
 local function validate_launch(entry, allowed)
   if not exact_keys(entry, allowed) then return nil, "invalid launch entry" end
-  local directory, command = entry.directory, entry.command
-  if directory ~= nil and (type(directory) ~= "string" or #directory > 2048 or directory:sub(1, 1) ~= "/" or directory:find("%c")) then
-    return nil, "invalid absolute directory"
+  if entry.profile ~= nil and (not Launch.valid_profile_name(entry.profile) or entry.command ~= nil) then
+    return nil, "a profile launch needs a valid profile name and no explicit command"
   end
-  if command ~= nil then
-    if not array(command) or #command == 0 or #command > 64 or command[1] == "" then return nil, "invalid command" end
-    for _, argument in ipairs(command) do
-      if type(argument) ~= "string" or #argument > 4096 or argument:find("\0", 1, true) then return nil, "invalid argument" end
-    end
-  end
-  return true
+  return Launch.validate(entry)
 end
 
 local function validate_split_template(template)
@@ -252,7 +246,7 @@ local function validate_split_template(template)
   if not expected then return nil, "invalid workspace template layout" end
   local launches = {}
   for _, pane in ipairs(template.panes) do
-    local valid, reason = validate_launch(pane, { id = true, directory = true, command = true })
+    local valid, reason = validate_launch(pane, { id = true, directory = true, command = true, profile = true })
     if not valid then return nil, reason end
     if not expected[pane.id] or launches[pane.id] then return nil, "invalid workspace template pane ID" end
     launches[pane.id] = pane
@@ -286,7 +280,7 @@ function Store.load_template(path)
     return nil, "expected a version 2 workspace template or a version 1 template with 1 to 16 tabs"
   end
   for index, tab in ipairs(template.tabs) do
-    local valid, problem = validate_launch(tab, { directory = true, command = true })
+    local valid, problem = validate_launch(tab, { directory = true, command = true, profile = true })
     if not valid then return nil, problem .. " for workspace tab " .. index end
   end
   return template.tabs

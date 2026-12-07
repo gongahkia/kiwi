@@ -1063,6 +1063,42 @@ directly, so shell syntax needs an explicit shell in the array.
 Version 1 templates open in one WGPU window with the first tab active.
 Named layout restore and tmux reattachment remain separate launch options.
 
+### Named launch profiles
+
+Use one `profile` line per shell, project, or SSH host in a Kiwi configuration
+file. The Linux GTK/WGPU palette opens profiles through **New Tab from Profile**.
+
+```ini
+profile = {"name":"local","label":"Local Shell","theme":"nord"}
+profile = {"name":"build","label":"Build Host","command":["ssh","dev@build.example"],"directory":"/tmp","theme":"tokyo-night"}
+```
+
+Each profile is a JSON object. The required `name` is a unique, case-sensitive
+identifier, up to 64 ASCII letters, digits, underscores, or hyphens, starting
+with a letter or digit. Kiwi accepts up to 16 profiles, including imports.
+
+- `label` is the display name and defaults to `name`.
+- `command` is an argument array. Kiwi starts it directly, with the default
+  shell and normal shell integration used when this field is omitted. An SSH
+  command uses your usual OpenSSH configuration.
+- `directory` is an absolute local directory. With this field omitted, launch
+  uses the caller's directory or the current pane's local directory from the
+  palette when available.
+- `theme` selects a built-in theme for the profile's foreground, background,
+  and ANSI palette. With this field omitted, the pane uses the window's colors.
+
+Use `kiwi --profile build` for the CLI. Add `--working-directory /absolute/path`
+to override the profile's directory for that launch. Config reload affects future
+profile launches. Existing profile panes keep the resolved label and theme.
+
+A hand-written template can use `{"profile":"build"}` for a version 1 tab
+or version 2 pane, and add an optional `directory` override. Save Workspace
+Template records the profile name and the pane's current local directory.
+Reopening resolves the name against the current configuration, so the same
+profile must be configured wherever the template is used. Kiwi rejects a missing
+profile before starting any template command. A template entry can specify
+either `profile` or an explicit `command`.
+
 ## Background transparency
 
 Set `background-opacity = 0.85` in your Kiwi configuration. Values range from
