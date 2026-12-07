@@ -33,6 +33,11 @@ return {
     Assert.equal(view[2].column, 1)
     Assert.equal(view[3].column, 3)
     Assert.equal(view[3].rows[1].row, 3)
+    state:set_cursor(1, 0)
+    place(parser, 1, 1, 1, 1)
+    view = state:kitty_placements_view().placements
+    Assert.equal(view[2].column, 0)
+    Assert.equal(view[3].column, 2)
     state:scroll_up(1)
     view = state:kitty_placements_view().placements
     Assert.equal(view[1].visible, false)
