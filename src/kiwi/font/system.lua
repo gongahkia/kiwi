@@ -63,6 +63,7 @@ function System.new(options)
   local ok, result = xpcall(function()
     local primary = options.font_path and { path = options.font_path, index = 0 } or self.resolver:primary()
     self.primary = assert(self:load_face(primary, true))
+    self.primary_is_bundled = primary.bundled == true
     self.metrics = self.primary.metrics
     self.cell_width = self.metrics.cell_width
     self.cell_height = self.metrics.cell_height
@@ -119,7 +120,8 @@ function System:primary_for_style(style)
   if style == 0 then return self.primary end
   local cached = self.style_primaries[style]
   if cached ~= nil then return cached or self.primary end
-  local description = self.resolver:primary(styles[style], self.primary.family)
+  local family = not self.primary_is_bundled and self.primary.family or nil
+  local description = self.resolver:primary(styles[style], family)
   local face = description and self:load_face(description, false, style)
   if not face or face.family ~= self.primary.family then
     face = self:load_face({ path = self.primary.path, index = self.primary.index }, false, style)

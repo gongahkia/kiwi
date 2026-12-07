@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local native = require("kiwi.ffi.fontconfig")
 local Coverage = require("kiwi.font.coverage")
+local Defaults = require("kiwi.font.defaults")
 
 local Resolver = {}
 Resolver.__index = Resolver
@@ -64,10 +65,11 @@ end
 function Resolver.new(options)
   options = options or {}
   require_success(native.lib.FcInit(), "initialization")
-  return setmetatable({ primary_family = options.primary_family or "monospace" }, Resolver)
+  return setmetatable({ primary_family = options.primary_family or Defaults.family }, Resolver)
 end
 
 function Resolver:primary(style, family)
+  if family == nil and self.primary_family:lower() == Defaults.family:lower() then return Defaults.face(style) end
   local candidates = match_pattern(family or self.primary_family, nil, true, style)
   return assert(candidates and candidates[1], "Fontconfig found no monospace primary font for " .. self.primary_family)
 end

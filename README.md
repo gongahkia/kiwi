@@ -45,6 +45,10 @@ evidence and remaining deployment limits in
 
 M1 supports a documented subset of C0/ESC/CSI/OSC, primary/alternate screens, vertical and VT420 left/right margins, deferred autowrap plus xterm reverse-wraparound, bounded primary scrollback, legacy keyboard encoding plus negotiated Kitty keyboard flags 1/2/8/16 (with flag 4 partial on Cocoa and qualifying GTK hosts), PTY resize propagation, DSR/DA plus read-only geometry replies, and title updates. The exact contract and unsupported cases are in [docs/CONFORMANCE.md](docs/CONFORMANCE.md).
 
+Kiwi bundles JetBrains Mono in regular, bold, italic, and bold italic and uses
+it for terminal text by default. Choose another font with `--font-family` or
+the configured font family.
+
 The validated launch settings `--theme`, `--theme-file`, `--appearance`,
 `--font-family`, `--font-size`, `--scrollback-limit`, `--scrollbar`, and
 `--shell-integration` override file and environment values for that process.

@@ -181,7 +181,7 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(config.osc52_read, "allow")
     Assert.equal(config.notify_on_command_finish, "always")
     Assert.equal(config.notify_on_command_finish_after, 10)
-    Assert.equal(config.font_family, "monospace")
+    Assert.equal(config.font_family, "JetBrains Mono")
     Assert.equal(config.shell_integration, "none")
   end,
   configuration_command_line_overrides_are_bounded_and_take_precedence = function()

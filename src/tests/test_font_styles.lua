@@ -15,6 +15,21 @@ local function signature(bitmap)
 end
 
 return {
+  default_font_loads_bundled_jetbrains_mono_faces = function()
+    local system = System.new({ pixel_height = 24 })
+    local styles = { [0] = "Regular", [1] = "Bold", [16] = "Italic", [17] = "BoldItalic" }
+    for flags, style in pairs(styles) do
+      local face = assert(system:face_for_cluster({ 65 }, flags))
+      Assert.equal(face.family, "JetBrains Mono")
+      Assert.truthy(face.path:match("/jetbrains%-mono/JetBrainsMono%-" .. style .. "%.ttf$"))
+      Assert.equal(face.bold, flags == 1 or flags == 17)
+      Assert.equal(face.italic, flags == 16 or flags == 17)
+      Assert.equal(face.synthetic_bold, false)
+      Assert.equal(face.synthetic_italic, false)
+    end
+    Assert.equal(#system.faces, 4)
+    system:destroy()
+  end,
   emoji_reuses_the_resolved_color_face_without_rescanning_fonts_per_character = function()
     local system = System.new({ pixel_height = 23, fallback_cache_limit = 2 })
     local expected = assert(system:face_for_cluster({ 0x1f600 }))

@@ -153,7 +153,7 @@ preferences editor. The normal launch path remains non-mutating.
 ```ini
 # ~/.config/kiwi/config; see the named themes below
 theme = catppuccin-mocha
-font-family = "Noto Sans Mono"
+font-family = "JetBrains Mono"
 font-size = 18
 ligatures = true
 contextual-alternates = true
@@ -621,7 +621,7 @@ The documented settings are intentionally small:
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `KIWI_FONT` | unset | Readable `.ttf` font path, instead of Fontconfig family selection. |
-| `KIWI_FONT_FAMILY` | `monospace` | Fontconfig primary family. |
+| `KIWI_FONT_FAMILY` | `JetBrains Mono` | Bundled default, or an installed primary family resolved by Fontconfig. Use `monospace` for the system default. |
 | `KIWI_FONT_PX` | `20` | Base font pixel size before GLFW content-scale adjustment. |
 | `KIWI_LIGATURES`, `KIWI_CALT` | disabled | Set either to `1` to request standard ligatures or contextual alternates. |
 | `KIWI_AMBIGUOUS_WIDTH` | `1` | Ambiguous-width policy: use the documented `1` or `2` setting. |

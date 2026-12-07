@@ -1,4 +1,5 @@
 local Color = require("kiwi.renderer.color")
+local FontDefaults = require("kiwi.font.defaults")
 local Actions = require("kiwi.app.actions")
 local Filesystem = require("kiwi.platform.filesystem")
 local Regex = require("kiwi.input.regex")
@@ -25,7 +26,7 @@ Config.edit_template = [[# Kiwi configuration
 # tab-bar-position = top
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
-# font-family = "monospace"
+# font-family = "JetBrains Mono"
 # font-size = 20
 # background-opacity = 1.0
 # custom-shader = "effects/scanlines.wgsl"
@@ -216,7 +217,7 @@ local function defaults()
     live_config_reload = true,
     appearance = "system",
     resolved_appearance = "dark",
-    font_family = "monospace",
+    font_family = FontDefaults.family,
     font_path = nil,
     font_size = 20,
     ligatures = false,
