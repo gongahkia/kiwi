@@ -3,11 +3,13 @@ set -euo pipefail
 
 # Only the child has red pixels. Replacing the transparent parent's placement
 # changes the child's position without drawing it again.
-printf '\033[?25l\033[2;4H\033_Ga=T,i=601,p=1,C=1,f=32,s=1,v=1,c=1,r=1,q=2;AAAAAA==\033\\'
+printf '\033[?25l'
+sleep 1
+printf '\033[2;4H\033_Ga=T,i=601,p=1,C=1,f=32,s=1,v=1,c=1,r=1,q=2;AAAAAA==\033\\'
 printf '\033_Ga=t,i=602,f=24,s=1,v=1,q=2;/wAA\033\\'
 printf '\033_Ga=p,i=602,p=1,P=601,Q=1,H=4,V=2,c=9,r=3,q=2\033\\'
 sleep 1
-printf '\033[6;9H\033_Ga=p,i=601,p=1,C=1,c=1,r=1,q=2\033\\'
+printf '\033[2;9H\033_Ga=p,i=601,p=1,C=1,c=1,r=1,q=2\033\\'
 sleep 1
 printf '\033_Ga=d,d=i,i=601,p=1,q=2\033\\'
 sleep 1
