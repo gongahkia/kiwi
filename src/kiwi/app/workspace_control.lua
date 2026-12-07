@@ -1,5 +1,6 @@
 local Json = require("kiwi.json")
 local Dispatcher = require("kiwi.app.product_action_dispatcher")
+local Launch = require("kiwi.session.launch")
 
 local Control = {}
 Control.__index = Control
@@ -67,7 +68,7 @@ function Control:find_pane(id)
   end
 end
 
-function Control:list(window_id)
+function Control:list(window_id, profile_name)
   local windows = Json.array({})
   for _, controller in ipairs(self.manager.controllers) do
     local adapter = (not window_id or controller.id == window_id) and controls(controller)
@@ -79,37 +80,82 @@ function Control:list(window_id)
         tabs[#tabs + 1], by_id[tab.id] = info, info
       end
       for _, pane in pairs(workspace.panes) do
-        local tab = by_id[pane.tab_id]
-        local info = adapter.describe_pane(pane.session)
-        info.id = self:pane_id(pane.session)
-        info.active = workspace:tab(pane.tab_id).active_pane_id == pane.id
-        tab.panes[#tab.panes + 1] = info
+        local profile = pane.session.profile and pane.session.profile.name
+        if not profile_name or profile == profile_name then
+          local tab = by_id[pane.tab_id]
+          local info = adapter.describe_pane(pane.session)
+          info.id = self:pane_id(pane.session)
+          info.active = workspace:tab(pane.tab_id).active_pane_id == pane.id
+          info.profile = profile
+          tab.panes[#tab.panes + 1] = info
+        end
       end
-      for _, tab in ipairs(tabs) do table.sort(tab.panes, function(a, b) return a.id < b.id end) end
-      windows[#windows + 1] = { id = controller.id, tabs = tabs }
+      for index = #tabs, 1, -1 do
+        if profile_name and #tabs[index].panes == 0 then table.remove(tabs, index)
+        else table.sort(tabs[index].panes, function(a, b) return a.id < b.id end) end
+      end
+      if not profile_name or #tabs > 0 then windows[#windows + 1] = { id = controller.id, tabs = tabs } end
     end
   end
   return { windows = windows }
 end
 
+function Control:profile_source(window_id)
+  if window_id then return controls(self.manager:controller(window_id)), window_id end
+  for _, controller in ipairs(self.manager.controllers) do
+    local adapter = controls(controller)
+    if adapter then return adapter, controller.id end
+  end
+end
+
+local function launch_intent(request, adapter)
+  if request.cwd ~= nil and (not text(request.cwd, 2048) or request.cwd:sub(1, 1) ~= "/") then
+    return nil, "invalid working directory"
+  end
+  local profile_name = request.profile
+  if profile_name == nil then return { cwd = request.cwd } end
+  if not Launch.valid_profile_name(profile_name) then return nil, "invalid profile name" end
+  if adapter and adapter.profiles then
+    for _, profile in ipairs(adapter.profiles()) do
+      if profile.name == profile_name then return { profile = profile, cwd = request.cwd } end
+    end
+  end
+  return nil, "unknown profile: " .. profile_name
+end
+
 function Control:handle(request)
   if type(request) ~= "table" or request.version ~= Control.version then return nil, "unsupported control protocol version" end
   local action = request.action
-  if action == "list" then
+  if action == "list" or action == "profiles" then
     if request.window_id ~= nil and not integer(request.window_id) then return nil, "invalid window ID" end
-    return self:list(request.window_id)
+    if action == "list" then
+      if request.profile ~= nil and not Launch.valid_profile_name(request.profile) then return nil, "invalid profile name" end
+      return self:list(request.window_id, request.profile)
+    end
+    local adapter, window_id = self:profile_source(request.window_id)
+    if not adapter or not adapter.profiles then return nil, "unknown window" end
+    local profiles = Json.array({})
+    for _, profile in ipairs(adapter.profiles()) do
+      profiles[#profiles + 1] = { name = profile.name, label = profile.label, directory = profile.directory, theme = profile.theme }
+    end
+    return { profiles = profiles, window_id = window_id }
   end
   if action == "events" then return self:events(request.after) end
   if action == "new-window" then
-    if request.cwd ~= nil and not text(request.cwd, 2048) then return nil, "invalid working directory" end
-    local started, id = self.window_actions:perform_window_action("new-window", { kind = "standalone", initial_cwd = request.cwd })
+    local intent, reason = launch_intent(request, self:profile_source())
+    if not intent then return nil, reason end
+    local started, id = self.window_actions:perform_window_action("new-window",
+      { kind = "standalone", initial_cwd = intent.cwd, profile = intent.profile })
     if not started then return nil, id end
     return { window_id = id }
   end
   if action == "new-tab" then
     local adapter = integer(request.window_id) and controls(self.manager:controller(request.window_id))
     if not adapter then return nil, "unknown window" end
-    local opened, reason = adapter.perform("new-tab")
+    local intent, reason = launch_intent(request, adapter)
+    if not intent then return nil, reason end
+    local opened
+    opened, reason = adapter.perform("new-tab", intent)
     if not opened then return nil, reason end
     local pane = adapter.workspace():active_pane()
     return { tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
@@ -125,15 +171,19 @@ function Control:handle(request)
     adapter.rename(pane.id, request.title ~= "" and request.title or nil)
     return { pane_id = request.pane_id }
   end
-  if action == "split" and request.direction ~= "right" and request.direction ~= "down" then
-    return nil, "split direction must be right or down"
+  local intent, reason
+  if action == "split" then
+    if request.direction ~= "right" and request.direction ~= "down" then return nil, "split direction must be right or down" end
+    intent, reason = launch_intent(request, adapter)
+    if not intent then return nil, reason end
   end
-  local focused, reason = adapter.focus(pane.id)
+  local focused
+  focused, reason = adapter.focus(pane.id)
   if not focused then return nil, reason end
   if action == "focus" and adapter.request_focus then adapter.request_focus() end
   if action == "split" then
     local opened
-    opened, reason = adapter.perform("split-" .. request.direction)
+    opened, reason = adapter.perform("split-" .. request.direction, intent)
     if not opened then return nil, reason end
     return { pane_id = self:pane_id(adapter.workspace():active_pane().session) }
   end

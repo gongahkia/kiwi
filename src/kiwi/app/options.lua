@@ -3,7 +3,8 @@ local Options = {}
 Options.help = [=[Usage: kiwi [options] [-- command [args...]]
        kiwi ctl NAME ACTION [ARGUMENTS]
 
-Control actions: list, new-window, new-tab, split, focus, rename, close, events, lua.
+Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, events, lua.
+Use --profile NAME with list, new-window, new-tab, or split. Launch actions also accept --cwd DIR.
 
 Kiwi is an experimental GPU-accelerated terminal for Linux and macOS.
 Without a command, Kiwi starts your default shell.

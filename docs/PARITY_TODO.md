@@ -63,9 +63,10 @@ when deciding whether to adopt implementation changes by default.
 
 ## Automation and sessions
 
-- [ ] Add profile-aware window targeting and richer workspace queries to
+- [x] Add profile-aware window targeting and richer workspace queries to
   the Linux control CLI, informed by Windows Terminal's `wt --window`,
   Kitty's `kitten @`, and Alacritty's live-instance controls.
+  [Linux live verification](evidence/2026-12-07-profile-control.md)
 - [ ] Extend the versioned Lua API with tab/window events and workspace
   actions where real scripts require them. Compare event lifecycles with
   WezTerm and Rex and keep render extensions independent.

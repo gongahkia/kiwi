@@ -404,10 +404,11 @@ host. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
 
 | Command after `kiwi ctl dev` | Effect |
 | --- | --- |
-| `list [WINDOW]` | List windows, tabs, pane IDs and active selections, child PIDs, and available titles and local directories |
-| `new-window [DIR]` | Start a window and return its ID. An optional directory must be absolute |
-| `new-tab WINDOW` | Open and select a tab in a window |
-| `split PANE right\|down` | Split beside a pane and return the new pane ID |
+| `list [WINDOW] [--profile NAME]` | List windows, tabs, pane IDs, active selections, child PIDs, profile names, and available titles and local directories |
+| `profiles [WINDOW]` | Report the configured profile names, labels, starting directories, and themes from a running window |
+| `new-window [DIR] [--profile NAME] [--cwd DIR]` | Request a new window and return its assigned ID |
+| `new-tab WINDOW [--profile NAME] [--cwd DIR]` | Open and select a tab in the specified window |
+| `split PANE right\|down [--profile NAME] [--cwd DIR]` | Split beside the specified pane and return the new pane ID |
 | `focus PANE` | Select a pane and its tab. GTK also requests native window activation |
 | `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
 | `close PANE` | Close a pane using the normal workspace lifecycle |
@@ -421,8 +422,27 @@ available. If titles and directories exceed the reply size limit, `list`
 still returns all IDs and sets `metadata_omitted`. The compositor decides
 whether to honor a window activation request.
 
-Lua scripts can call `client:list(window_id)`, `new_window(cwd)`, `new_tab(window_id)`,
-`split(pane_id, direction)`, `focus(pane_id)`, `rename(pane_id, title)`,
+The profile filter keeps matching panes with their owning tabs and windows.
+The returned active flags still describe the current selection. `profiles`
+without a window ID uses the first live window, which also supplies
+the profile for `new-window`. A new tab or split uses the destination
+window's loaded configuration. An absolute `--cwd` overrides the
+profile's starting directory for that launch. Use `list WINDOW` to
+confirm that an assigned window ID has started and registered.
+
+```sh
+kiwi ctl dev profiles
+kiwi ctl dev new-tab 1 --profile build
+kiwi ctl dev list --profile build
+kiwi ctl dev split 4 right --profile local --cwd /tmp
+```
+
+Lua scripts can call `client:list(window_id, { profile = name })`,
+`profiles(window_id)`, `new_window({ profile = name, cwd = dir })`,
+`new_tab(window_id, { profile = name, cwd = dir })`, and
+`split(pane_id, direction, { profile = name, cwd = dir })`.
+The options tables are optional, and `new_window(cwd)` also accepts a
+directory string. Other actions include `focus(pane_id)`, `rename(pane_id, title)`,
 `close(pane_id)`, and `events(after)`. Each request returns a result or
 `nil, error`. Use `require("kiwi.control").connect("dev")` from another LuaJIT
 process with Kiwi's modules on its Lua path.

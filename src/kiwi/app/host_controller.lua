@@ -223,9 +223,15 @@ function Controller.run(window, host, options)
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
   end
-  local configuration, configuration_path = configuration_source.load()
+  local loaded, configuration, configuration_path, product_actions = pcall(function()
+    local candidate, path = configuration_source.load()
+    return candidate, path, ProductActions.new(candidate.keybindings, glfw, host.platform)
+  end)
+  if not loaded then
+    window:destroy()
+    error(configuration, 0)
+  end
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
-  local product_actions = ProductActions.new(configuration.keybindings, glfw, host.platform)
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
@@ -369,7 +375,7 @@ function Controller.run(window, host, options)
         for _, launch in ipairs(options.startup_tabs) do launch_profile(launch.profile) end
         initial_launch = options.startup_tabs[1]
       end
-      local initial_profile = launch_profile(options.profile_name or (initial_launch and initial_launch.profile))
+      local initial_profile = options.initial_profile or launch_profile(options.profile_name or (initial_launch and initial_launch.profile))
       local command, cwd = options.command, options.initial_cwd
       if initial_profile then
         command = initial_profile.command
@@ -685,17 +691,17 @@ function Controller.run(window, host, options)
       return false
     end
 
-    local function create_tab(command, profile)
+    local function create_tab(command, profile, cwd)
       if recorder then return nil, "tabs are unavailable while --record is active" end
       if native_tabs then
         return options.application:request_window(configuration_path, {
-          initial_cwd = profile and profile.directory or active_working_directory(),
-          profile_name = profile and profile.name,
+          initial_cwd = cwd or profile and profile.directory or active_working_directory(),
+          profile = profile,
           kind = "host-tab",
           source_controller_id = options.controller_id,
         })
       end
-      local session = new_session(state.columns, state.rows, command, command and false, profile)
+      local session = new_session(state.columns, state.rows, command, cwd or command and false, profile)
       local pane, reason = workspace:new_tab(session)
       if pane == nil then
         destroy_session(session)
@@ -730,12 +736,12 @@ function Controller.run(window, host, options)
       end, "New Tab from Profile")
     end
 
-    local function create_split(direction)
+    local function create_split(direction, profile, cwd)
       if recorder then return nil, "splits are unavailable while --record is active" end
       local fits, fit_reason, grid = workspace:can_split(direction, workspace_columns, workspace_rows)
       if not fits then return nil, fit_reason end
       local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset, inset_y)
-      local session = new_session(child.columns, child.rows)
+      local session = new_session(child.columns, child.rows, nil, cwd, profile)
       local pane, reason = workspace:split(direction, session)
       if pane == nil then
         destroy_session(session)
@@ -933,6 +939,7 @@ function Controller.run(window, host, options)
       end,
       control = options.application.control and {
         workspace = function() return workspace end,
+        profiles = function() return configuration.profiles end,
         describe_pane = function(session)
           local model = Terminal.state(session.terminal)
           return {
@@ -951,9 +958,9 @@ function Controller.run(window, host, options)
           assert(refresh_workspace_layout())
           return activate_pane(id)
         end,
-        perform = function(action)
+        perform = function(action, request)
           if window:should_close() then return nil, "window-closing" end
-          return action_dispatcher:perform_window_action(action)
+          return action_dispatcher:perform_window_action(action, request)
         end,
         rename = function(id, title)
           workspace.panes[id].session.control_title = title

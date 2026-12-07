@@ -15,8 +15,9 @@ workspace_workflow = sys.argv[1:] == ["--workspace-template"]
 history_workflow = sys.argv[1:] == ["--workspace-history"]
 hints_workflow = sys.argv[1:] == ["--regex-hints"]
 profiles_workflow = sys.argv[1:] == ["--profiles"]
-if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow):
-    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints | --profiles]")
+profile_control_workflow = sys.argv[1:] == ["--profile-control"]
+if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow or profile_control_workflow):
+    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints | --profiles | --profile-control]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -465,6 +466,106 @@ with ExitStack() as cleanup:
         assert not (path / "ssh-args").exists(), "a command started before all profile names were validated"
         print("PASS CLI and palette profiles, exact SSH arguments, independent tab colors, and both template versions", flush=True)
 
+    def profile_control(executable):
+        base = [*executable, "ctl", "profile-control"]
+        original, alternate, override = [path / name for name in ("source", "alternate", "override")]
+        for directory in (original, alternate, override):
+            directory.mkdir()
+        config = path / "config"
+        command = ["bash", "--noprofile", "--rcfile", str(path / "bashrc"), "-i"]
+        definitions = [
+            dict(name="source", label="Source Shell", theme="nord", command=command, directory=str(original)),
+            dict(name="alternate", label="Alternate Shell", theme="light", command=command, directory=str(alternate)),
+        ]
+        config.write_text("".join("profile = " + json.dumps(profile) + "\n" for profile in definitions))
+        app = start([*executable, "--config", str(config), "--no-extensions", "--control", "profile-control",
+                     "--profile", "source"], "profile-control")
+
+        def ctl(*arguments):
+            return json.loads(run([*base, *map(str, arguments)]))
+
+        def reject(message, *arguments):
+            result = subprocess.run([*base, *map(str, arguments)], cwd=root, env=env, timeout=8, capture_output=True)
+            assert result.returncode == 2 and message in result.stderr.decode(), result.stderr
+
+        def ready():
+            result = subprocess.run([*base, "list"], cwd=root, env=env, timeout=8, capture_output=True)
+            return result.returncode == 0 and json.loads(result.stdout)["windows"]
+
+        def panes(window):
+            return [pane for tab in window["tabs"] for pane in tab["panes"]]
+
+        first = wait(ready, "control window did not register")[0]
+        origin = panes(first)[0]
+        first_id = first["id"]
+        original_pid = origin["pid"]
+        available = ctl("profiles", first_id)
+        assert available == {
+            "window_id": first_id,
+            "profiles": [{k: v for k, v in profile.items() if k != "command"} for profile in definitions],
+        }, available
+
+        other_id = ctl("new-window", "--profile", "alternate", "--cwd", override)["window_id"]
+        wait(lambda: ctl("list", other_id)["windows"], "profiled window did not register")
+        new_tab = ctl("new-tab", first_id, "--profile", "alternate")
+        new_split = ctl("split", origin["id"], "right", "--profile", "source", "--cwd", override)
+
+        def launched():
+            first, other = ctl("list")["windows"]
+            assert first["id"] == first_id and other["id"] == other_id
+            initial, split, tabbed = panes(first)
+            assert initial["pid"] == original_pid and initial["profile"] == "source"
+            assert split["id"] == new_split["pane_id"] and split["profile"] == "source" and split["active"]
+            assert tabbed["id"] == new_tab["pane_id"] and tabbed["profile"] == "alternate"
+            assert first["tabs"][0]["active"] and not first["tabs"][1]["active"]
+            assert panes(other)[0]["profile"] == "alternate"
+            return [p.get("cwd") for p in (initial, split, tabbed, panes(other)[0])] == list(map(str, (original, override, alternate, override)))
+
+        wait(launched, "profile commands did not report their expected directories")
+        filtered = ctl("list", "--profile", "alternate")["windows"]
+        assert [window["id"] for window in filtered] == [first_id, other_id]
+        assert [p["id"] for p in panes(filtered[0])] == [new_tab["pane_id"]]
+        assert not filtered[0]["tabs"][0]["active"]
+        assert ctl("list", first_id, "--profile", "missing") == {"windows": []}
+
+        before = ctl("list")
+        reject("unknown profile: missing", "new-window", "--profile", "missing")
+        reject("unknown profile: missing", "new-tab", other_id, "--profile", "missing")
+        reject("unknown profile: missing", "split", new_tab["pane_id"], "down", "--profile", "missing")
+        reject("unknown window", "new-tab", "9999", "--profile", "source")
+        reject("invalid working directory", "split", origin["id"], "down", "--cwd", "relative")
+        reject("option repeated", "new-tab", first_id, "--profile", "source", "--profile", "alternate")
+        reject("specify the working directory once", "new-window", original, "--cwd", override)
+        assert ctl("list") == before
+
+        script = path / "profile-client.lua"
+        script.write_text("""
+local client, window_id, cwd = ...
+window_id = tonumber(window_id)
+assert(client:profiles(window_id).profiles[1].name == "source")
+local tab = assert(client:new_tab(window_id, { profile = "source", cwd = cwd }))
+local listed = assert(client:list(window_id, { profile = "source" }))
+assert(listed.windows[1].tabs[1].panes[1].id == tab.pane_id)
+""")
+        run([*base, "lua", str(script), str(other_id), str(override)])
+        ordinary = ctl("new-tab", other_id)
+        assert any(p["id"] == ordinary["pane_id"] and "profile" not in p for p in panes(ctl("list", other_id)["windows"][0]))
+
+        # A rejected on-disk configuration can coexist with active, accepted profile definitions.
+        before = ctl("list")
+        valid_config = config.read_text()
+        config.write_text("font-size = invalid\n")
+        failed_id = ctl("new-window", "--profile", "source")["window_id"]
+        wait(lambda: "could not open a requested window" in (path / "profile-control.log").read_text(),
+             "deferred window startup failure was not reported")
+        assert app.poll() is None and ctl("list", failed_id) == {"windows": []}
+        assert ctl("list") == before
+        config.write_text(valid_config)
+
+        run(["swaymsg", '[app_id="org.gongahkia.kiwi"]', "kill"])
+        assert app.wait(timeout=5) == 0
+        print("PASS control CLI and Lua profile discovery, targeted launches, CWD overrides, and recovery after rejection", flush=True)
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -480,6 +581,9 @@ with ExitStack() as cleanup:
             raise SystemExit(0)
         if profiles_workflow:
             profiles(executable)
+            raise SystemExit(0)
+        if profile_control_workflow:
+            profile_control(executable)
             raise SystemExit(0)
         app = start([*executable, "--config", str(path / "config"),
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",

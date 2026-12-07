@@ -102,6 +102,7 @@ return {
   control_list_preserves_ids_when_metadata_exceeds_reply_limit = function()
     local control, _, _, original = setup()
     original.session.cwd = "/" .. string.rep("x", 512)
+    original.session.profile = { name = "build" }
     local id = control:pane_id(original.session)
     local reply
     control.transport = {
@@ -116,5 +117,6 @@ return {
     local pane = reply.result.windows[1].tabs[1].panes[1]
     Assert.equal(pane.id, id)
     Assert.equal(pane.cwd, nil)
+    Assert.equal(pane.profile, "build")
   end,
 }

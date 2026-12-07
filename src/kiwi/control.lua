@@ -24,16 +24,21 @@ function Client:request(action, fields)
   return response.result, response.error
 end
 
-function Client:list(window_id)
-  return self:request("list", { window_id = window_id })
+function Client:list(window_id, options)
+  return self:request("list", { window_id = window_id, profile = options and options.profile })
+end
+
+function Client:profiles(window_id)
+  return self:request("profiles", { window_id = window_id })
 end
 
 function Client:new_window(cwd)
-  return self:request("new-window", { cwd = cwd })
+  local options = type(cwd) == "table" and cwd or { cwd = cwd }
+  return self:request("new-window", { cwd = options.cwd, profile = options.profile })
 end
 
-function Client:new_tab(window_id)
-  return self:request("new-tab", { window_id = window_id })
+function Client:new_tab(window_id, options)
+  return self:request("new-tab", { window_id = window_id, cwd = options and options.cwd, profile = options and options.profile })
 end
 
 function Client:focus(pane_id)
@@ -44,8 +49,9 @@ function Client:rename(pane_id, title)
   return self:request("rename", { pane_id = pane_id, title = title })
 end
 
-function Client:split(pane_id, direction)
-  return self:request("split", { pane_id = pane_id, direction = direction })
+function Client:split(pane_id, direction, options)
+  return self:request("split", { pane_id = pane_id, direction = direction,
+    cwd = options and options.cwd, profile = options and options.profile })
 end
 
 function Client:close(pane_id)

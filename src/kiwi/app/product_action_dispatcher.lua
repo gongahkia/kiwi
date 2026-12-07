@@ -57,7 +57,9 @@ function Dispatcher:perform_window_action(action, request)
     local callback = context[operation.callback]
     if type(callback) ~= "function" then return nil, "missing " .. operation.callback, action end
     local completed, reason
-    if operation.argument then completed, reason = callback(operation.argument)
+    if request and action == "new-tab" then completed, reason = callback(nil, request.profile, request.cwd)
+    elseif request and operation.argument then completed, reason = callback(operation.argument, request.profile, request.cwd)
+    elseif operation.argument then completed, reason = callback(operation.argument)
     else completed, reason = callback() end
     return completed, reason, operation.subject
   end

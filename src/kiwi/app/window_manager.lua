@@ -20,6 +20,7 @@ local function clear_one_shot_smokes(options)
   options.startup_tabs = nil
   options.startup_template = nil
   options.profile_name = nil
+  options.initial_profile = nil
   options.automation_smoke = false
   options.cwd_smoke = false
   options.key_sequence_smoke = false
@@ -36,8 +37,12 @@ local function window_request(manager, request)
   if initial_cwd ~= nil and (type(initial_cwd) ~= "string" or #initial_cwd > 2048 or initial_cwd:sub(1, 1) ~= "/" or initial_cwd:find("\0", 1, true)) then
     return nil, "invalid-working-directory"
   end
+  local profile = request.profile
+  if profile ~= nil and (type(profile) ~= "table" or not Launch.valid_profile_name(profile.name)) then
+    return nil, "invalid-profile"
+  end
   if request.kind == "standalone" and request.source_controller_id == nil then
-    return { initial_cwd = initial_cwd, kind = "standalone" }
+    return { initial_cwd = initial_cwd, kind = "standalone", profile = profile }
   end
   if request.kind ~= "host-tab" then return nil, "invalid-window-request" end
   local source_controller_id = request.source_controller_id
@@ -45,9 +50,8 @@ local function window_request(manager, request)
     return nil, "invalid-source-window"
   end
   if manager:controller(source_controller_id) == nil then return nil, "unknown-source-window" end
-  if request.profile_name and not Launch.valid_profile_name(request.profile_name) then return nil, "invalid-profile-name" end
   return { initial_cwd = initial_cwd, kind = "host-tab", source_controller_id = source_controller_id,
-    profile_name = request.profile_name }
+    profile = profile }
 end
 
 function Manager.new(run_window, options, dependencies)
@@ -376,10 +380,11 @@ function Manager:request_window(configuration_path, request)
   options.host_tab_source_id = intent.source_controller_id
   options.initial_cwd = intent.initial_cwd
   clear_one_shot_smokes(options)
-  options.profile_name = intent.profile_name
+  options.initial_profile = intent.profile
   options.config = configuration_path or self.options.config
   local controller, reason = self:_start(options)
   if controller == nil then return nil, reason end
+  controller.requested_window = true
   return true, controller.id
 end
 
@@ -421,10 +426,11 @@ function Manager:_start_pending()
     if self.controllers[index].state == "new" then
       local controller = self.controllers[index]
       local resumed, reason = self:_resume(index)
-      if not resumed and not controller.tab_transfer then return nil, reason end
+      if not resumed and not controller.tab_transfer and not controller.requested_window then return nil, reason end
       if not resumed then
         self:_remove(index)
-        io.stderr:write("Kiwi could not open a detached tab window: ", tostring(reason), "\n")
+        io.stderr:write(controller.tab_transfer and "Kiwi could not open a detached tab window: "
+          or "Kiwi could not open a requested window: ", tostring(reason), "\n")
       elseif controller.tab_transfer and controller.state == "waiting" then
         local transfer = controller.tab_transfer
         local moved, failure = self:move_live_tab(transfer.source_id, transfer.tab_id, controller.id)
