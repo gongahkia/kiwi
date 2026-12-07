@@ -229,8 +229,8 @@ GTK/WGPU uses a native GTK scrollbar. Cocoa and the experimental GTK OpenGL
 presenter use Kiwi's drawn scrollbar. The alternate screen hides the control.
 `KIWI_SCROLLBAR` accepts the same two values.
 
-GTK/WGPU shows a short animated confirmation after a successful clipboard
-copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi applies the
+GTK/WGPU and Cocoa/WGPU show a short confirmation after a successful
+clipboard copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi applies the
 setting on configuration reload. Clipboard operations issued by terminal
 programs through OSC 52 or OSC 5522 do not show the confirmation.
 
@@ -1155,11 +1155,11 @@ commands, working directories and layout.
 ### Named workspaces and startup templates
 
 `kiwi --workspace project` maintains a separate saved window and split layout
-that opens with fresh shells. On GTK/WGPU, open the palette with Ctrl+Shift+P
-and choose **Save Workspace Template** to create a reusable JSON file for the
-current window. Review each pane's startup command and working directory,
+that opens with fresh shells. Open the GTK/WGPU or Cocoa/WGPU command
+palette and choose **Save Workspace Template** to create a reusable JSON file
+for the current workspace. Review each pane's startup command and working directory,
 enter an absolute destination path, and choose **Save Template**. Use
-**Ctrl+A** to select the entire path. The dialog closes after saving. If
+**Ctrl+A** on Linux or **Command+A** on macOS to select the entire path. The dialog closes after saving. If
 the destination already exists, the dialog keeps the path available so you can
 choose a new filename.
 

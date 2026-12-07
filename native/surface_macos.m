@@ -1111,6 +1111,93 @@ static BOOL kiwi_cocoa_output_bar_edit_action(NSWindow *window, uint32_t action)
   return [kiwi_cocoa_output_bar(window) routeEditAction:action];
 }
 
+@interface KiwiCocoaClipboardToast : NSVisualEffectView {
+  NSTextField *_message;
+  NSTimer *_expiry;
+}
+@property(nonatomic, readonly) int kind;
+- (void)presentInView:(NSView *)view kind:(int)kind;
+- (void)dismiss;
+@end
+
+static char kiwi_cocoa_clipboard_toast_key;
+
+@implementation KiwiCocoaClipboardToast
+- (id)initWithFrame:(NSRect)frame {
+  self = [super initWithFrame:frame];
+  if (self == nil) return nil;
+  self.material = NSVisualEffectMaterialHUDWindow;
+  self.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+  self.state = NSVisualEffectStateActive;
+  self.wantsLayer = YES;
+  self.layer.cornerRadius = 8;
+  self.layer.masksToBounds = YES;
+  [self setAccessibilityElement:NO];
+  _message = [NSTextField labelWithString:@""];
+  _message.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+  _message.alignment = NSTextAlignmentCenter;
+  _message.autoresizingMask = NSViewWidthSizable;
+  [self addSubview:_message];
+  return self;
+}
+
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
+
+- (void)dismiss {
+  [_expiry invalidate];
+  _expiry = nil;
+  _kind = 0;
+  [self removeFromSuperview];
+}
+
+- (void)expired:(NSTimer *)timer {
+  if (timer == _expiry) [self dismiss];
+}
+
+- (void)presentInView:(NSView *)view kind:(int)kind {
+  [_expiry invalidate];
+  _kind = kind;
+  NSString *text = kind == 1 ? @"Copied" : @"Pasted";
+  _message.stringValue = text;
+  [_message sizeToFit];
+  CGFloat width = MAX(92, NSWidth(_message.frame) + 24);
+  CGFloat height = 30;
+  NSRect bounds = view.bounds;
+  CGFloat y = view.isFlipped ? NSMaxY(bounds) - height - 14 : NSMinY(bounds) + 14;
+  self.frame = NSMakeRect(NSMidX(bounds) - width / 2, y, width, height);
+  self.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin |
+    (view.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
+  _message.frame = NSMakeRect(0, floor((height - NSHeight(_message.frame)) / 2), width, NSHeight(_message.frame));
+  if (self.superview == nil) [view addSubview:self];
+  _expiry = [NSTimer timerWithTimeInterval:1.7 target:self selector:@selector(expired:) userInfo:nil repeats:NO];
+  [[NSRunLoop mainRunLoop] addTimer:_expiry forMode:NSRunLoopCommonModes];
+  NSAccessibilityPostNotificationWithUserInfo(view, NSAccessibilityAnnouncementRequestedNotification, @{
+    NSAccessibilityAnnouncementKey: text,
+    NSAccessibilityPriorityKey: @(NSAccessibilityPriorityLow),
+  });
+}
+@end
+
+void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    if (owner == nil) return;
+    KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key);
+    if (kind == 0) { [toast dismiss]; return; }
+    if (!owner.visible || owner.miniaturized || owner.contentView == nil) return;
+    if (toast == nil) {
+      toast = [[[KiwiCocoaClipboardToast alloc] initWithFrame:NSZeroRect] autorelease];
+      objc_setAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key, toast, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [toast presentInView:owner.contentView kind:kind];
+  }
+}
+
+int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
+  KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(kiwi_cocoa_native_window(window), &kiwi_cocoa_clipboard_toast_key);
+  return toast.superview == nil ? 0 : toast.kind;
+}
+
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(notification.object);

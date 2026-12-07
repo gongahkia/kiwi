@@ -296,6 +296,41 @@ def exercise_tables(kiwi):
     print("AppKit tables passed: filtered output opening, live streamed rows, sorting, keyboard selection, marked text, and field/row copy.", flush=True)
 
 
+def exercise_clipboard_toast(kiwi):
+    kiwi.until(1, lambda v: v.get("toast", 0) == 0, "previous clipboard feedback expired")
+    kiwi.send(1, "action select-all")
+    kiwi.send(1, "action copy")
+    kiwi.until(1, lambda v: v.get("toast") == 1 and v.get("clipboard"), "copy feedback and private clipboard")
+    kiwi.send(1, "clipboard printf '%s' pasted > ~/toast-paste")
+    kiwi.send(1, "action paste")
+    kiwi.until(1, lambda v: v.get("toast") == 2, "new paste feedback replaced copy feedback")
+    kiwi.send(1, "tools terminal-focus")
+    kiwi.send(1, "enter")
+    kiwi.file("toast-paste", "pasted")
+    kiwi.until(1, lambda v: v.get("toast") == 0, "paste feedback expired")
+
+    config = kiwi.work / "kiwi.conf"
+    previous = config.read_text()
+    kiwi.send(1, "action select-all")
+    kiwi.send(1, "action copy")
+    kiwi.until(1, lambda v: v.get("toast") == 1, "feedback is visible before disabling")
+    config.write_text(previous + "clipboard-toast = false\n")
+    kiwi.send(1, "action reload-config")
+    kiwi.until(1, lambda v: v.get("toast") == 0, "disabled feedback withdrew the visible toast")
+    kiwi.send(1, "clipboard printf '%s' silent > ~/toast-disabled")
+    after = kiwi.send(1, "action paste")["1"]
+    assert after["toast"] == 0, after
+    kiwi.send(1, "enter")
+    kiwi.file("toast-disabled", "silent")
+
+    config.write_text(previous)
+    kiwi.send(1, "action reload-config")
+    kiwi.send(1, "action select-all")
+    kiwi.send(1, "action copy")
+    kiwi.until(1, lambda v: v.get("toast") == 1, "feedback is restored after re-enabling")
+    print("Cocoa clipboard feedback passed: copy, paste, replacement, expiry, and live configuration.", flush=True)
+
+
 def exercise_template(kiwi):
     for folder in ("template-left", "template-right"):
         (kiwi.work / folder).mkdir()
@@ -509,13 +544,14 @@ finally:
             if args.native_tools_only:
                 exercise_composer(kiwi)
                 exercise_tables(kiwi)
+                exercise_clipboard_toast(kiwi)
                 destination = exercise_template(kiwi)
                 kiwi.quit()
                 with Kiwi(root, work, report.parent, "template-reopen", template=destination) as reopened:
                     reopen_template(reopened)
                 report.write_text(json.dumps({"status": "passed", "compose_command": "passed",
                                               "command_blocks": "passed", "result_table": "passed",
-                                              "workspace_template": "passed"}) + "\n")
+                                              "workspace_template": "passed", "clipboard_feedback": "passed"}) + "\n")
                 return
             if args.native_find_only:
                 exercise_native_find(kiwi)

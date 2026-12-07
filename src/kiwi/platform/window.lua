@@ -67,6 +67,8 @@ void kiwi_cocoa_tools_rows(void* window, const char* const* cells, size_t count,
 void kiwi_cocoa_tools_close(void* window);
 void kiwi_cocoa_tools_status(void* window, const char* status);
 int kiwi_cocoa_tools_test_input(void* window, const char* operation, const char* payload);
+void kiwi_cocoa_clipboard_toast(void* window, int kind);
+int kiwi_cocoa_clipboard_toast_test_kind(void* window);
 const char* kiwi_surface_last_error(void);
 ]]
 
@@ -774,6 +776,14 @@ function Window:watch_files(paths)
 end
 
 if ffi.os == "OSX" then
+  function Window:clipboard_toast(kind)
+    native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
+  end
+
+  function Window:cocoa_clipboard_toast_test_kind()
+    return native.kiwi_cocoa_clipboard_toast_test_kind(self.handle)
+  end
+
   local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
 
   function Window:show_command_tools(view, handler)
@@ -889,6 +899,7 @@ function Window:destroy()
     if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
     if ffi.os == "OSX" then
       self:hide_output_bar()
+      self:clipboard_toast()
       self:close_command_tools()
       native.kiwi_cocoa_command_palette_remove(self.handle)
     end

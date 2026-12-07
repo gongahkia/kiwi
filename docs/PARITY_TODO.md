@@ -110,7 +110,7 @@ models.
 | Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | Native AppKit editor and tables |
 | URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | Shared functionality with Kiwi-drawn controls |
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
-| Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
+| Copy and paste feedback | Animated native toast with live configuration toggle | Native AppKit confirmation with live configuration toggle |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Native AppKit pane review and save, plus CLI launch |
 | Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Shared CLI launch and recovery available for qualification. Native picker pending |
@@ -129,7 +129,7 @@ macOS at that point, including features added after this table was written.
 - [x] Port native Compose Command.
 - [x] Port native Command Blocks and Result Table controls.
 - [x] Port workspace template review and save.
-- [ ] Port clipboard feedback.
+- [x] Port clipboard feedback.
 - [ ] Review adjustable tab bar placement for AppKit and verify native tab
   reordering, detach, and close with split tabs.
 - [ ] Port interactive URL badges, the scrollback scrollbar and split

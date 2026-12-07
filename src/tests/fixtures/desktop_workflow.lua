@@ -23,8 +23,16 @@ function Window:hide_output_bar()
 end
 
 function Window:clipboard_write(text)
+  if #text ~= 0 then assert(self:cocoa_private_clipboard_round_trip(text)) end
   clipboard[self] = text
   return true
+end
+
+function Window:clipboard_read(maximum)
+  local value = clipboard[self]
+  if not value then return nil, "unavailable" end
+  if maximum and #value > maximum then return nil, "over-limit" end
+  return value
 end
 
 function Pty:enqueue(bytes)
@@ -97,7 +105,7 @@ local function status(manager)
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
-          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window] }
+          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
       end
     end
   end
@@ -152,6 +160,7 @@ local function dispatch(line)
     key(window, string.byte("U"), keys.mod_control)
     enter_text(window, value)
     key(window, keys.key_enter)
+  elseif verb == "clipboard" then assert(window:clipboard_write(value))
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
   elseif verb == "escape" then key(window, keys.key_escape)
