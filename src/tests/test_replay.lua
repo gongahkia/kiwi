@@ -27,6 +27,25 @@ return {
     local bytes = "\0\27[31m€\255"
     Assert.equal(Base64.decode(Base64.encode(bytes)), bytes)
   end,
+  recorder_splits_large_pty_reads_without_changing_their_bytes = function()
+    with_temporary_recording(function(path)
+      local recording = Replay.Recorder.new(path)
+      local data = ("\27_GAA==\27\\é"):rep(Replay.max_event_bytes)
+      recording:output(data)
+      recording:input("next")
+      recording:close()
+      local parts = {}
+      Replay.each(path, function(event)
+        if event.event == "output" then
+          Assert.truthy(#event.bytes <= Replay.max_event_bytes)
+          parts[#parts + 1] = event.bytes
+        else
+          Assert.equal(table.concat(parts), data)
+          Assert.equal(event.bytes, "next")
+        end
+      end)
+    end)
+  end,
   recording_replay_matches_direct_parser_state = function()
     with_temporary_recording(function(path)
       local recording = Replay.Recorder.new(path)

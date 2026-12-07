@@ -33,7 +33,10 @@ function Recorder:bytes(kind, bytes)
 end
 
 function Recorder:output(bytes)
-  self:bytes("output", bytes)
+  if #bytes <= Replay.max_event_bytes then return self:bytes("output", bytes) end
+  for first = 1, #bytes, Replay.max_event_bytes do
+    self:bytes("output", bytes:sub(first, first + Replay.max_event_bytes - 1))
+  end
 end
 
 function Recorder:input(bytes)
