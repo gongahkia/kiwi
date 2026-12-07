@@ -48,7 +48,8 @@ function Trace:report()
   for index = dropped, self.total - 1 do
     events[#events + 1] = self.ring[index % self.capacity + 1]
   end
-  return { schema_version = 1, clock = self.clock_name, dropped = dropped, events = events }
+  return { schema_version = 1, clock = self.clock_name, clock_origin_seconds = self.started,
+    dropped = dropped, events = events }
 end
 
 function Trace.from_environment()

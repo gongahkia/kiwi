@@ -15,6 +15,7 @@ root = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 parser.add_argument("--headless", action="store_true")
 parser.add_argument("--desktop", action="store_true")
+parser.add_argument("--compositor-log", type=Path)
 options, arguments = parser.parse_known_args()
 if not arguments:
     raise SystemExit("usage: script/bench-nested-wayland [--headless] [--desktop] BENCHMARK_OPTIONS")
@@ -22,6 +23,7 @@ benchmark = str(root / ("script/bench-desktop-timing" if options.desktop else "s
 if arguments == ["--help"]:
     print("--desktop: use bench-desktop-timing for lifecycle, scroll or resize.", flush=True)
     print("--headless: use an offscreen GLES2 compositor; requires an accessible WLR_RENDER_DRM_DEVICE.", flush=True)
+    print("--compositor-log PATH: save a private Sway debug log to a new local file.", flush=True)
     raise SystemExit(subprocess.call([benchmark, "--help"]))
 if not options.headless and (not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("XDG_RUNTIME_DIR")):
     raise SystemExit("nested benchmarking requires an existing Wayland desktop")
@@ -55,8 +57,15 @@ with tempfile.TemporaryDirectory(prefix="kiwi-nested-bench-") as temporary:
         env.pop("WAYLAND_DISPLAY", None)
     for key in ("DISPLAY", "SWAYSOCK", "GDK_SCALE", "GDK_DPI_SCALE"):
         env.pop(key, None)
-    with (temporary / "sway.log").open("w+") as log:
-        sway = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(config)], env=env,
+    log_path = options.compositor_log or (temporary / "sway.log")
+    log_fd = os.open(log_path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    with os.fdopen(log_fd, "w+") as log:
+        command = ["sway", "--unsupported-gpu", "-c", str(config)]
+        if options.compositor_log:
+            command.append("-d")
+            log.write(f"Kiwi benchmark compositor launch CLOCK_MONOTONIC {time.monotonic():.9f}\n")
+            log.flush()
+        sway = subprocess.Popen(command, env=env,
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             deadline = time.monotonic() + 10

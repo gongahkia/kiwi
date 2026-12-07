@@ -913,6 +913,14 @@ enum Kiwi passed to the surface configuration (1 for FIFO, 4 for Mailbox).
 Driver overrides can affect the actual presentation policy. The desktop
 and interactive benchmark wrappers pass this setting to the child.
 
+The private Wayland wrapper also accepts `--compositor-log PATH` before
+the benchmark name. It starts Sway with debug logging and preserves the
+result in a new mode-0600 file. The log header records the launcher’s
+monotonic clock just before Sway starts. Use it with the application
+trace’s clock origin to align the two timelines approximately. Sway's
+debug log can include window metadata and adds tracing overhead. Use
+this option with the synthetic benchmark workload.
+
 ### Sustained runs and regression budgets
 
 `script/bench-interactive --mode saturated --traffic styled-unicode --trials 1

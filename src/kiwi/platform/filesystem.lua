@@ -112,7 +112,7 @@ function Filesystem.write_new_file(path, contents)
   local written, reason = system_create(temporary, contents)
   if written and ffi.C.link(temporary, path) ~= 0 then
     written = false
-    reason = ffi.errno() == errno_exists and "A file already exists at this path." or "Could not save the workspace template to this path."
+    reason = ffi.errno() == errno_exists and "A file already exists at this path." or "Could not save the file to this path."
   end
   ffi.C.unlink(temporary)
   ffi.C.rmdir(directory)
