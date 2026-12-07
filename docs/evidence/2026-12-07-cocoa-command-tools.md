@@ -24,10 +24,11 @@ KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check
 
 The full Cocoa desktop workflow exercised the composer and tables, Find, pane
 movement and tab detach/reattach before reaching an existing resize wait.
-The rendered window on this desktop did not match the requested dimensions,
-so that run did not qualify the final resize and restore checks. The
-pixel-scroll framebuffer, inline command tools, configuration reload and
-VoiceOver adapter checks passed separately. Physical IME candidate selection
+The rendered window on this desktop did not match the requested dimensions.
+A later full run timed out opening Find in a split. The focused Find and
+Command Output workflow passed independently on the final revision.
+The pixel-scroll framebuffer, inline command tools, configuration reload,
+Cocoa menu dispatch and VoiceOver adapter checks also passed separately. Physical IME candidate selection
 and manual VoiceOver reading remain separate accessibility checks. The full
 `make check` passed 812 Lua tests and 31 PTY integration tests with Bash, Zsh,
 Fish and Nushell required.
