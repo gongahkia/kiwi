@@ -49,12 +49,12 @@ local function has_odd_trailing_regional_indicators(codepoints)
   return count % 2 == 1
 end
 
-function Grapheme.should_break(codepoints, current)
+function Grapheme.should_break(codepoints, current, previous_break, current_break)
   if #codepoints == 0 then
     return true
   end
-  local previous = codepoints[#codepoints]
-  local left, right = Properties.gcb(previous), Properties.gcb(current)
+  local left = previous_break or Properties.gcb(codepoints[#codepoints])
+  local right = current_break or Properties.gcb(current)
 
   if left == GCB.cr and right == GCB.lf then return false end
   if left == GCB.cr or left == GCB.lf or left == GCB.control then return true end

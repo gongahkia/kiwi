@@ -338,6 +338,11 @@ return {
   end,
   terminal_width_is_cluster_policy_not_font_metrics = function()
     Assert.equal(Width.columns({ 0x41 }), 1)
+    Assert.equal(Width.emoji_presentation({ 0x23 }), false)
+    Assert.equal(Width.emoji_presentation({ 0x2764 }), false)
+    Assert.equal(Width.emoji_presentation({ 0x1f642 }), true)
+    Assert.equal(Width.emoji_presentation({ 0x1f1f8 }), true)
+    Assert.equal(Width.emoji_presentation({ 0x20e3 }), true)
     Assert.equal(Width.columns({ 0x4e2d }), 2)
     Assert.equal(Width.columns({ 0x00a1 }), 1)
     Assert.equal(Width.columns({ 0x00a1 }, { ambiguous_width = 2, private_use_width = 1 }), 2)

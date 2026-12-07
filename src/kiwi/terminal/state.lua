@@ -1440,10 +1440,9 @@ function State:prepare_cluster_write(width)
   return cursor, width
 end
 
-function State:write_new_cluster(glyph, codepoint)
+function State:write_new_cluster(glyph, codepoint, gcb)
   self:clear_grapheme_context()
   local codepoints = unicode_clusters:intern(glyph, nil, codepoint)
-  local gcb = Properties.gcb(codepoint)
   local counters = self.text_counters
   if counters then
     counters.unicode_property_lookups = (counters.unicode_property_lookups or 0) + 1
@@ -1486,7 +1485,7 @@ function State:write_new_cluster(glyph, codepoint)
   end
 end
 
-function State:extend_grapheme_cluster(cell, context, glyph, codepoint)
+function State:extend_grapheme_cluster(cell, context, glyph, codepoint, gcb)
   local text = cell.glyph .. glyph
   local codepoints = unicode_clusters:intern(text, context.codepoints, codepoint)
   local old_width = cell.width
@@ -1530,7 +1529,7 @@ function State:extend_grapheme_cluster(cell, context, glyph, codepoint)
     self:set_cell(column, row, updated)
   end
   context.codepoints = codepoints
-  context.last_gcb = Properties.gcb(codepoint)
+  context.last_gcb = gcb
   self.grapheme_context = context
 end
 
@@ -1584,16 +1583,17 @@ function State:write_codepoint(glyph, codepoint)
     return
   end
   local cell, context = self:current_grapheme_cluster()
-  if cell and not Grapheme.should_break(context.codepoints, codepoint) then
+  local gcb = Properties.gcb(codepoint)
+  if cell and not Grapheme.should_break(context.codepoints, codepoint, context.last_gcb, gcb) then
     if counters then counters.grapheme_boundary_checks = (counters.grapheme_boundary_checks or 0) + 1 end
     if #context.codepoints < self.max_cluster_codepoints then
-      self:extend_grapheme_cluster(cell, context, glyph, codepoint)
+      self:extend_grapheme_cluster(cell, context, glyph, codepoint, gcb)
       self.last_print_glyph, self.last_print_codepoint = glyph, codepoint
       return
     end
     self.stats.text.over_limit_clusters = self.stats.text.over_limit_clusters + 1
   end
-  self:write_new_cluster(glyph, codepoint)
+  self:write_new_cluster(glyph, codepoint, gcb)
   self.last_print_glyph, self.last_print_codepoint = glyph, codepoint
 end
 

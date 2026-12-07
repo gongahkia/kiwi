@@ -32,6 +32,15 @@ local function has_codepoint(codepoints, value)
 end
 
 local function emoji_width(codepoints)
+  if #codepoints == 1 then
+    local codepoint = codepoints[1]
+    if codepoint >= 0x20 and codepoint <= 0x7e then return nil end
+    if codepoint == 0x20e3 or Properties.has("emoji_presentation", codepoint)
+        or Properties.gcb(codepoint) == Properties.grapheme_break.regional_indicator then
+      return 2
+    end
+    return nil
+  end
   local has_emoji = false
   local has_emoji_presentation = false
   local has_regional_indicator = false
