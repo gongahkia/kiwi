@@ -36,9 +36,11 @@ when deciding whether to adopt implementation changes by default.
 - [x] Support Kitty Unicode placeholders and qualify `icat` through tmux,
   including clearing and restoring previews when tmux redraws its windows.
   [Live verification](evidence/2026-12-07-terminal-image-apps.md)
+- [x] Support relative Kitty image placements with bounded chains, signed
+  offsets and ordinary or virtual parents.
+  [Linux framebuffer verification](evidence/2026-12-07-terminal-image-apps.md#relative-placements)
 - [ ] Verify stock Yazi's automatic Kitty adapter selection inside tmux when
-  it recognizes Kiwi or probes for placeholders. Evaluate relative placements
-  when a captured client workload uses them.
+  it recognizes Kiwi or probes for placeholders.
 
 ## Everyday workflow
 

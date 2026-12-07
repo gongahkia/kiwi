@@ -2,7 +2,7 @@
 set -euo pipefail
 
 readonly ROOT=${0:A:h:h}
-readonly MODE=${1:?usage: kitty-framebuffer-smoke png|gif|apng|client COMMAND [ARGS...]}
+readonly MODE=${1:?usage: kitty-framebuffer-smoke png|gif|apng|relative|client COMMAND [ARGS...]}
 readonly MAX_FRAMES=${KIWI_MAX_FRAMES:-120}
 readonly MINIMUM_DOMINANT_PIXELS=${KIWI_FRAMEBUFFER_MINIMUM_DOMINANT_PIXELS:-256}
 shift
@@ -10,6 +10,7 @@ shift
 case "$MODE" in
   png) child=("$ROOT/script/kitty-framebuffer-png-child") ;;
   gif) child=("$ROOT/script/kitty-framebuffer-gif-child") ;;
+  relative) child=("$ROOT/script/kitty-framebuffer-relative-child") ;;
   apng) child=("$ROOT/script/kitty-framebuffer-apng-child") ;;
   client) (( $# > 0 )) || { print -u2 'A client command is required.'; exit 2; }
     # Run the client in the settled grid, as when launched at a shell prompt.
@@ -33,11 +34,18 @@ read -r sample_count pending dropped <<< "$samples"
 
 red_seen=0
 blue_seen=0
+red_removed=0
+typeset -A red_checksums
 typeset -A checksums
 while read -r frame checksum opaque red blue; do
   [[ -n "$frame" ]] || continue
   checksums[$checksum]=1
-  (( red >= MINIMUM_DOMINANT_PIXELS )) && red_seen=1
+  if (( red >= MINIMUM_DOMINANT_PIXELS )); then
+    red_seen=1
+    red_checksums[$checksum]=1
+  elif (( red_seen )); then
+    red_removed=1
+  fi
   (( blue >= MINIMUM_DOMINANT_PIXELS )) && blue_seen=1
 done < <(print -r -- "$output" | sed -nE 's/^Kiwi framebuffer sample: frame=([0-9]+) checksum=([^ ]+) opaque=([0-9]+) red=([0-9]+) blue=([0-9]+)$/\1 \2 \3 \4 \5/p')
 
@@ -47,7 +55,13 @@ if [[ "$MODE" == gif || "$MODE" == apng ]]; then
   (( ${#checksums} >= 2 )) || { print -u2 "Framebuffer smoke failed: $MODE did not alter framebuffer pixels across animation frames."; exit 1; }
 fi
 
-if [[ "$MODE" == gif || "$MODE" == apng ]]; then
+if [[ "$MODE" == relative ]]; then
+  (( ${#red_checksums} >= 2 && red_removed == 1 )) || {
+    print -u2 'Framebuffer smoke failed: the relative child did not both move and disappear.'
+    exit 1
+  }
+  print 'Kitty relative framebuffer smoke passed: GPU readback observed the child move and disappear with its parent.'
+elif [[ "$MODE" == gif || "$MODE" == apng ]]; then
   print "Kitty framebuffer $MODE smoke passed: GPU readback observed the expected image pixels and animation change."
 else
   print "Kitty framebuffer $MODE smoke passed: GPU readback observed the expected image pixels."

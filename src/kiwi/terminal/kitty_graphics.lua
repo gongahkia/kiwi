@@ -203,11 +203,11 @@ function KittyGraphics:release_image(image, reason, evicted)
   if evicted then self.stats.evicted = self.stats.evicted + 1 end
 end
 
-function KittyGraphics:cpu_victim()
+function KittyGraphics:cpu_victim(protected)
   local victim
   for _, image in pairs(self.images) do
-    if victim == nil or image.cpu_last_used < victim.cpu_last_used
-      or (image.cpu_last_used == victim.cpu_last_used and image.id < victim.id) then
+    if (not protected or not protected[image.id]) and (victim == nil or image.cpu_last_used < victim.cpu_last_used
+      or (image.cpu_last_used == victim.cpu_last_used and image.id < victim.id)) then
       victim = image
     end
   end
@@ -248,7 +248,8 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   local inline = controls.a == "T"
   local placement = inline and {} or nil
   for key, value in pairs(controls) do
-    if inline and (key == "C" or key == "U" or key == "X" or key == "Y" or key == "c" or key == "p" or key == "r" or key == "z") then
+    if inline and (key == "C" or key == "U" or key == "X" or key == "Y" or key == "c" or key == "p" or key == "r" or key == "z"
+      or key == "P" or key == "Q" or key == "H" or key == "V") then
       placement[key] = value
     elseif key ~= "a" and key ~= "f" and key ~= "i" and key ~= "m" and key ~= "q" and key ~= "s"
       and key ~= "S" and key ~= "t" and key ~= "v" then
@@ -289,11 +290,19 @@ function KittyGraphics:fits_decoded_limit(width, height)
   return width * height <= self.max_pixels and width * height * 4 <= self.max_decoded_bytes
 end
 
-function KittyGraphics:store(image)
+function KittyGraphics:store(image, protected)
+  if protected then
+    local bytes, count = image.bytes, 1
+    for id in pairs(protected) do
+      local parent = self.images[id]
+      if parent then bytes, count = bytes + parent.bytes, count + 1 end
+    end
+    if bytes > self.max_cpu_bytes or count > self.max_images then return false end
+  end
   local existing = self.images[image.id]
   if existing then self:release_image(existing, "replaced", false) end
   while self.stats.cpu_bytes + image.bytes > self.max_cpu_bytes or self:image_count() >= self.max_images do
-    local victim = self:cpu_victim()
+    local victim = self:cpu_victim(protected)
     if victim == nil then return false end
     self:release_image(victim, "cpu-evicted", true)
   end
@@ -413,13 +422,25 @@ function KittyGraphics:complete_transfer(transfer, prepare_placement)
     plays = media.plays,
     width = media.width,
   }
-  if not self:store(image) then return self:reject("cpu-cache-limit") end
+  if not self:store(image, placement and placement.protected_images) then return self:reject("cpu-cache-limit") end
   return { ok = true, placement = placement }
+end
+
+local placement_errors = {
+  ["unknown-image"] = "ENOENT",
+  ["relative-cycle"] = "ECYCLE",
+  ["relative-parent-missing"] = "ENOPARENT",
+  ["relative-too-deep"] = "ETOODEEP",
+}
+
+function KittyGraphics.placement_status(ok, reason)
+  return ok and "OK" or (placement_errors[reason] or "EINVAL") .. ":" .. reason
 end
 
 local function transfer_response(transfer, result)
   if transfer.id and (transfer.action == "q" or transfer.action == "T") then
-    local status = result.ok and "OK" or (transfer.action == "q" and "ERR:" or "EINVAL:") .. result.reason
+    local status = transfer.action == "q" and (result.ok and "OK" or "ERR:" .. result.reason)
+      or KittyGraphics.placement_status(result.ok, result.reason)
     local placement = transfer.placement and unsigned_integer(transfer.placement.p, 0xffffffff)
     result.response = KittyGraphics.response(transfer.id, status, transfer.quiet, placement ~= 0 and placement or nil)
   end

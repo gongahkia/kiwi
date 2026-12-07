@@ -27,17 +27,21 @@ local function append_instances(target, placement, remaining)
         z = placement.z or 0,
       }
       local source = placement.source
-      local draw = placement.draw or source and { x = 0, y = 0, width = placement.columns, height = placement.row_count }
+      local clip = placement.left_clip
+      local draw = placement.draw or (source or clip) and { x = 0, y = 0, width = placement.unclipped_columns or placement.columns,
+        height = placement.row_count }
       if draw then
-        local width = math.min(draw.width, placement.columns - draw.x)
+        local left = math.max(draw.x, clip or 0)
+        local right = math.min(draw.x + draw.width, placement.columns)
+        local width = right - left
         local top = math.max(row.source_row, draw.y)
         local bottom = math.min(row.source_row + 1, draw.y + draw.height)
         if width > 0 and bottom > top then
-          local quad = { x = placement.column + draw.x, y = row.row + top - row.source_row,
-            width = width, height = bottom - top, u1 = width / draw.width,
+          local quad = { x = placement.column + left - (clip or 0), y = row.row + top - row.source_row,
+            width = width, height = bottom - top, u0 = (left - draw.x) / draw.width, u1 = (right - draw.x) / draw.width,
             v0 = (top - draw.y) / draw.height, v1 = (bottom - draw.y) / draw.height }
           if source then
-            quad.u0 = source.u0
+            quad.u0 = source.u0 + quad.u0 * (source.u1 - source.u0)
             quad.u1 = source.u0 + quad.u1 * (source.u1 - source.u0)
             quad.v0 = source.v0 + quad.v0 * (source.v1 - source.v0)
             quad.v1 = source.v0 + quad.v1 * (source.v1 - source.v0)
@@ -90,7 +94,7 @@ local function image_order(a, b)
   return a.column < b.column
 end
 
-local function append_placeholders(model, under, over)
+local function append_placeholders(model, under, over, virtual_origins)
   local placements = model.kitty_placements
   if not placements or placements.virtual_count == 0 then return end
   local previous_count = #under + #over
@@ -102,6 +106,7 @@ local function append_placeholders(model, under, over)
       local tile = Placeholders.decode(cells[column], previous)
       local placement = tile and placements:virtual_placement(tile.image_id, tile.placement)
       if placement and (tile.column >= placement.columns or tile.row >= placement.rows) then placement = nil end
+      if placement and virtual_origins then KittyPlacements.track_origin(virtual_origins, placement, column, row) end
       if not run or placement ~= run or tile.row ~= source_row or tile.column ~= source_column + column - first_column then
         if run then append_placeholder_run(under, over, run, first_column, row, source_column, source_row, column - first_column) end
         run, first_column = placement, column
@@ -119,9 +124,26 @@ end
 function PreparedImages.prepare(model)
   local graphics = model.kitty_graphics
   if graphics == nil or type(model.kitty_placements_view) ~= "function" then return nil end
-  local placement_view = model:kitty_placements_view()
-  local under, over = PreparedImages.plan(placement_view)
-  append_placeholders(model, under, over)
+  local placements = model.kitty_placements
+  local relative_virtual = placements and placements.relative_count > 0 and placements.virtual_count > 0
+  local under, over, placement_view
+  if relative_virtual then
+    local origins, placeholder_under, placeholder_over = {}, {}, {}
+    append_placeholders(model, placeholder_under, placeholder_over, origins)
+    placement_view = model:kitty_placements_view(origins)
+    under, over = PreparedImages.plan(placement_view)
+    for _, layer in ipairs({ { under, placeholder_under }, { over, placeholder_over } }) do
+      for _, item in ipairs(layer[2]) do
+        if #under + #over >= KittyPlacements.max_render_instances then break end
+        layer[1][#layer[1] + 1] = item
+      end
+      table.sort(layer[1], image_order)
+    end
+  else
+    placement_view = model:kitty_placements_view()
+    under, over = PreparedImages.plan(placement_view)
+    append_placeholders(model, under, over)
+  end
   local wanted = {}
   local wanted_ids = {}
   for _, layer in ipairs({ under, over }) do

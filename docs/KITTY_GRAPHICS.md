@@ -39,8 +39,25 @@ It applies `X` and `Y` pixel offsets, clips at the pane edge, and advances to
 the last image row by default. `C=1` keeps the cursor stationary. The earlier
 `a=p` fixed-cell path retains its explicit geometry and `C=1` requirement.
 Its optional source rectangle clips to the source image before sampling.
-Relative placements, zlib compression, and filesystem and shared-memory
-media remain outside this subset.
+Zlib compression, filesystem media and shared-memory media remain outside this subset.
+
+## Relative placements
+
+A physical placement created with `a=p` or `a=T` can use `P` and `Q` to
+refer to an existing image ID and placement ID. `H` and `V` give signed
+cell offsets from its parent's top-left cell. The relative placement keeps
+the cursor stationary. Negative offsets and partial clipping preserve
+source coordinates. Parents can be physical placements on the same screen
+or virtual placements. For a virtual parent Kiwi uses the minimum column
+and row of its visible placeholder cells.
+
+Kiwi supports eight links in a chain. Invalid references, cycles, and
+over-depth chains return `ENOPARENT`, `ECYCLE`, and `ETOODEEP`.
+Descendants follow parent replacement on the same screen and disappear
+when that parent is deleted or evicted. A descendant's image data is
+released when it has no remaining placements. Primary-screen width
+reflow releases fixed placement anchors as before. A virtual placement
+can anchor children and has no relative position of its own.
 
 ## Unicode placeholders
 

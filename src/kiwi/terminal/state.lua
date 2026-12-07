@@ -644,25 +644,61 @@ function State:attach_kitty_placement(record, screen, first_row)
   end
 end
 
+function State:release_orphaned_kitty_images()
+  local images = self.kitty_placements:take_orphaned_images()
+  if not images then return end
+  for id in pairs(images) do
+    if not self.kitty_placements:has_image(id) and not self.kitty_placements.virtual[id] then
+      self.kitty_graphics:delete_image(id)
+    end
+  end
+end
+
 function State:release_kitty_placement_row(scope, row)
   if row == nil or row.kitty_placement_ids == nil then return end
   self.kitty_placements:release_line(scope, row.line_id)
   row.kitty_placement_ids = nil
+  self:release_orphaned_kitty_images()
 end
 
-function State:clear_visible_kitty_placements()
+function State:clear_visible_kitty_placements(view)
+  if self.kitty_placements.relative_count > 0 then
+    self.kitty_placements:delete_visible_relative(view or self:kitty_placements_view(self:visible_kitty_virtual_origins()))
+  end
   local scope = self:selection_scope()
   for row = 0, self.rows - 1 do self:release_kitty_placement_row(scope, self:visible_row(row)) end
+  self:release_orphaned_kitty_images()
 end
 
 function State:clear_kitty_placement_scope(scope)
   self:detach_kitty_placement_records(self.kitty_placements:clear_scope(scope))
+  self:release_orphaned_kitty_images()
 end
 
-function State:kitty_placements_view()
+function State:visible_kitty_virtual_origins()
+  local placements = self.kitty_placements
+  if placements.relative_count == 0 or placements.virtual_count == 0 then return end
+  local origins = {}
+  for row = 0, self.rows - 1 do
+    local cells, previous = self:visible_row(row).cells, nil
+    for column = 0, self.columns - 1 do
+      local tile = KittyPlaceholders.decode(cells[column], previous)
+      local placement = tile and placements:virtual_placement(tile.image_id, tile.placement)
+      if placement and tile.column < placement.columns and tile.row < placement.rows then
+        KittyPlacements.track_origin(origins, placement, column, row)
+      end
+      previous = tile
+    end
+  end
+  return origins
+end
+
+function State:kitty_placements_view(virtual_origins)
   local rows = {}
   for row = 0, self.rows - 1 do rows[#rows + 1] = self:visible_row(row).line_id end
-  return self.kitty_placements:view(self:selection_scope(), rows)
+  local scope = self:selection_scope()
+  local document = self.kitty_placements.relative_count > 0 and self:document(scope)
+  return self.kitty_placements:view(scope, rows, self.columns, document, virtual_origins)
 end
 
 function State:reconcile_selection()
@@ -2394,6 +2430,7 @@ function State:resize(columns, rows, options)
   self:reconcile_command_regions()
   self:detach_kitty_placement_records(self.kitty_placements:resize_scope("primary", columns))
   self:detach_kitty_placement_records(self.kitty_placements:resize_scope("alternate", columns))
+  self:release_orphaned_kitty_images()
   self:reset_tab_stops()
   self:sync_cursor_visibility()
   self.damage:mark_all()
@@ -3907,7 +3944,7 @@ function State:apply_kitty_placement_action(controls)
     local id = controls.i and controls.i:match("^%d+$") and tonumber(controls.i)
     local image = id and id > 0 and id <= 0xffffffff and self.kitty_graphics.images[id]
     if not image then respond("ENOENT:unknown-image"); return end
-    local placement, reason = self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height)
+    local placement, reason = self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height, self:selection_scope())
     if placement then placement, reason = self.kitty_placements:place_virtual(placement) end
     respond(placement and "OK" or "EINVAL:" .. reason)
     return
@@ -3919,14 +3956,23 @@ function State:apply_kitty_placement_action(controls)
   end
 
   if command.kind == "place" then
-    local placement, failure = self:place_kitty_image(command)
-    respond(placement and "OK" or (failure == "unknown-image" and "ENOENT:" or "EINVAL:") .. failure)
+    local failure
+    if command.auto_size then
+      local image = self.kitty_graphics.images[command.image_id]
+      if not image then respond("ENOENT:unknown-image"); return end
+      command, failure = self.kitty_placements:prepare_display(controls, image, command.image_id,
+        self.cell_width, self.cell_height, self:selection_scope())
+      if not command then respond(KittyGraphics.placement_status(false, failure)); return end
+    end
+    local placement
+    placement, failure = self:place_kitty_image(command)
+    respond(KittyGraphics.placement_status(placement, failure))
     return
   end
 
   if command.mode == "a" or command.mode == "A" then
-    local visible = command.mode == "A" and self:kitty_placements_view()
-    self:clear_visible_kitty_placements()
+    local visible = command.mode == "A" and self:kitty_placements_view(self:visible_kitty_virtual_origins())
+    self:clear_visible_kitty_placements(visible)
     if visible then
       for _, placement in ipairs(visible.placements) do
         if placement.visible and not self.kitty_placements:has_image(placement.image_id)
@@ -3947,13 +3993,14 @@ end
 
 function State:apply_apc(action)
   local result = self.kitty_graphics:apply(action.payload, function(controls, image, id)
-    return self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height)
+    return self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height, self:selection_scope())
   end)
   if result.placement then
     if result.placement.virtual then assert(self.kitty_placements:place_virtual(result.placement))
     else assert(self:place_kitty_image(result.placement)) end
   end
   if result.placement_action then self:apply_kitty_placement_action(result.controls) end
+  self:release_orphaned_kitty_images()
   if result.response then self:respond(result.response) end
 end
 

@@ -74,3 +74,16 @@ Switch to an empty tmux window, switch back, then clear the terminal with
 underlying placeholder cells. `ya env` in the private pane reports which
 adapter stock Yazi selected. The machine-specific logs and captures are
 local under `.build/kitty-placeholder/`.
+
+## Relative placements
+
+The Wayland WGPU relative-placement fixture moved a transparent parent
+and checked that the red child moved, then disappeared when the parent
+was deleted. The GPU samples reached 8,424 red pixels in each position
+and zero after deletion. The Lua regressions exercise a child in
+scrollback with an offscreen parent, a virtual parent, source clipping,
+subtree deletion, bounded depth, and rejected cyclic or missing parents.
+
+```sh
+./script/kitty-framebuffer-smoke relative
+```
