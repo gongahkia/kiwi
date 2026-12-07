@@ -600,14 +600,36 @@ function State:selection_rows(scope, metadata_only)
 end
 
 function State:detach_kitty_placement_records(records)
+  local scopes = {}
   for _, record in ipairs(records or {}) do
-    for _, entry in ipairs(self:selection_rows(record.scope)) do
-      local ids = entry.row.kitty_placement_ids
-      if ids then
+    local lines = scopes[record.scope] or {}
+    scopes[record.scope] = lines
+    for _, reference in ipairs(record.rows) do
+      local ids = lines[reference.line_id] or {}
+      lines[reference.line_id] = ids
+      ids[record.id] = true
+    end
+  end
+  for scope, lines in pairs(scopes) do
+    local function update(row)
+      local removed, ids = lines[row.line_id], row.kitty_placement_ids
+      if removed and ids then
         for index = #ids, 1, -1 do
-          if ids[index] == record.id then table.remove(ids, index) end
+          if removed[ids[index]] then table.remove(ids, index) end
         end
-        if #ids == 0 then entry.row.kitty_placement_ids = nil end
+        if #ids == 0 then row.kitty_placement_ids = nil end
+      end
+      lines[row.line_id] = nil
+    end
+    local screen = scope == "primary" and self.primary or self.alternate
+    for _, row in pairs(screen.rows) do update(row) end
+    if scope == "primary" and next(lines) then
+      for index = 1, self.scrollback:size() do
+        local row = self.scrollback:peek(index)
+        if lines[row.line_id] then
+          update(self.scrollback:get(index))
+          if not next(lines) then break end
+        end
       end
     end
   end
@@ -3847,7 +3869,7 @@ function State:place_kitty_image(command)
   local placement, previous = self.kitty_placements:place(command, {
     column = column,
     columns = self.columns,
-    has_image = function(id) return self.kitty_graphics:has_image(id) end,
+    image = self.kitty_graphics.images[command.image_id],
     row = row,
     rows = bottom + 1,
     scope = self:selection_scope(),

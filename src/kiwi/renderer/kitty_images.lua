@@ -44,7 +44,7 @@ local function signature(instances)
       instance.row_count,
       instance.source_row,
       instance.quad and table.concat({ instance.quad.x, instance.quad.y, instance.quad.width, instance.quad.height,
-        instance.quad.u1, instance.quad.v0, instance.quad.v1 }, ":") or "",
+        instance.quad.u0 or 0, instance.quad.u1, instance.quad.v0, instance.quad.v1 }, ":") or "",
     }, ":")
   end
   return table.concat(items, ";")
@@ -53,6 +53,7 @@ end
 local function placement_descriptors(view, textures, images)
   local result = { count = 0 }
   for _, placement in ipairs(view and view.placements or {}) do
+    if result.count >= 256 then break end
     local texture = textures[placement.image_id]
     local image = images[placement.image_id]
     if placement.visible and texture and image and texture.generation == image.generation then
@@ -355,7 +356,7 @@ function KittyImages:sync(owner, model, prepared)
         instance.y = 1 - ((quad and quad.y or item.row) - (plan.scroll_row_shift or 0)) / plan.rows * 2
         instance.width = (quad and quad.width or item.columns) / plan.columns * 2
         instance.height = -(quad and quad.height or 1) * 2 / plan.rows
-        instance.u0 = 0
+        instance.u0 = quad and quad.u0 or 0
         instance.v0 = quad and quad.v0 or item.source_row / item.row_count
         instance.u1 = quad and quad.u1 or 1
         instance.v1 = quad and quad.v1 or (item.source_row + 1) / item.row_count
@@ -388,9 +389,15 @@ function KittyImages:instances_for(layer)
 end
 
 function KittyImages:encode(layer, pass)
-  for _, item in ipairs(self:instances_for(layer)) do
+  local items = self:instances_for(layer)
+  local index = 1
+  while index <= #items do
+    local item = items[index]
+    local last = index + 1
+    while last <= #items and items[last].texture == item.texture do last = last + 1 end
     pass.native.lib.wgpuRenderPassEncoderSetBindGroup(pass.handle, 0, item.texture.bind_group, 0, nil)
-    pass.native.lib.wgpuRenderPassEncoderDraw(pass.handle, 6, 1, 0, item.index)
+    pass.native.lib.wgpuRenderPassEncoderDraw(pass.handle, 6, last - index, 0, item.index)
+    index = last
   end
 end
 

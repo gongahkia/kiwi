@@ -24,15 +24,23 @@ local function append_instances(target, placement)
         source_row = row.source_row,
         z = placement.z or 0,
       }
-      local draw = placement.draw
+      local source = placement.source
+      local draw = placement.draw or source and { x = 0, y = 0, width = placement.columns, height = placement.row_count }
       if draw then
         local width = math.min(draw.width, placement.columns - draw.x)
         local top = math.max(row.source_row, draw.y)
         local bottom = math.min(row.source_row + 1, draw.y + draw.height)
         if width > 0 and bottom > top then
-          instance.quad = { x = placement.column + draw.x, y = row.row + top - row.source_row,
+          local quad = { x = placement.column + draw.x, y = row.row + top - row.source_row,
             width = width, height = bottom - top, u1 = width / draw.width,
             v0 = (top - draw.y) / draw.height, v1 = (bottom - draw.y) / draw.height }
+          if source then
+            quad.u0 = source.u0
+            quad.u1 = source.u0 + quad.u1 * (source.u1 - source.u0)
+            quad.v0 = source.v0 + quad.v0 * (source.v1 - source.v0)
+            quad.v1 = source.v0 + quad.v1 * (source.v1 - source.v0)
+          end
+          instance.quad = quad
         end
       end
       if not draw or instance.quad then target[#target + 1] = instance end

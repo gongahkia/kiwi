@@ -18,6 +18,25 @@ local function place(parser, id, placement_id, columns, rows, z)
 end
 
 return {
+  kitty_cropped_placements_clip_source_edges_and_keep_other_tiles_after_delete = function()
+    local state = State.new(4, 2)
+    local parser = Parser.new(state)
+    parser:feed(frame("a=t,i=9,s=4,v=2,f=24;" .. ("/wAA"):rep(8)))
+    parser:feed(frame("a=p,i=9,p=1,C=1,c=1,r=1,x=1,y=1,w=8,h=3"))
+    state:set_cursor(1, 0)
+    parser:feed(frame("a=p,i=9,p=2,C=1,c=1,r=1,x=0,y=0,w=1,h=1"))
+    parser:feed(frame("a=p,i=9,p=2,C=1,c=1,r=1,x=4"))
+    local placements = state:kitty_placements_view().placements
+    Assert.equal(#placements, 2)
+    Assert.equal(placements[1].source.u0, 0.25)
+    Assert.equal(placements[1].source.u1, 1)
+    Assert.equal(placements[1].source.v0, 0.5)
+    Assert.equal(placements[2].source.u1, 0.25)
+    Assert.equal(state:pop_responses()[3], frame("i=9,p=2;EINVAL:empty-source-rectangle"))
+    parser:feed(frame("a=d,i=9,p=1,d=i"))
+    Assert.equal(state:kitty_placements_view().placements[1].placement_id, 2)
+    Assert.equal(#state.primary.rows[0].kitty_placement_ids, 1)
+  end,
   kitty_placements_anchor_to_cells_replace_by_pair_and_order_by_z_index = function()
     local state = State.new(5, 3)
     local parser = Parser.new(state)

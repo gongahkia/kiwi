@@ -15,6 +15,7 @@ local Inspector = require("kiwi.renderer.inspector")
 local KittyImages = require("kiwi.renderer.kitty_images")
 local PreparedFrame = require("kiwi.renderer.prepared_frame")
 local PreparedImages = require("kiwi.renderer.prepared_images")
+local KittyPlacements = require("kiwi.terminal.kitty_placements")
 local Resources = require("kiwi.renderer.resources")
 local Search = require("kiwi.renderer.search")
 local Selection = require("kiwi.renderer.selection")
@@ -108,7 +109,7 @@ function Renderer.new(context, font, model, options)
     command_region_visual_enabled = prepared_frame.command_region_visual_enabled,
     command_region_color = prepared_frame.command_region_color,
     scrollbar_policy = prepared_frame.scrollbar_policy,
-    kitty_images = KittyImages.new(placement_limit * placement_rows),
+    kitty_images = KittyImages.new(math.min(placement_limit * placement_rows, KittyPlacements.max_render_instances)),
     diagnostics = {
       cells_uploaded = 0,
       bytes_uploaded = 0,

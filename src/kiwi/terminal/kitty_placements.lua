@@ -1,8 +1,9 @@
 local KittyPlacements = {}
 KittyPlacements.__index = KittyPlacements
 
-KittyPlacements.default_limit = 256
+KittyPlacements.default_limit = 4096
 KittyPlacements.default_max_rows = 256
+KittyPlacements.max_render_instances = 65536
 
 local function positive_integer(value, maximum)
   if value == nil or not value:match("^%d+$") then return nil end
@@ -21,6 +22,22 @@ end
 local function pixel_offset(value)
   if value == nil or value == "0" then return 0 end
   return positive_integer(value, 0xffffffff)
+end
+
+local function source_rectangle(controls)
+  if not (controls.x or controls.y or controls.w or controls.h) then return end
+  local x, y = pixel_offset(controls.x), pixel_offset(controls.y)
+  local w, h = pixel_offset(controls.w), pixel_offset(controls.h)
+  if x == nil or y == nil or w == nil or h == nil then return nil, "invalid-source-rectangle" end
+  return { x = x, y = y, w = w, h = h }
+end
+
+local function source_uv(crop, image)
+  local width, height = image.width, image.height
+  if crop.x >= width or crop.y >= height then return nil end
+  local right = crop.w == 0 and width or math.min(width, crop.x + crop.w)
+  local bottom = crop.h == 0 and height or math.min(height, crop.y + crop.h)
+  return { u0 = crop.x / width, v0 = crop.y / height, u1 = right / width, v1 = bottom / height }
 end
 
 local function key(image_id, placement_id)
@@ -52,6 +69,7 @@ local function copy_record(record)
     row_count = record.row_count,
     rows = rows,
     scope = record.scope,
+    source = record.source,
     z = record.z,
   }
 end
@@ -79,12 +97,11 @@ end
 
 function KittyPlacements:remove(record, reason)
   self.by_key[key(record.image_id, record.placement_id)] = nil
-  for index, candidate in ipairs(self.placements) do
-    if candidate == record then
-      table.remove(self.placements, index)
-      break
-    end
-  end
+  local last = #self.placements
+  local tail = self.placements[last]
+  self.placements[record.index] = tail
+  tail.index = record.index
+  self.placements[last] = nil
   self.stats.released = self.stats.released + 1
   return record, reason
 end
@@ -92,7 +109,8 @@ end
 function KittyPlacements:parse(controls)
   if controls.a == "p" then
     for field in pairs(controls) do
-      if field ~= "a" and field ~= "C" and field ~= "c" and field ~= "i" and field ~= "p" and field ~= "q" and field ~= "r" and field ~= "z" then
+      if field ~= "a" and field ~= "C" and field ~= "c" and field ~= "h" and field ~= "i" and field ~= "p"
+        and field ~= "q" and field ~= "r" and field ~= "w" and field ~= "x" and field ~= "y" and field ~= "z" then
         return self:reject("unsupported-placement-controls")
       end
     end
@@ -104,7 +122,10 @@ function KittyPlacements:parse(controls)
     if image_id == nil or placement_id == nil or columns == nil or rows == nil then return self:reject("invalid-placement") end
     if controls.C ~= "1" then return self:reject("unsupported-cursor-policy") end
     if z == nil then return self:reject("invalid-z-index") end
-    return { columns = columns, image_id = image_id, kind = "place", placement_id = placement_id, rows = rows, z = z }
+    local crop, reason = source_rectangle(controls)
+    if reason then return self:reject(reason) end
+    return { columns = columns, crop = crop, image_id = image_id, kind = "place", placement_id = placement_id,
+      rows = rows, z = z }
   end
 
   if controls.a == "d" then
@@ -156,7 +177,10 @@ function KittyPlacements:prepare_display(controls, image, image_id, cell_width, 
 end
 
 function KittyPlacements:place(command, context)
-  if not context.has_image(command.image_id) then return self:reject("unknown-image") end
+  local image = context.image
+  if not image then return self:reject("unknown-image") end
+  local source = command.crop and source_uv(command.crop, image)
+  if command.crop and not source then return self:reject("empty-source-rectangle") end
   local columns, row_count = command.columns, command.rows
   if command.draw then
     columns = math.min(columns, context.columns - context.column)
@@ -183,11 +207,13 @@ function KittyPlacements:place(command, context)
     columns = columns,
     draw = command.draw,
     id = self.next_id,
+    index = #self.placements + 1,
     image_id = command.image_id,
     placement_id = command.placement_id,
     row_count = command.rows,
     rows = rows,
     scope = context.scope,
+    source = source,
     z = command.z,
   }
   self.placements[#self.placements + 1] = placement
@@ -197,6 +223,10 @@ function KittyPlacements:place(command, context)
 end
 
 function KittyPlacements:matching(command, scope)
+  if command.placement_id then
+    local placement = self.by_key[key(command.image_id, command.placement_id)]
+    return placement and { placement } or {}
+  end
   local matches = {}
   for _, placement in ipairs(self.placements) do
     local matches_scope = command.mode == "a" and placement.scope == scope
@@ -302,6 +332,7 @@ function KittyPlacements:view(scope, visible_rows)
         row_count = placement.row_count,
         rows = rows,
         scope = placement.scope,
+        source = placement.source,
         visible = #rows > 0,
         z = placement.z,
       }
