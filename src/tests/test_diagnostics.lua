@@ -2,6 +2,7 @@ local Assert = require("tests.assert")
 local Actions = require("kiwi.terminal.actions")
 local Base64 = require("kiwi.terminal.base64")
 local Metrics = require("kiwi.diagnostics.metrics")
+local Trace = require("kiwi.diagnostics.performance_trace")
 local State = require("kiwi.terminal.state")
 local Utf8 = require("kiwi.terminal.utf8")
 
@@ -33,6 +34,24 @@ local function metrics_for(state, runtime)
 end
 
 return {
+  performance_trace_retains_the_latest_events_and_only_numeric_payloads = function()
+    local now = 0
+    local trace = Trace.new(function() return now end, "test", 2)
+    now = 0.001
+    trace:record("input-queued", 1, 0, 2)
+    now = 0.003
+    trace:record("pty-output", 1, 0.001, 40, 2, false)
+    trace:record("surface-present", 2, now, 1)
+    Assert.equal(pcall(trace.record, trace, "input-queued", 1, now, "secret"), false)
+    Assert.equal(pcall(trace.record, trace, "secret", 1, now), false)
+    local report = trace:report()
+    Assert.equal(report.dropped, 1)
+    Assert.equal(#report.events, 2)
+    Assert.equal(report.events[1].phase, "pty-output")
+    Assert.equal(report.events[1].pending, false)
+    Assert.equal(report.events[1].elapsed_ms, 2)
+    Assert.equal(report.events[2].window, 2)
+  end,
   diagnostics_expose_terminal_runtime_without_logging_payloads = function()
     local state = State.new(4, 2)
     state:write_codepoint(Utf8.encode(0x4e2d), 0x4e2d)

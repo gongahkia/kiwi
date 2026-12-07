@@ -51,6 +51,8 @@ function Context.new(host, window, options)
     host = host,
     window = window,
     native = wgpu,
+    performance_trace = options.performance_trace,
+    trace_window = options.trace_window,
     framebuffer_capture_requested = options.framebuffer_capture == true,
     framebuffer_expected_rgb = Context.parse_framebuffer_expected_rgb(options.framebuffer_expected_rgb),
     framebuffer_samples = {},
@@ -123,6 +125,8 @@ function Context:timestamp_status()
 end
 
 function Context:configure_surface()
+  local trace = self.performance_trace
+  local started = trace and trace.clock()
   local width, height = self.window:drawable_size()
   if width <= 0 or height <= 0 then
     return false
@@ -178,6 +182,7 @@ function Context:configure_surface()
   self.width = width
   self.height = height
   self.window.resized = false
+  if trace then trace:record("surface-configure", self.trace_window, started, width, height, tonumber(config.presentMode)) end
   return true
 end
 
@@ -216,7 +221,10 @@ function Context:begin_presentation_frame()
   local api = self.native.lib
   local constants = self.native.constants
   local surface_texture = ffi.new("WGPUSurfaceTexture")
+  local trace = self.performance_trace
+  local started = trace and trace.clock()
   api.wgpuSurfaceGetCurrentTexture(self.surface, surface_texture)
+  if trace then trace:record("surface-acquire", self.trace_window, started, tonumber(surface_texture.status)) end
   if surface_texture.status == constants.surface_occluded then
     if surface_texture.texture ~= nil then api.wgpuTextureRelease(surface_texture.texture) end
     return nil, "surface occluded"
@@ -279,18 +287,23 @@ function Context:present_presentation_frame(frame)
   presentation_frame_assertion(self, frame)
   local api = self.native.lib
   local completed = false
+  local trace = self.performance_trace
   local ok, presented, present_reason = xpcall(function()
     self:finish_presentation_effects(frame)
     local commands = assert_handle(api.wgpuCommandEncoderFinish(frame.encoder, nil), "command-buffer creation")
     local command_list = ffi.new("WGPUCommandBuffer[1]")
     command_list[0] = commands
+    local started = trace and trace.clock()
     api.wgpuQueueSubmit(self.queue, 1, command_list)
+    if trace then trace:record("queue-submit", self.trace_window, started) end
     api.wgpuCommandBufferRelease(commands)
     api.wgpuCommandEncoderRelease(frame.encoder)
     frame.encoder = nil
     api.wgpuTextureViewRelease(frame.surface_view)
     frame.surface_view, frame.view = nil, nil
+    started = trace and trace.clock()
     local present_status = api.wgpuSurfacePresent(self.surface)
+    if trace then trace:record("surface-present", self.trace_window, started, tonumber(present_status)) end
     api.wgpuTextureRelease(frame.texture)
     frame.texture = nil
     frame.state = "presented"

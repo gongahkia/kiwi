@@ -252,6 +252,7 @@ function Controller.run(window, host, options)
       if name then return assert(Config.find_profile(configuration, name)) end
     end
     local lifecycle = options.lifecycle
+    local trace, trace_window = options.performance_trace, options.controller_id
     local PollSchedule = require("kiwi.app.poll_schedule")
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
@@ -261,6 +262,8 @@ function Controller.run(window, host, options)
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
       gpu_timestamps = not options.release_mode and os.getenv("KIWI_GPU_TIMESTAMPS") == "1",
+      performance_trace = trace,
+      trace_window = trace_window,
     }
     local function prepare_context()
       context = Context.new(host, window, context_options)
@@ -1403,6 +1406,7 @@ function Controller.run(window, host, options)
       if power then power:input(synthetic) end
       if recorder then recorder:input(bytes) end
       pty:enqueue(bytes)
+      if trace then trace:record("input-queued", trace_window, trace.clock(), #bytes) end
     end
 
     function panel.paste_event(primary)
@@ -2500,7 +2504,9 @@ function Controller.run(window, host, options)
           end
         elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows
           or inset ~= padding or inset_y ~= padding_y) then
+          local started = trace and trace.clock()
           assert(refresh_workspace_layout())
+          if trace then trace:record("terminal-layout", trace_window, started, new_columns, new_rows) end
           if previous_font then
             previous_font:destroy()
             previous_font = nil
@@ -2550,8 +2556,22 @@ function Controller.run(window, host, options)
       for _, pane in pairs(workspace.panes) do sessions[#sessions + 1] = pane.session end
       -- Deliver keyboard/paste input before spending this turn on child output.
       -- Protocol responses produced below are flushed after parsing as usual.
-      for _, session in ipairs(sessions) do session.pty:flush() end
-      output_service:drain(sessions, consume_session_output)
+      for _, session in ipairs(sessions) do
+        local endpoint = session.pty
+        if trace and endpoint.pending_offset <= #endpoint.pending then
+          local started, before = trace.clock(), endpoint.bytes_written
+          endpoint:flush()
+          trace:record("pty-input-flush", trace_window, started, endpoint.bytes_written - before,
+            endpoint.pending_offset <= #endpoint.pending)
+        else
+          endpoint:flush()
+        end
+      end
+      local drain_started = trace and trace.clock()
+      local bytes_read, read_calls = output_service:drain(sessions, consume_session_output)
+      if trace and (bytes_read > 0 or output_service.pending) then
+        trace:record("pty-output", trace_window, drain_started, bytes_read, read_calls, output_service.pending)
+      end
       if panel.view and panel.view.kind == "table" and not panel.view.result.region_ids then
         local current = state.command_table
         local view = panel.view
@@ -2712,9 +2732,13 @@ function Controller.run(window, host, options)
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil
           local prepare_start = window:time()
+          local update_started = trace and trace.clock()
           compositor:update_models(shown)
+          if trace then trace:record("model-update", trace_window, update_started) end
           local prepare_elapsed = window:time() - prepare_start
+          local render_started = trace and trace.clock()
           local rendered, reason = compositor:render(shown, now, window.debug_dirty, window.debug_boundaries, pane_rectangles())
+          if trace then trace:record("render", trace_window, render_started, rendered == true) end
           if rendered and not simulated_device_loss and simulated_device_loss_frame > 0 and metrics.frame_number + 1 >= simulated_device_loss_frame then
             simulated_device_loss = true
             rendered, reason = false, "native GPU error: simulated device loss"

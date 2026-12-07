@@ -80,6 +80,9 @@ else
     end
   end
   options.lifecycle = lifecycle
+  if os.getenv("KIWI_PERFORMANCE_TRACE") then
+    options.performance_trace = require("kiwi.diagnostics.performance_trace").from_environment()
+  end
   if os.getenv("KIWI_COMMAND_TOOLS_SMOKE") == "1" then
     options.command_tools_smoke = true
     options.layout_restore, options.layout_persistence = false, false
@@ -133,9 +136,13 @@ else
     if not transport then io.stderr:write("Kiwi control: ", reason, "\n"); os.exit(2) end
     manager.control = require("kiwi.app.workspace_control").new(manager, transport)
   end
-  if transport then
+  if transport or options.performance_trace then
     local ok, failure = xpcall(function() manager:run() end, debug.traceback)
-    transport:close()
+    if transport then transport:close() end
+    if options.performance_trace then
+      local written, reason = options.performance_trace:save()
+      if not written then io.stderr:write("Kiwi performance trace: ", reason, "\n") end
+    end
     if not ok then error(failure, 0) end
   else
     manager:run()

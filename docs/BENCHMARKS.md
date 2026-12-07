@@ -872,6 +872,40 @@ replacement without a graphical host. CI exercises one short trial per mode on
 macOS and Linux GLFW/GTK WGPU, retaining reports and logs; GitHub execution is
 separate from local qualification.
 
+### Local performance traces
+
+Set `KIWI_PERFORMANCE_TRACE` to a new absolute file path in an existing
+directory, reproduce a hitch in a WGPU window, then quit Kiwi normally.
+
+```sh
+mkdir -p "$PWD/.build/diagnostics"
+KIWI_PERFORMANCE_TRACE="$PWD/.build/diagnostics/resize.json" make gtk-run
+./script/inspect-performance-trace .build/diagnostics/resize.json
+./script/inspect-performance-trace .build/diagnostics/resize.json --phase surface-present
+```
+
+Use a new filename for each capture. Kiwi writes a private file on exit
+and keeps the latest 4,096 events in memory while running. The report
+counts older events that were overwritten. It includes process-relative
+timestamps, window numbers, drawable sizes, WGPU status enums and PTY
+byte counts. It records no command lines, terminal text, clipboard
+payloads or paths. A native crash or forced kill can lose the trace.
+`--around-ms` and `--radius-ms` show phases overlapping a timestamp.
+Window 0 is the shared host event wait, which includes intentional idle
+time. Each wait records its requested timeout separately.
+
+Queue submission, texture acquisition and surface presentation have
+separate timings. They measure CPU wall time spent inside each native
+call. They do not measure GPU completion, compositor timestamps,
+scan-out, or physical input latency. `pty-output` covers the ordinary
+read-and-parse service, while `pty-input-flush` measures the pre-drain
+PTY write. There is no shell acknowledgment in an ordinary trace.
+
+Add `--application-trace` to `script/bench-desktop-timing` or its nested
+Wayland wrapper for one trace per trial beside the benchmark JSON.
+Use trace-free trials for timing comparisons, especially process exit,
+because serialization and writing happen during shutdown.
+
 ### Sustained runs and regression budgets
 
 `script/bench-interactive --mode saturated --traffic styled-unicode --trials 1

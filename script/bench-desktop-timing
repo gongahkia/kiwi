@@ -48,6 +48,7 @@ parser.add_argument("--wayland-output", help="observe compositor presentation fe
 parser.add_argument("--resize-driver", type=Path,
                     help="executable that reads PID WIDTH HEIGHT requests on stdin and resizes the native window")
 parser.add_argument("--profile-resize", action="store_true", help="record time in the resize and presentation pipeline")
+parser.add_argument("--application-trace", action="store_true", help="write a local Kiwi performance trace for each trial")
 args = parser.parse_args()
 if not (20 <= args.refresh <= 360 and 1 <= args.trials <= 30):
     parser.error("refresh must be 20–360 Hz and trials 1–30")
@@ -64,6 +65,13 @@ clock_id = getattr(time, clock)
 fixture = Path(__file__).resolve().with_suffix(".lua")
 root = fixture.parent.parent
 report_path = args.report.resolve()
+trace_paths = {}
+if args.application_trace:
+    for trial in range(1, args.trials + 1):
+        path = report_path.with_name(f"{report_path.stem}-{trial}-performance.json")
+        if path.exists() or path.is_symlink():
+            parser.error(f"trace already exists: {path}")
+        trace_paths[trial] = path
 report_path.parent.mkdir(parents=True, exist_ok=True)
 interval_ms = 1000 / args.refresh
 env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
@@ -102,11 +110,15 @@ try:
         history = r"""for ((i=0; i<2100; i++)); do printf '\e[36m%04d\e[0m %s\n' "$i" 'CJK: 漢字  combining: é  emoji: 🙂  terminal history resize probe'; done"""
         rcfile.write_text((history + "\n" if args.mode != "lifecycle" else "") + prompt + "\n", encoding="utf-8")
         for trial in range(1, args.trials + 1):
+            trial_env = dict(env)
+            trace_path = trace_paths.get(trial)
+            if trace_path:
+                trial_env["KIWI_PERFORMANCE_TRACE"] = str(trace_path)
             command = [env.get("LUAJIT", "luajit"), str(fixture), args.mode,
                        str(config), bash, str(rcfile), clock]
             with report_path.with_name(f"{report_path.stem}-{trial}.log").open("w+") as log:
                 launch = time.clock_gettime(clock_id)
-                with subprocess.Popen([*command, str(launch), str(args.refresh), *trace_args], cwd=root, env=env, stdout=log,
+                with subprocess.Popen([*command, str(launch), str(args.refresh), *trace_args], cwd=root, env=trial_env, stdout=log,
                                       stderr=subprocess.STDOUT) as child:
                     # A timed Popen.wait can poll with up to 50 ms of exit detection lag.
                     watchdog = Timer(25, child.kill)
@@ -126,6 +138,8 @@ try:
                 if status or line is None:
                     raise RuntimeError(f"trial {trial} failed (exit {status}), see {log.name}")
             data = json.loads(line)
+            if trace_path and not trace_path.is_file():
+                raise RuntimeError(f"trial {trial} did not write its application trace")
             if args.wayland_output:
                 frames = data["wayland_presentations"]
                 if not frames:

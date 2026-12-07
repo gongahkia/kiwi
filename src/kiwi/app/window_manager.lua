@@ -469,8 +469,11 @@ function Manager:_wait_for_controllers()
   if #windows == 0 then return true end
   if self.control then timeout = self.control.transport:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
+  local trace = self.options.performance_trace
+  local started = trace and trace.clock()
   self.window_api.wait_events_for(timeout or 0, windows)
   self.window_api.poll_events_for(windows)
+  if trace then trace:record("event-wait", 0, started, (timeout or 0) * 1000, #windows) end
   return true
 end
 
