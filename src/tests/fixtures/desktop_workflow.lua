@@ -215,4 +215,6 @@ function Manager:await_events(window, timeout)
 end
 
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
+local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
+if template then arg[#arg + 1], arg[#arg + 2] = "--workspace-file", template end
 dofile("src/kiwi/app/main.lua")

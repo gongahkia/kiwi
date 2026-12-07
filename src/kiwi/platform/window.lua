@@ -774,11 +774,9 @@ function Window:watch_files(paths)
 end
 
 if ffi.os == "OSX" then
-  Window.command_tools_templates = false
   local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
 
   function Window:show_command_tools(view, handler)
-    if view.kind ~= "edit" and not view.result then return false end
     self.tools_handler = handler
     if not self.callbacks.command_tools then
       self.callbacks.command_tools = ffi.cast("KiwiCocoaToolsAction", function(action, row, column, value, bytes)
@@ -786,6 +784,10 @@ if ffi.os == "OSX" then
           value ~= nil and ffi.string(value, tonumber(bytes)) or nil)
         if not ok then io.stderr:write("Kiwi Cocoa command tools action failed: ", tostring(reason), "\n") end
       end)
+    end
+    if view.template then
+      local fields = ffi.new("const char *[2]", { view.template.preview, view.template.path })
+      return native.kiwi_cocoa_tools_show(self.handle, 4, fields, 2, self.callbacks.command_tools) ~= 0
     end
     local result = view.result
     local count = result and #result.columns or 0

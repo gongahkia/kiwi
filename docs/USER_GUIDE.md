@@ -1160,7 +1160,7 @@ and choose **Save Workspace Template** to create a reusable JSON file for the
 current window. Review each pane's startup command and working directory,
 enter an absolute destination path, and choose **Save Template**. Use
 **Ctrl+A** to select the entire path. The dialog closes after saving. If
-the destination already exists, the dialog keeps the path selected so you can
+the destination already exists, the dialog keeps the path available so you can
 choose a new filename.
 
 Use `kiwi --workspace-file /absolute/path/to/project.json` to launch the

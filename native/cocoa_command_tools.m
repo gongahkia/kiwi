@@ -19,6 +19,8 @@ enum { MAX_DRAFT_BYTES = 8192, MAX_ROWS = 4096, MAX_COLUMNS = 16 };
 @property(nonatomic, assign) NSButton *primary;
 @property(nonatomic, assign) NSButton *secondary;
 @property(nonatomic, assign) NSSearchField *filter;
+@property(nonatomic, assign) NSTextField *destination;
+@property(nonatomic, assign) NSTextView *review;
 @property(nonatomic, assign) NSTableView *table;
 @property(nonatomic, assign) NSPopUpButton *field;
 @property(nonatomic, assign) NSTextField *countLabel;
@@ -181,6 +183,23 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
   [tools makeFirstResponder:tools.filter];
 }
 
+static void build_template(KiwiCocoaTools *tools, const char *preview, const char *destination) {
+  NSScrollView *scroll = scroll_view();
+  tools.review = text_view(scroll, NO, @"Workspace startup details");
+  tools.review.string = [NSString stringWithUTF8String:preview] ?: @"";
+  tools.destination = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
+  tools.destination.placeholderString = @"Absolute file path";
+  tools.destination.stringValue = [NSString stringWithUTF8String:destination] ?: @"";
+  [tools.destination setAccessibilityLabel:@"Save template as"];
+  NSTextField *label = [NSTextField labelWithString:@"Save as"];
+  [label setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+  NSStackView *top = stack(NSUserInterfaceLayoutOrientationHorizontal, @[label, tools.destination], 8);
+  tools.primary = button(tools, @"Save Template", SAVE_TEMPLATE);
+  tools.primary.toolTip = @"Save the reviewed workspace (Return)";
+  layout_panel(tools, scroll, top, @[button(tools, @"Cancel", CLOSE), tools.primary]);
+  [tools makeFirstResponder:tools.destination];
+}
+
 @implementation KiwiCocoaTools
 - (void)dealloc {
   [_rows release];
@@ -320,6 +339,14 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
   if (action == INSERT || action == RUN) {
     if (self.draft.hasMarkedText) return;
     value = self.draft.string;
+  } else if (action == SAVE_TEMPLATE) {
+    NSTextView *editor = (NSTextView *)self.destination.currentEditor;
+    if (editor.hasMarkedText) return;
+    value = editor.string ?: self.destination.stringValue;
+    if ([value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096) {
+      self.status.stringValue = @"File path is too long";
+      return;
+    }
   }
   // Actions may synchronously replace or close this panel.
   [[self retain] autorelease];
@@ -343,8 +370,8 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
 }
 
 - (BOOL)routeKey:(NSEvent *)event {
-  NSTextView *filterEditor = (NSTextView *)self.filter.currentEditor;
-  if (event.type != NSEventTypeKeyDown || self.draft.hasMarkedText || filterEditor.hasMarkedText) return NO;
+  NSTextView *fieldEditor = (NSTextView *)(self.filter ?: self.destination).currentEditor;
+  if (event.type != NSEventTypeKeyDown || self.draft.hasMarkedText || fieldEditor.hasMarkedText) return NO;
   if (event.keyCode == kVK_Escape) {
     [self emit:CLOSE];
     return YES;
@@ -359,6 +386,11 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
     [self emit:OPEN_BLOCK];
     return YES;
   }
+  if (self.kind == TEMPLATE && (event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter)
+      && (self.firstResponder == fieldEditor || (flags & NSEventModifierFlagCommand))) {
+    [self emit:SAVE_TEMPLATE];
+    return YES;
+  }
   if (!(flags & NSEventModifierFlagCommand)) return NO;
   NSString *key = event.charactersIgnoringModifiers.lowercaseString;
   if (self.filter != nil && [key isEqualToString:@"f"]) return [self makeFirstResponder:self.filter];
@@ -369,12 +401,12 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
   }
   if (self.kind == RESULTS && [key isEqualToString:@"c"]) {
     BOOL row = (flags & NSEventModifierFlagShift) != 0;
-    if (row || filterEditor.selectedRange.length == 0) {
+    if (row || fieldEditor.selectedRange.length == 0) {
       [self emit:row ? COPY_ROW : COPY_FIELD];
       return YES;
     }
   }
-  NSTextView *editor = self.draft ?: filterEditor;
+  NSTextView *editor = self.draft ?: fieldEditor;
   if (editor == nil || self.firstResponder != editor) return NO;
   if ([key isEqualToString:@"a"]) [editor selectAll:nil];
   else if ([key isEqualToString:@"c"]) [editor copy:nil];
@@ -390,8 +422,9 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
 @end
 
 int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *columns, size_t count, KiwiCocoaToolsAction callback) {
-  if (kind < EDIT || kind > RESULTS || callback == NULL) return 0;
+  if (kind < EDIT || kind > TEMPLATE || callback == NULL) return 0;
   if ((kind == EDIT && count != 0) || (kind != EDIT && (columns == NULL || count == 0 || count > MAX_COLUMNS))) return 0;
+  if (kind == TEMPLATE && (count != 2 || columns[0] == NULL || columns[1] == NULL)) return 0;
   @autoreleasepool {
     NSWindow *owner = owner_window(window);
     if (owner == nil || tools_for(owner) != nil) return 0;
@@ -401,7 +434,7 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
       backing:NSBackingStoreBuffered defer:NO] autorelease];
     if (tools == nil) return 0;
     tools.releasedWhenClosed = NO;
-    tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table"][kind - EDIT];
+    tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table", @"Save Workspace Template"][kind - EDIT];
     tools.minSize = NSMakeSize(440, 230);
     tools.delegate = tools;
     tools.kind = kind;
@@ -411,6 +444,7 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
     objc_setAssociatedObject(owner, &tools_key, tools, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(tools, &panel_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (compose) build_composer(tools);
+    else if (kind == TEMPLATE) build_template(tools, columns[0], columns[1]);
     else build_table(tools, columns, count);
 
     NSRect screen = owner.screen.visibleFrame;
@@ -493,7 +527,8 @@ int kiwi_cocoa_tools_test_input(GLFWwindow *window, const char *operation, const
     }
     if (tools == nil || !tools.visible) return 0;
     if ([verb isEqualToString:@"status"]) return [tools.status.stringValue isEqualToString:text];
-    NSTextView *editor = tools.draft ?: (NSTextView *)tools.filter.currentEditor;
+    NSTextView *editor = tools.draft ?: (NSTextView *)(tools.filter ?: tools.destination).currentEditor;
+    if ([verb isEqualToString:@"review"]) return tools.review != nil && !tools.review.editable && [tools.review.string containsString:text];
     if ([verb isEqualToString:@"focus"]) return editor != nil && tools.firstResponder == editor;
     if ([verb isEqualToString:@"text"]) return [editor.string isEqualToString:text];
     if ([verb isEqualToString:@"count"]) return [tools.countLabel.stringValue isEqualToString:text];

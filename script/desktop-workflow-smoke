@@ -21,7 +21,7 @@ def wait_for(predicate, description, seconds=8):
 
 
 class Kiwi:
-    def __init__(self, root, work, artifacts, name):
+    def __init__(self, root, work, artifacts, name, template=None):
         self.work = work
         for file in ("request", "reply", "reply.tmp"):
             (work / file).unlink(missing_ok=True)
@@ -31,6 +31,9 @@ class Kiwi:
                    KIWI_HOST="glfw", LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/zsh",
                    HOME=str(work), ZDOTDIR=str(work), XDG_CONFIG_HOME=str(work),
                    XDG_STATE_HOME=str(work))
+        env.pop("KIWI_DESKTOP_WORKFLOW_TEMPLATE", None)
+        if template is not None:
+            env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
         with (artifacts / f"{name}.log").open("w") as log:
             self.process = subprocess.Popen(
                 [os.environ.get("LUAJIT", "luajit"), "src/tests/fixtures/desktop_workflow.lua"],
@@ -293,6 +296,56 @@ def exercise_tables(kiwi):
     print("AppKit tables passed: filtered output opening, live streamed rows, sorting, keyboard selection, marked text, and field/row copy.", flush=True)
 
 
+def exercise_template(kiwi):
+    for folder in ("template-left", "template-right"):
+        (kiwi.work / folder).mkdir()
+    kiwi.send(1, "shell cd ~/template-left; printf yes > ~/left-directory")
+    kiwi.file("left-directory", "yes")
+    kiwi.send(1, "action split-right")
+    kiwi.until(1, lambda v: len(v["labels"]) == 2 and v["bracketed"][-1], "workspace template split")
+    kiwi.send(1, "shell cd ~/template-right; printf yes > ~/right-directory")
+    kiwi.file("right-directory", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True, True], "template pane prompts")
+    baseline = kiwi.send(0, "status")["1"]["input_bytes"]
+    sentinel = kiwi.work / "kiwi-workspace.json"
+    sentinel.write_text("keep existing file")
+    kiwi.send(1, "action save-workspace-template")
+    kiwi.send(1, "tools focus")
+    kiwi.send(1, "tools review template-left")
+    kiwi.send(1, "tools review template-right")
+    kiwi.send(1, "tools review Default shell")
+    kiwi.send(1, "tools newline")
+    kiwi.send(1, "tools status A file already exists at this path.")
+    assert sentinel.read_text() == "keep existing file"
+    kiwi.send(1, "tools select-all")
+    kiwi.send(1, "tools paste relative.json")
+    kiwi.send(1, "tools primary")
+    kiwi.send(1, "tools status Enter an absolute file path.")
+    kiwi.send(1, "tools select-all")
+    destination = kiwi.work / "saved-workspace.json"
+    kiwi.send(1, f"tools paste {destination}")
+    kiwi.send(1, "tools primary")
+    template = json.loads(kiwi.file(destination.name))
+    assert template["version"] == 2
+    assert template["workspace"]["tabs"][0]["root"]["direction"] == "vertical"
+    assert [Path(p["directory"]).name for p in template["panes"]] == ["template-left", "template-right"]
+    assert all("command" not in p for p in template["panes"])
+    kiwi.send(1, "tools terminal-focus")
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == baseline
+    print("AppKit template review passed: pane launch details, path validation, no overwrite, and exact split saved.", flush=True)
+    return destination
+
+
+def reopen_template(kiwi):
+    kiwi.until(1, lambda v: len(v["labels"]) == 2 and v["bracketed"] == [True, True], "two restored template prompts")
+    kiwi.send(1, "shell pwd -P > ~/opened-active")
+    kiwi.send(1, "action previous-pane")
+    kiwi.send(1, "shell pwd -P > ~/opened-other")
+    assert {Path(kiwi.file(name).strip()).name for name in ("opened-active", "opened-other")} == {"template-left", "template-right"}
+    kiwi.quit()
+    print("Workspace template reopened both directories in fresh shell processes.", flush=True)
+
+
 def exercise(kiwi):
     exercise_native_find(kiwi)
     kiwi.send(1, "shell for i in {1..100}; do printf '%s\\n' \"$i\"; done; printf yes > ~/scroll-ready")
@@ -456,9 +509,13 @@ finally:
             if args.native_tools_only:
                 exercise_composer(kiwi)
                 exercise_tables(kiwi)
+                destination = exercise_template(kiwi)
                 kiwi.quit()
+                with Kiwi(root, work, report.parent, "template-reopen", template=destination) as reopened:
+                    reopen_template(reopened)
                 report.write_text(json.dumps({"status": "passed", "compose_command": "passed",
-                                              "command_blocks": "passed", "result_table": "passed"}) + "\n")
+                                              "command_blocks": "passed", "result_table": "passed",
+                                              "workspace_template": "passed"}) + "\n")
                 return
             if args.native_find_only:
                 exercise_native_find(kiwi)
