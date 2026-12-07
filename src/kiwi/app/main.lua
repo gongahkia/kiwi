@@ -73,6 +73,7 @@ else
   if Host.presentation_backend == "gtk-gl" then
     if options.workspace_name or options.workspace_file then error("workspace launches require the WGPU presenter") end
     if options.profile_name then error("profile launches require the WGPU presenter") end
+    if options.attach_session_name then error("--attach-session requires the WGPU presenter") end
     if options.control_name then error("--control requires the WGPU presenter") end
     -- The experimental GtkGLArea path is one terminal surface. It must not
     -- restore or overwrite the multi-pane WGPU workspace snapshot.
@@ -113,4 +114,5 @@ else
   else
     manager:run()
   end
+  if manager.exit_status then os.exit(manager.exit_status) end
 end

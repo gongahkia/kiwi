@@ -679,11 +679,16 @@ if tmux_path then
       client:flush()
       wait_for("KIWI-assigned")
       client:shutdown()
-      client = Pty.spawn(options.command, 80, 24, environment, { cwd = directory })
+      local parsed = require("kiwi.app.options").parse({ "--attach-session", "keep-shell" })
+      client = Pty.spawn(parsed.command, 80, 24, environment, { cwd = directory })
       wait_for("KIWI-SESSION-PROMPT")
       client:enqueue("printf 'KIWI-%s\\n' \"$marker\"\n")
       client:flush()
       wait_for("KIWI-persistent")
+      client:shutdown()
+      local missing = require("kiwi.app.options").parse({ "--attach-session", "keep" })
+      client = Pty.spawn(missing.command, 80, 24, environment, { cwd = directory })
+      wait_for("can't find session")
     end, debug.traceback)
     if client then client:shutdown() end
     local cleanup = { HOME = directory, TMUX = false, TMUX_TMPDIR = directory, XDG_CONFIG_HOME = directory }

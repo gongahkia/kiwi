@@ -40,6 +40,19 @@ return {
       Assert.equal(pcall(Options.parse, arguments), false)
     end
   end,
+  attach_only_session_uses_an_exact_tmux_target_and_never_starts_the_server = function()
+    local options = Options.parse({ "--attach-session", "project-2" })
+    Assert.equal(table.concat(options.command, " "), "/usr/bin/env -u TMUX tmux -N -L kiwi attach-session -t =project-2")
+    Assert.equal(options.attach_session_name, "project-2")
+    Assert.equal(options.layout_persistence, false)
+    Assert.equal(options.layout_restore, false)
+    for _, arguments in ipairs({
+      { "--attach-session", "-bad" }, { "--attach-session", "repo", "--session", "repo" },
+      { "--attach-session", "repo", "--list-sessions" }, { "--attach-session", "repo", "--", "bash" },
+    }) do
+      Assert.equal(pcall(Options.parse, arguments), false)
+    end
+  end,
   profile_launch_disables_layout_restore_and_allows_a_directory_override = function()
     local options = Options.parse({ "--profile", "build", "--working-directory", "/tmp" })
     Assert.equal(options.profile_name, "build")

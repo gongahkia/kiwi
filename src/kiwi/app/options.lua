@@ -22,6 +22,7 @@ Without a command, Kiwi starts your default shell.
   --scrollbar POLICY          always or never
   --shell-integration MODE    auto or none
   --session NAME              Attach to or create a persistent tmux session
+  --attach-session NAME       Attach to an existing named tmux session
   --list-sessions             List local Kiwi tmux sessions
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
@@ -78,7 +79,7 @@ function Options.parse(arguments, environment, release_mode)
     layout_restore = environment("KIWI_LAYOUT_RESTORE") ~= "0",
     release_mode = release_mode == true,
   }
-  local session_name
+  local session_name, session_flag
   local index = 1
   while index <= #arguments do
     local value = arguments[index]
@@ -101,8 +102,9 @@ function Options.parse(arguments, environment, release_mode)
       options.initial_cwd = option_value(arguments, index, value)
       assert(options.initial_cwd:sub(1, 1) == "/" and #options.initial_cwd <= 2048, "--working-directory needs an absolute path of at most 2048 bytes")
       index = index + 1
-    elseif value == "--session" then
-      assert(session_name == nil, "--session may be given once")
+    elseif value == "--session" or value == "--attach-session" then
+      assert(session_name == nil, "choose one session launch option")
+      session_flag = value
       session_name = option_value(arguments, index, value)
       validate_name(session_name, value)
       index = index + 1
@@ -184,8 +186,14 @@ function Options.parse(arguments, environment, release_mode)
     index = index + 1
   end
   if session_name then
-    assert(not options.command and not options.replay and not options.demo, "--session cannot be combined with an explicit command, --replay or demo mode")
-    options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "new-session", "-A", "-s", session_name }
+    assert(not options.command and not options.replay and not options.demo,
+      session_flag .. " cannot be combined with an explicit command, --replay or demo mode")
+    if session_flag == "--attach-session" then
+      options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-N", "-L", "kiwi", "attach-session", "-t", "=" .. session_name }
+      options.attach_session_name = session_name
+    else
+      options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "new-session", "-A", "-s", session_name }
+    end
     options.initial_session = true
   end
   assert(not options.command_table or not (options.command or options.replay or options.record or options.demo),

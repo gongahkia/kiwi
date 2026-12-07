@@ -3,7 +3,7 @@ set -eu
 
 usage() {
   cat <<'EOF'
-usage: kiwi-ssh [--no-terminfo] [--strict] [--probe | --session NAME | --attach-existing PID:START:ID | --list-sessions] [--ssh-option NAME=VALUE]... -- host
+usage: kiwi-ssh [--no-terminfo] [--strict] [--probe | --session NAME | --attach-session NAME | --attach-existing PID:START:ID | --list-sessions] [--ssh-option NAME=VALUE]... -- host
 
 Install Kiwi's compiled terminfo entry in ~/.cache/kiwi/terminfo on the named
 remote host, then open an interactive login shell with TERM=xterm-kiwi. If setup
@@ -13,6 +13,7 @@ fails, the default behavior warns and falls back to TERM=xterm-256color.
 --strict       fail instead of falling back when remote setup fails
 --probe        after setup, verify the remote private entry and print a fixed result
 --session      attach to or create a named persistent tmux session on the host
+--attach-session  attach only to an existing session with this exact name
 --attach-existing  attach to a listed tmux server PID, start time and session ID
 --list-sessions list Kiwi tmux sessions over SSH
 --ssh-option   pass one OpenSSH configuration assignment to setup, transfer,
@@ -45,6 +46,7 @@ strict=false
 probe=false
 list_sessions=false
 session_name=''
+attach_only=false
 existing_pid=''
 existing_start=''
 existing_id=''
@@ -102,23 +104,25 @@ while [ "$#" -gt 0 ]; do
       existing_start=$started
       existing_id=$id
       ;;
-    --session)
+    --session|--attach-session)
+      session_flag=$1
       shift
       if [ -n "$session_name" ]; then
-        printf '%s\n' "kiwi-ssh: --session may be given once" >&2
+        printf '%s\n' "kiwi-ssh: choose one session launch option" >&2
         exit 2
       fi
       session_name=${1:-}
       case "$session_name" in
         ''|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*)
-          printf '%s\n' "kiwi-ssh: --session needs an ASCII name beginning with a letter or digit; use only letters, digits, underscores and hyphens" >&2
+          printf '%s\n' "kiwi-ssh: $session_flag needs an ASCII name beginning with a letter or digit; use only letters, digits, underscores and hyphens" >&2
           exit 2
           ;;
       esac
       if [ "${#session_name}" -gt 64 ]; then
-        printf '%s\n' "kiwi-ssh: --session name is limited to 64 characters" >&2
+        printf '%s\n' "kiwi-ssh: $session_flag name is limited to 64 characters" >&2
         exit 2
       fi
+      if [ "$session_flag" = "--attach-session" ]; then attach_only=true; fi
       ;;
     --ssh-option)
       shift
@@ -140,11 +144,11 @@ if [ "$probe" = true ] && [ "$setup" = false ]; then
   exit 2
 fi
 if [ "$probe" = true ] && [ -n "$session_name" ]; then
-  printf '%s\n' "kiwi-ssh: --probe and --session are mutually exclusive" >&2
+  printf '%s\n' "kiwi-ssh: --probe cannot be combined with a session launch" >&2
   exit 2
 fi
 if [ "$list_sessions" = true ] && [ -n "$session_name" ]; then
-  printf '%s\n' "kiwi-ssh: --list-sessions and --session are mutually exclusive" >&2
+  printf '%s\n' "kiwi-ssh: --list-sessions cannot be combined with a session launch" >&2
   exit 2
 fi
 if [ -n "$existing_pid" ] && { [ -n "$session_name" ] || [ "$list_sessions" = true ] || [ "$probe" = true ]; }; then
@@ -229,7 +233,9 @@ login() {
 }
 
 session_command=''
-if [ -n "$session_name" ]; then
+if [ "$attach_only" = true ]; then
+  session_command="unset TMUX; exec tmux -N -L kiwi attach-session -t '=$session_name'"
+elif [ -n "$session_name" ]; then
   session_command="unset TMUX; exec tmux -L kiwi new-session -A -s '$session_name'"
 elif [ -n "$existing_pid" ]; then
   target=\$$existing_id

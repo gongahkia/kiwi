@@ -134,6 +134,8 @@ printf '%s\n' "$SSH_ORIGINAL_COMMAND" >> "$HOME/commands"
 case "$SSH_ORIGINAL_COMMAND" in
   'LC_ALL=C exec tmux -L kiwi list-sessions -F '*|'unset TMUX; exec tmux -L kiwi if-shell '*|\
   'TERM=xterm-kiwi TERMINFO='*'exec tmux -L kiwi if-shell '*|\
+  'unset TMUX; exec tmux -N -L kiwi attach-session -t '*|\
+  'TERM=xterm-kiwi TERMINFO='*'exec tmux -N -L kiwi attach-session -t '*|\
   'mkdir -p "$HOME/.cache/kiwi/terminfo/'*|'scp -t .cache/kiwi/terminfo/'*)
     exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
   *) exit 64 ;;
@@ -281,12 +283,14 @@ ForceCommand /bin/sh {forced}
                      "SSH handshake timeout")
             keys("-k", "Escape")
             expected = path / "project"
+            editor_state = "[string(getpid()), getcwd(), getline(1)]"
             for environment, name in ((local, "local project"), (remote, "remote project")):
                 initial = path / f"{name}.initial"
                 tmux(environment, "-f", "/dev/null", "new-session", "-d", "-s", name, "-c", str(expected),
                      shutil.which("nvim"), "--clean", "-n", "-i", "NONE", "-c",
-                     f"call writefile([string(getpid()), getcwd()], '{initial}')")
-                wait_for(lambda: initial.is_file() and len(initial.read_text().splitlines()) == 2,
+                     "call setline(1, 'unsaved picker fixture')", "-c",
+                     f"call writefile({editor_state}, '{initial}')")
+                wait_for(lambda: initial.is_file() and len(initial.read_text().splitlines()) == 3,
                          f"initial {name} Neovim process")
             tmux(local, "new-session", "-d", "-s", "local project spare", "sleep 60")
             tmux(local, "new-session", "-d", "-s", "vanishing session", "sleep 60")
@@ -320,10 +324,10 @@ ForceCommand /bin/sh {forced}
                 wait_for(lambda: tmux(environment, "display-message", "-p", "-t", "=" + renamed[name] + ":",
                                       "#{session_attached}") == "1", "running tmux session attached")
                 proof = path / f"nvim-{index}"
-                keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
-                wait_for(lambda: proof.is_file() and len(proof.read_text().splitlines()) == 2,
+                keys("-d", "5", f":call writefile({editor_state}, '{proof}')", "-s", "90", "-k", "Return")
+                wait_for(lambda: proof.is_file() and len(proof.read_text().splitlines()) == 3,
                          "keyboard input reaching Neovim")
-                assert before[1] == str(expected) and proof.read_text().splitlines() == before, (before, proof.read_text())
+                assert before[1:] == [str(expected), "unsaved picker fixture"] and proof.read_text().splitlines() == before
                 assert tabs()[0]["panes"][0]["pid"] == original_pid
                 assert tabs()[-1]["active"]
                 print(f"PASS {source} reattached the renamed Neovim session even after its old name was reused", flush=True)
@@ -340,7 +344,7 @@ ForceCommand /bin/sh {forced}
             wait_for(lambda: len(tabs()) == 3 and tmux(remote, "display-message", "-p", "-t", "=" + renamed["remote project"] + ":",
                      "#{session_attached}") == "1", "remote session attached again")
             proof = path / "nvim-reconnected"
-            keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
+            keys("-d", "5", f":call writefile({editor_state}, '{proof}')", "-s", "90", "-k", "Return")
             wait_for(lambda: proof.is_file() and proof.read_text() == (path / "remote project.initial").read_text(),
                      "same Neovim process after a second SSH attachment")
             for count, environment, name in ((2, remote, "remote project"), (1, local, "local project")):
@@ -371,12 +375,12 @@ ForceCommand /bin/sh {forced}
                 wait_for(lambda: len(tabs()) == 2 and tmux(environment, "display-message", "-p", "-t",
                          "=" + renamed[name] + ":", "#{session_attached}") == "1", "reattachment after frontend restart")
                 proof = path / f"{name}.restarted"
-                keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
+                keys("-d", "5", f":call writefile({editor_state}, '{proof}')", "-s", "90", "-k", "Return")
                 wait_for(lambda: proof.is_file() and proof.read_text() == (path / f"{name}.initial").read_text(),
                          f"same {source} Neovim after frontend restart")
                 keys("-M", "ctrl", "-k", "b", "-m", "ctrl", "-s", "100", "-k", "d")
                 wait_for(lambda: len(tabs()) == 1, "detached after frontend restart")
-            print("PASS local and SSH foreground Neovim kept their PIDs and directories across a full Kiwi restart", flush=True)
+            print("PASS local and SSH Neovim kept their PIDs, directories and unsaved buffers across a full Kiwi restart", flush=True)
 
             name = renamed["local project"]
             before = tmux(local, "display-message", "-p", "-t", "=" + name + ":", "#{pid}:#{session_id}").split(":")
@@ -385,6 +389,15 @@ ForceCommand /bin/sh {forced}
             tmux(local, "kill-server")
             wait_for(lambda: subprocess.run(["tmux", "-L", "kiwi", "list-sessions"], env=local, capture_output=True,
                      timeout=3).returncode != 0, "old tmux server to stop listening")
+            editor_pid = (path / "local project.initial").read_text().splitlines()[0]
+
+            def editor_exited():
+                try:
+                    return Path(f"/proc/{editor_pid}/stat").read_text().rsplit(") ", 1)[1][0] == "Z"
+                except FileNotFoundError:
+                    return True
+
+            wait_for(editor_exited, "old foreground editor to exit with its tmux server")
             tmux(local, "-f", "/dev/null", "new-session", "-d", "-s", name, "sleep 60")
             after = tmux(local, "display-message", "-p", "-t", "=" + name + ":", "#{pid}:#{session_id}").split(":")
             assert before[0] != after[0] and before[1] == after[1], (before, after)
@@ -396,6 +409,38 @@ ForceCommand /bin/sh {forced}
             select("exit")
             assert app.wait(timeout=3) == 0
             print("PASS a restarted tmux server with the same session ID and name did not capture a stale picker selection", flush=True)
+
+            tmux(remote, "rename-session", "-t", "=" + renamed["remote project"], "remote-existing")
+            helper = str(root / "script" / "kiwi-ssh")
+            remote_attach = [helper, "--no-terminfo", "--attach-session"]
+            missing = subprocess.run([*remote_attach, "remote-exist", "--", "loopback"], env=env, cwd=root,
+                                     capture_output=True, timeout=6)
+            assert missing.returncode != 0 and b"can't find session" in missing.stdout + missing.stderr
+            app = start([*kiwi, "--config", str(config), "--no-extensions", "--",
+                         *remote_attach, "remote-existing", "--", "loopback"], "kiwi-exact-ssh", env)
+            wait_for(lambda: active() and tmux(remote, "display-message", "-p", "-t", "=remote-existing:",
+                     "#{session_attached}") == "1", "exact-name SSH attach")
+            proof = path / "remote-exact-proof"
+            keys("-d", "5", f":call writefile({editor_state}, '{proof}')", "-s", "90", "-k", "Return")
+            wait_for(lambda: proof.is_file() and proof.read_text() == (path / "remote project.initial").read_text(),
+                     "same Neovim through attach-only SSH")
+            keys("-M", "ctrl", "-k", "b", "-m", "ctrl", "-s", "100", "-k", "d")
+            assert app.wait(timeout=3) == 0
+
+            tmux(local, "kill-server")
+            wait_for(lambda: subprocess.run(["tmux", "-L", "kiwi", "list-sessions"], env=local, capture_output=True,
+                     timeout=3).returncode != 0, "local tmux server to stop")
+            local_home = path / "attach-home"
+            local_home.mkdir()
+            (local_home / ".tmux.conf").write_text("new-session -d -s would-start 'sleep 60'\n")
+            attach_env = dict(env, HOME=str(local_home), XDG_CONFIG_HOME=str(local_home))
+            failed = start([*kiwi, "--config", str(config), "--no-extensions", "--attach-session", "would-start"],
+                           "kiwi-exact-missing", attach_env)
+            assert failed.wait(timeout=5) == 1
+            assert "Kiwi tmux attachment for would-start exited with status 1." in (path / "kiwi-exact-missing.log").read_text()
+            assert subprocess.run(["tmux", "-L", "kiwi", "has-session", "-t", "=would-start"], env=attach_env,
+                                  capture_output=True, timeout=3).returncode != 0
+            print("PASS attach-only local launch returned failure without starting tmux, and SSH honored exact session names", flush=True)
         except Exception:
             if "active_window" in locals():
                 print(f"Active window title: {active_window().get('title')}", flush=True)

@@ -19,6 +19,7 @@ end
 local function clear_one_shot_smokes(options)
   options.startup_tabs = nil
   options.startup_template = nil
+  options.attach_session_name = nil
   options.profile_name = nil
   options.initial_profile = nil
   options.automation_smoke = false

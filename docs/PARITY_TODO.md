@@ -71,10 +71,11 @@ when deciding whether to adopt implementation changes by default.
   actions where real scripts require them. Compare event lifecycles with
   WezTerm and Rex and keep render extensions independent.
   [Linux live verification](evidence/2026-12-07-workspace-lua.md)
-- [ ] Evaluate a first-class local and remote multiplexer after qualifying
+- [x] Evaluate a first-class local and remote multiplexer after qualifying
   the tmux picker and recovery workflows. Compare WezTerm's domains and
   Rex's session server, including stable identity, reattachment, and
   restart behavior for shells and foreground TUI applications.
+  [Evaluation and Linux verification](evidence/2026-12-07-multiplexer-evaluation.md)
 - [ ] Qualify a native Windows build with ConPTY after Linux workflows and
   terminal compatibility have stable release gates. Include Windows
   Terminal-style profile behavior and existing-window targeting.

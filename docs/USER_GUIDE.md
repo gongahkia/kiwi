@@ -1016,6 +1016,12 @@ Install tmux on the machine that owns the session. Kiwi uses tmux's `kiwi`
 server name, which gives these sessions their own socket alongside the default
 tmux server.
 
+Use `kiwi --attach-session project` or
+`kiwi-ssh --attach-session project -- user@host` when you only want to attach
+to an existing session. These modes require tmux 3.2 or newer on the session
+host. They match the exact name and return a failure status if tmux cannot
+attach. They leave a stopped tmux server stopped.
+
 To detach, close the Kiwi pane or use the tmux detach binding (normally `Ctrl+B`
 then `D`). Run the same launch again to return to the running shell and jobs.
 In the WGPU terminal, a finished shell or detached tmux client closes its
@@ -1054,7 +1060,7 @@ The picker supports up to 16 configured hosts and shows up to 62 sessions per
 listing.
 
 Names use up to 64 ASCII letters, digits, underscores or hyphens and start with
-a letter or digit when using `--session`. The local flag applies to the initial pane and bypasses
+a letter or digit when using `--session` or `--attach-session`. The local flags apply to the initial pane and bypass
 Kiwi's normal workspace restore. A working directory applies to the tmux
 client launch, which uses it when starting a session. The running shell keeps
 its existing directory on reattach. See [SSH terminfo setup](SHELL_INTEGRATION.md#ssh-terminfo-setup)

@@ -409,6 +409,7 @@ function Controller.run(window, host, options)
       scrollback_wheel.scrollbar_pointer = require("kiwi.input.scrollbar_pointer").new()
       selection_pointer = SelectionPointer.new()
       active_session = {
+        attach_session_name = options.attach_session_name,
         profile = initial_profile,
         metrics = metrics,
         mouse = mouse,
@@ -2606,6 +2607,15 @@ function Controller.run(window, host, options)
       for _, pane in pairs(workspace.panes) do
         local session = pane.session
         if session.child_status and session.pty.eof then
+          if session.attach_session_name then
+            local status = session.child_status
+            local code = status.kind == "exit" and status.code or status.kind == "signal" and (128 + status.signal) or 1
+            if code ~= 0 then
+              io.stderr:write("Kiwi tmux attachment for ", session.attach_session_name, " exited with status ", code, ".\n")
+              options.application.exit_status = code
+            end
+            session.attach_session_name = nil
+          end
           local closed, reason = remove_pane(pane)
           if closed then
             removed_pane = true
