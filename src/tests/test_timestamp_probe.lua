@@ -51,6 +51,13 @@ local function fake_presentation_context(options)
 end
 
 return {
+  surface_present_mode_uses_fifo_when_mailbox_is_unavailable_or_not_requested = function()
+    local modes = ffi.new("uint32_t[2]", { 1, 4 })
+    Assert.equal(Context.select_present_mode(modes, 2), 1)
+    Assert.equal(Context.select_present_mode(modes, 2, "fifo"), 1)
+    Assert.equal(Context.select_present_mode(modes, 2, "mailbox"), 4)
+    Assert.equal(Context.select_present_mode(modes, 1, "mailbox"), 1)
+  end,
   framebuffer_rgb_expectation_is_strictly_bounded = function()
     local expected = Context.parse_framebuffer_expected_rgb("18,171,52")
     Assert.equal(expected.red, 18)

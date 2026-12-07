@@ -74,7 +74,8 @@ if args.application_trace:
         trace_paths[trial] = path
 report_path.parent.mkdir(parents=True, exist_ok=True)
 interval_ms = 1000 / args.refresh
-env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
+env = {key: value for key, value in os.environ.items()
+       if not key.startswith("KIWI_") or key == "KIWI_WGPU_PRESENT_MODE"}
 env.update(LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0", KIWI_LAYOUT_RESTORE="0",
            KIWI_HOST=args.host, KIWI_GTK_PRESENTER="wgpu")
 if args.resize_driver:

@@ -238,6 +238,7 @@ return {
     load_load = 1,
     store_store = 1,
     present_fifo = 1,
+    present_mailbox = 4,
     alpha_opaque = 1,
   },
 }

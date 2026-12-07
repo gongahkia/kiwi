@@ -906,6 +906,13 @@ Wayland wrapper for one trace per trial beside the benchmark JSON.
 Use trace-free trials for timing comparisons, especially process exit,
 because serialization and writing happen during shutdown.
 
+Set `KIWI_WGPU_PRESENT_MODE=mailbox` to compare Mailbox with the default
+FIFO. Kiwi uses Mailbox when the surface advertises it and falls back to
+FIFO otherwise. In a trace, `surface-configure.present_mode` is the WGPU
+enum Kiwi passed to the surface configuration (1 for FIFO, 4 for Mailbox).
+Driver overrides can affect the actual presentation policy. The desktop
+and interactive benchmark wrappers pass this setting to the child.
+
 ### Sustained runs and regression budgets
 
 `script/bench-interactive --mode saturated --traffic styled-unicode --trials 1

@@ -41,18 +41,32 @@ function Context.select_surface_format(formats, count, constants)
   return tonumber(formats[0]), false
 end
 
+function Context.select_present_mode(modes, count, preference)
+  local constants = wgpu.constants
+  if preference == "mailbox" then
+    for index = 0, count - 1 do
+      if tonumber(modes[index]) == constants.present_mailbox then return constants.present_mailbox end
+    end
+  end
+  return constants.present_fifo
+end
+
 function Context.new(host, window, options)
   options = options or {}
   assert(type(host) == "table" and type(host.create_surface) == "function" and type(host.set_drawable_size) == "function", "GPU context needs a host surface provider")
   assert(options.gpu_timestamps == nil or type(options.gpu_timestamps) == "boolean", "GPU timestamp option must be a boolean")
   assert(options.framebuffer_capture == nil or type(options.framebuffer_capture) == "boolean", "framebuffer capture option must be a boolean")
   assert(options.framebuffer_expected_rgb == nil or type(options.framebuffer_expected_rgb) == "string", "expected framebuffer RGB must be a string")
+  local present_mode = os.getenv("KIWI_WGPU_PRESENT_MODE")
+  assert(present_mode == nil or present_mode == "fifo" or present_mode == "mailbox",
+    "KIWI_WGPU_PRESENT_MODE must be fifo or mailbox")
   local self = setmetatable({
     host = host,
     window = window,
     native = wgpu,
     performance_trace = options.performance_trace,
     trace_window = options.trace_window,
+    preferred_present_mode = present_mode,
     framebuffer_capture_requested = options.framebuffer_capture == true,
     framebuffer_expected_rgb = Context.parse_framebuffer_expected_rgb(options.framebuffer_expected_rgb),
     framebuffer_samples = {},
@@ -159,7 +173,8 @@ function Context:configure_surface()
   config.alphaMode = alpha_mode
   self.transparency_supported = transparent == true and alpha_supported
   self.surface_alpha_mode = tonumber(config.alphaMode)
-  config.presentMode = self.native.constants.present_fifo
+  config.presentMode = Context.select_present_mode(capabilities.presentModes,
+    tonumber(capabilities.presentModeCount), self.preferred_present_mode)
   self.native.lib.wgpuSurfaceConfigure(self.surface, config)
   self.native.lib.wgpuSurfaceCapabilitiesFreeMembers(capabilities)
   if self.framebuffer_capture ~= nil then
