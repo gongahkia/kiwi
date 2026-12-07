@@ -134,7 +134,7 @@ def exercise_native_split(kiwi):
     kiwi.until(1, lambda v: len(v["labels"]) == 2, "horizontal split for native bars")
     kiwi.send(1, "shell printf yes > ~/native-pane-ready")
     kiwi.file("native-pane-ready", "yes")
-    kiwi.send(1, "shell printf '%s %s\\n' kiwi-''日 kiwi-''日")
+    kiwi.send(1, "shell printf '%s %s\\n%s\\n' kiwi-''日 kiwi-''日 keep-visible")
     kiwi.until(1, lambda v: any(line.strip() == "kiwi-日 kiwi-日" for lines in v["previews"] for line in lines),
                "presented Unicode command output in a split")
     input_before = kiwi.send(0, "status")["1"]["input_bytes"]
@@ -167,7 +167,7 @@ def exercise_native_split(kiwi):
     kiwi.send(1, "native click filter")
     kiwi.until(1, lambda v: v.get("bar", {}).get("filter"), "matching-lines mode")
     kiwi.send(1, "native click copy")
-    kiwi.until(1, lambda v: v.get("clipboard", "").strip() == "kiwi-日 kiwi-日", "full output copy")
+    kiwi.until(1, lambda v: v.get("clipboard", "").strip() == "kiwi-日 kiwi-日\nkeep-visible", "full output copy includes non-matching lines")
     kiwi.send(1, "native escape")
     kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "" and not v["bar"]["filter"], "Escape clears output search")
     kiwi.send(1, "native terminal-focus")

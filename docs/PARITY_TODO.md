@@ -144,7 +144,7 @@ The Linux runs through `4b1a5fb4` skipped the native Cocoa accessibility
 contract. On the next MacBook session, record the revision, macOS version,
 and architecture, then run the pending checks on that hardware.
 
-- [ ] Run `make check` and confirm that `test-cocoa-accessibility` passes.
+- [x] Run `make check` and confirm that `test-cocoa-accessibility` passes.
 - [ ] Run `make desktop-workflow-smoke scroll-framebuffer-smoke` in a
   graphical session.
 - [ ] Run the external accessibility client in the active Space with an
@@ -155,7 +155,9 @@ and architecture, then run the pending checks on that hardware.
   Record the manual results separately from the adapter smoke.
 
 See the [Cocoa accessibility evidence](evidence/2026-10-27-cocoa-accessibility.md)
-for the previous Mac run and what each accessibility check covers.
+for the previous Mac run and what each accessibility check covers. The
+[AppKit Find and Command Output pass](evidence/2026-12-07-macos-find-output.md)
+records the MacBook reruns, remaining desktop checks, and timing baseline.
 
 Keep the bounded threaded PTY reader experimental until matched
 full-history trials and profiling establish a repeatable latency benefit.
