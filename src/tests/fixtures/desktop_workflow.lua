@@ -4,9 +4,34 @@ local Manager = require("kiwi.app.window_manager")
 local Compositor = require("kiwi.renderer.compositor")
 local Utf8 = require("kiwi.terminal.utf8")
 local Json = require("kiwi.bench.json")
+local Window = require("kiwi.platform.window")
+local Pty = require("kiwi.process.pty")
 local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
+local bars, clipboard, input_bytes = {}, {}, 0
+local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
+
+function Window:update_output_bar(command, query, status, filter)
+  bars[self] = { command = command, query = query, status = status, filter = not not filter }
+  return update_bar(self, command, query, status, filter)
+end
+
+function Window:hide_output_bar()
+  bars[self] = nil
+  return hide_bar(self)
+end
+
+function Window:clipboard_write(text)
+  clipboard[self] = text
+  return true
+end
+
+function Pty:enqueue(bytes)
+  input_bytes = input_bytes + #bytes
+  return enqueue(self, bytes)
+end
+
 local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
   Manager.await_events, Compositor.render, Host.run
 
@@ -68,7 +93,8 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
-          history = history, history_depth = history_depth, scroll_pixels = scroll_pixels }
+          history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
+          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes }
       end
     end
   end
@@ -144,10 +170,9 @@ local function dispatch(line)
     local y = (entry.viewport.y + 1) / scale
     button(window, "press", x, y)
     button(window, "release", x, y)
-  elseif verb == "next-match" then
-    local viewport = assert(frames[window]).entries[#frames[window].entries].viewport
-    local x, y = point(window, viewport, 0.90, 0.25)
-    button(window, "press", x, y); button(window, "release", x, y)
+  elseif verb == "native" then
+    local operation, payload = value:match("^(%S+) ?(.*)$")
+    assert(window:cocoa_output_bar_input_smoke(operation, payload), "AppKit input failed: " .. operation)
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")
     resize_requests[window] = window:time()

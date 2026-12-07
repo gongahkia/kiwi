@@ -1055,7 +1055,8 @@ function Controller.run(window, host, options)
       local projection = accessibility_projection:project(visible)
       local title = last_title or default_title
       if editing_find then title = "Find · " .. title end
-      local updated, reason = accessibility:update(projection, title, window_focused)
+      local terminal_focused = window_focused and not (window.output_bar_has_focus and window:output_bar_has_focus())
+      local updated, reason = accessibility:update(projection, title, terminal_focused)
       if updated then
         accessibility:poll()
         return
@@ -1623,6 +1624,16 @@ function Controller.run(window, host, options)
       perform_workspace_action = perform_workspace_action,
       perform_font_action = perform_font_action,
       perform_terminal_action = function(action)
+        if panel.view and panel.view.native_rows then
+          if action == "search" then
+            panel.view:begin_output_search()
+            window:focus_output_bar(true)
+            return true
+          elseif action == "search-next" or action == "search-previous" then
+            panel.output_action(action == "search-next" and "next" or "previous")
+            return true
+          end
+        end
         if panel.view and (action == "copy" or action == "paste") then
           panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
           return true
@@ -2094,7 +2105,7 @@ function Controller.run(window, host, options)
         if panel.view.native then return { handled = true, suppress_text = true } end
         if action == glfw.press or action == glfw.repeat_action then
           if panel.view.native_rows and key == string.byte("F")
-            and bit.band(modifiers, glfw.mod_control) ~= 0 then
+            and bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0 then
             panel.view:begin_output_search()
             window:focus_output_bar(true)
             return { handled = true, suppress_text = true }

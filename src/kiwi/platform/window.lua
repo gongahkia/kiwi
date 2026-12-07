@@ -46,6 +46,14 @@ int kiwi_cocoa_window_select_previous_tab(void* window);
 int kiwi_cocoa_command_palette_show(void* window, const KiwiCocoaCommandPaletteEntry* entries, size_t count, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_command_palette_remove(void* window);
 int kiwi_cocoa_command_palette_invoke_smoke(void* window);
+typedef void (*KiwiCocoaOutputAction)(uint32_t action, const char* query, size_t bytes);
+int kiwi_cocoa_output_bar_place(void* window, int x, int y, int width, int height, int scrollback, KiwiCocoaOutputAction callback);
+int kiwi_cocoa_output_bar_height(void* window);
+void kiwi_cocoa_output_bar_update(void* window, const char* command, const char* query, const char* status, int filter);
+void kiwi_cocoa_output_bar_focus(void* window, int entry);
+int kiwi_cocoa_output_bar_has_focus(void* window);
+void kiwi_cocoa_output_bar_hide(void* window);
+int kiwi_cocoa_output_bar_input_smoke(void* window, const char* verb, const char* value);
 int kiwi_cocoa_notification_prepare(void);
 int kiwi_cocoa_notify(void* window, const char* title, const char* body);
 void kiwi_cocoa_notification_remove_bridge(void* window);
@@ -759,6 +767,51 @@ function Window:watch_files(paths)
   return self.file_watch
 end
 
+if ffi.os == "OSX" then
+  local output_actions = {
+    "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit",
+  }
+
+  function Window:place_output_bar(x, y, width, height, handler, scrollback)
+    self.output_bar_handler = handler
+    if self.callbacks.output_bar == nil then
+      self.callbacks.output_bar = ffi.cast("KiwiCocoaOutputAction", function(action, query, bytes)
+        local name = output_actions[tonumber(action)]
+        local ok, reason = pcall(self.output_bar_handler, name, query ~= nil and ffi.string(query, tonumber(bytes)) or nil)
+        if not ok then io.stderr:write("Kiwi Cocoa Find action failed: ", tostring(reason), "\n") end
+      end)
+    end
+    return native.kiwi_cocoa_output_bar_place(self.handle, x, y, width, height,
+      scrollback and 1 or 0, self.callbacks.output_bar)
+  end
+
+  function Window:update_output_bar(command, query, status, filter)
+    native.kiwi_cocoa_output_bar_update(self.handle, command, query, status, filter and 1 or 0)
+  end
+
+  function Window:output_bar_height()
+    return native.kiwi_cocoa_output_bar_height(self.handle)
+  end
+
+  function Window:focus_output_bar(entry)
+    native.kiwi_cocoa_output_bar_focus(self.handle, entry and 1 or 0)
+  end
+
+  function Window:cocoa_output_bar_input_smoke(verb, value)
+    return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
+  end
+  jit.off(Window.cocoa_output_bar_input_smoke)
+
+  function Window:output_bar_has_focus()
+    return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0
+  end
+
+  function Window:hide_output_bar()
+    native.kiwi_cocoa_output_bar_hide(self.handle)
+    self.output_bar_handler = nil
+  end
+end
+
 function Window:destroy()
   if self.pty_watch then self.pty_watch:destroy(); self.pty_watch = nil end
   if self.file_watch then self.file_watch:destroy(); self.file_watch = nil end
@@ -777,7 +830,7 @@ function Window:destroy()
     end
     if ffi.os == "OSX" then native.kiwi_cocoa_notification_remove_bridge(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
-    if ffi.os == "OSX" then native.kiwi_cocoa_command_palette_remove(self.handle) end
+    if ffi.os == "OSX" then self:hide_output_bar(); native.kiwi_cocoa_command_palette_remove(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_menu_remove(self.handle) end
     if ffi.os == "OSX" then self:disable_cocoa_automation() end
     glfw.lib.glfwDestroyWindow(self.handle)

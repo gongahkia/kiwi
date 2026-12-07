@@ -1,5 +1,6 @@
 #define GLFW_EXPOSE_NATIVE_COCOA
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
@@ -71,6 +72,16 @@ typedef struct KiwiAccessibility {
 } KiwiAccessibility;
 
 static char kiwi_accessibility_error[512];
+static char kiwi_accessibility_adapter_key;
+
+void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay) {
+  KiwiAccessibility *adapter = [objc_getAssociatedObject(view, &kiwi_accessibility_adapter_key) pointerValue];
+  if (adapter == NULL) return;
+  NSMutableArray *children = [NSMutableArray arrayWithArray:adapter->previous_children ?: @[]];
+  [children addObject:adapter->terminal];
+  if (overlay != nil) [children addObject:overlay];
+  view.accessibilityChildren = children;
+}
 
 static void kiwi_a11y_set_error(const char *message) {
   snprintf(kiwi_accessibility_error, sizeof(kiwi_accessibility_error), "%s", message);
@@ -121,16 +132,19 @@ KiwiAccessibility *kiwi_accessibility_new(void *opaque_window) {
   adapter->terminal.accessibilitySelectedTextRange = NSMakeRange(NSNotFound, 0);
   adapter->terminal.accessibilityVisibleCharacterRange = NSMakeRange(0, 0);
   adapter->terminal.accessibilityEnabled = YES;
-  NSMutableArray *children = [NSMutableArray arrayWithArray:adapter->previous_children ?: @[]];
-  [children addObject:adapter->terminal];
-  view.accessibilityChildren = children;
+  objc_setAssociatedObject(view, &kiwi_accessibility_adapter_key,
+                           [NSValue valueWithPointer:adapter], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  kiwi_cocoa_accessibility_set_overlay(view, nil);
   adapter->active = 1;
   return adapter;
 }
 
 void kiwi_accessibility_destroy(KiwiAccessibility *adapter) {
   if (adapter == NULL) return;
-  if (adapter->active && adapter->view != nil) adapter->view.accessibilityChildren = adapter->previous_children;
+  if (adapter->active && adapter->view != nil) {
+    objc_setAssociatedObject(adapter->view, &kiwi_accessibility_adapter_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    adapter->view.accessibilityChildren = adapter->previous_children;
+  }
   [adapter->terminal release];
   [adapter->previous_children release];
   [adapter->view release];

@@ -96,7 +96,7 @@ def pane_identity(tree):
     return tree.get("pane_id") or [pane_identity(tree["first"]), pane_identity(tree["second"])]
 
 
-def exercise(kiwi):
+def exercise_native_find(kiwi):
     kiwi.file("ready", "yes")
     kiwi.label(1, "Kiwi ❯")
     kiwi.send(1, "shell printf '%s %s\\n' kiwi-e2e-''match kiwi-e2e-''match")
@@ -104,15 +104,84 @@ def exercise(kiwi):
                               and prompt.strip() == "Kiwi ❯"
                               for preview in v["previews"] for output, prompt in zip(preview, preview[1:])),
                "shell output and prompt presented before Find")
-    kiwi.send(1, "action search")
-    kiwi.send(1, "text kiwi-e2e-match")
-    kiwi.label(1, " Find")
-    kiwi.send(1, "enter")
-    first_match = kiwi.until(1, lambda v: "1/2" in v["details"][-1], "first Find match")
-    kiwi.send(1, "next-match")
-    result = kiwi.until(1, lambda v: "2/2" in v["details"][-1], "next Find match")
-    assert result["frame"] >= first_match["frame"]
-    kiwi.send(1, "escape")
+    input_before = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "native find")
+    kiwi.until(1, lambda v: v.get("bar"), "native scrollback Find")
+    kiwi.send(1, "native editor-focus")
+    kiwi.send(1, "native ax-group")
+    kiwi.send(1, "native type k")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "k", "text in native Find")
+    kiwi.send(1, "native select-all")
+    kiwi.send(1, "native selection")
+    kiwi.send(1, "native paste kiwi-e2e-match")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "kiwi-e2e-match", "paste replaces query")
+    kiwi.send(1, "native enter")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "first Find match")
+    kiwi.send(1, "native terminal-focus")
+    kiwi.send(1, "native click next")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 2 of 2", "next Find match")
+    kiwi.send(1, "native click entry")
+    kiwi.send(1, "native editor-focus")
+    kiwi.send(1, "native ax-group")
+    kiwi.send(1, "native escape")
+    result = kiwi.until(1, lambda v: "bar" not in v, "closed native Find")
+    assert result["input_bytes"] == input_before
+    kiwi.send(1, "native terminal-focus")
+
+
+def exercise_native_split(kiwi):
+    kiwi.send(1, "action split-down")
+    kiwi.until(1, lambda v: len(v["labels"]) == 2, "horizontal split for native bars")
+    kiwi.send(1, "shell printf yes > ~/native-pane-ready")
+    kiwi.file("native-pane-ready", "yes")
+    kiwi.send(1, "shell printf '%s %s\\n' kiwi-''日 kiwi-''日")
+    kiwi.until(1, lambda v: any(line.strip() == "kiwi-日 kiwi-日" for lines in v["previews"] for line in lines),
+               "presented Unicode command output in a split")
+    input_before = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "native find")
+    kiwi.until(1, lambda v: v.get("bar") and len(v["labels"]) == 2, "Find over active split")
+    kiwi.send(1, "native click filter")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("filter"), "native Regex toggle")
+    kiwi.send(1, "native paste kiwi-")
+    kiwi.send(1, "native compose 日")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "kiwi-日", "composed Find query")
+    kiwi.send(1, "native enter")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "active split matches")
+    kiwi.send(1, "native click entry")
+    kiwi.send(1, "native escape")
+    kiwi.until(1, lambda v: "bar" not in v, "Find closed in split")
+    kiwi.send(1, "action page-command-output")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("command"), "Command Output in split")
+    kiwi.send(1, "native find")
+    kiwi.send(1, "native editor-focus")
+    kiwi.send(1, "native ax-group")
+    kiwi.send(1, "native type k")
+    kiwi.send(1, "native select-all")
+    kiwi.send(1, "native paste kiwi-")
+    kiwi.send(1, "native compose 日")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "output query matches")
+    kiwi.send(1, "native enter")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 2 of 2", "next output match")
+    kiwi.send(1, "native click previous")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "previous output match")
+    kiwi.send(1, "native click filter")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("filter"), "matching-lines mode")
+    kiwi.send(1, "native click copy")
+    kiwi.until(1, lambda v: v.get("clipboard", "").strip() == "kiwi-日 kiwi-日", "full output copy")
+    kiwi.send(1, "native escape")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "" and not v["bar"]["filter"], "Escape clears output search")
+    kiwi.send(1, "native terminal-focus")
+    kiwi.send(1, "native escape")
+    result = kiwi.until(1, lambda v: "bar" not in v, "Escape closes Command Output")
+    assert result["input_bytes"] == input_before
+    kiwi.send(1, "native terminal-focus")
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: len(v["labels"]) == 1, "native test pane closed")
+    print("Native Find and Command Output passed: AppKit editing, composition, split focus, navigation, filter, copy, and no PTY input.", flush=True)
+
+
+def exercise(kiwi):
+    exercise_native_find(kiwi)
     kiwi.send(1, "shell for i in {1..100}; do printf '%s\\n' \"$i\"; done; printf yes > ~/scroll-ready")
     kiwi.file("scroll-ready", "yes")
     kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 2, "scrollback presented")
@@ -139,8 +208,9 @@ def exercise(kiwi):
     kiwi.send(1, "action browse-command-blocks")
     kiwi.label(1, "Command Blocks")
     kiwi.send(1, "enter")
-    kiwi.label(1, "Command Output")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("command"), "native Command Output")
     kiwi.send(1, "escape")
+    kiwi.until(1, lambda v: "bar" not in v, "closed native Command Output")
     kiwi.send(1, "shell make -s -C \"$KIWI_ROOT\" table < ~/result.tsv")
     time.sleep(0.3)
     kiwi.send(1, "action open-result-table")
@@ -148,6 +218,8 @@ def exercise(kiwi):
     kiwi.send(1, "text ready")
     kiwi.label(1, "Result Table  1/2")
     kiwi.send(1, "escape")
+
+    exercise_native_split(kiwi)
 
     kiwi.send(1, "action new-tab")
     kiwi.until(2, lambda v: v.get("count") == 2, "first native tab group")
@@ -212,7 +284,7 @@ def exercise(kiwi):
     before_quit = kiwi.send(0, "status")
     assert before_quit["2"]["selected"] and before_quit["3"]["selected"]
     kiwi.quit(2)
-    return {"resize_frame_gaps_ms": gaps, "resize_request_to_present_ms": latency,
+    return {"native_find_command_output": "passed", "resize_frame_gaps_ms": gaps, "resize_request_to_present_ms": latency,
             "resize_renderer_reuse": sum(a == b for a, b in zip(generations, generations[1:])),
             "pty_rows": grid[0], "pty_columns": grid[1]}
 
@@ -240,6 +312,7 @@ def restore(kiwi):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("the Cocoa desktop workflow requires macOS")
@@ -282,10 +355,16 @@ finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)
 """)
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
+            if args.native_find_only:
+                exercise_native_find(kiwi)
+                exercise_native_split(kiwi)
+                kiwi.quit()
+                report.write_text(json.dumps({"status": "passed", "native_find_command_output": "passed"}) + "\n")
+                return
             evidence = exercise(kiwi)
         saved = json.loads((work / "layout.json").read_text())
         assert saved["schema_version"] == 3 and len(saved["windows"]) == 5
-        assert sorted((len(group["windows"]), group["selected"]) for group in saved["native_groups"]) == [(2, 1), (2, 2)]
+        assert sorted((len(group["windows"]), group["selected"]) for group in saved["native_groups"]) == [(2, 1), (2, 2)], saved["native_groups"]
         with Kiwi(root, work, report.parent, "restored-launch") as kiwi:
             restore(kiwi)
     evidence.update(status="passed", native_tab_groups=2, restored_windows=5,

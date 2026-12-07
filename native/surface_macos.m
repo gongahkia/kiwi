@@ -3,6 +3,7 @@
 #import <Carbon/Carbon.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <UserNotifications/UserNotifications.h>
+#import <objc/runtime.h>
 
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
@@ -13,6 +14,7 @@
 #include <unistd.h>
 
 extern void kiwi_surface_set_error(const char *message);
+extern void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay);
 
 typedef void (*KiwiCocoaMenuCallback)(void *userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void *userdata, uint32_t action);
@@ -706,6 +708,408 @@ static NSString *kiwi_cocoa_toolbar_symbol(uint32_t action) {
   }
 }
 
+typedef void (*KiwiCocoaOutputAction)(uint32_t action, const char *query, size_t bytes);
+
+enum {
+  KIWI_OUTPUT_QUERY = 1, KIWI_OUTPUT_PREVIOUS, KIWI_OUTPUT_NEXT, KIWI_OUTPUT_FILTER,
+  KIWI_OUTPUT_COPY, KIWI_OUTPUT_ESCAPE, KIWI_OUTPUT_CLOSE, KIWI_OUTPUT_PAGE_UP,
+  KIWI_OUTPUT_PAGE_DOWN, KIWI_OUTPUT_EDIT,
+};
+
+@interface KiwiCocoaOutputBar : NSVisualEffectView <NSSearchFieldDelegate> {
+ @public
+  KiwiCocoaOutputAction action;
+  BOOL scrollback;
+  BOOL updating;
+  id key_monitor;
+  NSSearchField *entry;
+  NSTextField *heading;
+  NSTextField *status;
+  NSButton *previous;
+  NSButton *next;
+  NSButton *filter;
+  NSButton *copy;
+  NSButton *close;
+}
+- (void)configureForScrollback:(BOOL)is_scrollback;
+- (void)layoutControls;
+- (BOOL)routeEditAction:(uint32_t)identifier;
+- (BOOL)routeKeyEquivalent:(NSEvent *)event;
+@end
+
+static char kiwi_cocoa_output_bar_key;
+
+static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
+  return objc_getAssociatedObject(window, &kiwi_cocoa_output_bar_key);
+}
+
+@implementation KiwiCocoaOutputBar
+
+- (NSButton *)button:(NSString *)title symbol:(NSString *)symbol action:(NSInteger)identifier {
+  NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(pressed:)];
+  if (symbol != nil) {
+    NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
+    if (image != nil) {
+      button.image = image;
+      button.imagePosition = NSImageOnly;
+    }
+  }
+  button.tag = identifier;
+  button.toolTip = title;
+  [button setAccessibilityLabel:title];
+  [self addSubview:button];
+  return button;
+}
+
+- (id)initWithFrame:(NSRect)frame {
+  self = [super initWithFrame:frame];
+  if (self == nil) return nil;
+  self.material = NSVisualEffectMaterialHeaderView;
+  self.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+  self.state = NSVisualEffectStateActive;
+  self.wantsLayer = YES;
+  self.layer.cornerRadius = 7;
+  self.layer.masksToBounds = YES;
+
+  entry = [[[NSSearchField alloc] initWithFrame:NSZeroRect] autorelease];
+  entry.delegate = self;
+  entry.sendsSearchStringImmediately = YES;
+  [self addSubview:entry];
+  heading = [NSTextField labelWithString:@""];
+  heading.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium];
+  heading.lineBreakMode = NSLineBreakByTruncatingTail;
+  [self addSubview:heading];
+  status = [NSTextField labelWithString:@""];
+  status.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+  status.textColor = NSColor.secondaryLabelColor;
+  status.lineBreakMode = NSLineBreakByTruncatingTail;
+  [self addSubview:status];
+  previous = [self button:@"Previous match" symbol:@"chevron.up" action:KIWI_OUTPUT_PREVIOUS];
+  next = [self button:@"Next match" symbol:@"chevron.down" action:KIWI_OUTPUT_NEXT];
+  filter = [self button:@"Matching lines" symbol:nil action:KIWI_OUTPUT_FILTER];
+  [filter setButtonType:NSButtonTypePushOnPushOff];
+  copy = [self button:@"Copy full output" symbol:@"document.on.document" action:KIWI_OUTPUT_COPY];
+  close = [self button:@"Close" symbol:@"xmark" action:KIWI_OUTPUT_CLOSE];
+  [self setAccessibilityElement:YES];
+  [self setAccessibilityRole:NSAccessibilityGroupRole];
+  return self;
+}
+
+- (BOOL)isFlipped { return YES; }
+
+- (void)configureForScrollback:(BOOL)is_scrollback {
+  scrollback = is_scrollback;
+  heading.hidden = copy.hidden = scrollback;
+  [self setAccessibilityLabel:scrollback ? @"Scrollback Find" : @"Command Output"];
+  NSString *label = scrollback ? @"Find in scrollback" : @"Find in output";
+  entry.placeholderString = label;
+  [entry setAccessibilityLabel:label];
+  filter.title = scrollback ? @"Regex" : @"Matching lines";
+  filter.toolTip = filter.title;
+  [filter setAccessibilityLabel:filter.title];
+  close.toolTip = scrollback ? @"Close Find" : @"Close Command Output";
+  [close setAccessibilityLabel:close.toolTip];
+  self.accessibilityChildren = scrollback ? @[entry, previous, next, filter, status, close]
+                                        : @[heading, copy, close, entry, previous, next, filter, status];
+}
+
+- (void)layoutControls {
+  CGFloat width = NSWidth(self.bounds);
+  BOOL compact_find = scrollback && width < 420;
+  CGFloat row = scrollback && !compact_find ? 6 : 39;
+  CGFloat filter_width = scrollback ? 62 : 108;
+  CGFloat close_width = 28;
+  CGFloat status_width = MIN(scrollback ? 145 : 195, 83 + (width - 320) / 2);
+  CGFloat entry_width = width - 2 * 8 - 2 * 28 - filter_width - 3 * 4;
+  if (scrollback) entry_width -= status_width + close_width + 2 * 4;
+  CGFloat x = 8;
+  if (compact_find) {
+    entry.frame = NSMakeRect(x, 6, width - 2 * 8 - close_width - 4, 24);
+    status_width = width - 2 * 8 - 2 * 28 - filter_width - 3 * 4;
+  } else {
+    entry.frame = NSMakeRect(x, row, entry_width, 24);
+    x += entry_width + 4;
+  }
+  previous.frame = NSMakeRect(x, row, 28, 24);
+  x += 32;
+  next.frame = NSMakeRect(x, row, 28, 24);
+  x += 32;
+  filter.frame = NSMakeRect(x, row, filter_width, 24);
+  x += filter_width + 4;
+  close.frame = NSMakeRect(width - 8 - close_width, 6, close_width, 24);
+  if (scrollback) {
+    status.frame = NSMakeRect(x, row + 4, status_width, 16);
+  } else {
+    copy.frame = NSMakeRect(NSMinX(close.frame) - 32, 6, 28, 24);
+    status.frame = NSMakeRect(NSMinX(copy.frame) - status_width - 4, 10, status_width, 16);
+    heading.frame = NSMakeRect(10, 10, NSMinX(status.frame) - 16, 20);
+  }
+}
+
+- (void)pressed:(NSButton *)sender {
+  if (!updating && action != NULL) action((uint32_t)sender.tag, NULL, 0);
+}
+
+- (void)controlTextDidBeginEditing:(NSNotification *)notification {
+  (void)notification;
+  if (scrollback && !updating && action != NULL) action(KIWI_OUTPUT_EDIT, NULL, 0);
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+  (void)notification;
+  NSTextView *editor = (NSTextView *)entry.currentEditor;
+  if (updating || action == NULL || editor.hasMarkedText) return;
+  NSString *value = editor ? editor.string : entry.stringValue;
+  // Pass enough to signal an over-limit query while keeping the Lua transfer bounded.
+  size_t bytes = MIN([value lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 1025);
+  action(KIWI_OUTPUT_QUERY, value.UTF8String, bytes);
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)selector {
+  (void)control;
+  if (action == NULL || editor.hasMarkedText) return NO;
+  uint32_t identifier;
+  if (selector == @selector(insertNewline:) || selector == @selector(insertNewlineIgnoringFieldEditor:)) {
+    identifier = (NSApp.currentEvent.modifierFlags & NSEventModifierFlagShift) ? KIWI_OUTPUT_PREVIOUS : KIWI_OUTPUT_NEXT;
+  } else if (selector == @selector(cancelOperation:)) identifier = KIWI_OUTPUT_ESCAPE;
+  else if (!scrollback && selector == @selector(pageUp:)) identifier = KIWI_OUTPUT_PAGE_UP;
+  else if (!scrollback && selector == @selector(pageDown:)) identifier = KIWI_OUTPUT_PAGE_DOWN;
+  else return NO;
+  action(identifier, NULL, 0);
+  return YES;
+}
+
+- (BOOL)routeEditAction:(uint32_t)identifier {
+  NSTextView *editor = (NSTextView *)entry.currentEditor;
+  if (action == NULL || editor == nil || self.window.firstResponder != editor) return NO;
+  switch (identifier) {
+    case KIWI_ACTION_COPY:
+      if (!scrollback && editor.selectedRange.length == 0 && !editor.hasMarkedText) action(KIWI_OUTPUT_COPY, NULL, 0);
+      else [editor copy:nil];
+      return YES;
+    case KIWI_ACTION_PASTE: [editor paste:nil]; return YES;
+    case KIWI_ACTION_SELECT_ALL: [editor selectAll:nil]; return YES;
+    case KIWI_ACTION_SEARCH: return YES;
+    case KIWI_ACTION_SEARCH_NEXT:
+    case KIWI_ACTION_SEARCH_PREVIOUS:
+      if (editor.hasMarkedText) return NO;
+      action(identifier == KIWI_ACTION_SEARCH_NEXT ? KIWI_OUTPUT_NEXT : KIWI_OUTPUT_PREVIOUS, NULL, 0);
+      return YES;
+    default: return NO;
+  }
+}
+
+- (BOOL)routeKeyEquivalent:(NSEvent *)event {
+  NSTextView *editor = (NSTextView *)entry.currentEditor;
+  if (action != NULL && editor != nil && self.window.firstResponder == editor) {
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    NSEventModifierFlags modifiers = event.modifierFlags &
+      (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
+    if (modifiers == NSEventModifierFlagCommand) {
+      if ([key isEqualToString:@"c"]) return [self routeEditAction:KIWI_ACTION_COPY];
+      if ([key isEqualToString:@"v"]) return [self routeEditAction:KIWI_ACTION_PASTE];
+      if ([key isEqualToString:@"a"]) return [self routeEditAction:KIWI_ACTION_SELECT_ALL];
+      if ([key isEqualToString:@"f"]) return YES;
+      if ([key isEqualToString:@"g"]) return [self routeEditAction:KIWI_ACTION_SEARCH_NEXT];
+      if (!scrollback && !editor.hasMarkedText && [key isEqualToString:@"l"]) {
+        action(KIWI_OUTPUT_FILTER, NULL, 0);
+        return YES;
+      }
+    } else if (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [key isEqualToString:@"g"]) {
+      return [self routeEditAction:KIWI_ACTION_SEARCH_PREVIOUS];
+    } else if (scrollback && !editor.hasMarkedText && modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagOption)
+               && [key isEqualToString:@"r"]) {
+      action(KIWI_OUTPUT_FILTER, NULL, 0);
+      return YES;
+    }
+  }
+  return NO;
+}
+@end
+
+int kiwi_cocoa_output_bar_place(GLFWwindow *window, int x, int y, int width, int height,
+                                int scrollback, KiwiCocoaOutputAction callback) {
+  @autoreleasepool {
+    int bar_height = scrollback && width >= 420 ? 36 : 69;
+    if (width < 320 || height < bar_height + 32) return 0;
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    NSView *content = owner.contentView;
+    if (content == nil || !owner.visible) return -1;
+    NSRect bounds = content.bounds;
+    CGFloat top = content.isFlipped ? NSMinY(bounds) + y : NSMaxY(bounds) - y - bar_height;
+    NSRect bounds_frame = NSMakeRect(NSMinX(bounds) + x, top, width, bar_height);
+    KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(owner);
+    if (bar == nil) {
+      bar = [[[KiwiCocoaOutputBar alloc] initWithFrame:bounds_frame] autorelease];
+      objc_setAssociatedObject(owner, &kiwi_cocoa_output_bar_key, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [bar configureForScrollback:scrollback != 0];
+    bar.frame = bounds_frame;
+    [bar layoutControls];
+    bar->action = callback;
+    if (bar.superview == nil) {
+      [content addSubview:bar];
+      kiwi_cocoa_accessibility_set_overlay(content, bar);
+      NSWindow * __block monitor_owner = owner;
+      bar->key_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        if (event.window != monitor_owner) return event;
+        KiwiCocoaOutputBar *active_bar = kiwi_cocoa_output_bar(event.window);
+        return [active_bar routeKeyEquivalent:event] ? nil : event;
+      }];
+    }
+    return bar_height;
+  }
+}
+
+int kiwi_cocoa_output_bar_height(GLFWwindow *window) {
+  KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(kiwi_cocoa_native_window(window));
+  return bar != nil && bar.superview != nil ? (int)NSHeight(bar.frame) : 0;
+}
+
+void kiwi_cocoa_output_bar_update(GLFWwindow *window, const char *command, const char *query, const char *status, int filter) {
+  @autoreleasepool {
+    KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(kiwi_cocoa_native_window(window));
+    if (bar == nil || bar.superview == nil) return;
+    bar->updating = YES;
+    NSString *title = [NSString stringWithUTF8String:command] ?: @"";
+    bar->heading.stringValue = title;
+    bar->heading.toolTip = title;
+    NSString *detail = [NSString stringWithUTF8String:status] ?: @"";
+    bar->status.stringValue = detail;
+    bar->status.toolTip = detail;
+    bar->filter.state = filter ? NSControlStateValueOn : NSControlStateValueOff;
+    NSTextView *editor = (NSTextView *)bar->entry.currentEditor;
+    NSString *value = [NSString stringWithUTF8String:query] ?: @"";
+    if (!editor.hasMarkedText && ![value isEqualToString:editor ? editor.string : bar->entry.stringValue]) {
+      if (editor != nil) {
+        NSUInteger caret = MIN(editor.selectedRange.location, value.length);
+        editor.string = value;
+        editor.selectedRange = NSMakeRange(caret, 0);
+      }
+      bar->entry.stringValue = value;
+    }
+    bar->updating = NO;
+  }
+}
+
+void kiwi_cocoa_output_bar_focus(GLFWwindow *window, int entry) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(owner);
+    if (bar == nil || bar.superview == nil) return;
+    bar->updating = YES;
+    [owner makeFirstResponder:entry ? (NSView *)bar->entry : owner.contentView];
+    bar->updating = NO;
+  }
+}
+
+static BOOL kiwi_cocoa_output_bar_contains_focus(KiwiCocoaOutputBar *bar) {
+  if (bar == nil || bar.superview == nil) return NO;
+  NSResponder *responder = bar.window.firstResponder;
+  NSText *editor = bar->entry.currentEditor;
+  return (editor != nil && responder == editor)
+    || ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:bar]);
+}
+
+int kiwi_cocoa_output_bar_has_focus(GLFWwindow *window) {
+  return kiwi_cocoa_output_bar_contains_focus(kiwi_cocoa_output_bar(kiwi_cocoa_native_window(window)));
+}
+
+void kiwi_cocoa_output_bar_hide(GLFWwindow *window) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(owner);
+    if (bar == nil || bar.superview == nil) return;
+    bar->action = NULL;
+    [NSEvent removeMonitor:bar->key_monitor];
+    bar->key_monitor = nil;
+    if (kiwi_cocoa_output_bar_contains_focus(bar)) [owner makeFirstResponder:owner.contentView];
+    [bar removeFromSuperview];
+    kiwi_cocoa_accessibility_set_overlay(owner.contentView, nil);
+  }
+}
+
+/* Process-local events exercise AppKit without driving the user's desktop or pasteboard. */
+int kiwi_cocoa_output_bar_input_smoke(GLFWwindow *window, const char *verb, const char *value) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(owner);
+    NSString *operation = [NSString stringWithUTF8String:verb];
+    NSString *text = [NSString stringWithUTF8String:value];
+    BOOL shown = bar != nil && bar.superview != nil;
+    NSTextView *editor = shown ? (NSTextView *)bar->entry.currentEditor : nil;
+    if ([operation isEqualToString:@"terminal-focus"]) return owner.firstResponder == owner.contentView;
+    if ([operation isEqualToString:@"ax-group"]) {
+      return shown && [owner.contentView.accessibilityChildren containsObject:bar] &&
+        [bar.accessibilityRole isEqualToString:NSAccessibilityGroupRole] &&
+        [bar.accessibilityChildren containsObject:bar->entry];
+    }
+    if ([operation isEqualToString:@"selection"]) return editor.selectedRange.length == editor.string.length;
+    if ([operation isEqualToString:@"editor-focus"]) return editor != nil && owner.firstResponder == editor;
+    if ([operation isEqualToString:@"click"]) {
+      if (!shown) return 0;
+      NSView *target = bar->entry;
+      if ([text isEqualToString:@"next"]) target = bar->next;
+      else if ([text isEqualToString:@"previous"]) target = bar->previous;
+      else if ([text isEqualToString:@"copy"] && !bar->scrollback) target = bar->copy;
+      else if ([text isEqualToString:@"filter"]) target = bar->filter;
+      NSPoint location = [target convertPoint:NSMakePoint(NSMidX(target.bounds), NSMidY(target.bounds)) toView:nil];
+      NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:location modifierFlags:0
+                                        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:owner.windowNumber
+                                          context:nil eventNumber:0 clickCount:1 pressure:1];
+      NSView *hit = [owner.contentView hitTest:[owner.contentView convertPoint:location fromView:nil]];
+      if (hit != target && ![hit isDescendantOf:target]) return 0;
+      // Trigger buttons without AppKit's blocking mouse tracking loop.
+      if ([target isKindOfClass:NSButton.class]) [(NSButton *)target performClick:nil];
+      else {
+        NSEvent *release = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:location modifierFlags:0
+                                             timestamp:event.timestamp windowNumber:owner.windowNumber context:nil
+                                           eventNumber:0 clickCount:1 pressure:0];
+        [NSApp postEvent:release atStart:YES];
+        [owner sendEvent:event];
+      }
+      return 1;
+    }
+    if ([operation isEqualToString:@"paste"] || [operation isEqualToString:@"compose"]) {
+      if (editor == nil) return 0;
+      if ([operation isEqualToString:@"compose"]) {
+        [editor setMarkedText:text selectedRange:NSMakeRange(text.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        if (!editor.hasMarkedText) return 0;
+        [editor insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+        return !editor.hasMarkedText;
+      }
+      NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+      [board setString:text forType:NSPasteboardTypeString];
+      BOOL result = [editor readSelectionFromPasteboard:board];
+      [board releaseGlobally];
+      return result;
+    }
+    NSEventModifierFlags flags = 0;
+    unsigned short key = 0;
+    if ([operation isEqualToString:@"find"]) {
+      text = @"f"; flags = NSEventModifierFlagCommand; key = kVK_ANSI_F;
+    } else if ([operation isEqualToString:@"select-all"]) {
+      text = @"a"; flags = NSEventModifierFlagCommand; key = kVK_ANSI_A;
+    } else if ([operation isEqualToString:@"escape"]) {
+      text = @"\033"; key = kVK_Escape;
+    } else if ([operation isEqualToString:@"enter"]) {
+      text = @"\r"; key = kVK_Return;
+    } else if (![operation isEqualToString:@"type"] || editor == nil) return 0;
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+                                   timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:owner.windowNumber
+                                     context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:key];
+    [NSApp sendEvent:event];
+    [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:flags
+                                   timestamp:event.timestamp windowNumber:owner.windowNumber context:nil
+                                  characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:key]];
+    return 1;
+  }
+}
+
+static BOOL kiwi_cocoa_output_bar_edit_action(NSWindow *window, uint32_t action) {
+  return [kiwi_cocoa_output_bar(window) routeEditAction:action];
+}
+
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(notification.object);
@@ -719,6 +1123,7 @@ static NSString *kiwi_cocoa_toolbar_symbol(uint32_t action) {
   uint32_t action = (uint32_t)tag;
   if (!kiwi_cocoa_menu_action_is_valid(action)) return;
   NSWindow *key_window = NSApp.keyWindow ?: NSApp.mainWindow;
+  if (kiwi_cocoa_output_bar_edit_action(key_window, action)) return;
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
   if (registration == nil) registration = kiwi_cocoa_active_menu_registration;
   if (registration != nil && registration->callback != NULL) {

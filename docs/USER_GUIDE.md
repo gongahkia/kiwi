@@ -987,7 +987,16 @@ On GTK/WGPU, Compose Command opens a GTK editor with **Insert** and **Run**.
 The block browser and result table use GTK columns with clickable sort
 headers. In Result Table, the column picker chooses the field for **Copy
 Field** and Ctrl+S. **Copy Row** copies all fields in the selected row.
-The macOS WGPU host uses the inline versions of these tools.
+On macOS Cocoa/WGPU, scrollback Find and Command Output use an AppKit
+search field and controls over the Metal-rendered pane. Command+F opens
+scrollback Find in the active pane, or focuses Find when Command Output is
+open. Enter and Shift+Enter move through matches. The Regex button switches
+scrollback Find to regular expressions. In Command Output, use the Matching
+lines button or Command+L to filter, and Copy full output to copy the entire
+block. Command+C copies selected query text in the search field. Escape clears
+Command Output Find and returns focus to the output. Press Escape again to
+close Command Output. Tight panes use Kiwi-drawn controls. Compose Command,
+Browse Command Blocks and Result Table use the inline panels on macOS.
 
 Send an opt-in result from a program that produces TSV with a header row.
 From an installed Kiwi shell, use `producer | kiwi --table`. From a checkout,
