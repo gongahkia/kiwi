@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the interactive benchmark in an owned nested or headless Sway desktop."""
+"""Run a benchmark in an owned nested or headless Sway desktop."""
 import argparse
 import json
 import os
@@ -12,13 +12,15 @@ import tempfile
 import time
 
 root = Path(__file__).resolve().parent.parent
-benchmark = str(root / "script/bench-interactive")
 parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 parser.add_argument("--headless", action="store_true")
+parser.add_argument("--desktop", action="store_true")
 options, arguments = parser.parse_known_args()
 if not arguments:
-    raise SystemExit("usage: script/bench-nested-wayland [--headless] --report PATH [bench-interactive options]")
+    raise SystemExit("usage: script/bench-nested-wayland [--headless] [--desktop] BENCHMARK_OPTIONS")
+benchmark = str(root / ("script/bench-desktop-timing" if options.desktop else "script/bench-interactive"))
 if arguments == ["--help"]:
+    print("--desktop: use bench-desktop-timing for lifecycle, scroll or resize.", flush=True)
     print("--headless: use an offscreen GLES2 compositor; requires an accessible WLR_RENDER_DRM_DEVICE.", flush=True)
     raise SystemExit(subprocess.call([benchmark, "--help"]))
 if not options.headless and (not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("XDG_RUNTIME_DIR")):
@@ -39,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-nested-bench-") as temporary:
     runtime = temporary / "runtime"
     runtime.mkdir(mode=0o700)
     config = temporary / "sway.conf"
-    config.write_text('xwayland disable\nseat seat0 fallback false\noutput * mode 1280x720 scale 1\n'
+    config.write_text('xwayland disable\nseat seat0 fallback false\noutput * mode 1280x720@60Hz scale 1\n'
                       'for_window [app_id=".*"] floating enable\ndefault_border none\n')
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime),
                WLR_BACKENDS="headless" if options.headless else "wayland", WLR_HEADLESS_OUTPUTS="1",

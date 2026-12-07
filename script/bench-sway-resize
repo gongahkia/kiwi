@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Resize the one floating Kiwi benchmark window in the current Sway instance."""
+import json
+import subprocess
+import sys
+
+for line in sys.stdin:
+    pid, width, height = map(int, line.split())
+    if min(pid, width, height) < 1:
+        raise SystemExit("expected a positive PID, width, and height")
+    command = f"[pid={pid}] resize set width {width} px height {height} px"
+    result = subprocess.run(["swaymsg", "-r", command], capture_output=True, text=True, timeout=1)
+    if result.returncode or not all(reply["success"] for reply in json.loads(result.stdout)):
+        raise SystemExit(result.stderr.strip() or result.stdout.strip() or "Sway resize failed")
