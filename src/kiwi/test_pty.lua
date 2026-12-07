@@ -587,7 +587,10 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
     local edited = assert(prompt(), "the shell did not return to editable input")
     if shell ~= "nu" then Assert.equal(edited, original, "insertion unexpectedly replaced the prompt") end
     child:enqueue("\r")
-    wait("the completed command and next prompt", function() return prompt() and prompt() ~= edited and read_file(result_path) == contents end)
+    wait("the completed command and next prompt", function()
+      return prompt() and prompt() ~= edited and read_file(result_path) == contents
+        and (shell ~= "bash" or state.modes.bracketed_paste)
+    end)
     local blocks = assert(state:command_blocks())
     Assert.equal(blocks.rows[1][2], "0")
     local output = assert(state:command_output(4096, blocks.region_ids[blocks.rows[1]]))
