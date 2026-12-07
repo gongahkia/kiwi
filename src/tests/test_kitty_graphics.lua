@@ -34,6 +34,19 @@ local function snapshot_with_chunks(input, chunks)
 end
 
 return {
+  kitty_graphics_streams_large_raw_previews_and_rejects_incomplete_replacements = function()
+    local cache = KittyGraphics.new()
+    local chunk = ("/wAA"):rep(1024)
+    Assert.truthy(cache:apply("a=t,i=9,f=24,s=512,v=768,m=1;" .. chunk).ok)
+    for _ = 2, 384 do Assert.truthy(cache:apply("m=1;" .. chunk).ok) end
+    Assert.equal(cache:image_count(), 0)
+    Assert.truthy(cache:apply("m=0").ok)
+    local preview = assert(cache:upload_descriptor(9))
+    Assert.equal(preview.pixels, ("\255\0\0\255"):rep(512 * 768))
+    Assert.truthy(cache:apply("a=t,i=9,f=32,s=1,v=1,m=1;AAE").ok)
+    Assert.equal(cache:apply("m=0;CPw=A").reason, "invalid-base64")
+    Assert.equal(assert(cache:upload_descriptor(9)).generation, preview.generation)
+  end,
   kitty_graphics_feature_queries_leave_chunked_transfers_untouched = function()
     local state = State.new(4, 2, { cell_width = 1, cell_height = 1 })
     local parser = Parser.new(state)

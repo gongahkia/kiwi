@@ -7,6 +7,7 @@ KittyGraphics.__index = KittyGraphics
 local max_controls_bytes, max_chunk_bytes = 256, 128 * 1024
 KittyGraphics.default_max_apc_bytes = max_controls_bytes + 1 + max_chunk_bytes
 KittyGraphics.default_max_encoded_bytes = 1024 * 1024
+KittyGraphics.default_max_raw_encoded_bytes = 6 * 1024 * 1024
 KittyGraphics.default_max_images = 64
 KittyGraphics.default_max_transfer_chunks = 2048
 KittyGraphics.default_max_width = 8192
@@ -129,6 +130,8 @@ function KittyGraphics.new(options)
     max_cpu_bytes = max_cpu_bytes,
     max_decoded_bytes = positive_integer(options.max_decoded_bytes or KittyGraphics.default_max_decoded_bytes, "kitty graphics decoded-image limit"),
     max_encoded_bytes = positive_integer(options.max_encoded_bytes or KittyGraphics.default_max_encoded_bytes, "kitty graphics encoded transfer limit"),
+    max_raw_encoded_bytes = positive_integer(options.max_encoded_bytes or KittyGraphics.default_max_raw_encoded_bytes,
+      "kitty graphics raw transfer limit"),
     max_gpu_bytes = positive_integer(options.max_gpu_bytes or KittyGraphics.default_max_gpu_bytes, "kitty graphics GPU cache limit"),
     max_height = positive_integer(options.max_height or KittyGraphics.default_max_height, "kitty graphics height limit"),
     max_images = positive_integer(options.max_images or KittyGraphics.default_max_images, "kitty graphics image limit"),
@@ -263,7 +266,8 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   local id = unsigned_integer(controls.i, 0xffffffff)
   local width = unsigned_integer(controls.s, self.max_width)
   local height = unsigned_integer(controls.v, self.max_height)
-  local size = unsigned_integer(controls.S, self.max_encoded_bytes)
+  local byte_limit = format == "100" and self.max_encoded_bytes or self.max_raw_encoded_bytes
+  local size = unsigned_integer(controls.S, byte_limit)
   local more = controls.m == nil and 0 or unsigned_integer(controls.m, 1)
   if (controls.i ~= nil and id == nil) or (not inline and (id == nil or id == 0)) then return nil, "invalid-image-id" end
   if id == 0 then id = nil end
@@ -273,7 +277,7 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   if controls.S and (size == nil or size == 0) then return nil, "invalid-size" end
   if width and height and not self:fits_decoded_limit(width, height) then return nil, "decoded-limit" end
   return { action = controls.a, format = format, height = height, id = id, more = more,
-    placement = placement, quiet = quiet, size = size, width = width }
+    placement = placement, quiet = quiet, size = size, width = width, byte_limit = byte_limit }
 end
 
 function KittyGraphics:valid_dimensions(width, height, optional, declared_width, declared_height)
@@ -305,24 +309,7 @@ function KittyGraphics:image_count()
   return count
 end
 
-function KittyGraphics:decode_transfer(transfer, bytes)
-  if transfer.format ~= "100" then
-    local rgb = transfer.format == "24"
-    local pixel_count = transfer.width * transfer.height
-    local expected_bytes = pixel_count * (rgb and 3 or 4)
-    if #bytes ~= expected_bytes then return nil, "raw-pixel-length" end
-    local pixels = rgb and bytes:gsub("(...)", "%1\255") or bytes
-    return {
-      bytes = pixel_count * 4,
-      format = rgb and "rgb" or "rgba",
-      frame_bytes = pixel_count * 4,
-      frames = { { pixels = pixels } },
-      height = transfer.height,
-      plays = 1,
-      width = transfer.width,
-    }
-  end
-
+function KittyGraphics:decode_media(transfer, bytes)
   local width, height, format = media_header(bytes)
   if width == nil then return nil, height end
   if not self:valid_dimensions(width, height) or (transfer.width and width ~= transfer.width)
@@ -338,17 +325,59 @@ function KittyGraphics:decode_transfer(transfer, bytes)
   return media, reason
 end
 
-function KittyGraphics:complete_transfer(transfer, prepare_placement)
-  local encoded = table.concat(transfer.chunks)
-  transfer.chunks = nil
+local function decode_base64(encoded)
   -- icat omits trailing Base64 padding in its direct stream.
   local remainder = #encoded % 4
   if remainder >= 2 and encoded:sub(-1) ~= "=" then encoded = encoded .. string.rep("=", 4 - remainder) end
-  if not strict_base64(encoded) then return self:reject("invalid-base64") end
+  if not strict_base64(encoded) then return nil end
   local decoded, bytes = pcall(Base64.decode, encoded)
-  if not decoded then return self:reject("invalid-base64") end
-  if transfer.size and transfer.size ~= #bytes then return self:reject("invalid-size") end
-  local media, reason = self:decode_transfer(transfer, bytes)
+  if decoded then return bytes end
+end
+
+local function append_transfer_data(transfer, data, final)
+  transfer.encoded_bytes = transfer.encoded_bytes + #data
+  if transfer.encoded_bytes > transfer.byte_limit then return "encoded-limit" end
+  if transfer.format == "100" then
+    transfer.chunks[#transfer.chunks + 1] = data
+    return
+  end
+  -- Decode raw pixels as packets arrive, retaining at most one partial Base64 group.
+  local encoded = (transfer.tail or "") .. data
+  local remainder = final and 0 or #encoded % 4
+  transfer.tail = remainder > 0 and encoded:sub(-remainder) or nil
+  if remainder > 0 then encoded = encoded:sub(1, #encoded - remainder) end
+  if transfer.padded and (#encoded > 0 or transfer.tail) then return "invalid-base64" end
+  if encoded == "" then return end
+  local pixels = decode_base64(encoded)
+  if not pixels then return "invalid-base64" end
+  transfer.padded = encoded:sub(-1) == "="
+  if transfer.padded and transfer.tail then return "invalid-base64" end
+  local rgb = transfer.format == "24"
+  transfer.raw_bytes = transfer.raw_bytes + #pixels
+  if transfer.raw_bytes > transfer.width * transfer.height * (rgb and 3 or 4) or rgb and #pixels % 3 ~= 0 then
+    return "raw-pixel-length"
+  end
+  transfer.chunks[#transfer.chunks + 1] = rgb and pixels:gsub("(...)", "%1\255") or pixels
+end
+
+function KittyGraphics:transfer_media(transfer)
+  local data = table.concat(transfer.chunks)
+  transfer.chunks = nil
+  if transfer.format == "100" then
+    local bytes = decode_base64(data)
+    if not bytes then return nil, "invalid-base64" end
+    if transfer.size and transfer.size ~= #bytes then return nil, "invalid-size" end
+    return self:decode_media(transfer, bytes)
+  end
+  if transfer.encoded_bytes == 0 then return nil, "invalid-base64" end
+  if transfer.size and transfer.size ~= transfer.raw_bytes then return nil, "invalid-size" end
+  if #data ~= transfer.width * transfer.height * 4 then return nil, "raw-pixel-length" end
+  return { bytes = #data, format = transfer.format == "24" and "rgb" or "rgba", frame_bytes = #data,
+    frames = { { pixels = data } }, height = transfer.height, plays = 1, width = transfer.width }
+end
+
+function KittyGraphics:complete_transfer(transfer, prepare_placement)
+  local media, reason = self:transfer_media(transfer)
   if media == nil then return self:reject(reason) end
 
   local image_id = transfer.id or 0x100000001 + self.next_generation
@@ -443,15 +472,12 @@ function KittyGraphics:apply(payload, prepare_placement)
       return self:abort_transfer(continuation_reason)
     end
     if continuation.quiet ~= nil then self.transfer.quiet = continuation.quiet end
-    if self.transfer.encoded_bytes + #data > self.max_encoded_bytes then
-      return self:abort_transfer("encoded-limit")
-    end
     if self.transfer.chunk_count >= self.max_transfer_chunks then
       return self:abort_transfer("chunk-limit")
     end
-    self.transfer.chunks[#self.transfer.chunks + 1] = data
+    local failure = append_transfer_data(self.transfer, data, continuation.more == 0)
+    if failure then return self:abort_transfer(failure) end
     self.transfer.chunk_count = self.transfer.chunk_count + 1
-    self.transfer.encoded_bytes = self.transfer.encoded_bytes + #data
     if continuation.more == 1 then return { ok = true } end
     local transfer = self.transfer
     self.transfer = nil
@@ -465,7 +491,7 @@ function KittyGraphics:apply(payload, prepare_placement)
 
   local transfer, transfer_reason = self:validate_transfer_controls(controls, false)
   local error_reason = separator == nil and controls.m ~= "1" and "missing-payload" or transfer_reason
-  if not error_reason and #data > self.max_encoded_bytes then error_reason = "encoded-limit" end
+  if not error_reason and #data > transfer.byte_limit then error_reason = "encoded-limit" end
   if error_reason then
     local result = self:reject(error_reason)
     local id = unsigned_integer(controls.i, 0xffffffff)
@@ -475,17 +501,14 @@ function KittyGraphics:apply(payload, prepare_placement)
     end
     return result
   end
-  transfer.chunks = { data }
+  transfer.chunks = {}
   transfer.chunk_count = 1
-  transfer.encoded_bytes = #data
-  if transfer.action == "q" then
-    if transfer.more ~= 0 then
-      local result = self:reject("query-continuation")
-      result.response = KittyGraphics.response(transfer.id, "ERR:query-continuation", transfer.quiet)
-      return result
-    end
-    return transfer_response(transfer, self:complete_transfer(transfer, prepare_placement))
+  transfer.encoded_bytes, transfer.raw_bytes = 0, 0
+  if transfer.action == "q" and transfer.more ~= 0 then
+    return transfer_response(transfer, self:reject("query-continuation"))
   end
+  local failure = append_transfer_data(transfer, data, transfer.more == 0)
+  if failure then return transfer_response(transfer, self:reject(failure)) end
   if transfer.more == 1 then
     self.transfer = transfer
     return { ok = true }
