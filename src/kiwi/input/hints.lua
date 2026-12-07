@@ -1,6 +1,7 @@
 -- Bounded visible-link discovery. Jobs retain positions/strings, never rows or
 -- providers, so configuration transactions cannot mutate another State's job.
 local Hyperlink = require("kiwi.terminal.hyperlink")
+local Search = require("kiwi.input.search")
 local Hints = {}
 Hints.__index = Hints
 Hints.alphabet = "asdfghjklqwertyuiopzxcvbnm"
@@ -18,6 +19,7 @@ function Hints.new() return setmetatable({ active = false, revision = 0, matches
 function Hints:changed() self.revision = self.revision + 1 end
 function Hints:clear(status)
   self.active, self.job, self.selected = false, nil, nil
+  self.rules, self.directory = nil, nil
   self.matches, self.prefix, self.page, self.status = {}, "", 1, status or "inactive"
   self.truncated, self.paged = false, false
   self:changed()
@@ -25,11 +27,13 @@ end
 function Hints:reconcile(state)
   if not self.active then return false end
   local document = state:document()
+  local directory = state.shell.current_directory
   local reason
   if self.scope ~= state:selection_scope() then reason = "screen-changed"
   elseif self.columns ~= state.columns or self.rows ~= state.rows then reason = "resized"
   elseif self.generation ~= state.search_generation then reason = "output-changed"
-  elseif self.top ~= document:top() then reason = "viewport-changed" end
+  elseif self.top ~= document:top() then reason = "viewport-changed"
+  elseif self.rules and self.directory ~= (directory and directory.uri) then reason = "directory-changed" end
   if reason and self.status ~= reason then
     self.matches, self.job, self.selected, self.prefix, self.status = {}, nil, nil, "", reason
     self.page, self.paged = 1, false
@@ -37,31 +41,41 @@ function Hints:reconcile(state)
   end
   return reason == nil
 end
-function Hints:begin(state, action)
-  assert(action == "open" or action == "copy", "invalid hint action")
+function Hints:begin(state, action, rules)
+  assert(action == "open" or action == "copy" or action == "regex", "invalid hint action")
   self:clear()
   local document = state:document()
   self.active, self.action, self.scope = true, action, state:selection_scope()
   self.columns, self.rows, self.top, self.generation = state.columns, state.rows, document:top(), state.search_generation
   self.first, self.finish = (self.top - 1) * state.columns, (self.top - 1 + state.rows) * state.columns
-  -- A little context finds complete URLs crossing either viewport boundary.
-  local context = Hyperlink.maximum_uri_bytes + 8
-  self.job = { at = math.max(0, self.first - context), finish = math.min(document:count() * state.columns, self.finish + context),
-    probe = "", validated = {}, work = 0, phase = "scan" }
-  self.status, self.last_step_work = "scanning", 0
+  self.last_step_work = 0
+  if action == "regex" then
+    self.rules = rules or {}
+    local directory = state.shell.current_directory
+    self.directory = directory and directory.uri
+    if #self.rules == 0 then self:finish_scan("no-patterns"); return end
+    self.job = { start = self.top, last = self.top + self.rows - 1, work = 0, rule = 1, occupied = {} }
+  else
+    -- A little context finds complete URLs crossing either viewport boundary.
+    local context = Hyperlink.maximum_uri_bytes + 8
+    self.job = { at = math.max(0, self.first - context), finish = math.min(document:count() * state.columns, self.finish + context),
+      probe = "", validated = {}, work = 0, phase = "scan" }
+  end
+  self.status = "scanning"
   self:changed()
   self:step(state)
 end
-function Hints:record(uri, first, finish, kind)
+function Hints:record(uri, first, finish, kind, action)
   local start, stop = math.max(first, self.first), math.min(finish, self.finish)
   if stop <= start then return end
-  self.matches[#self.matches + 1] = { uri = uri, first = start - self.first, finish = stop - self.first, kind = kind }
+  self.matches[#self.matches + 1] = { uri = uri, first = start - self.first, finish = stop - self.first,
+    kind = kind, action = action }
 end
 function Hints:finish_scan(status)
   self.job = nil
   table.sort(self.matches, function(a, b) return a.first < b.first end)
-  self.status = status or (#self.matches > 0 and "ready" or "no-links")
-  self.truncated = status ~= nil
+  self.status = status or (#self.matches > 0 and "ready" or self.rules and "no-matches" or "no-links")
+  self.truncated = status == "match-limit" or status == "scan-limit"
   self.paged = false
   if #self.matches > #Hints.alphabet then
     -- Dense one-cell OSC 8 links cannot fit two-cell badges. Page single-letter
@@ -71,6 +85,66 @@ function Hints:finish_scan(status)
     end
   end
   self:changed()
+end
+
+local function regex_target(self, state, job, rule, match, first, finish)
+  local start, stop = math.max(first, self.first), math.min(finish, self.finish)
+  if start >= stop or finish - first > Hyperlink.maximum_uri_bytes then return end
+  for cell = start, stop - 1 do if job.occupied[cell] then return end end
+  local text = state:range_text({ scope = self.scope,
+    start = { row_index = match.row_index, column = match.start_column },
+    finish = { row_index = match.finish_row_index, column = match.finish_column } }, Hyperlink.maximum_uri_bytes)
+  if not text or text == "" or text:find("%c") then return end
+  if rule.action == "open" and not Hyperlink.validate_uri(text) then return end
+  for cell = start, stop - 1 do job.occupied[cell] = true end
+  self:record(text, first, finish, "regex", rule.action)
+end
+
+function Hints:step_regex(state, document, budget)
+  local job = self.job
+  while self.last_step_work < budget and job.work < Hints.maximum_work do
+    local rule = self.rules[job.rule]
+    if #self.matches >= Hints.maximum_matches then self:finish_scan("match-limit"); return true end
+    if not rule then self:finish_scan(); return true end
+    local available = math.min(budget - self.last_step_work, Hints.maximum_work - job.work)
+    local charged = 1
+    if not job.search then
+      if job.start > 1 and document:row(job.start - 1).row.wrapped then
+        job.start = job.start - 1
+      elseif job.last < document:count() and document:row(job.last).row.wrapped then
+        job.last = job.last + 1
+      else
+        job.search = Search.new({ maximum_work = Hints.maximum_work, maximum_line_points = 8192 })
+        job.search:start(state.columns, self.generation, self.scope, "forward",
+          { start = job.start, first = self.top, last = self.top + self.rows - 1, program = rule.program })
+      end
+    elseif job.search.job then
+      local _, status = job.search:step(function(index) if index <= job.last then return document:row(index) end end,
+        self.generation, self.scope, available)
+      charged = job.search.last_step_work
+      if status == "line-limit" or status == "work-limit" then job.partial = true end
+    else
+      local match = job.search.matches[job.index or 1]
+      if match then
+        local first = (match.row_index - 1) * self.columns + match.start_column
+        local finish = (match.finish_row_index - 1) * self.columns + match.finish_column
+        local cost = math.min(Hyperlink.maximum_uri_bytes, math.max(1, finish - first)) * 3
+        charged = math.min(available, cost - (job.credit or 0))
+        job.credit = (job.credit or 0) + charged
+        if job.credit == cost then
+          regex_target(self, state, job, rule, match, first, finish)
+          job.index, job.credit = (job.index or 1) + 1, nil
+        end
+      elseif job.search.truncated then
+        self:finish_scan(job.partial and "scan-limit" or "match-limit"); return true
+      else
+        job.rule, job.index, job.search = job.rule + 1, nil, nil
+      end
+    end
+    job.work, self.last_step_work = job.work + charged, self.last_step_work + charged
+  end
+  if job.work >= Hints.maximum_work then self:finish_scan("scan-limit") end
+  return self.job == nil
 end
 local function plain_valid(text)
   local lower = text:lower()
@@ -84,6 +158,7 @@ function Hints:step(state, budget)
   self.last_step_work = 0
   if not self:reconcile(state) or not self.job then return false end
   local job, document = self.job, state:document(self.scope)
+  if self.rules then return self:step_regex(state, document, budget) end
   local cached_index, cached_row
   local function row(index)
     if index ~= cached_index then
@@ -229,26 +304,30 @@ function Hints:target(state)
   if not self:reconcile(state) or self.job then return nil, self.status end
   local index = self.selected or (#self.matches == 1 and 1)
   if not index then return nil, "choose-label" end
-  return { uri = self.matches[index].uri }, self.action
+  local match = self.matches[index]
+  return { uri = match.uri }, match.action or self.action
 end
 function Hints.title(view)
-  local verb = view.action == "copy" and "copies" or "opens"
-  local title = "Kiwi URLs [" .. (view.action or "open") .. "] "
+  local action = view.selected_action or view.action
+  local verb = action == "copy" and "copies" or action == "regex" and "activates" or "opens"
+  local title = view.action == "regex" and "Kiwi Regex Hints " or ("Kiwi URLs [" .. (view.action or "open") .. "] ")
   if view.selected_uri then
     local status = view.status ~= "ready" and ("; " .. (view.truncated and "Partial: " or "") .. view.status:gsub("[-_]", " ")) or ""
     return title .. view.selected_uri .. status .. " — Enter " .. verb .. "; Esc cancels"
   end
   if view.pending then return title .. "scanning; Esc cancels" end
-  title = title .. view.count .. " links"
+  local noun = view.action == "regex" and (view.count == 1 and " match" or " matches") or " links"
+  title = title .. view.count .. noun
   if view.pages > 1 then title = title .. "; page " .. view.page .. "/" .. view.pages .. " (PgUp/PgDn)" end
   if view.status ~= "ready" then title = title .. " — " .. (view.truncated and "Partial: " or "") .. view.status:gsub("-", " ") end
   return title .. " — type label; Enter " .. verb .. "; Esc cancels"
 end
 function Hints:view(state)
   self:reconcile(state)
+  local selected = self.selected and self.matches[self.selected]
   return { active = self.active, status = self.status, pending = self.job ~= nil, action = self.action,
     count = #self.matches, prefix = self.prefix, revision = self.revision, truncated = self.truncated,
     page = self.page, pages = self.paged and math.ceil(#self.matches / #Hints.alphabet) or 1,
-    selected_uri = self.selected and self.matches[self.selected] and self.matches[self.selected].uri }
+    selected_uri = selected and selected.uri, selected_action = selected and selected.action }
 end
 return Hints

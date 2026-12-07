@@ -18,6 +18,26 @@ local function fixture(action)
   return state, Input.new(), terminal
 end
 return {
+  regex_path_hints_use_the_local_file_opener_with_the_pane_directory = function()
+    local state = fixture()
+    local input = Input.new()
+    local target
+    local link = Hyperlink.new({
+      open_uri = function() error("a path must use the file opener") end,
+      open_text_file = function(_, path) target = path; return true end,
+    })
+    state.shell.current_directory = { host = "localhost", path = "/tmp/project%20demo" }
+    local rules = { { action = "open-path", program = assert(require("kiwi.input.regex").compile("a\\.test")) } }
+    Assert.truthy(Interaction.terminal("regex-hints", state, nil, nil, nil, nil, rules))
+    while state:hints_pending() do state:hints_step() end
+    Assert.truthy(Input.commit(state, "a"))
+    Assert.equal(target, nil)
+    input:key(state, keys.key_enter, keys.press, 0, keys, nil, link)
+    Assert.equal(target, "/tmp/project demo/a.test")
+    Assert.equal(select(2, link:activate_path("src/main.lua", {host = "remote.example", path = "/opt"})), "remote-directory")
+    Assert.equal(select(2, link:activate_path("src/main.lua")), "no-local-directory")
+    Assert.equal(select(2, link:activate_path("file:///tmp/a.test")), "invalid-path")
+  end,
   rejected_hint_letters_preserve_the_preview_and_activation_target = function()
     local state, input = fixture()
     input:key(state, keys.key_tab, keys.press, 0, keys)

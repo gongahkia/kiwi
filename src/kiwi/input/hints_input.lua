@@ -9,6 +9,9 @@ function Input.activate(state, clipboard, hyperlink, override)
   local ok, status
   if action == "copy" then
     if clipboard then ok, status = clipboard:copy_text(link.uri) else status = "clipboard-unavailable" end
+  elseif action == "open-path" then
+    if hyperlink and hyperlink.activate_path then ok, status = hyperlink:activate_path(link.uri, state.shell.current_directory)
+    else status = "opener-unavailable" end
   elseif hyperlink then ok, status = hyperlink:activate(link)
   else status = "opener-unavailable" end
   if ok then state.hints:clear(action == "copy" and "copied" or "opened")
@@ -52,7 +55,7 @@ function Input:key(state, key, action, modifiers, keys, clipboard, hyperlink)
       state.hints:changed()
     end
   elseif key == string.byte("R") and control and not alt and not super then
-    if action == keys.press then state:hints_begin(state.hints.action) end
+    if action == keys.press then state:hints_begin(state.hints.action, state.hints.rules) end
   else suppress = super or (control and not alt) end
   return { handled = true, suppress_text = suppress }
 end

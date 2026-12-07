@@ -92,7 +92,7 @@ function Search:backspace()
   return true, "query"
 end
 
-function Search:start(columns, generation, scope, direction)
+function Search:start(columns, generation, scope, direction, visible)
   assert(type(columns) == "number" and columns >= 1 and columns % 1 == 0, "search columns must be positive")
   assert(type(generation) == "number" and generation >= 0 and generation % 1 == 0, "search generation must be non-negative")
   assert(type(scope) == "string" and direction_valid(direction), "search needs a scope and direction")
@@ -100,8 +100,10 @@ function Search:start(columns, generation, scope, direction)
   self.direction = direction
   self.matches, self.current, self.error, self.truncated, self.job = {}, 0, nil, false, nil
   self.work, self.scanned_rows, self.last_step_work = 0, 0, 0
-  if #self.query == 0 then self.status = "empty"; return nil, self.status end
-  local program, reason = Regex.compile(self.query, self.mode == "literal")
+  if #self.query == 0 and not visible then self.status = "empty"; return nil, self.status end
+  local program, reason
+  if visible then program, self.mode = visible.program, "regex"
+  else program, reason = Regex.compile(self.query, self.mode == "literal") end
   if not program then
     self.status, self.error, self.editing = "invalid-pattern", reason, true
     return nil, self.status
@@ -109,8 +111,8 @@ function Search:start(columns, generation, scope, direction)
   self.status = "searching"
   -- Plain resumable data only: configuration transactions can copy a job
   -- without sharing a coroutine or closures that still mutate the old State.
-  self.job = { program = program, columns = columns, direction = direction, row_index = 1,
-    column = 0, byte = 1, phase = "read", line = new_line() }
+  self.job = { program = program, columns = columns, direction = direction, row_index = visible and visible.start or 1,
+    visible = visible, column = 0, byte = 1, phase = "read", line = new_line() }
   return nil, self.status
 end
 function Search:finish(status, message)
@@ -129,6 +131,8 @@ end
 
 local function record_match(self, line, first, last)
   local empty = last < first
+  local visible = self.job.visible
+  if visible and (empty or line.row_indices[first] > visible.last or line.row_indices[last] < visible.first) then return end
   local index = math.min(first, #line.points)
   local finish = math.max(1, last)
   local start_column = line.columns[index] or 0

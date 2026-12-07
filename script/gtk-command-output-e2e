@@ -13,8 +13,9 @@ import time
 root = Path(__file__).resolve().parent.parent
 workspace_workflow = sys.argv[1:] == ["--workspace-template"]
 history_workflow = sys.argv[1:] == ["--workspace-history"]
-if sys.argv[1:] and not (workspace_workflow or history_workflow):
-    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history]")
+hints_workflow = sys.argv[1:] == ["--regex-hints"]
+if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow):
+    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -57,6 +58,24 @@ with ExitStack() as cleanup:
     env["KIWI_DRAFT_PROOF"] = str(path / "draft-proof")
     env["KIWI_PASTE_PROOF"] = str(path / "paste-proof")
     env["KIWI_SIZE_LOG"] = str(path / "size-log")
+    if hints_workflow:
+        env.update(XDG_DATA_HOME=str(path / "data"), XDG_CONFIG_HOME=str(path / "xdg-config"),
+                   KIWI_HINT_PROOF=str(path / "hint-proof"))
+        applications = path / "data" / "applications"
+        applications.mkdir(parents=True)
+        (path / "xdg-config").mkdir()
+        (path / "xdg-config" / "mimeapps.list").write_text(
+            "[Default Applications]\ntext/plain=kiwi-hint-probe.desktop;\n")
+        opener = path / "opener"
+        opener.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$KIWI_HINT_PROOF"\n')
+        opener.chmod(0o700)
+        (applications / "kiwi-hint-probe.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName=Kiwi hint probe\nExec={opener} %f\nMimeType=text/plain;\n")
+        (path / "regex-fixture.txt").write_text("private text fixture\n")
+        (path / "config").write_text(
+            r"hint-regex = copy | \bKIWI-[0-9]+\b" + "\n"
+            r"hint-regex = open-path | \./regex-fixture\.txt" + "\n"
+            "keybind = ctrl+alt+h=regex-hints\n")
     logs = {}
     output_width = 1600
 
@@ -120,6 +139,14 @@ with ExitStack() as cleanup:
                     return dialog
 
         return find(json.loads(run(["swaymsg", "-t", "get_tree"])))
+
+    def kiwi_title():
+        def find(node):
+            if node.get("app_id") == "org.gongahkia.kiwi":
+                return node.get("name")
+            return next((title for child in node.get("nodes", []) + node.get("floating_nodes", [])
+                         if (title := find(child))), None)
+        return find(json.loads(run(["swaymsg", "-t", "get_tree"]))) or ""
 
     def display():
         dialog = native_dialog()
@@ -262,14 +289,6 @@ with ExitStack() as cleanup:
             if windows:
                 return windows[0]["tabs"][0]["panes"][0]["pid"]
 
-        def window_title():
-            def find(node):
-                if node.get("app_id") == "org.gongahkia.kiwi":
-                    return node.get("name")
-                return next((title for child in node.get("nodes", []) + node.get("floating_nodes", [])
-                             if (title := find(child))), None)
-            return find(json.loads(run(["swaymsg", "-t", "get_tree"]))) or ""
-
         def quit_kiwi(app):
             run(["swaymsg", '[app_id="org.gongahkia.kiwi"]', "kill"])
             assert app.wait(timeout=5) == 0
@@ -282,10 +301,10 @@ with ExitStack() as cleanup:
         wait(lambda: (grid := size())[0] > rows and grid[1] < columns and grid, "import edit did not resize the live shell")
         side = size()
         imported.write_text("tab-bar-position = diagonal\n")
-        wait(lambda: "Configuration error" in window_title(), "invalid import did not report a configuration error")
+        wait(lambda: "Configuration error" in kiwi_title(), "invalid import did not report a configuration error")
         assert size() == side and current_pid() == pid
         imported.write_text(policy + "tab-bar-position = top\n")
-        wait(lambda: size() == (rows, columns) and "Configuration error" not in window_title(), "valid import did not recover")
+        wait(lambda: size() == (rows, columns) and "Configuration error" not in kiwi_title(), "valid import did not recover")
         print("PASS imported file reloads transactionally and retains the same shell", flush=True)
 
         enter("archive-demo")
@@ -319,6 +338,35 @@ with ExitStack() as cleanup:
         assert "history" not in json.loads(store.read_text())["windows"][0]
         print("PASS reopened scrollback and an archived command block with a new shell, and opt-out removed the stored text", flush=True)
 
+    def regex_hints(app):
+        proof = path / "hint-proof"
+        enter(f"cd '{path}'")
+        enter(r"printf '\033[2J\033[HKIWI-\x34\x32 ./regex-\x66ixture.txt\n'")
+        screen("kiwi-42", "regex-fixture.txt", "probe>")
+        chord("p", "ctrl", "shift")
+        keys("Regex Hints", "-k", "Return")
+        wait(lambda: "Regex Hints 2 matches" in kiwi_title(), "palette did not show both configured hint matches")
+        keys("a")
+        wait(lambda: "KIWI-42" in (title := kiwi_title()) and "Enter copies" in title, "copy label did not select the ID")
+        keys("-k", "Return")
+        assert run(["wl-paste", "--no-newline", "--type", "text/plain"]) == b"KIWI-42"
+        chord("h", "ctrl", "alt")
+        wait(lambda: "Regex Hints 2 matches" in kiwi_title(), "configured shortcut did not reopen regex hints")
+        keys("s")
+        wait(lambda: "./regex-fixture.txt" in (title := kiwi_title()) and "Enter opens" in title, "open label did not select the path")
+        assert not proof.exists(), "selecting a hint opened a file before Enter"
+        keys("-k", "Return")
+        wait(lambda: proof.exists() and proof.read_text() == str(path / "regex-fixture.txt") + "\n",
+             "desktop opener did not receive the resolved local path")
+        (path / "config").write_text("hint-regex = copy | KIWI-42\nkeybind = ctrl+alt+h=regex-hints\n")
+        keys("-k", "F6")
+        chord("h", "ctrl", "alt")
+        wait(lambda: "Regex Hints 1 match" in kiwi_title(), "reload did not apply the replacement hint rules")
+        keys("-k", "Escape")
+        enter("exit")
+        assert app.wait(timeout=5) == 0
+        print("PASS Regex Hints via the palette and keybind copied the exact ID and opened the local file only on Enter", flush=True)
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -338,6 +386,9 @@ with ExitStack() as cleanup:
         screen("probe>")
         if workspace_workflow:
             workspace_template(app, executable)
+            raise SystemExit(0)
+        if hints_workflow:
+            regex_hints(app)
             raise SystemExit(0)
         chord("e", "ctrl", "shift")
         wait(lambda: (dialog := native_dialog()) and dialog["name"] == "Compose Command", "native composer did not open")

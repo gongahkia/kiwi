@@ -4,6 +4,18 @@ local Config = require("kiwi.config")
 local Filesystem = require("kiwi.platform.filesystem")
 
 return {
+  regex_hint_rules_compile_and_reject_bad_actions_and_patterns = function()
+    local config = Config.parse([[hint-regex = copy | \bKIWI-[0-9]+\b
+hint-regex = open-path | (/tmp/|src/)[a-z]+\.lua
+hint-regex = open | https://example\.org/[^ ]+]], "test")
+    Assert.equal(#config.hint_regexes, 3)
+    Assert.equal(config.hint_regexes[2].action, "open-path")
+    Assert.truthy(config.hint_regexes[1].program.states)
+    for _, value in ipairs({ "run | .*", "copy | (", "copy | " }) do
+      Assert.equal(pcall(Config.parse, "hint-regex = " .. value, "test"), false)
+    end
+    Assert.equal(pcall(Config.parse, string.rep("hint-regex = copy | demo\n", 9), "test"), false)
+  end,
   configuration_imports_layer_and_track_nested_sources_and_reject_cycles = function()
     local root = os.tmpname()
     local first, second, shared = root .. "-first", root .. "-second", root .. "-shared"

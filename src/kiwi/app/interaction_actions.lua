@@ -83,6 +83,10 @@ Interaction.entries[#Interaction.entries + 1] = {
 Interaction.entries[#Interaction.entries + 1] = {
   id = 74, action = "quit-application", palette = false,
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 75, action = "regex-hints", kind = "terminal", title = "Regex Hints",
+  description = "Choose visible text matched by your configured hint patterns.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)
@@ -115,7 +119,7 @@ function Interaction.workspace(action, workspace, columns, rows)
   return nil, "unknown workspace action"
 end
 
-function Interaction.terminal(action, state, clipboard, enqueue, primary, primary_enabled)
+function Interaction.terminal(action, state, clipboard, enqueue, primary, primary_enabled, hint_regexes)
   if action == "copy-primary" or action == "paste-primary" then
     if not primary then return nil, "unavailable" end
     if action == "copy-primary" then return primary:publish(state, primary_enabled) end
@@ -124,6 +128,7 @@ function Interaction.terminal(action, state, clipboard, enqueue, primary, primar
   if action == "open-url-hints" or action == "copy-url-hints" then
     state:hints_begin(action == "copy-url-hints" and "copy" or "open"); return true
   end
+  if action == "regex-hints" then state:hints_begin("regex", hint_regexes); return true end
   if action == "toggle-vi-mode" then return state:vi_toggle() end
   if action == "copy" then
     if state.hints and state.hints.active then return HintsInput.activate(state, clipboard, nil, "copy") end

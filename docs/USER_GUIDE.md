@@ -805,8 +805,8 @@ Discovery recognizes ASCII `http://`, `https://`, and `mailto:` text and eligibl
 OSC 8 links. An OSC 8 link's actual destination takes precedence over displayed
 text. URLs can cross soft wraps and viewport edges; only intersecting links get
 labels. Trailing sentence punctuation and unmatched closing brackets are trimmed
-from plain-text URLs. Unicode URLs, file/custom schemes, configurable hint regexes
-and arbitrary hint commands are not supported. Existing Ctrl+Shift+O opens the
+from plain-text URLs. The URL opener accepts HTTP, HTTPS and mailto.
+Existing Ctrl+Shift+O opens the
 explicit link under the application cursor without entering hints mode.
 
 Hints retain at most 256 links with destinations up to 2,048 bytes. Discovery yields
@@ -817,6 +817,26 @@ or changing screens invalidates the targets; Ctrl+R restarts from the new view.
 Applications requesting all Kitty keys own the activation shortcut; use the
 palette in that case. Once active, hints capture text, repeats and releases before
 child protocol encoding and preserve ordinary text selection and vi mode.
+
+**Regex Hints** in the palette labels visible text using your own rules.
+Configure up to eight rules in the Kiwi config and press F6 to reload.
+The optional keybind below opens the same picker.
+
+~~~text
+hint-regex = copy | \bKIWI-[0-9]+\b
+hint-regex = open-path | \./[A-Za-z0-9._/-]+\.md
+hint-regex = open | https://example\.org/[^ ]+
+keybind = ctrl+alt+h = regex-hints
+~~~
+
+Choose a label and press Enter. **copy** copies the matched text,
+**open** passes a supported URL to the desktop, and **open-path** uses the
+desktop file opener. Relative paths use the pane's locally reported OSC 7
+working directory. Paths in a pane reporting a remote directory remain
+available to copy. Patterns use Kiwi's bounded Find regex syntax and can
+span soft wraps. Zero-width matches are skipped and the first configured
+rule takes precedence where results overlap. URL Hints remains available
+separately for ordinary links and OSC 8 destinations.
 
 `make hints-smoke` checks native host input against a raw PTY receiver with private
 opener/clipboard substitutes. `make hints-framebuffer-smoke` verifies badge pixels

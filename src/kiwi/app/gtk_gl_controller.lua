@@ -261,7 +261,8 @@ function Controller.run_native_tabs(window, host, options)
     perform_terminal_action = function(action)
       local session = action_dispatcher.current_session or sessions[1]
       local changed, reason = Interaction.terminal(action, session.state, session.clipboard,
-        function(bytes) session:_enqueue_input(bytes) end, session.primary_selection, session.configuration.primary_selection)
+        function(bytes) session:_enqueue_input(bytes) end, session.primary_selection,
+        session.configuration.primary_selection, session.configuration.hint_regexes)
       if changed then session:_invalidate("search") end
       return changed, reason
     end,
@@ -608,7 +609,8 @@ function Controller.run(window, host, options)
       if action == "reload-config" then
         configuration_runtime:request()
       else
-        Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection, configuration.primary_selection)
+        Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection,
+          configuration.primary_selection, configuration.hint_regexes)
         invalidate("search")
       end
     end

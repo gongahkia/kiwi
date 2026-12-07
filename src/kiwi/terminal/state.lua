@@ -423,12 +423,12 @@ function State:vi_view() return self.vi:view(self) end
 function State:vi_pending() return self.vi.active and (self.vi.job ~= nil or self.vi.selection_job ~= nil) end
 function State:vi_step(budget) return self.vi:step(self, budget) end
 
-function State:hints_begin(action)
+function State:hints_begin(action, rules)
   self:scroll_history(0)
   self:clear_search()
   self.vi.job, self.vi.selection_job = nil, nil
   if self.vi.active then self.vi.status = "normal" end
-  self.hints:begin(self, action or "open")
+  self.hints:begin(self, action or "open", rules)
 end
 function State:hints_view() return self.hints:view(self) end
 function State:hints_pending() return self.hints.job ~= nil end

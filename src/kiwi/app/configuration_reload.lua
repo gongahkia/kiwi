@@ -59,6 +59,7 @@ function Reload.prepare(options)
       state:configure_palette({ foreground = candidate.foreground, background = candidate.background, palette = candidate.palette })
       state:configure_osc52_read(candidate.osc52_read == "allow")
       state:configure_osc52_write(candidate.osc52_write)
+      if state.hints.action == "regex" and state.hints.active then state.hints:clear() end
       state:mark_all_dirty()
       -- Replacement textures own independent residency, even when the decoded
       -- pixels and image generations are unchanged.

@@ -53,8 +53,9 @@ when deciding whether to adopt implementation changes by default.
 - [x] Add Alacritty-style configuration imports with relative resolution,
   cycle detection, and transactional reload across imported files.
   [Linux live verification](evidence/2026-12-06-command-output.md#workspace-history-and-configuration-imports)
-- [ ] Add configurable regex hints for paths, issue IDs, and other common
+- [x] Add configurable regex hints for paths, issue IDs, and other common
   patterns. Reuse the current hints, copy, and open actions.
+  [Linux live verification](evidence/2026-12-07-regex-hints.md)
 - [ ] Add Windows Terminal-style named profiles for shells and SSH hosts.
   Allow a profile to set the launch command, directory, appearance, and
   label. Make profiles available to the palette, templates, and CLI.

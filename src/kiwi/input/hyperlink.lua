@@ -34,4 +34,19 @@ function Hyperlink:snapshot()
   return { counters = self.counters }
 end
 
+function Hyperlink:activate_path(path, directory)
+  if not self.platform.open_text_file then return false, "opener-unavailable" end
+  if type(path) ~= "string" or path == "" or #path > TerminalHyperlink.maximum_uri_bytes or path:find("%c")
+    or path:match("^[%a][%w+%.%-]*:") or path:sub(1, 1) == "~" then
+    return false, "invalid-path"
+  end
+  local cwd = directory and require("kiwi.process.pty").local_working_directory(directory)
+  if directory and not cwd then return false, "remote-directory" end
+  if path:sub(1, 1) ~= "/" then
+    if not cwd then return false, "no-local-directory" end
+    path = cwd .. "/" .. path
+  end
+  return self.platform:open_text_file(path)
+end
+
 return Hyperlink

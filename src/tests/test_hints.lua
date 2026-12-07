@@ -17,6 +17,44 @@ local function finish(state, budget)
   end
 end
 return {
+  regex_hints_scan_wrapped_visible_text_and_keep_the_first_overlapping_rule = function()
+    local Regex = require("kiwi.input.regex")
+    local state = fixture("outside DEV-999\r\nhere DEV-12345 path 中.lua\r\nhttps://example.org\r\nnext", 14, 4)
+    state:scroll_history(1)
+    state:hints_begin("regex", {
+      { action = "copy", program = assert(Regex.compile([[\bDEV-[0-9]+\b]])) },
+      { action = "open-path", program = assert(Regex.compile([[中\.lua|DEV-12345]])) },
+      { action = "open", program = assert(Regex.compile([[https://[^ ]+]])) },
+    })
+    finish(state, 7)
+    local matches = state.hints.matches
+    Assert.equal(#matches, 3)
+    Assert.equal(matches[1].uri, "DEV-12345")
+    Assert.equal(matches[1].action, "copy")
+    Assert.equal(matches[2].uri, "中.lua")
+    Assert.equal(matches[2].action, "open-path")
+    Assert.equal(matches[3].uri, "https://example.org")
+    Assert.equal(matches[3].action, "open")
+    state.hints:append(state, state.hints:labels(state)[2].code)
+    local target, action = state.hints:target(state)
+    Assert.equal(target.uri, "中.lua")
+    Assert.equal(action, "open-path")
+  end,
+  regex_hints_skip_zero_width_and_unsupported_url_matches_and_cancel_stale_targets = function()
+    local Regex = require("kiwi.input.regex")
+    local state, terminal = fixture("file:///tmp/data.txt\r\nKIWI-13")
+    state:hints_begin("regex")
+    Assert.equal(state:hints_view().status, "no-patterns")
+    state:hints_begin("regex", {
+      { action = "open", program = assert(Regex.compile(".+")) },
+      { action = "copy", program = assert(Regex.compile("^|KIWI-[0-9]+")) },
+    })
+    finish(state, 11)
+    Assert.equal(#state.hints.matches, 1)
+    Assert.equal(state.hints:target(state).uri, "KIWI-13")
+    terminal:write("4")
+    Assert.equal(state.hints:target(state), nil)
+  end,
   hints_charge_long_uri_validation_to_the_budget_and_reuse_validated_ids = function()
     local uri = "https://e.test/" .. string.rep("x", 1900)
     local parts = {}

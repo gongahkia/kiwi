@@ -1,6 +1,7 @@
 local Color = require("kiwi.renderer.color")
 local Actions = require("kiwi.app.actions")
 local Filesystem = require("kiwi.platform.filesystem")
+local Regex = require("kiwi.input.regex")
 
 local Config = {}
 
@@ -21,6 +22,7 @@ Config.edit_template = [[# Kiwi configuration
 # live-config-reload = true
 # clipboard-toast = true
 # tab-bar-position = top
+# hint-regex = copy | \bKIWI-[0-9]+\b
 # font-family = "monospace"
 # font-size = 20
 # background-opacity = 1.0
@@ -237,6 +239,7 @@ local function defaults()
     keybindings = {},
     command_palette_entries = {},
     session_ssh_hosts = {},
+    hint_regexes = {},
     mouse_shift_capture = false,
     primary_selection = true,
     osc52_read = "deny",
@@ -477,6 +480,15 @@ local function apply_value(config, key, raw, line)
       error("configuration line " .. line .. " exceeds " .. Actions.maximum_palette_directives .. " command-palette directives")
     end
     config.command_palette_entries[#config.command_palette_entries + 1] = Actions.parse_palette_entry(raw, line)
+  elseif key == "hint-regex" then
+    local action, pattern = parse_string(raw, line):match("^([a-z%-]+)%s*|%s*(.+)$")
+    if action ~= "copy" and action ~= "open" and action ~= "open-path" then
+      error("configuration line " .. line .. " hint-regex requires copy, open or open-path followed by | and a pattern")
+    end
+    if #config.hint_regexes >= 8 then error("configuration line " .. line .. " exceeds eight hint-regex rules") end
+    local program, reason = Regex.compile(pattern)
+    if not program then error("configuration line " .. line .. " invalid hint regex: " .. reason) end
+    config.hint_regexes[#config.hint_regexes + 1] = { action = action, program = program }
   elseif key == "session-ssh-host" then
     local host = parse_string(raw, line)
     if #host > 64 or not host:match("^[A-Za-z0-9][A-Za-z0-9._@%-]*$") then

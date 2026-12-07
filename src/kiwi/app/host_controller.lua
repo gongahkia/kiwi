@@ -1521,7 +1521,8 @@ function Controller.run(window, host, options)
           panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
           return true
         end
-        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection, configuration.primary_selection)
+        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection,
+          configuration.primary_selection, configuration.hint_regexes)
         if changed then renderer:invalidate("terminal") end
         return changed, reason
       end,
