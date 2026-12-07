@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure GLFW/WGPU startup, close, and paced scroll or resize on a live desktop."""
+"""Measure WGPU startup, close, and paced scroll or resize on a live desktop."""
 import argparse
 import json
 import math
@@ -40,6 +40,7 @@ def build_wayland_trace(directory, source):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("lifecycle", "scroll", "resize"))
+parser.add_argument("--host", choices=("glfw", "gtk"), default="glfw", help="window host used by the WGPU controller")
 parser.add_argument("--refresh", type=float, required=True, help="verified active display rate in Hz")
 parser.add_argument("--trials", type=int, default=3)
 parser.add_argument("--report", type=Path, required=True)
@@ -66,7 +67,8 @@ report_path = args.report.resolve()
 report_path.parent.mkdir(parents=True, exist_ok=True)
 interval_ms = 1000 / args.refresh
 env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
-env.update(LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0", KIWI_LAYOUT_RESTORE="0")
+env.update(LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0", KIWI_LAYOUT_RESTORE="0",
+           KIWI_HOST=args.host, KIWI_GTK_PRESENTER="wgpu")
 if args.resize_driver:
     driver = args.resize_driver.resolve()
     if not driver.is_file() or not os.access(driver, os.X_OK):
@@ -74,7 +76,7 @@ if args.resize_driver:
     env["KIWI_BENCH_RESIZE_DRIVER"] = str(driver)
 if args.profile_resize:
     env["KIWI_BENCH_PROFILE_RESIZE"] = "1"
-results = dict(schema_version=1, mode=args.mode, clock=clock, refresh_hz=args.refresh,
+results = dict(schema_version=1, mode=args.mode, host=args.host, clock=clock, refresh_hz=args.refresh,
                interval_ms=interval_ms, status="running", trials=[])
 if args.mode == "resize":
     results["resize_source"] = "compositor" if args.resize_driver else "glfw"

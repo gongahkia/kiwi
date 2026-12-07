@@ -1,7 +1,8 @@
--- Benchmark-only hooks on the live GLFW/WGPU controller.
+-- Benchmark-only hooks on the live WGPU controller.
 local Metrics = require("kiwi.bench.process_metrics")
-local Host = require("kiwi.app.glfw_host")
-local Window = require("kiwi.platform.window")
+local gtk = os.getenv("KIWI_HOST") == "gtk"
+local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
+local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
 local Compositor = require("kiwi.renderer.compositor")
 local Json = require("kiwi.bench.json")
 local ScrollView = require("kiwi.renderer.scroll_view")
@@ -69,6 +70,7 @@ end
 
 local new_window, destroy_window, set_input_handlers = Window.new, Window.destroy, Window.set_input_handlers
 function Window.new(width, height, _, options)
+  options = options or {}
   options.focused = false
   local window = new_window(width, height, "Kiwi desktop timing", options)
   if trace_api then

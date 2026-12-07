@@ -672,8 +672,8 @@ where the compositor limits tiled-window size requests.
 ./script/bench-desktop-timing resize --refresh 60 --report .build/resize.json
 ```
 
-The fixture uses the GLFW/WGPU controller and a temporary Bash startup
-file. It records the first successful present return and the frame with
+The fixture defaults to GLFW/WGPU and uses a temporary Bash startup
+file. Pass `--host gtk` for GTK/WGPU application timing. It records the first successful present return and the frame with
 the displayed prompt. An outer monotonic clock starts before process
 creation and uses a blocking wait to time exit after the in-app close
 request. Startup includes ordinary filesystem and driver caches.
@@ -686,7 +686,7 @@ present returns and the count of scheduled slots, issued requests, and
 matches. The slot and gap counters describe application cadence. The
 default fixture has no compositor feedback, scan-out, or physical input timestamps.
 
-On Linux Wayland, pass `--wayland-output HDMI-A-1` (or the actual output
+On Linux Wayland with GLFW, pass `--wayland-output HDMI-A-1` (or the actual output
 name) to add compositor feedback from the GLFW window's `wp_presentation`
 surface. This builds a temporary observer with a C compiler, GLFW and
 Wayland client headers, `pkg-config`, `wayland-scanner` and the Wayland
@@ -698,6 +698,21 @@ presentations. Compare observer runs with other observer runs, and use
 the uninstrumented mode for application timing baselines. A hardware
 completion flag describes the compositor's timestamp source. Physical
 input and optical panel response remain outside the fixture.
+
+Run the desktop timing fixture on a private 60 Hz Sway output without
+opening a window on the current desktop. The Sway resize driver targets
+only the benchmark window's process.
+
+```sh
+export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128
+./script/bench-nested-wayland --headless --desktop resize --refresh 60 \
+  --wayland-output HEADLESS-1 --resize-driver ./script/bench-sway-resize \
+  --profile-resize --report .build/headless-resize.json
+```
+
+The headless output can supply compositor timestamps. On Sway it may
+report zero refresh sequence and hardware flags, so the observer can
+measure timestamp intervals while leaving missed refresh counts unknown.
 
 `make bench-interactive` runs three fresh processes per mode, with five warmup
 inputs and 20 measured inputs in each process. Modes are idle and saturated
