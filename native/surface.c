@@ -1028,12 +1028,13 @@ WGPUShaderModule kiwi_shader_from_wgsl(WGPUDevice device, const char *source_cod
   return wgpuDeviceCreateShaderModule(device, &descriptor);
 }
 
-int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows) {
+int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows,
+                    unsigned short pixel_width, unsigned short pixel_height) {
   const struct winsize size = {
       .ws_row = rows,
       .ws_col = columns,
-      .ws_xpixel = 0,
-      .ws_ypixel = 0,
+      .ws_xpixel = pixel_width,
+      .ws_ypixel = pixel_height,
   };
   return ioctl(fd, TIOCSWINSZ, &size);
 }

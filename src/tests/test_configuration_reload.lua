@@ -26,9 +26,11 @@ local function setup()
   local sessions, created = {}, {}
   local workspace = Workspace.new()
   for index = 1, 3 do
-    local session = { terminal = Terminal.new({ columns = 8, rows = 3 }), renderer = resource(), metrics = {},
-      pty = { resizes = 0, resize = function(self, columns, rows)
+    local session = { terminal = Terminal.new({ columns = 8, rows = 3,
+      state_options = { cell_width = 8, cell_height = 16 } }), renderer = resource(), metrics = {},
+      pty = { resizes = 0, resize = function(self, columns, rows, cell_width, cell_height)
         self.resizes = self.resizes + 1; self.columns, self.rows = columns, rows
+        self.cell_width, self.cell_height = cell_width, cell_height
       end } }
     session.terminal:write("persist\r\n\27[4:3m界é\27[0m\27[?2031h")
     session.terminal:pop_effects()
@@ -327,6 +329,23 @@ return {
     for _, session in ipairs(sessions) do
       Assert.equal(Terminal.state(session.terminal).osc52_write, true)
       Assert.equal(session.pty.resizes, session == active and 1 or 0)
+    end
+  end,
+  reload_updates_pty_pixel_metrics_when_the_cell_grid_stays_fixed = function()
+    local options, sessions = setup()
+    options.pane_dimensions = function() return 8, 3 end
+    options.new_font = function()
+      local font = resource()
+      font.cell_height = 18
+      return font
+    end
+    local plan = assert(Reload.prepare(options))
+    plan:activate(); plan:finish()
+    for _, session in ipairs(sessions) do
+      Assert.equal(session.pty.resizes, 1)
+      Assert.equal(session.pty.columns, 8)
+      Assert.equal(session.pty.rows, 3)
+      Assert.equal(session.pty.cell_height, 18)
     end
   end,
   state_transaction_isolates_history_images_and_bound_callbacks = function()

@@ -219,6 +219,30 @@ test("pty_resize_notifies_the_child_process_group", function()
   Assert.equal(status.kind, "exit")
 end)
 
+test("pty_reports_pixel_dimensions_at_launch_and_after_font_resize", function()
+  local child = [[
+local ffi = require("ffi")
+ffi.cdef("int ioctl(int fd, unsigned long request, ...);")
+local query = ffi.os == "OSX" and 0x40087468 or 0x5413
+local function report()
+  local size = ffi.new("unsigned short[4]")
+  assert(ffi.C.ioctl(0, query, size) == 0)
+  print(string.format("%d %d %d %d", size[0], size[1], size[2], size[3]))
+  io.stdout:flush()
+end
+report()
+assert(io.read())
+report()
+]]
+  local pty = Pty.spawn({ arg[-1] or "luajit", "-e", child }, 10, 6, nil, { cell_width = 8, cell_height = 16 })
+  local ready, first = wait_for_output(pty, "6 10 80 96")
+  if ready then pty:resize(10, 6, 9, 18); pty:enqueue("\n"); pty:flush() end
+  local resized, second = wait_for_output(pty, "6 10 90 108")
+  pty:shutdown()
+  Assert.truthy(ready, first)
+  Assert.truthy(resized, second)
+end)
+
 test("terminal_generated_response_returns_through_pty", function()
   local transcript, _, status = pump({ "/bin/sh", "-c", "stty -echo; printf '\\033[6n'; IFS= read -r reply; stty echo; printf 'reply:%s' \"$reply\"" }, 8, 2, function(responses)
     return table.concat(responses) .. "\n"

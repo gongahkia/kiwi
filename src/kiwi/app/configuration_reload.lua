@@ -97,8 +97,10 @@ function Reload:finish()
   local errors = {}
   for _, entry in ipairs(self.entries) do
     entry.transaction:publish_effects()
-    if entry.resized then
-      local ok, message = pcall(entry.session.pty.resize, entry.session.pty, entry.columns, entry.rows)
+    local pty = entry.session.pty
+    if pty and (entry.resized or entry.metrics_changed) then
+      local ok, message = pcall(pty.resize, pty, entry.columns, entry.rows,
+        self.font.cell_width, self.font.cell_height)
       if not ok then errors[#errors + 1] = "PTY resize: " .. tostring(message) end
     end
     dispose(entry.previous_renderer, errors)

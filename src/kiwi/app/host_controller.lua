@@ -319,7 +319,8 @@ function Controller.run(window, host, options)
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
-      local child = Pty.spawn(command, child_columns, child_rows, environment, { cwd = cwd })
+      local child = Pty.spawn(command, child_columns, child_rows, environment,
+        { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
       child.startup_command, child.startup_directory = startup_command, cwd
       return child
     end
@@ -579,17 +580,18 @@ function Controller.run(window, host, options)
         local session_state = Terminal.state(session.terminal)
         local projected = PaneLayout.project(placement, font, columns, rows, inset, inset_y)
         local metrics_changed = session_state.cell_width ~= font.cell_width or session_state.cell_height ~= font.cell_height
+        local grid_changed = session_state.columns ~= projected.columns or session_state.rows ~= projected.rows
         session.terminal:set_cell_metrics(font.cell_width, font.cell_height)
-        if session_state.columns ~= projected.columns or session_state.rows ~= projected.rows then
+        if grid_changed then
           session.terminal:resize(projected.columns, projected.rows)
           if session.renderer and not session.renderer:resize_grid(session_state) then
             session.renderer:destroy()
             session.renderer = nil
           end
-          session.pty:resize(projected.columns, projected.rows)
+        end
+        if grid_changed or metrics_changed then
+          session.pty:resize(projected.columns, projected.rows, font.cell_width, font.cell_height)
           if session == active_session and recorder then recorder:resize(projected.columns, projected.rows, font.cell_width, font.cell_height) end
-        elseif metrics_changed and session == active_session and recorder then
-          recorder:resize(projected.columns, projected.rows, font.cell_width, font.cell_height)
         end
         if session.renderer == nil then rebuild_session_renderer(session) end
         pane_layouts[pane.id] = projected

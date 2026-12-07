@@ -16,7 +16,8 @@ int tcgetpgrp(int fd);
 int kill(int pid, int sig);
 extern char **environ;
 int usleep(unsigned int usec);
-int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows);
+int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows,
+                    unsigned short pixel_width, unsigned short pixel_height);
 int kiwi_pty_set_nonblocking(int fd);
 typedef struct { unsigned int calls; int eof; int error_number; } KiwiPtyReadResult;
 size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
@@ -138,6 +139,13 @@ function Pty.default_command()
   return { "/bin/sh" }
 end
 
+local function pixel_size(columns, rows, cell_width, cell_height)
+  if not cell_width or not cell_height then return 0, 0 end
+  local width, height = columns * cell_width, rows * cell_height
+  if width > 65535 or height > 65535 then return 0, 0 end
+  return width, height
+end
+
 function Pty.spawn(command, columns, rows, environment, options)
   validate_command(command)
   assert(columns > 0 and rows > 0 and columns <= 65535 and rows <= 65535, "PTY dimensions must fit winsize")
@@ -153,7 +161,8 @@ function Pty.spawn(command, columns, rows, environment, options)
   end
   local child_environment, child_environment_buffers = build_environment(environment)
   local master = ffi.new("int[1]")
-  local size = ffi.new("KiwiWinsize", { ws_row = rows, ws_col = columns })
+  local width, height = pixel_size(columns, rows, options and options.cell_width, options and options.cell_height)
+  local size = ffi.new("KiwiWinsize", { ws_row = rows, ws_col = columns, ws_xpixel = width, ws_ypixel = height })
   local pid = util.forkpty(master, nil, nil, size)
   if pid < 0 then
     error(errno_message("forkpty"))
@@ -328,12 +337,13 @@ function Pty:flush()
   return true
 end
 
-function Pty:resize(columns, rows)
+function Pty:resize(columns, rows, cell_width, cell_height)
   assert(columns > 0 and rows > 0 and columns <= 65535 and rows <= 65535, "PTY dimensions must fit winsize")
   if self.fd == nil then
     return false
   end
-  if native.kiwi_pty_resize(self.fd, columns, rows) ~= 0 then
+  local width, height = pixel_size(columns, rows, cell_width, cell_height)
+  if native.kiwi_pty_resize(self.fd, columns, rows, width, height) ~= 0 then
     error(errno_message("TIOCSWINSZ"))
   end
   return true
