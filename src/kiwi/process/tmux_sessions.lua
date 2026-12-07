@@ -1,7 +1,7 @@
 local Utf8 = require("kiwi.terminal.utf8")
 
 local Sessions = {}
-local list_format = "kiwi-session|#{pid}|#{session_id}|#{session_name}"
+local list_format = "kiwi-session|#{pid}|#{start_time}|#{session_id}|#{session_attached}|#{session_name}"
 
 local function label_allowed(label)
   if #label == 0 or #label > 128 or label:find("[%z\1-\31\127]") then return false end
@@ -31,25 +31,30 @@ function Sessions.parse_list(output, exit, host)
   end
   local sessions, seen = {}, {}
   for line in output:gmatch("[^\r\n]+") do
-    local pid, id, name = line:match("^kiwi%-session|(%d+)|$(%d+)|(.*)$")
-    if pid and #pid <= 10 and #id <= 10 and not seen[id] and label_allowed(name) then
+    local pid, started, id, attached, name = line:match("^kiwi%-session|(%d+)|(%d+)|$(%d+)|(%d+)|(.*)$")
+    if pid and #pid <= 10 and #started <= 12 and #id <= 10 and #attached <= 10
+      and not seen[id] and label_allowed(name) then
       seen[id] = true
-      sessions[#sessions + 1] = { pid = pid, id = id, name = name }
+      sessions[#sessions + 1] = { pid = pid, started = started, id = id, name = name, attached = tonumber(attached) }
     end
   end
   table.sort(sessions, function(left, right) return left.name < right.name end)
   return sessions
 end
 
+function Sessions.same_target(left, right)
+  return left.pid == right.pid and left.started == right.started and left.id == right.id
+end
+
 function Sessions.attach_command(session, host, root, release)
-  assert(session.pid:match("^%d+$") and session.id:match("^%d+$"))
+  assert(session.pid:match("^%d+$") and session.started:match("^%d+$") and session.id:match("^%d+$"))
   if host then
     local helper = release and "/bin/kiwi-ssh" or "/script/kiwi-ssh"
-    return { root .. helper, "--attach-existing", session.pid .. ":" .. session.id, "--", host }
+    return { root .. helper, "--attach-existing", session.pid .. ":" .. session.started .. ":" .. session.id, "--", host }
   end
   local target = "$" .. session.id
   return { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "if-shell", "-F", "-t", target,
-    "#{==:#{pid}," .. session.pid .. "}", "attach-session -t '" .. target .. "'",
+    "#{&&:#{==:#{pid}," .. session.pid .. "},#{==:#{start_time}," .. session.started .. "}}", "attach-session -t '" .. target .. "'",
     "display-message -p 'The tmux server changed. Reopen the session picker.'" }
 end
 

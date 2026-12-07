@@ -64,7 +64,11 @@ function Picker:show_sessions(host, sessions, message)
   if #sessions > maximum_sessions then message = message or "Showing the first 62 sessions." end
   for index = 1, math.min(#sessions, maximum_sessions) do
     local session = sessions[index]
-    add(entries, choices, session.name, host and "SSH · " .. host or "Local tmux session",
+    local description = host and "SSH · " .. host or "Local tmux session"
+    if session.attached > 0 then
+      description = description .. " · " .. session.attached .. (session.attached == 1 and " attached client" or " attached clients")
+    end
+    add(entries, choices, session.name, description,
       { kind = "verify", host = host, session = session })
   end
   add(entries, choices, "Refresh Sessions", "Check for running sessions again.", { kind = "list", host = host })
@@ -77,7 +81,7 @@ end
 function Picker:finish(request, sessions, message)
   if request.session and sessions then
     for _, session in ipairs(sessions) do
-      if session.id == request.session.id and session.pid == request.session.pid and session.name == request.session.name then
+      if Sessions.same_target(session, request.session) then
         local command = Sessions.attach_command(session, request.host, self.options.root, self.options.release)
         local opened, reason = self.options.attach(command)
         if not opened then self:show_sessions(request.host, sessions, reason or "Could not open the session tab.") end

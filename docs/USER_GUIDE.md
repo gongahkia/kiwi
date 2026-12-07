@@ -1031,9 +1031,11 @@ reboots. tmux configuration can change detachment behavior.
 
 On Linux GTK/WGPU, open the command palette with `Ctrl+Shift+P` and select
 **Reconnect to Session**. Search by session name and press Enter to attach in a
-new tab. The picker checks that the selected session is still available. Use
-**Refresh Sessions** if the list changes. Closing an attached tab detaches its
-client and leaves the session running under the usual tmux settings.
+new tab. The picker shows the number of attached clients when a session
+already has clients. It checks the server PID, server start time, and
+session ID before attaching, so a rename keeps the same selection valid.
+Use **Refresh Sessions** if the list changes. Closing an attached tab
+detaches its client and leaves the session running under the usual tmux settings.
 
 The picker lists local sessions by default. To include SSH hosts, add entries
 like these to Kiwi's configuration:

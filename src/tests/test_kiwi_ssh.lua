@@ -155,4 +155,29 @@ return {
       Assert.truthy(not execute("./script/kiwi-ssh " .. arguments .. " >/dev/null 2>&1"))
     end
   end,
+  kiwi_ssh_checks_the_tmux_server_generation_for_picker_attachments = function()
+    local temporary = temporary_directory()
+    local log = temporary .. "/calls"
+    local stub = root .. "/src/tests/fixtures/ssh-client-stub.sh"
+    assert(execute("ln -s " .. shell_quote(stub) .. " " .. shell_quote(temporary .. "/ssh")))
+    local command = "KIWI_SSH_BIN=" .. shell_quote(temporary .. "/ssh") .. " KIWI_SSH_TEST_LOG=" .. shell_quote(log)
+      .. " " .. shell_quote(root .. "/script/kiwi-ssh") .. " --no-terminfo --attach-existing "
+    local ok, message = xpcall(function()
+      Assert.truthy(execute(command .. "25:1700000000:2 -- user@example.test"))
+      Assert.truthy(execute(command .. "25:2 -- user@example.test"))
+      for _, invalid in ipairs({ "25::2", "25:1700000000:2:3", "25:1234567890123:2", "25:a:2" }) do
+        Assert.truthy(not execute(command .. invalid .. " -- user@example.test >/dev/null 2>&1"))
+      end
+      local handle = assert(io.open(log, "rb"))
+      local calls = handle:read("*a")
+      handle:close()
+      Assert.truthy(calls:find("'#{&&:#{==:#{pid},25},#{==:#{start_time},1700000000}}'", 1, true))
+      Assert.truthy(calls:find("'#{==:#{pid},25}'", 1, true))
+      Assert.truthy(calls:find("attach-session -t '\\$2'", 1, true))
+    end, debug.traceback)
+    os.remove(temporary .. "/ssh")
+    os.remove(log)
+    assert(execute("rmdir " .. shell_quote(temporary)))
+    assert(ok, message)
+  end,
 }

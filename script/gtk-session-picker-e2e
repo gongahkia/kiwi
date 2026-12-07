@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the GTK session picker in a dedicated Hyprland workspace."""
+"""Exercise the GTK session picker on private Sway or a dedicated Hyprland workspace."""
 import argparse
 from contextlib import ExitStack
 import json
@@ -15,14 +15,18 @@ import time
 from xml.sax.saxutils import escape
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--output", required=True)
-parser.add_argument("--workspace", required=True, type=int)
+parser.add_argument("--isolated", action="store_true", help="use a private headless Sway instance")
+parser.add_argument("--output", help="Hyprland output for the live workflow")
+parser.add_argument("--workspace", type=int, default=5)
 args = parser.parse_args()
+if args.isolated == bool(args.output):
+    parser.error("choose --isolated or --output")
 root = Path(__file__).resolve().parent.parent
 kiwi = [shutil.which("luajit"), "src/kiwi/app/main.lua"]
 outer = dict(os.environ)
 account = pwd.getpwuid(os.getuid())
-for executable in ("luajit", "hyprctl", "wtype", "tmux", "nvim", "ssh", "sshd", "ssh-keygen", "scp", "dbus-daemon"):
+desktop_tools = ("sway", "swaymsg") if args.isolated else ("hyprctl",)
+for executable in (*desktop_tools, "luajit", "wtype", "tmux", "nvim", "ssh", "sshd", "ssh-keygen", "scp", "dbus-daemon"):
     assert shutil.which(executable), "missing " + executable
 
 
@@ -164,62 +168,94 @@ ForceCommand /bin/sh {forced}
 
         try:
             wait_for(listening, "the loopback SSH server")
-            monitors = host_info("monitors")
-            monitor = next(m for m in monitors if m["name"] == args.output)
-            prior_workspace = monitor["activeWorkspace"]["id"]
-            prior_focus = next(m["name"] for m in monitors if m["focused"])
-            assert not any(c["workspace"]["id"] == args.workspace for c in host_info("clients")), "test workspace is occupied"
-            assert not any("kiwi-quick-terminal" in str(layer) for layer in host_info("layers").values()), "quick layer is present"
-
-            def focus(kind, value):
-                run(["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({" + kind + "=" + json.dumps(str(value)) + "}))"])
-
-            def restore():
-                if any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace for m in host_info("monitors")):
-                    focus("monitor", args.output)
-                    focus("workspace", prior_workspace)
-                    focus("monitor", prior_focus)
-
-            cleanup.callback(restore)
-            focus("monitor", args.output)
-            focus("workspace", args.workspace)
-            assert any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace
-                       for m in host_info("monitors")), "could not place the fixture workspace on the requested output"
             socket_path = runtime / "bus"
             bus_config = path / "dbus.conf"
             bus_config.write_text(f"""<busconfig><type>session</type><listen>unix:path={escape(str(socket_path))}</listen>
 <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>""")
             start(["dbus-daemon", "--nofork", f"--config-file={bus_config}"], "bus")
             wait_for(socket_path.is_socket, "private session bus")
-            wayland = Path(outer["WAYLAND_DISPLAY"])
-            if not wayland.is_absolute():
-                wayland = Path(outer["XDG_RUNTIME_DIR"]) / wayland
-            env = dict(local, XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=str(wayland), GTK_A11Y="none",
+            env = dict(local, XDG_RUNTIME_DIR=str(runtime), GTK_A11Y="none",
                        GDK_BACKEND="wayland", KIWI_HOST="gtk", KIWI_ROOT=str(root), GIO_USE_VFS="local",
                        DBUS_SESSION_BUS_ADDRESS=f"unix:path={socket_path}", LUA_PATH="src/?.lua;src/?/init.lua;;",
                        PATH=str(path / "bin") + os.pathsep + outer["PATH"])
             for key in ("DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "KIWI_SSH_BIN", "KIWI_SCP_BIN", "KIWI_GTK_PRESENTER"):
                 env.pop(key, None)
+            if args.isolated:
+                for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DESKTOP_STARTUP_ID"):
+                    env.pop(key, None)
+                env.update(WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
+                           WLR_LIBINPUT_NO_DEVICES="1", GSK_RENDERER="cairo")
+                sway_config = path / "sway.conf"
+                sway_config.write_text("xwayland disable\noutput HEADLESS-1 mode 1600x1000\nseat seat0 fallback true\n")
+                start(["sway", "--unsupported-gpu", "-c", str(sway_config)], "sway", env)
+                env["WAYLAND_DISPLAY"] = wait_for(
+                    lambda: next((p.name for p in runtime.glob("wayland-*") if p.is_socket()), None), "private Wayland display")
+                env["SWAYSOCK"] = str(wait_for(
+                    lambda: next((p for p in runtime.glob("sway-ipc.*.sock") if p.is_socket()), None), "private Sway IPC"))
+                run(["swaymsg", "workspace", "number", str(args.workspace)], env)
+                start(["wtype", "-s", "300000"], "seat-keyboard", env)
+            else:
+                monitors = host_info("monitors")
+                monitor = next(m for m in monitors if m["name"] == args.output)
+                prior_workspace = monitor["activeWorkspace"]["id"]
+                prior_focus = next(m["name"] for m in monitors if m["focused"])
+                assert not any(c["workspace"]["id"] == args.workspace for c in host_info("clients")), "test workspace is occupied"
+                assert not any("kiwi-quick-terminal" in str(layer) for layer in host_info("layers").values()), "quick layer is present"
+
+                def focus(kind, value):
+                    run(["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({" + kind + "=" + json.dumps(str(value)) + "}))"])
+
+                def restore():
+                    if any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace for m in host_info("monitors")):
+                        focus("monitor", args.output)
+                        focus("workspace", prior_workspace)
+                        focus("monitor", prior_focus)
+
+                cleanup.callback(restore)
+                focus("monitor", args.output)
+                focus("workspace", args.workspace)
+                assert any(m["name"] == args.output and m["activeWorkspace"]["id"] == args.workspace
+                           for m in host_info("monitors")), "could not place the fixture workspace on the requested output"
+                env["WAYLAND_DISPLAY"] = str(Path(outer["XDG_RUNTIME_DIR"]) / outer["WAYLAND_DISPLAY"])
+
+            def active_window():
+                if not args.isolated:
+                    return host_info("activewindow")
+
+                def focused(node, workspace=None):
+                    if node["type"] == "workspace":
+                        workspace = node["name"]
+                    if node.get("focused") and node.get("pid"):
+                        return dict(pid=node["pid"], address=node["id"], title=node["name"], workspace={"id": int(workspace)})
+                    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                        if result := focused(child, workspace):
+                            return result
+
+                return focused(json.loads(run(["swaymsg", "-t", "get_tree"], env))) or {}
+
             config = path / "kiwi.conf"
             config.write_text("session-ssh-host = loopback\nsession-ssh-host = unreachable\n"
                               "session-ssh-host = stalled\nlive-config-reload = false\n")
-            app = start([*kiwi, "--config", str(config), "--control", "picker-test", "--no-extensions", "--",
-                         "/bin/bash", "--noprofile", "--norc", "-i"], "kiwi", env)
+            def launch(label):
+                return start([*kiwi, "--config", str(config), "--control", "picker-test", "--no-extensions", "--",
+                              "/bin/bash", "--noprofile", "--norc", "-i"], label, env)
+
+            app = launch("kiwi")
 
             def active(title=None):
-                window = host_info("activewindow")
+                window = active_window()
                 return window and window.get("pid") == app.pid and window["workspace"]["id"] == args.workspace and (
                     title is None or window["title"] == title)
 
             def keys(*words):
                 assert active(), "keyboard focus left the test application"
-                run(["wtype", *words], env)
+                run(["wtype", "-s", "90", *words], env)
 
             def select(query):
                 keys("-d", "12", query, "-s", "90", "-k", "Return")
 
             def reconnect(source):
-                wait_for(lambda: host_info("activewindow").get("address") == terminal_address, "focus returning to Kiwi")
+                wait_for(lambda: active_window().get("address") == terminal_address, "focus returning to Kiwi")
                 keys("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
                 wait_for(lambda: active("Command Palette"), "command palette")
                 select("Reconnect to Session")
@@ -231,7 +267,7 @@ ForceCommand /bin/sh {forced}
                 return reply["windows"][0]["tabs"]
 
             wait_for(lambda: active("Kiwi M2 terminal"), "Kiwi window")
-            terminal_address = host_info("activewindow")["address"]
+            terminal_address = active_window()["address"]
             original_pid = tabs()[0]["panes"][0]["pid"]
             reconnect("Local sessions")
             wait_for(lambda: active("No running sessions."), "empty local session list")
@@ -268,6 +304,7 @@ ForceCommand /bin/sh {forced}
             keys("-k", "Escape")
             assert len(tabs()) == 1
 
+            renamed = {}
             for index, (environment, source, name, heading) in enumerate((
                 (local, "Local sessions", "local project", "Local tmux Sessions"),
                 (remote, "loopback", "remote project", "Sessions on loopback"),
@@ -275,9 +312,12 @@ ForceCommand /bin/sh {forced}
                 before = (path / f"{name}.initial").read_text().splitlines()
                 reconnect(source)
                 wait_for(lambda: active(heading), heading)
+                renamed[name] = name + " renamed"
+                tmux(environment, "rename-session", "-t", "=" + name, renamed[name])
+                tmux(environment, "new-session", "-d", "-s", name, "sleep 60")
                 select(name)
                 wait_for(lambda: len(tabs()) == index, "new session tab")
-                wait_for(lambda: tmux(environment, "display-message", "-p", "-t", "=" + name + ":",
+                wait_for(lambda: tmux(environment, "display-message", "-p", "-t", "=" + renamed[name] + ":",
                                       "#{session_attached}") == "1", "running tmux session attached")
                 proof = path / f"nvim-{index}"
                 keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
@@ -286,18 +326,18 @@ ForceCommand /bin/sh {forced}
                 assert before[1] == str(expected) and proof.read_text().splitlines() == before, (before, proof.read_text())
                 assert tabs()[0]["panes"][0]["pid"] == original_pid
                 assert tabs()[-1]["active"]
-                print(f"PASS {source} reattached the existing Neovim process and working directory in a new tab", flush=True)
+                print(f"PASS {source} reattached the renamed Neovim session even after its old name was reused", flush=True)
 
             assert list((child_home / ".cache/kiwi/terminfo").rglob("xterm-kiwi")), "remote terminfo was not installed"
             keys("-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl")
             wait_for(lambda: len(tabs()) == 2, "remote tab closed")
-            wait_for(lambda: tmux(remote, "display-message", "-p", "-t", "=remote project:",
+            wait_for(lambda: tmux(remote, "display-message", "-p", "-t", "=" + renamed["remote project"] + ":",
                                  "#{session_attached}") == "0", "remote tmux client detached")
-            assert tmux(remote, "display-message", "-p", "-t", "=remote project:", "#{pane_current_command}") == "nvim"
+            assert tmux(remote, "display-message", "-p", "-t", "=" + renamed["remote project"] + ":", "#{pane_current_command}") == "nvim"
             reconnect("loopback")
             wait_for(lambda: active("Sessions on loopback"), "remote session chooser after detaching")
-            select("remote project")
-            wait_for(lambda: len(tabs()) == 3 and tmux(remote, "display-message", "-p", "-t", "=remote project:",
+            select(renamed["remote project"])
+            wait_for(lambda: len(tabs()) == 3 and tmux(remote, "display-message", "-p", "-t", "=" + renamed["remote project"] + ":",
                      "#{session_attached}") == "1", "remote session attached again")
             proof = path / "nvim-reconnected"
             keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
@@ -306,7 +346,7 @@ ForceCommand /bin/sh {forced}
             for count, environment, name in ((2, remote, "remote project"), (1, local, "local project")):
                 keys("-M", "ctrl", "-k", "b", "-m", "ctrl", "-s", "100", "-k", "d")
                 wait_for(lambda: len(tabs()) == count, "detached tmux client tab closing")
-                assert tmux(environment, "display-message", "-p", "-t", "=" + name + ":",
+                assert tmux(environment, "display-message", "-p", "-t", "=" + renamed[name] + ":",
                             "#{pane_current_command}") == "nvim"
             keys("-M", "ctrl", "-M", "shift", "-k", "Return", "-m", "shift", "-m", "ctrl")
             wait_for(lambda: len(tabs()[0]["panes"]) == 2, "split shell")
@@ -317,8 +357,48 @@ ForceCommand /bin/sh {forced}
             assert app.wait(timeout=3) == 0, "Kiwi did not exit successfully when its last shell ended"
             print("PASS empty listing, cancellation, stale result, responsive SSH failure, and session survival after tab close", flush=True)
             print("PASS tmux client exit closes its tab, split shell exit preserves the other pane, and the last shell closes Kiwi", flush=True)
+
+            app = launch("kiwi-reopened")
+            wait_for(lambda: active("Kiwi M2 terminal"), "restarted Kiwi")
+            terminal_address = active_window()["address"]
+            for environment, source, name, heading in (
+                (local, "Local sessions", "local project", "Local tmux Sessions"),
+                (remote, "loopback", "remote project", "Sessions on loopback"),
+            ):
+                reconnect(source)
+                wait_for(lambda: active(heading), f"{source} after frontend restart")
+                select(renamed[name])
+                wait_for(lambda: len(tabs()) == 2 and tmux(environment, "display-message", "-p", "-t",
+                         "=" + renamed[name] + ":", "#{session_attached}") == "1", "reattachment after frontend restart")
+                proof = path / f"{name}.restarted"
+                keys("-d", "5", f":call writefile([string(getpid()), getcwd()], '{proof}')", "-s", "90", "-k", "Return")
+                wait_for(lambda: proof.is_file() and proof.read_text() == (path / f"{name}.initial").read_text(),
+                         f"same {source} Neovim after frontend restart")
+                keys("-M", "ctrl", "-k", "b", "-m", "ctrl", "-s", "100", "-k", "d")
+                wait_for(lambda: len(tabs()) == 1, "detached after frontend restart")
+            print("PASS local and SSH foreground Neovim kept their PIDs and directories across a full Kiwi restart", flush=True)
+
+            name = renamed["local project"]
+            before = tmux(local, "display-message", "-p", "-t", "=" + name + ":", "#{pid}:#{session_id}").split(":")
+            reconnect("Local sessions")
+            wait_for(lambda: active("Local tmux Sessions"), "old server session list")
+            tmux(local, "kill-server")
+            wait_for(lambda: subprocess.run(["tmux", "-L", "kiwi", "list-sessions"], env=local, capture_output=True,
+                     timeout=3).returncode != 0, "old tmux server to stop listening")
+            tmux(local, "-f", "/dev/null", "new-session", "-d", "-s", name, "sleep 60")
+            after = tmux(local, "display-message", "-p", "-t", "=" + name + ":", "#{pid}:#{session_id}").split(":")
+            assert before[0] != after[0] and before[1] == after[1], (before, after)
+            select(name)
+            wait_for(lambda: active("The selected session is no longer available."), "same ID on a new tmux server")
+            assert len(tabs()) == 1
+            assert tmux(local, "display-message", "-p", "-t", "=" + name + ":", "#{session_attached}") == "0"
+            keys("-k", "Escape")
+            select("exit")
+            assert app.wait(timeout=3) == 0
+            print("PASS a restarted tmux server with the same session ID and name did not capture a stale picker selection", flush=True)
         except Exception:
-            print(f"Active window title: {host_info('activewindow').get('title')}", flush=True)
+            if "active_window" in locals():
+                print(f"Active window title: {active_window().get('title')}", flush=True)
             if (child_home / "commands").exists():
                 print((child_home / "commands").read_text(), flush=True)
             for label, log in logs.items():

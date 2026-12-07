@@ -3,7 +3,7 @@ set -eu
 
 usage() {
   cat <<'EOF'
-usage: kiwi-ssh [--no-terminfo] [--strict] [--probe | --session NAME | --attach-existing PID:ID | --list-sessions] [--ssh-option NAME=VALUE]... -- host
+usage: kiwi-ssh [--no-terminfo] [--strict] [--probe | --session NAME | --attach-existing PID:START:ID | --list-sessions] [--ssh-option NAME=VALUE]... -- host
 
 Install Kiwi's compiled terminfo entry in ~/.cache/kiwi/terminfo on the named
 remote host, then open an interactive login shell with TERM=xterm-kiwi. If setup
@@ -13,7 +13,7 @@ fails, the default behavior warns and falls back to TERM=xterm-256color.
 --strict       fail instead of falling back when remote setup fails
 --probe        after setup, verify the remote private entry and print a fixed result
 --session      attach to or create a named persistent tmux session on the host
---attach-existing  attach to a listed tmux server PID and numeric session ID
+--attach-existing  attach to a listed tmux server PID, start time and session ID
 --list-sessions list Kiwi tmux sessions over SSH
 --ssh-option   pass one OpenSSH configuration assignment to setup, transfer,
                and login. Repeat as needed, for example:
@@ -46,6 +46,7 @@ probe=false
 list_sessions=false
 session_name=''
 existing_pid=''
+existing_start=''
 existing_id=''
 ssh_options=''
 
@@ -81,16 +82,24 @@ while [ "$#" -gt 0 ]; do
       shift
       target=${1:-}
       pid=${target%%:*}
-      id=${target#*:}
-      if [ -n "$existing_pid" ] || [ "$target" != "$pid:$id" ] || [ "${#pid}" -gt 10 ] || [ "${#id}" -gt 10 ]; then
-        printf '%s\n' 'kiwi-ssh: --attach-existing needs one numeric PID:ID target' >&2
+      remainder=${target#*:}
+      id=${remainder##*:}
+      started=''
+      expected="$pid:$id"
+      if [ "$remainder" != "$id" ]; then
+        started=${remainder%%:*}
+        expected="$pid:$started:$id"
+      fi
+      if [ -n "$existing_pid" ] || [ "$target" != "$expected" ] ||
+        [ "${#pid}" -gt 10 ] || [ "${#id}" -gt 10 ] || [ "${#started}" -gt 12 ]; then
+        printf '%s\n' 'kiwi-ssh: --attach-existing needs one numeric PID:START:ID target' >&2
         exit 2
       fi
-      case "$pid:$id" in
-        :*|*:|*[!0-9:]*) printf '%s\n' 'kiwi-ssh: --attach-existing needs a numeric PID:ID target' >&2; exit 2 ;;
+      case "$target" in
+        :*|*:|*::*|*[!0-9:]*) printf '%s\n' 'kiwi-ssh: --attach-existing needs a numeric PID:START:ID target' >&2; exit 2 ;;
       esac
-      case "$id" in *:*) printf '%s\n' 'kiwi-ssh: --attach-existing needs a numeric PID:ID target' >&2; exit 2 ;; esac
       existing_pid=$pid
+      existing_start=$started
       existing_id=$id
       ;;
     --session)
@@ -224,7 +233,11 @@ if [ -n "$session_name" ]; then
   session_command="unset TMUX; exec tmux -L kiwi new-session -A -s '$session_name'"
 elif [ -n "$existing_pid" ]; then
   target=\$$existing_id
-  session_command="unset TMUX; exec tmux -L kiwi if-shell -F -t '$target' '#{==:#{pid},$existing_pid}' \"attach-session -t '\\$target'\" \"display-message -p 'The tmux server changed. Reopen the session picker.'\""
+  condition="#{==:#{pid},$existing_pid}"
+  if [ -n "$existing_start" ]; then
+    condition="#{&&:$condition,#{==:#{start_time},$existing_start}}"
+  fi
+  session_command="unset TMUX; exec tmux -L kiwi if-shell -F -t '$target' '$condition' \"attach-session -t '\\$target'\" \"display-message -p 'The tmux server changed. Reopen the session picker.'\""
 fi
 
 fallback() {
