@@ -10,6 +10,21 @@ local function row(id, text, wrapped)
 end
 
 return {
+  expanding_a_short_document_materializes_independent_blank_rows = function()
+    local state = State.new(8, 2)
+    Parser.new(state):feed("A界")
+    local first_id = state.primary.rows[0].line_id
+    state:resize(12, 5)
+    Assert.equal(state.primary.rows[0].line_id, first_id)
+    Assert.equal(state:get(1, 0).glyph, "界")
+    Assert.equal(state:get(2, 0).continuation, true)
+    for row = 2, 4 do
+      for column = 0, 11 do Assert.equal(state:get(column, row).glyph, " ") end
+    end
+    state.primary.rows[3].cells[0].glyph = "X"
+    Assert.equal(state:get(1, 3).glyph, " ")
+    Assert.equal(state:get(0, 4).glyph, " ")
+  end,
   reflow_reuses_newly_packed_history_that_fits_without_touching_wrapped_lines = function()
     local state = State.new(12, 3, { scrollback_limit = 20 })
     local parser = Parser.new(state)

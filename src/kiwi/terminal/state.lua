@@ -2284,7 +2284,7 @@ function State:reflow_primary(columns, rows, shared_cells)
   -- image cache but release the primary-screen placement records.
   self:clear_kitty_placement_scope("primary")
 
-  local primary = Screen.new(columns, rows, State.blank_cell, State.allocate_line_id, self)
+  local primary = Screen.new(columns, rows, State.blank_cell, State.allocate_line_id, self, true)
   primary.attributes = Attributes.copy(old_primary.attributes)
   primary.hyperlink_id = old_primary.hyperlink_id
   primary.keyboard_flags = old_primary.keyboard_flags
@@ -2353,6 +2353,10 @@ function State:reflow_primary(columns, rows, shared_cells)
     end
     primary.rows[target_row] = row
     target_row = target_row + 1
+  end
+  for row = target_row, rows - 1 do
+    local cells = primary.rows[row].cells
+    for column = 0, columns - 1 do cells[column] = self:blank_cell() end
   end
 
   local function screen_location(position)

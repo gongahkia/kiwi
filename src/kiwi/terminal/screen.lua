@@ -15,7 +15,7 @@ local function new_row(columns, blank_cell, line_id_factory, owner, cells)
   return { cells = cells, command_region_ids = nil, command_regions_truncated = false, line_id = line_id_factory and line_id_factory(owner) or nil, wrapped = false }
 end
 
-function Screen.new(columns, rows, blank_cell, line_id_factory, owner)
+function Screen.new(columns, rows, blank_cell, line_id_factory, owner, defer_cells)
   local self = setmetatable({
     columns = columns,
     rows_count = rows,
@@ -34,9 +34,10 @@ function Screen.new(columns, rows, blank_cell, line_id_factory, owner)
     left_margin = 0,
     right_margin = columns - 1,
   }, Screen)
-  for row = 0, rows - 1 do
-    self.rows[row] = new_row(columns, blank_cell, line_id_factory, owner)
-  end
+  -- Reflow keeps the row identities for any leftover blank rows, but most
+  -- new rows will be replaced by reflowed content before the screen is used.
+  local initial_columns = defer_cells and 0 or columns
+  for row = 0, rows - 1 do self.rows[row] = new_row(initial_columns, blank_cell, line_id_factory, owner) end
   return self
 end
 
