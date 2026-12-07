@@ -67,6 +67,11 @@ The helper waits for the placement acknowledgement and moves the cursor below
 the selected image rectangle before returning, so the next prompt does not
 overlap it. `--no-cursor-advance` is available for deliberate layered fixtures.
 
+On Linux GTK/WGPU, Yazi can preview images in a Kiwi pane using Kitty image
+tiles. `kitten icat` can also display Unicode placeholders through tmux when
+passthrough is enabled in that pane. See the
+[client commands and compatibility notes](evidence/2026-12-07-terminal-image-apps.md).
+
 ### Local release artifact
 
 For a relocatable, release-mode artifact for the current supported target, use

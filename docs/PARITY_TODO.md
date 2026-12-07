@@ -30,8 +30,15 @@ when deciding whether to adopt implementation changes by default.
 - [x] Qualify inline Kitty graphics with stock `kitten icat` and Chafa.
   Implement transmit-and-display and verify real client pixels.
   [Linux verification](evidence/2026-12-07-kitty-graphics-clients.md)
-- [ ] Implement and qualify Kitty Unicode placeholders for Yazi and
-  tmux image previews. Evaluate relative placements with client captures.
+- [x] Qualify stock Yazi previews on Linux. Support cropped image tiles,
+  larger raw previews, preview replacement, and cleanup on exit.
+  [Live verification](evidence/2026-12-07-terminal-image-apps.md)
+- [x] Support Kitty Unicode placeholders and qualify `icat` through tmux,
+  including clearing and restoring previews when tmux redraws its windows.
+  [Live verification](evidence/2026-12-07-terminal-image-apps.md)
+- [ ] Verify stock Yazi's automatic Kitty adapter selection inside tmux when
+  it recognizes Kiwi or probes for placeholders. Evaluate relative placements
+  when a captured client workload uses them.
 
 ## Everyday workflow
 

@@ -19,8 +19,8 @@ with no duplicate or unknown keys. The only accepted actions are:
 | --- | --- | --- |
 | `a=t` | `i`, plus `s` and `v` for raw pixels | Transfer inline image bytes and cache bounded RGBA frames after final validation. |
 | `a=q` | the same transfer fields | Validate and decode without caching. Reply `OK` or a bounded error code. |
-| `a=T` | `s` and `v` for raw pixels. Optional `i`, `p`, `c`, `r`, `C`, `X`, `Y`, and `z` | Transfer and display at the cursor after the final chunk. |
-| `a=p` | `i`, `p`, `c`, `r`, `C=1`. Optional `z` | Place a stored image in a stationary explicit cell rectangle. |
+| `a=T` | `s` and `v` for raw pixels. Optional `i`, `p`, `c`, `r`, `C`, `U`, `X`, `Y`, and `z` | Transfer and display at the cursor after the final chunk. `U=1` defines a virtual placement for a named image. |
+| `a=p` | `i`, `p`, `c`, `r`, `C=1` for fixed-cell placement. Optional `x`, `y`, `w`, `h`, and `z` | Place a stored image or a cropped tile in a stationary cell rectangle. `U=1` defines a virtual placement with `i` and optional `p`, `c`, `r`, `C`, and `z`. |
 | `a=d` | `d=a`/`d=A`, or `d=i`/`d=I` with `i`. Optional `p` for `d=i`/`d=I` | Clear visible placements, soft-delete placements, or delete image data and placements. |
 
 `m=1` starts or continues one transfer. Continuations can set `m` and `q`
@@ -38,9 +38,29 @@ fits the image into the requested cell span while preserving aspect ratio.
 It applies `X` and `Y` pixel offsets, clips at the pane edge, and advances to
 the last image row by default. `C=1` keeps the cursor stationary. The earlier
 `a=p` fixed-cell path retains its explicit geometry and `C=1` requirement.
-Source rectangles, relative or virtual placements, zlib compression,
-filesystem and shared-memory media, and Unicode placeholders remain outside
-this subset.
+Its optional source rectangle clips to the source image before sampling.
+Relative placements, zlib compression, and filesystem and shared-memory
+media remain outside this subset.
+
+## Unicode placeholders
+
+With `a=T,U=1` or `a=p,U=1`, a named image gets a virtual placement and
+keeps the cursor stationary. The WGPU renderer draws visible U+10EEEE
+cells using the placement geometry. Indexed or RGB foreground carries the
+image ID, an optional third diacritic carries its high byte, and underline
+colour can select a placement ID. Row and column diacritics select a tile.
+Omitted coordinates use the preceding cell's matching attributes, following
+Kitty's inheritance rules. The placeholder cells follow ordinary scrollback,
+reflow, overwrite, and terminal redraw. Kiwi groups adjacent image tiles in
+each row for rendering. ID-based delete and cache eviction remove the virtual
+placement. Erasing the cells hides the image while its virtual placement is
+still cached.
+
+The feature probe `a=q,i=31,e=T,U=1` reports `U=1` on the WGPU path. A probe
+can be sent while a transfer is in progress. Stock `icat` passthrough works
+in tmux. Stock Yazi 26.9.1 selects cropped tiles directly in Kiwi and does
+not yet auto-select Unicode placeholders through tmux.
+[Linux app verification](evidence/2026-12-07-terminal-image-apps.md)
 
 ## Explicit HTTPS URL helper
 
@@ -72,7 +92,7 @@ by composition fixtures.
 ## Bounds and validation order
 
 The default limits are 256 control bytes and 128 KiB of Base64 per Kitty
-packet, 1 MiB encoded transfer data, 2,048
+packet, 1 MiB encoded PNG, GIF, or APNG data, 6 MiB encoded raw pixel data, 2,048
 transfer chunks, one in-flight transfer, 64 image IDs, dimensions from 1 to
 8,192 pixels, 16 MiB pixels per canvas, 64 MiB decoded RGBA per static image,
 256 retained animation frames, 32 MiB retained composited RGBA bytes per
@@ -93,15 +113,18 @@ transparency, interlace, disposal, and loop metadata. Malformed or failed
 commands clear their in-flight transfer and do not alter terminal cells, cursor,
 scrollback, or an existing cached image.
 
-While a transfer is incomplete, its bounded Base64 chunks are terminal-model
-data. They are concatenated only on the final chunk, decoded, then discarded.
+During a raw transfer Kiwi decodes each packet and retains bounded RGBA chunks
+plus at most three partial Base64 bytes. PNG, GIF, and APNG Base64 chunks are
+concatenated at completion and then decoded. The staged chunks are discarded
+after the completed image is stored or the transfer is rejected.
 The retained image record owns only static RGBA pixels or bounded composited
 animation frames plus metadata; it never retains the source payload.
 
 ## Placement lifecycle
 
-`terminal/kitty_placements.lua` stores at most 256 placements, each spanning at
-most 256 terminal rows. A placement is uniquely keyed by `{image_id,
+`terminal/kitty_placements.lua` stores at most 4,096 fixed-cell placements,
+each spanning at most 256 terminal rows, and up to 256 virtual placements.
+A fixed-cell placement is uniquely keyed by `{image_id,
 placement_id}`; a new command with the same pair replaces its prior cell
 anchors. It records the current screen scope, starting column, cell width,
 z-index, and the stable line IDs of the covered rows. Viewport descriptors map
@@ -153,7 +176,7 @@ native handles.
 
 `terminal.kitty_images` is a typed, plain-data renderer resource. It reports
 bounded counts for visible instances, under/over layers, resident textures, and
-uploads, plus at most 256 visible placement summaries. A summary contains its
+uploads, plus at most 256 visible fixed-cell placement summaries. A summary contains its
 image/placement IDs, cell span, first/last visible row, visible-row count,
 z-index, and layer; it contains no pixel pointer or native object. The renderer
 uploads one bounded storage-buffer instance per visible anchored row, using that

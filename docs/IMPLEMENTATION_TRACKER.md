@@ -43,8 +43,12 @@ for additional workflow references.
 - [x] Support transmit-and-display and quiet replies. Verify response ordering,
       clipping, scrolling, deletion, and framebuffer output from Kitty's
       `icat` and Chafa. [Linux verification](evidence/2026-12-07-kitty-graphics-clients.md)
-- [ ] Extend Kitty graphics to Unicode placeholders for Yazi and tmux.
-      Evaluate relative placements when a captured client needs them.
+- [x] Render stock Yazi's cropped image tiles and Kitty Unicode placeholders
+      through tmux. Exercise preview switching, cleanup, and large raw images.
+      [Linux verification](evidence/2026-12-07-terminal-image-apps.md)
+- [ ] Verify Yazi's automatic adapter selection inside tmux when it detects
+      placeholder support. Evaluate relative placements when a captured client
+      needs them.
 - [ ] Qualify Kitty keyboard alternate-key reporting with non-US layouts,
       modifiers, repeat/release, and IME on Cocoa and GTK. Exercise Neovim and
       tmux through the same input path before expanding host capability claims.
