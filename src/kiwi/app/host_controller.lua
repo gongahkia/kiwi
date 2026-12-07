@@ -289,6 +289,7 @@ function Controller.run(window, host, options)
         columns = child_columns,
         rows = child_rows,
         clipboard_mime_supported = window.clipboard_mime_read ~= nil,
+        clipboard_paste_supported = window.clipboard_mime_revision ~= nil,
         state_options = {
           terminal_version = require("kiwi.build").info().version,
           scrollback_limit = configuration.scrollback_limit,
@@ -523,7 +524,10 @@ function Controller.run(window, host, options)
     end
 
     local function bind_active_session(session)
-      if active_session ~= session then primary_selection:cancel() end
+      if active_session ~= session then
+        primary_selection:cancel()
+        active_session.terminal:cancel_paste_event()
+      end
       if composition ~= nil and state ~= nil and state ~= Terminal.state(session.terminal) then
         state.ime_preedit = nil
         composition:leave()
@@ -1399,6 +1403,15 @@ function Controller.run(window, host, options)
       pty:enqueue(bytes)
     end
 
+    function panel.paste_event(primary)
+      local sent, status = terminal:paste_event(window, pty, window:time(), primary)
+      if sent then
+        if pacing then pacing:input(window:time()) end
+        if power then power:input(false) end
+      end
+      return sent, status
+    end
+
     function panel.native_action(action, row, column, draft)
       local view = panel.view
       if not view or not view.native then return end
@@ -1609,7 +1622,7 @@ function Controller.run(window, host, options)
           return true
         end
         local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection,
-          configuration.primary_selection, configuration.hint_regexes)
+          configuration.primary_selection, configuration.hint_regexes, panel.paste_event)
         if changed then renderer:invalidate("terminal") end
         return changed, reason
       end,
@@ -1635,6 +1648,11 @@ function Controller.run(window, host, options)
     local function handle_workspace_key(key, action, modifiers)
       if bit.band(state.modes.keyboard_flags, 8) ~= 0 and not state.vi.active and not state.hints.active then
         product_actions:reset_sequence()
+        if action == glfw.press and state.modes.clipboard_paste_events then
+          local paste = product_actions:lookup(key, modifiers, window:time())
+          product_actions:reset_sequence()
+          if paste == "paste" or paste == "paste-primary" then return handle_product_action(paste) end
+        end
         return false
       end
       if action ~= glfw.press then return false end
@@ -2113,12 +2131,9 @@ function Controller.run(window, host, options)
         local copied, status = clipboard:copy(state)
         if not copied then report_clipboard_failure("copy", status) end
       elseif encoded.local_action == "paste" then
-        local bytes, status = clipboard:paste(state)
-        if bytes then
-          enqueue_input(bytes)
-        elseif status ~= "empty" then
-          report_clipboard_failure("paste", status)
-        end
+        if state.modes.clipboard_paste_events then modal_input:claim(key) end
+        local pasted, status = Interaction.terminal("paste", state, clipboard, enqueue_input, nil, nil, nil, panel.paste_event)
+        if not pasted and status ~= "empty" then report_clipboard_failure("paste", status) end
       elseif encoded.local_action == "search_begin" then
         state:search_begin("forward")
         renderer:invalidate("search")
@@ -2188,7 +2203,7 @@ function Controller.run(window, host, options)
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
       end
-      if primary_selection:button(event, state, configuration.primary_selection, configuration.mouse_shift_capture) then
+      if primary_selection:button(event, state, configuration.primary_selection, configuration.mouse_shift_capture, panel.paste_event) then
         if event.action == "release" then pointer_pane_id = nil end
         return
       end
@@ -2244,6 +2259,7 @@ function Controller.run(window, host, options)
       window_focused = focused
       if focused then primary_selection:focus(state) end
       if not focused then
+        terminal:cancel_paste_event()
         if pane_gesture then consume_pane_release = true end
         pane_gesture, hover_divider, pointer_pane_id, find_pointer = nil, nil, nil, nil
         last_pointer_shape = false

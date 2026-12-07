@@ -5,6 +5,7 @@ Protocol.__index = Protocol
 Protocol.write_limit = 64 * 1024 * 1024
 Protocol.read_limit = 16 * 1024 * 1024
 local format_limit, chunk_limit, timeout = 16, 32768, 30
+local paste_timeout = 5
 local retained_bytes, reader = 0, nil
 
 local function metadata(payload)
@@ -54,6 +55,7 @@ local function reply(kind, status, request, mime, bytes)
   local header = "\27]5522;type=" .. kind .. ":status=" .. status
   if kind == "read" and status == "OK" and request.primary then header = header .. ":loc=primary" end
   if request.id ~= "" then header = header .. ":id=" .. request.id end
+  if request.password then header = header .. ":pw=" .. request.password end
   if mime then header = header .. ":mime=" .. Base64.encode(mime) .. ";" .. Base64.encode(bytes) end
   return header .. "\27\\"
 end
@@ -80,8 +82,49 @@ local function release_job(self)
 end
 
 function Protocol:reset()
+  self.paste_grant = nil
   release_write(self)
   release_job(self)
+end
+
+function Protocol:cancel_paste()
+  self.paste_grant = nil
+  local job = self.job
+  if job and job.paste then job.error = job.index and job.index > 0 and "DONE" or "EPERM" end
+end
+
+local function advertised_types(bridge, primary)
+  local types, status = bridge:clipboard_mime_types(primary)
+  if not types then return nil, status end
+  local advertised = {}
+  for _, mime in ipairs(types) do
+    if Protocol.valid_mime(mime) then advertised[#advertised + 1] = mime end
+  end
+  return advertised
+end
+
+function Protocol:paste_event(bridge, pty, now, primary)
+  self.paste_grant = nil
+  if pty.eof or pty.fd == nil then return nil, "unavailable" end
+  if self.job then return nil, "busy" end
+  local revision = bridge:clipboard_mime_revision(primary)
+  if not revision then return nil, "unavailable" end
+  local types, status = advertised_types(bridge, primary)
+  if not types then return nil, status end
+  if bridge:clipboard_mime_revision(primary) ~= revision then return nil, "clipboard-changed" end
+  local random = io.open("/dev/urandom", "rb")
+  if not random then return nil, "unavailable" end
+  local bytes = random:read(24)
+  random:close()
+  if not bytes or #bytes ~= 24 then return nil, "unavailable" end
+  local password = bytes:gsub(".", function(byte) return ("%02x"):format(byte:byte()) end)
+  local event = { id = "", primary = primary, password = Base64.encode(password) }
+  local frames = reply("read", "OK", event)
+    .. reply("read", "DATA", event, ".", table.concat(types, " "))
+    .. reply("read", "DONE", event)
+  if not pty:try_enqueue(frames) then return nil, "busy" end
+  self.paste_grant = { password = event.password, primary = primary, revision = revision, deadline = now + paste_timeout }
+  return true
 end
 
 local function fail_write(self, status)
@@ -171,11 +214,17 @@ function Protocol:receive(payload, incomplete, read_allowed, write_allowed, supp
     if not types then return nil end
     local list = #types == 1 and types[1] == "."
     for _, mime in ipairs(types) do if mime == "." and not list then return nil end end
-    if not list and not read_allowed then return reply(kind, "EPERM", fields) end
+    local paste = self.paste_grant
+    local name = fields.name and decode(fields.name)
+    if list or #types == 0 or not paste or fields.pw ~= paste.password or primary ~= paste.primary
+      or not name or not name:find("%S") or name:find("%c") then paste = nil end
+    if not list and not read_allowed and not paste then return reply(kind, "EPERM", fields) end
     if not supported then return reply(kind, "ENOSYS", fields) end
     if self.job or reader then return reply(kind, "EBUSY", fields) end
     reader = self
-    self.job = { primary = primary, id = fields.id, types = types, list = list, items = {}, next_type = 1, bytes = 0 }
+    if paste then self.paste_grant = nil end
+    self.job = { primary = primary, id = fields.id, types = types, list = list, items = {}, next_type = 1, bytes = 0,
+      paste = paste, revision = paste and paste.revision }
   elseif kind == "write" then
     local superseded = fail_write(self, "EBUSY")
     local status = (not write_allowed and "EPERM") or (not supported and "ENOSYS")
@@ -218,12 +267,8 @@ end
 
 local function read_data(bridge, job, now)
   if job.list then
-    local types, status = bridge:clipboard_mime_types(job.primary)
-    if not types then return status end
-    local advertised = {}
-    for _, mime in ipairs(types) do
-      if Protocol.valid_mime(mime) then advertised[#advertised + 1] = mime end
-    end
+    local advertised, status = advertised_types(bridge, job.primary)
+    if not advertised then return status end
     job.items = {{ mime = ".", bytes = table.concat(advertised, " ") }}
     job.sending, job.index, job.offset = true, 0, 1
     return nil
@@ -259,17 +304,20 @@ end
 
 function Protocol:wait(now)
   local delay = self.write and self.write.deadline and math.max(0, self.write.deadline - now) or math.huge
+  if self.paste_grant then delay = math.min(delay, math.max(0, self.paste_grant.deadline - now)) end
   -- GDK wakes the shared event loop when its native asynchronous read progresses.
-  if self.job and (not self.job.pending or self.job.sending) then return math.min(delay, 0.004) end
+  if self.job and (self.job.error or not self.job.pending or self.job.sending) then return math.min(delay, 0.004) end
   return delay
 end
 
 function Protocol:step(bridge, pty, now, read_allowed, write_allowed)
   if pty.eof or pty.fd == nil then self:reset(); return end
+  if self.paste_grant and now >= self.paste_grant.deadline then self.paste_grant = nil end
   local expired = self:expire_write(now, write_allowed)
   if expired then pty:try_enqueue(expired) end
   local job = self.job
   if not job then return end
+  if job.paste and not job.deadline and now >= job.paste.deadline then job.error = "EPERM" end
   job.deadline = job.deadline or now + timeout
   if now >= job.deadline then release_job(self); return end
   if job.write then
@@ -281,7 +329,7 @@ function Protocol:step(bridge, pty, now, read_allowed, write_allowed)
     if pty:try_enqueue(job.result) then release_job(self) end
     return
   end
-  if not job.list and not read_allowed then
+  if not job.list and not read_allowed and not job.paste then
     job.error = job.index and job.index > 0 and "DONE" or "EPERM"
   elseif not job.sending and not job.error then
     job.error = read_data(bridge, job, now)

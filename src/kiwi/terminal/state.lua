@@ -203,6 +203,7 @@ function State.new(columns, rows, options)
     effect_sink = options.effect_sink,
     keyboard_supported_flags = options.keyboard_supported_flags or State.keyboard_supported_flags,
     osc52_read = options.osc52_read == true,
+    clipboard_paste_supported = options.clipboard_paste_supported == true,
     osc52_write = options.osc52_write == true,
     osc52_maximum_bytes = options.osc52_maximum_bytes or State.osc52_maximum_bytes,
     history_offset = 0,
@@ -1864,6 +1865,7 @@ end
 
 function State:switch_alternate(enable, save_cursor)
   self:clear_grapheme_context()
+  if self.modes.clipboard_paste_events then self:emit_effect("clipboard_paste_cancel", {}) end
   if enable then
     if save_cursor then
       self.primary.saved_cursor = {
@@ -1982,6 +1984,7 @@ function State:reset()
   self.modes.reverse_video = false
   self.modes.reverse_wrap = false
   self.modes.bracketed_paste = false
+  self:set_clipboard_paste_events(false)
   self.modes.synchronized_output = false
   self.modes.visibility_reporting = false
   self.modes.mouse_tracking = "none"
@@ -2048,6 +2051,7 @@ function State:soft_reset()
   self.modes.cursor_style = 1
   self.modes.cursor_blink = true
   self.modes.bracketed_paste = false
+  self:set_clipboard_paste_events(false)
   self.modes.synchronized_output = false
   self.modes.visibility_reporting = false
   self.modes.mouse_tracking = "none"
@@ -2572,6 +2576,11 @@ function State:apply_esc(action)
   end
 end
 
+function State:set_clipboard_paste_events(enabled)
+  if not enabled and self.modes.clipboard_paste_events then self:emit_effect("clipboard_paste_cancel", {}) end
+  self.modes.clipboard_paste_events = enabled or nil
+end
+
 function State:apply_private_mode(parameters, enabled)
   for _, mode in ipairs(parameters) do
     if mode == 1 then
@@ -2618,6 +2627,8 @@ function State:apply_private_mode(parameters, enabled)
       self:switch_alternate(enabled, true)
     elseif mode == 2004 then
       self.modes.bracketed_paste = enabled
+    elseif mode == 5522 and self.clipboard_paste_supported then
+      self:set_clipboard_paste_events(enabled)
     elseif mode == 2026 then
       self.modes.synchronized_output = enabled
     elseif mode == 2031 then
@@ -2933,6 +2944,8 @@ function State:mode_status(private, mode)
       enabled = modes.mouse_pixels
     elseif mode == 2004 then
       enabled = modes.bracketed_paste
+    elseif mode == 5522 and self.clipboard_paste_supported then
+      enabled = modes.clipboard_paste_events
     elseif mode == 2026 then
       enabled = modes.synchronized_output
     elseif mode == 2031 then

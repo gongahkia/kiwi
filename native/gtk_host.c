@@ -2485,6 +2485,7 @@ static KiwiGtkTerminalPresentation *kiwi_gtk_terminal_presentation_new(
   g_signal_connect(motion, "motion", G_CALLBACK(kiwi_gtk_motion), presentation);
   gtk_widget_add_controller(GTK_WIDGET(presentation->terminal), motion);
   GtkGesture *click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
   g_signal_connect(click, "pressed", G_CALLBACK(kiwi_gtk_click_pressed), presentation);
   g_signal_connect(click, "released", G_CALLBACK(kiwi_gtk_click_released), presentation);
   gtk_widget_add_controller(GTK_WIDGET(presentation->terminal), GTK_EVENT_CONTROLLER(click));

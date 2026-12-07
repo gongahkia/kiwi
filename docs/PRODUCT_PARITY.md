@@ -40,7 +40,8 @@ product is substantially broader than building a dependable local terminal.
 [Kitty's extended clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
 provides the MIME-aware reference for advertising and transferring multiple
 representations in a clipboard operation. GTK supports direct OSC 5522
-requests alongside the text clipboard and OSC 52.
+requests alongside the text clipboard and OSC 52. GTK/WGPU also supports
+DEC 5522 paste events with a one-use read grant.
 
 [Alacritty's README](https://github.com/alacritty/alacritty#readme) includes
 Windows, macOS and Linux, and deliberately delegates tabs and splits to other
@@ -137,7 +138,8 @@ workspace commands and a Lua client with pane-close and shell
 command-finish events. See the [user guide](USER_GUIDE.md#local-workspace-automation-on-linux)
 for the interface. GTK supports direct MIME clipboard transfers over Kitty
 OSC 5522 under Kiwi's clipboard permissions. [Linux validation](evidence/2026-12-05-gtk-mime-clipboard.md)
-covers both presenters on Wayland and X11. Physical high-refresh display
+covers both presenters on Wayland and X11. [Rich paste validation](evidence/2026-12-07-gtk-paste-events.md)
+covers GTK/WGPU on both display protocols. Physical high-refresh display
 timing remains open.
 
 The [Linux presentation follow-up](evidence/2026-12-05-linux-presentation.md)

@@ -71,8 +71,14 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
     compositor_config.write_text("xwayland disable\noutput * mode 960x720\nseat seat0 fallback true\n")
     env = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_")}
     env.update(XDG_RUNTIME_DIR=str(runtime), GDK_BACKEND="wayland", GTK_A11Y="none",
-               WLR_LIBINPUT_NO_DEVICES="1", LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_HOST="gtk",
+               GIO_USE_VFS="local", WLR_LIBINPUT_NO_DEVICES="1", LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_HOST="gtk",
                KIWI_LAYOUT_RESTORE="0", KIWI_LAYOUT_PERSISTENCE="0", KIWI_MAX_SECONDS="30")
+    bus = runtime / "bus"
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    bus_config = directory / "bus.conf"
+    bus_config.write_text(f'<busconfig><type>session</type><listen>{env["DBUS_SESSION_BUS_ADDRESS"]}</listen>'
+                          '<policy context="default"><allow own="*"/><allow send_destination="*"/>'
+                          '<allow receive_sender="*"/></policy></busconfig>')
     env.pop("DISPLAY", None)
     env.pop("SWAYSOCK", None)
     if args.x11_display:
@@ -156,16 +162,81 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                 process.wait(timeout=3)
 
     def refresh_input(app):
+        window = None
         if args.x11_display:
             # Resolve the toplevel from the process so this never targets a
             # different test window or relies on mouse focus.
-            window = subprocess.check_output(
+            windows = subprocess.check_output(
                 ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid)],
-                env=env, text=True, timeout=3).splitlines()[0]
-            command = ["xdotool", "windowactivate", "--sync", window, "key", "Shift_L"]
+                env=env, text=True, timeout=3).splitlines()
+            window = next((wid for wid in windows if "window state: Normal" in subprocess.check_output(
+                ["xprop", "-id", wid, "WM_STATE"], env=env, text=True, timeout=3)), None)
+            assert window, "Kiwi X11 toplevel has no normal window-manager state"
+            subprocess.run(["xdotool", "windowactivate", window], env=env, check=True, timeout=3)
+            wait_for(lambda: subprocess.run(["xdotool", "getactivewindow"], env=env, capture_output=True,
+                     timeout=3).stdout.decode().strip() == window, "Kiwi X11 input focus")
+            command = ["xdotool", "key", "Shift_L"]
         else:
             command = ["wtype", "-k", "Shift_L"]
         subprocess.run(command, env=env, check=True, timeout=3)
+        return window
+
+    def paste_key(primary):
+        if args.x11_display:
+            command = ["xdotool", "key", "--delay", "40", "shift+Insert" if primary else "ctrl+shift+v"]
+        elif primary:
+            command = ["wtype", "-M", "shift", "-k", "Insert", "-m", "shift"]
+        else:
+            command = ["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
+        subprocess.run(command, env=env, check=True, timeout=3)
+
+    def negotiate(packet, expected):
+        path = start_pty_request({"packet": b64(packet), "key_paste": b64(expected)})
+        wait_for(path.exists, "DEC 5522 mode report")
+
+    def paste_event(primary, middle_window=None):
+        path = start_pty_request({"paste_event": True, "final": ["DONE"]})
+        if middle_window:
+            subprocess.run(["xdotool", "mousemove", "--window", middle_window, "150", "150", "click", "2"],
+                           env=env, check=True, timeout=3)
+        else:
+            paste_key(primary)
+        selection = "PRIMARY" if primary else "CLIPBOARD"
+        gesture = "middle-click" if middle_window else "keyboard"
+        wait_for(path.exists, f"{gesture} {selection} paste event")
+        frames = json.loads(path.read_text())
+        assert isinstance(frames, list), f"{selection}: {frames.get('error')}"
+        assert [fields["status"] for fields, _ in frames] == ["OK", "DATA", "DONE"]
+        assert b"image/png" in data_from(frames, b".").split()
+        matching = frames[0][0]
+        token = matching["pw"]
+        assert len(bytes.fromhex(base64.b64decode(token, validate=True).decode("ascii"))) == 24
+        assert matching.get("loc") == ("primary" if primary else None)
+        assert all(fields["pw"] == token and "id" not in fields for fields, _ in frames)
+        return token
+
+    def rich_paste(binary, x11_window):
+        negotiate(b"\x1b[?5522$p", b"\x1b[?5522;2$y")
+        negotiate(b"\x1b[>10u\x1b[?5522;2004h\x1b[?5522$p", b"\x1b[?5522;1$y")
+        for primary in (False, True):
+            owner = offer(binary, "image/png", True) if primary else None
+            if primary:
+                wait_for_format(b"image/png", True)
+            for middle_window in (None, x11_window) if primary and x11_window else (None,):
+                token = paste_event(primary, middle_window)
+                fields = "type=read:pw=" + token + ":name=" + b64(b"Paste event")
+                location = ":loc=primary"
+                payload = b64(b"image/png text/html")
+                wrong = osc(fields + ("" if primary else location), payload)
+                assert pty_request(wrong, ["EPERM"]) == [[{"type": "read", "status": "EPERM"}, ""]]
+                request = osc(fields + (location if primary else ""), payload)
+                frames = pty_request(request, ["DONE", "EPERM", "EBUSY"])
+                assert data_from(frames, b"image/png") == binary
+                assert pty_request(request, ["EPERM"]) == [[{"type": "read", "status": "EPERM"}, ""]]
+            if owner:
+                stop(owner)
+        negotiate(b"\x1b[<u\x1b[?5522l\x1b[?5522$p", b"\x1b[?5522;2$y")
+        print(f"GTK {env['GDK_BACKEND']} WGPU: user paste granted one MIME read from clipboard and primary", flush=True)
 
     image, external_image = png(5522), png(52)
     processes = []
@@ -173,6 +244,9 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
     with (directory / "compositor.log").open("w+") as compositor_log, (directory / "kiwi.log").open("w+") as kiwi_log:
         compositor = None
         try:
+            processes.append(subprocess.Popen(["dbus-daemon", "--nofork", f"--config-file={bus_config}"], env=env,
+                                               stdout=compositor_log, stderr=subprocess.STDOUT))
+            wait_for(bus.is_socket, "private desktop bus")
             if not args.x11_display:
                 compositor = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(compositor_config)], env=env,
                                               stdout=compositor_log, stderr=subprocess.STDOUT)
@@ -199,7 +273,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                                        cwd=root, env=env, stdout=kiwi_log, stderr=subprocess.STDOUT)
                 processes.append(app)
                 wait_for(ready.exists, "Kiwi PTY")
-                refresh_input(app)
+                x11_window = refresh_input(app)
                 if allow:
                     external_text = "External clipboard ✓".encode()
                     text_owner = offer(external_text, "text/plain;charset=utf-8", False)
@@ -209,6 +283,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                     stop(text_owner)
                 owner = offer(external_image, "image/png", False)
                 wait_for_format(b"image/png", False)
+                if presenter == "wgpu" and not allow:
+                    rich_paste(external_image, x11_window)
                 if allow:
                     data = "type=wdata:mime=" + b64(b"text/plain")
                     invalid = osc("type=write:id=invalid") + osc(data, "YWJj") + osc(data, "%%") + osc("type=wdata")
@@ -243,11 +319,16 @@ with tempfile.TemporaryDirectory(prefix="kiwi-osc5522-") as temporary:
                     stop(external)
                 if allow:
                     path = start_pty_request({"key_paste": b64("Kiwi 中文".encode())})
-                    command = (["xdotool", "key", "ctrl+shift+v"] if args.x11_display else
-                               ["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"])
-                    subprocess.run(command, env=env, check=True, timeout=3)
+                    paste_key(False)
                     wait_for(path.exists, "ordinary paste from the MIME clipboard")
                     assert json.loads(path.read_text()) == {"paste": "success"}
+                elif presenter == "wgpu":
+                    text = "Bracketed paste ✓".encode()
+                    offer(text, "text/plain;charset=utf-8", False)
+                    wait_for_format(b"text/plain;charset=utf-8", False)
+                    path = start_pty_request({"key_paste": b64(b"\x1b[200~" + text + b"\x1b[201~")})
+                    paste_key(False)
+                    wait_for(path.exists, "bracketed paste after DEC 5522 reset")
                 (directory / "request.json").write_text('{"quit":true}')
                 assert app.wait(timeout=5) == 0
                 stop(owner)

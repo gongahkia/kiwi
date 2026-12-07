@@ -41,6 +41,15 @@ read and write grants, allows format enumeration independently, and keeps
 asynchronous clipboard requests attached to the originating PTY. See the
 [OSC 5522 validation](../evidence/2026-12-05-gtk-mime-clipboard.md) for bounds and verification.
 
+GTK/WGPU also supports the Kitty paste-event mode. An explicit local paste
+while the application has enabled DEC mode 5522 sends the selected
+clipboard's format names and a random, one-use token to the active PTY.
+The token authorizes a single bounded read from the same selection and
+owner within five seconds. Focus loss, pane or screen switches, command
+completion, and terminal or mode reset revoke it. The existing static
+policy governs independent reads and writes. See the
+[paste-event validation](../evidence/2026-12-07-gtk-paste-events.md).
+
 - [XTerm Control Sequences: OSC 52 selection data](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - [GLFW clipboard input and output](https://www.glfw.org/docs/latest/input)
 - [Kitty clipboard protocol permission model](https://sw.kovidgoyal.net/kitty/clipboard/)

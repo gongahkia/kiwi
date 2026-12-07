@@ -25,8 +25,8 @@ when deciding whether to adopt implementation changes by default.
   and aliases on GTK. [Live Wayland verification](evidence/2026-12-05-gtk-mime-clipboard.md)
 - [x] Qualify MIME clipboard transfers on GTK/X11.
   [Live verification](evidence/2026-12-05-gtk-mime-clipboard.md#x11)
-- [ ] Evaluate Kitty paste-event mode with a user-initiated, single-use
-  permission grant.
+- [x] Support Kitty paste-event mode with a user-initiated, single-use
+  permission grant on GTK/WGPU. [Linux verification](evidence/2026-12-07-gtk-paste-events.md)
 - [ ] Qualify the Kitty graphics features applications need most, guided
   by real client workloads and the existing graphics evidence.
 
@@ -99,7 +99,7 @@ models.
 | Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | Shared WGPU CLI and template launch. Native palette and tab behavior pending live verification |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript action bridge. Lua control socket pending |
-| Kitty OSC 5522 | Native multi-format clipboard on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
+| Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
 | Drop-down quick terminal | Disabled | Disabled |
 
 ## macOS parity pass
@@ -116,7 +116,7 @@ macOS at that point, including features added after this table was written.
 - [ ] Port interactive URL badges, the scrollback scrollbar and split
   dividers. Verify modifier-wheel zoom, selection, and keyboard focus.
 - [ ] Qualify native pane movement and the tmux picker. Port OSC 5522
-  multi-format clipboard support through the macOS pasteboard.
+  multi-format transfers and paste events through the macOS pasteboard.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa
   keyboard input, input methods, clipboard, tab groups, splits and physical
   multi-display behavior. Record results by feature and host.

@@ -41,9 +41,13 @@ function Primary:start(state)
     self.status = "pending"
   end
 end
-function Primary:paste(state, enabled)
+function Primary:paste(state, enabled, paste_event)
   if not self:supported(enabled) then return nil, "unavailable" end
   if state.hints.active or (state.vi.active and not SearchInput.editing(state)) then return nil, "input-mode-active" end
+  if paste_event and state.modes.clipboard_paste_events and destination(state) == "terminal" then
+    self:cancel()
+    return paste_event(true)
+  end
   self:queue_paste(state)
   return self.request ~= nil, self.status
 end
@@ -87,14 +91,14 @@ function Primary:selection(event, state, handled, enabled)
     if publish then return self:publish(state, enabled) end
   end
 end
-function Primary:button(event, state, enabled, mouse_shift_capture)
+function Primary:button(event, state, enabled, mouse_shift_capture, paste_event)
   if event.kind ~= "button" or event.button ~= 2 then return false end
   if event.action == "release" and self.middle_owned then self.middle_owned = nil; return true end
   if event.action == "press" then self.middle_owned = nil end
   if event.action ~= "press" or not self:supported(enabled)
       or Pointer.application_captures(event, state:input_modes(), mouse_shift_capture) then return false end
   self.middle_owned = true
-  self:queue_paste(state)
+  self:paste(state, enabled, paste_event)
   return true
 end
 function Primary:poll(state, enabled)

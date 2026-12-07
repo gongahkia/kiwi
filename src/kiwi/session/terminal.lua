@@ -35,6 +35,7 @@ function Terminal.new(options)
 
   local state_options = copy_table(options.state_options)
   state_options.queue_responses = false
+  state_options.clipboard_paste_supported = options.clipboard_paste_supported == true and self.clipboard_mime_supported
   state_options.effect_sink = function(kind, value)
     self:emit_effect(kind, value)
   end
@@ -48,6 +49,11 @@ function Terminal:assert_open()
 end
 
 function Terminal:emit_effect(kind, value)
+  if kind == "clipboard_paste_cancel" then
+    self:cancel_paste_event()
+    return
+  end
+  if kind == "shell_marker" and value.kind == "command_finished" then self:cancel_paste_event() end
   if kind == "clipboard_mime_packet" then
     self.kitty_clipboard = self.kitty_clipboard or require("kiwi.terminal.kitty_clipboard").new()
     local state = self._state
@@ -67,6 +73,16 @@ function Terminal:emit_effect(kind, value)
   if not ok and #self.effect_errors < self.effect_limit then
     self.effect_errors[#self.effect_errors + 1] = { kind = kind, message = tostring(message) }
   end
+end
+
+function Terminal:paste_event(window, pty, now, primary)
+  if not self._state.modes.clipboard_paste_events then return nil, "unavailable" end
+  self.kitty_clipboard = self.kitty_clipboard or require("kiwi.terminal.kitty_clipboard").new()
+  return self.kitty_clipboard:paste_event(window, pty, now, primary == true)
+end
+
+function Terminal:cancel_paste_event()
+  if self.kitty_clipboard then self.kitty_clipboard:cancel_paste() end
 end
 
 function Terminal:clipboard_wait(now)

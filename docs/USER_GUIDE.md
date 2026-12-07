@@ -552,8 +552,14 @@ until completion, caps aggregate staging at 64 MiB, and caps a read at 16 MiB.
 Replies carry terminal status codes and preserve request identifiers of up to
 128 valid characters. GTK handles both the WGPU and experimental GL
 presenters. For GLFW, MIME data requests with permission return `ENOSYS`.
-The direct request interface uses Kiwi's static grants. Kitty password
-prompts and DEC 5522 paste notifications are separate protocol work.
+Direct data requests use Kiwi's static grants. On GTK/WGPU, a program can
+enable DEC private mode 5522 to receive the available MIME types when you
+paste. Use Ctrl+Shift+V for the clipboard, or Shift+Insert or a local
+middle-click for PRIMARY. The program can use the event's token for one
+read from that selection in the same pane within five seconds, including
+when `osc52-read = deny`. Changing the clipboard owner, leaving the pane,
+or resetting the mode invalidates the token. Programs that leave this
+mode off receive normal text paste, with brackets when requested.
 [Kitty clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
 
 `osc9-notifications` and

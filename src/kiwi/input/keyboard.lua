@@ -254,9 +254,12 @@ function Keyboard.key(key, action, modifiers, modes, glfw, options)
     local role = ({ [string.byte("P")] = "prompt", [string.byte("C")] = "command", [string.byte("O")] = "output" })[key]
     if role then return { local_action = "region_" .. direction .. "_" .. role, suppress_text = true } end
   end
-  if local_actions_allowed and bit.band(modifiers, glfw.mod_control) ~= 0 and bit.band(modifiers, glfw.mod_shift) ~= 0 then
+  local control_shift = bit.band(modifiers, glfw.mod_control) ~= 0 and bit.band(modifiers, glfw.mod_shift) ~= 0
+  if control_shift and key == string.byte("V") and (local_actions_allowed or modes and modes.clipboard_paste_events) then
+    return action == glfw.press and { local_action = "paste", suppress_text = true } or { suppress_text = true }
+  end
+  if local_actions_allowed and control_shift then
     if key == string.byte("C") then return action == glfw.press and { local_action = "copy", suppress_text = true } or { suppress_text = true } end
-    if key == string.byte("V") then return action == glfw.press and { local_action = "paste", suppress_text = true } or { suppress_text = true } end
     if key == string.byte("F") then return action == glfw.press and { local_action = "search_begin", suppress_text = true } or { suppress_text = true } end
     if key == string.byte("G") then return action == glfw.press and { local_action = "search_next", suppress_text = true } or { suppress_text = true } end
     if key == string.byte("R") then return action == glfw.press and { local_action = "search_previous", suppress_text = true } or { suppress_text = true } end

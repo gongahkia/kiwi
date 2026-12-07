@@ -11,8 +11,9 @@ local function mime(value)
   return ":mime=" .. Base64.encode(value)
 end
 
-local function terminal(read, write, supported)
+local function terminal(read, write, supported, paste)
   return Terminal.new({ columns = 8, rows = 2, clipboard_mime_supported = supported ~= false,
+    clipboard_paste_supported = paste,
     state_options = { osc52_read = read, osc52_write = write } })
 end
 
@@ -24,7 +25,98 @@ local function pty()
   end }
 end
 
+local function paste_bridge()
+  return {
+    revision = 1, reads = 0,
+    clipboard_mime_types = function() return { "image/png", "text/plain" } end,
+    clipboard_mime_revision = function(self) return self.revision end,
+    clipboard_mime_read = function(self)
+      self.reads = self.reads + 1
+      return { poll = function() return "\0\xffimage" end }
+    end,
+  }
+end
+
+local function expect_paste_event(t, bridge, sink, now, primary)
+  Assert.truthy(t:paste_event(bridge, sink, now, primary))
+  local event = sink.queue[#sink.queue]
+  local token = assert(event:match(":pw=([A-Za-z0-9+/=]+)"))
+  local pw = ":pw=" .. token
+  Assert.equal(#Base64.decode(token), 48)
+  Assert.equal(event, osc("type=read:status=OK" .. (primary and ":loc=primary" or "") .. pw)
+    .. osc("type=read:status=DATA" .. pw .. mime("."), Base64.encode("image/png text/plain"))
+    .. osc("type=read:status=DONE" .. pw))
+  return pw .. ":name=" .. Base64.encode("Paste event")
+end
+
 return {
+  kitty_paste_events_negotiate_and_grant_one_read_in_the_originating_terminal = function()
+    local t, other, sink, bridge = terminal(false, false, true, true), terminal(false, false, true, true), pty(), paste_bridge()
+    local query = "\27[?5522$p"
+    t:write(query)
+    Assert.equal(t:pop_response(), "\27[?5522;2$y")
+    Assert.equal(t:paste_event(bridge, sink, 0), nil)
+    local unsupported = terminal()
+    unsupported:write("\27[?5522h" .. query)
+    Assert.equal(unsupported:pop_response(), "\27[?5522;0$y")
+    unsupported:close()
+    t:write("\27[?2004;5522h" .. query)
+    other:write("\27[?5522h")
+    Assert.equal(t:pop_response(), "\27[?5522;1$y")
+    local credential = expect_paste_event(t, bridge, sink, 0, true)
+    local read = "type=read" .. credential
+    local request = osc(read .. ":loc=primary", Base64.encode("image/png"))
+    other:write(request)
+    Assert.equal(other:pop_response(), osc("type=read:status=EPERM"))
+    t:write(osc(read, Base64.encode("image/png")))
+    Assert.equal(t:pop_response(), osc("type=read:status=EPERM"))
+    Assert.equal(bridge.reads, 0)
+    t:write(request)
+    t:poll_clipboard(bridge, sink, 1)
+    Assert.equal(table.concat(sink.queue, "", 2), osc("type=read:status=OK:loc=primary")
+      .. osc("type=read:status=DATA" .. mime("image/png"), Base64.encode("\0\xffimage"))
+      .. osc("type=read:status=DONE"))
+    t:write(request)
+    Assert.equal(t:pop_response(), osc("type=read:status=EPERM"))
+    Assert.equal(bridge.reads, 1)
+    other:close()
+    t:close()
+  end,
+
+  kitty_paste_events_expire_and_revoke_on_replacement_clipboard_or_terminal_reset = function()
+    local t, sink, bridge = terminal(false, false, true, true), pty(), paste_bridge()
+    local payload = Base64.encode("image/png")
+    local function send(now)
+      t:write("\27[?5522h")
+      return osc("type=read" .. expect_paste_event(t, bridge, sink, now, false), payload)
+    end
+    local expired = send(0)
+    t:write(expired)
+    t:poll_clipboard(bridge, sink, 5)
+    Assert.equal(sink.queue[#sink.queue], osc("type=read:status=EPERM"))
+    local superseded = send(6)
+    local changed = send(7)
+    Assert.truthy(superseded ~= changed)
+    t:write(superseded)
+    Assert.equal(t:pop_response(), osc("type=read:status=EPERM"))
+    bridge.revision = 2
+    t:write(changed)
+    t:poll_clipboard(bridge, sink, 8)
+    Assert.equal(sink.queue[#sink.queue], osc("type=read:status=EBUSY"))
+    for _, revoke in ipairs({ "\27[?5522l\27[?5522h", "\27c", "\27[!p", "\27[?1049h" }) do
+      local request = send(9)
+      t:write(revoke .. request)
+      Assert.equal(t:pop_response(), osc("type=read:status=EPERM"))
+    end
+    local cancelled = send(10)
+    t:write(cancelled)
+    t:cancel_paste_event()
+    t:poll_clipboard(bridge, sink, 10)
+    Assert.equal(sink.queue[#sink.queue], osc("type=read:status=EPERM"))
+    Assert.equal(bridge.reads, 0)
+    t:close()
+  end,
+
   kitty_clipboard_denies_payload_access_by_default_with_status_and_sanitized_id = function()
     local t = terminal()
     t:write(osc("type=read:id=x:pw=YWJj", Base64.encode("image/png")))
