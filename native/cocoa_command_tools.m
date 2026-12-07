@@ -35,7 +35,6 @@ enum { MAX_DRAFT_BYTES = 8192, MAX_ROWS = 4096, MAX_COLUMNS = 16 };
 @end
 
 static char tools_key;
-static char panel_key;
 
 static NSWindow *owner_window(GLFWwindow *window) {
   return window == NULL ? nil : glfwGetCocoaWindow(window);
@@ -442,7 +441,6 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
     tools.status = [NSTextField labelWithString:@""];
     tools.status.textColor = NSColor.secondaryLabelColor;
     objc_setAssociatedObject(owner, &tools_key, tools, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(tools, &panel_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (compose) build_composer(tools);
     else if (kind == TEMPLATE) build_template(tools, columns[0], columns[1]);
     else build_table(tools, columns, count);
@@ -502,8 +500,17 @@ void kiwi_cocoa_tools_status(GLFWwindow *window, const char *status) {
 }
 
 BOOL kiwi_cocoa_tools_edit_action(NSWindow *window, SEL selector) {
-  if (objc_getAssociatedObject(window, &panel_key) == nil) return NO;
-  if (selector != NULL) [NSApp sendAction:selector to:nil from:window];
+  KiwiCocoaTools *tools = [window isKindOfClass:KiwiCocoaTools.class]
+    ? (KiwiCocoaTools *)window : tools_for(window);
+  if (tools == nil || !tools.visible) return NO;
+  NSTextView *editor = (NSTextView *)tools.filter.currentEditor;
+  if (selector == @selector(copy:) && tools.kind == RESULTS && editor.selectedRange.length == 0) {
+    [tools emit:COPY_FIELD];
+  } else if (selector != NULL) {
+    [tools.firstResponder tryToPerform:selector with:window];
+  } else if (tools.filter != nil) {
+    [tools makeFirstResponder:tools.filter];
+  }
   return YES;
 }
 

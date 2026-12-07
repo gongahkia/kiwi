@@ -52,6 +52,7 @@ enum {
  @public
   KiwiCocoaMenuCallback callback;
   void *userdata;
+  NSWindow *owner;
 }
 @end
 
@@ -1211,14 +1212,18 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
   uint32_t action = (uint32_t)tag;
   if (!kiwi_cocoa_menu_action_is_valid(action)) return;
   NSWindow *key_window = NSApp.keyWindow ?: NSApp.mainWindow;
+  KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
+  if (registration == nil) registration = kiwi_cocoa_active_menu_registration;
   SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)
     : action == KIWI_ACTION_PASTE ? @selector(paste:)
     : action == KIWI_ACTION_SELECT_ALL ? @selector(selectAll:) : NULL;
-  if ((edit != NULL || action == KIWI_ACTION_SEARCH || action == KIWI_ACTION_SEARCH_NEXT ||
-       action == KIWI_ACTION_SEARCH_PREVIOUS) && kiwi_cocoa_tools_edit_action(key_window, edit)) return;
+  if (edit != NULL || action == KIWI_ACTION_SEARCH || action == KIWI_ACTION_SEARCH_NEXT ||
+      action == KIWI_ACTION_SEARCH_PREVIOUS) {
+    if (kiwi_cocoa_tools_edit_action(key_window, edit)) return;
+    if (registration != nil && key_window != registration->owner &&
+        kiwi_cocoa_tools_edit_action(registration->owner, edit)) return;
+  }
   if (kiwi_cocoa_output_bar_edit_action(key_window, action)) return;
-  KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
-  if (registration == nil) registration = kiwi_cocoa_active_menu_registration;
   if (registration != nil && registration->callback != NULL) {
     registration->callback(registration->userdata, action);
   }
@@ -1490,6 +1495,7 @@ int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, 
     KiwiCocoaMenuRegistration *registration = [[KiwiCocoaMenuRegistration alloc] init];
     registration->callback = callback;
     registration->userdata = userdata;
+    registration->owner = kiwi_cocoa_native_window(window);
     [kiwi_cocoa_menu_registrations setObject:registration forKey:key];
     kiwi_cocoa_install_window_toolbar(glfwGetCocoaWindow(window));
     if (NSApp.keyWindow == glfwGetCocoaWindow(window) || kiwi_cocoa_active_menu_registration == nil) {

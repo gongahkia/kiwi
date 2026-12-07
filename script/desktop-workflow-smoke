@@ -23,6 +23,8 @@ def wait_for(predicate, description, seconds=8):
 class Kiwi:
     def __init__(self, root, work, artifacts, name, template=None):
         self.work = work
+        self.events = (artifacts / f"{name}-events.jsonl").open("w")
+        self.started_at = time.monotonic()
         for file in ("request", "reply", "reply.tmp"):
             (work / file).unlink(missing_ok=True)
         env = dict(os.environ, KIWI_ROOT=str(root), KIWI_DESKTOP_WORKFLOW=str(work),
@@ -44,6 +46,7 @@ class Kiwi:
         return self
 
     def __exit__(self, exc_type, *_):
+        self.events.close()
         if self.process.poll() is None:
             self.process.terminate()
             try:
@@ -52,18 +55,35 @@ class Kiwi:
                 self.process.kill()
                 self.process.wait(timeout=5)
 
+    def record(self, window, command, status, began):
+        verb, *tail = command.split(maxsplit=2)
+        operation = tail[0] if tail and verb in ("action", "menu", "native", "tools", "tools-probe") else None
+        event = {"at_ms": round((began - self.started_at) * 1000, 2),
+                 "elapsed_ms": round((time.monotonic() - began) * 1000, 2),
+                 "window": window, "command": verb, "operation": operation, "status": status}
+        self.events.write(json.dumps(event) + "\n")
+        self.events.flush()
+
     def send(self, window, command):
+        began = time.monotonic()
         if self.process.poll() is not None:
+            self.record(window, command, "process-exited", began)
             raise AssertionError(f"Kiwi exited with {self.process.returncode} before {command}")
         target = self.work / "reply"
         target.unlink(missing_ok=True)
         temporary = self.work / "request.tmp"
         temporary.write_text(f"{window} {command}\n")
         temporary.replace(self.work / "request")
-        wait_for(target.exists, command, seconds=20)
-        reply = json.loads(target.read_text())
-        if reply.get("error"):
-            raise AssertionError(f"{command}: {reply['error']}")
+        try:
+            wait_for(target.exists, command, seconds=20)
+            reply = json.loads(target.read_text())
+            if reply.get("error"):
+                raise AssertionError(f"{command}: {reply['error']}")
+        except (AssertionError, OSError, ValueError):
+            self.record(window, command, "failed", began)
+            raise
+        if command != "status":
+            self.record(window, command, "received", began)
         return reply["windows"]
 
     def until(self, window, predicate, description, seconds=8):
@@ -219,14 +239,17 @@ def exercise_composer(kiwi):
     kiwi.send(1, "enter")
     kiwi.file("composed-pane", "second")
     kiwi.file("composed-ime", "日")
+    kiwi.until(1, lambda v: v["bracketed"] == [True, True], "new prompt ready after inserted draft")
 
     kiwi.send(1, "action compose-command")
     (kiwi.work / "run-draft").write_text("printf first > ~/run-first\nprintf second > ~/run-second")
     kiwi.send(1, "tools paste-file run-draft")
+    kiwi.send(1, "tools text-file run-draft")
     kiwi.send(1, "tools primary")
+    kiwi.send(1, "tools terminal-focus")
     kiwi.file("run-first", "first")
     kiwi.file("run-second", "second")
-    kiwi.send(1, "tools terminal-focus")
+    kiwi.until(1, lambda v: v["bracketed"] == [True, True], "new prompt ready after Run")
 
     kiwi.send(1, "action compose-command")
     kiwi.send(1, "tools paste touch ~/cancelled-draft")
@@ -286,6 +309,9 @@ def exercise_tables(kiwi):
     kiwi.send(1, "tools field 2")
     kiwi.send(1, "tools secondary")
     kiwi.until(1, lambda v: v.get("clipboard") == "third", "copied a field from the filtered result")
+    kiwi.send(1, "clipboard reset")
+    kiwi.send(1, "menu copy")
+    kiwi.until(1, lambda v: v.get("clipboard") == "third", "Edit menu copied the native selected field")
     kiwi.send(1, "tools copy-row")
     kiwi.until(1, lambda v: v.get("clipboard") == "Élan\tthird", "copied the same result as a TSV row")
     kiwi.send(1, "tools escape")
@@ -494,17 +520,7 @@ def restore(kiwi):
     kiwi.quit()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
-    parser.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
-    args = parser.parse_args()
-    if sys.platform != "darwin":
-        parser.error("the Cocoa desktop workflow requires macOS")
-    root = Path(__file__).resolve().parent.parent
-    report = args.report.resolve()
-    report.parent.mkdir(parents=True, exist_ok=True)
+def run_workflow(root, report, args):
     with tempfile.TemporaryDirectory(prefix="kiwi-desktop-workflow-") as directory:
         work = Path(directory)
         (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\nprintf yes > ~/ready\n")
@@ -569,6 +585,25 @@ finally:
                     resize_scope="programmatic resizes with real WGPU presents")
     report.write_text(json.dumps(evidence, indent=2) + "\n")
     print("Desktop workflow passed: Find, command tools, divider and pane drop, tab detach and restart, palette dispatch, and resize. " + str(report))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
+    parser.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("the Cocoa desktop workflow requires macOS")
+    root = Path(__file__).resolve().parent.parent
+    report = args.report.resolve()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"status": "running"}) + "\n")
+    try:
+        run_workflow(root, report, args)
+    except Exception as error:
+        report.write_text(json.dumps({"status": "failed", "error": str(error)}, indent=2) + "\n")
+        raise
 
 
 if __name__ == "__main__":

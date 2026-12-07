@@ -130,6 +130,8 @@ macOS at that point, including features added after this table was written.
 - [x] Port native Command Blocks and Result Table controls.
 - [x] Port workspace template review and save.
 - [x] Port clipboard feedback.
+
+  [Native command tools, clipboard feedback and template evidence](evidence/2026-12-07-cocoa-command-tools.md)
 - [ ] Review adjustable tab bar placement for AppKit and verify native tab
   reordering, detach, and close with split tabs.
 - [ ] Port interactive URL badges, the scrollback scrollbar and split

@@ -117,6 +117,10 @@ command-tools-smoke: native terminfo
 desktop-workflow-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --report .build/desktop-workflow/report.json
 
+.PHONY: cocoa-command-tools-e2e
+cocoa-command-tools-e2e: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
+
 bench-command-tools: native
 	@$(LUAJIT) src/kiwi/bench/command_tools.lua
 
