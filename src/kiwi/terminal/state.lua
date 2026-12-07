@@ -9,6 +9,7 @@ local Grapheme = require("kiwi.unicode.grapheme")
 local Hyperlink = require("kiwi.terminal.hyperlink")
 local KittyGraphics = require("kiwi.terminal.kitty_graphics")
 local KittyPlacements = require("kiwi.terminal.kitty_placements")
+local KittyPlaceholders = require("kiwi.terminal.kitty_placeholders")
 local Properties = require("kiwi.unicode.properties")
 local Reflow = require("kiwi.terminal.reflow")
 local Screen = require("kiwi.terminal.screen")
@@ -1417,7 +1418,8 @@ function State:write_new_cluster(glyph, codepoint)
     or gcb == Properties.grapheme_break.zwj
     or gcb == Properties.grapheme_break.spacing_mark
   local display_text = leading and Utf8.encode(0x25cc) .. glyph or nil
-  local cursor, width = self:prepare_cluster_write(Width.columns(codepoints, self.width_policy))
+  local placeholder = codepoint == KittyPlaceholders.codepoint and self.kitty_graphics.unicode_placeholders
+  local cursor, width = self:prepare_cluster_write(placeholder and 1 or Width.columns(codepoints, self.width_policy))
   local column, row = cursor.column, cursor.row
   self:attach_active_command_region(self.active_screen.rows[row])
   local occupied = self.active_screen:get(column, row)
@@ -1452,7 +1454,8 @@ function State:extend_grapheme_cluster(cell, context, glyph, codepoint)
   local text = cell.glyph .. glyph
   local codepoints = unicode_clusters:intern(text, context.codepoints, codepoint)
   local old_width = cell.width
-  local new_width = Width.columns(codepoints, self.width_policy)
+  local placeholder = codepoints[1] == KittyPlaceholders.codepoint and self.kitty_graphics.unicode_placeholders
+  local new_width = placeholder and 1 or Width.columns(codepoints, self.width_policy)
   local counters = self.text_counters
   if counters then
     counters.unicode_property_lookups = (counters.unicode_property_lookups or 0) + 1
@@ -3883,7 +3886,6 @@ function State:place_kitty_image(command)
 end
 
 function State:apply_kitty_placement_action(controls)
-  local command, reason = self.kitty_placements:parse(controls)
   local quiet = KittyGraphics.quiet(controls.q)
   local function respond(status)
     local id = tonumber(controls.i) or 0
@@ -3893,6 +3895,24 @@ function State:apply_kitty_placement_action(controls)
     if response then self:respond(response) end
   end
   if quiet == nil then respond("EINVAL:invalid-quiet"); return end
+  if controls.a == "p" and controls.U == "1" then
+    if not self.kitty_graphics.unicode_placeholders then respond("EINVAL:unsupported-placeholder-mode"); return end
+    for key in pairs(controls) do
+      if key ~= "a" and key ~= "i" and key ~= "p" and key ~= "U" and key ~= "C"
+        and key ~= "c" and key ~= "r" and key ~= "z" and key ~= "q" then
+        respond("EINVAL:unsupported-placement-controls")
+        return
+      end
+    end
+    local id = controls.i and controls.i:match("^%d+$") and tonumber(controls.i)
+    local image = id and id > 0 and id <= 0xffffffff and self.kitty_graphics.images[id]
+    if not image then respond("ENOENT:unknown-image"); return end
+    local placement, reason = self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height)
+    if placement then placement, reason = self.kitty_placements:place_virtual(placement) end
+    respond(placement and "OK" or "EINVAL:" .. reason)
+    return
+  end
+  local command, reason = self.kitty_placements:parse(controls)
   if command == nil then
     respond("EINVAL:" .. reason)
     return
@@ -3909,7 +3929,8 @@ function State:apply_kitty_placement_action(controls)
     self:clear_visible_kitty_placements()
     if visible then
       for _, placement in ipairs(visible.placements) do
-        if placement.visible and not self.kitty_placements:has_image(placement.image_id) then
+        if placement.visible and not self.kitty_placements:has_image(placement.image_id)
+          and not self.kitty_placements.virtual[placement.image_id] then
           self.kitty_graphics:delete_image(placement.image_id)
         end
       end
@@ -3917,14 +3938,21 @@ function State:apply_kitty_placement_action(controls)
     return
   end
   self:detach_kitty_placement_records(self.kitty_placements:delete(command, self:selection_scope()))
-  if command.mode == "I" then self.kitty_graphics:delete_image(command.image_id) end
+  self.kitty_placements:remove_virtual(command.image_id, command.placement_id)
+  if command.mode == "I" and (not command.placement_id or not self.kitty_placements:has_image(command.image_id)
+    and not self.kitty_placements.virtual[command.image_id]) then
+    self.kitty_graphics:delete_image(command.image_id)
+  end
 end
 
 function State:apply_apc(action)
   local result = self.kitty_graphics:apply(action.payload, function(controls, image, id)
     return self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height)
   end)
-  if result.placement then assert(self:place_kitty_image(result.placement)) end
+  if result.placement then
+    if result.placement.virtual then assert(self.kitty_placements:place_virtual(result.placement))
+    else assert(self:place_kitty_image(result.placement)) end
+  end
   if result.placement_action then self:apply_kitty_placement_action(result.controls) end
   if result.response then self:respond(result.response) end
 end

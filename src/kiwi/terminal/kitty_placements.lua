@@ -4,6 +4,7 @@ KittyPlacements.__index = KittyPlacements
 KittyPlacements.default_limit = 4096
 KittyPlacements.default_max_rows = 256
 KittyPlacements.max_render_instances = 65536
+KittyPlacements.max_virtual_placements = 256
 
 local function positive_integer(value, maximum)
   if value == nil or not value:match("^%d+$") then return nil end
@@ -86,6 +87,8 @@ function KittyPlacements.new(options)
     max_rows = max_rows,
     next_id = 0,
     placements = {},
+    virtual = {},
+    virtual_count = 0,
     stats = { clipped = 0, created = 0, rejected = 0, released = 0, replaced = 0 },
   }, KittyPlacements)
 end
@@ -148,6 +151,7 @@ function KittyPlacements:parse(controls)
 end
 
 function KittyPlacements:prepare_display(controls, image, image_id, cell_width, cell_height)
+  local virtual = controls.U == "1"
   local columns = positive_integer(controls.c, 0xffffffff)
   local rows = positive_integer(controls.r, self.max_rows)
   local placement_id = controls.p == "0" and 0 or positive_integer(controls.p, 0xffffffff)
@@ -159,7 +163,13 @@ function KittyPlacements:prepare_display(controls, image, image_id, cell_width, 
   local offset_x, offset_y = pixel_offset(controls.X), pixel_offset(controls.Y)
   if offset_x == nil or offset_y == nil then return self:reject("invalid-pixel-offset") end
   if z == nil then return self:reject("invalid-z-index") end
-  if #self.placements >= self.limit and not self:has_image(image_id) then return self:reject("placement-limit") end
+  if virtual then
+    if self.virtual_count >= KittyPlacements.max_virtual_placements and not self.virtual[image_id] then
+      return self:reject("virtual-placement-limit")
+    end
+  elseif #self.placements >= self.limit and not self:has_image(image_id) then
+    return self:reject("placement-limit")
+  end
   if not cell_width then return self:reject("missing-cell-metrics") end
 
   local width, height = image.width / cell_width, image.height / cell_height
@@ -173,7 +183,45 @@ function KittyPlacements:prepare_display(controls, image, image_id, cell_width, 
   local draw = { width = width, height = height, x = x, y = y }
   return { kind = "place", image_id = image_id, placement_id = image_id > 0xffffffff and 0 or placement_id or 0,
     columns = columns or math.ceil(x + width), rows = rows, z = z, draw = draw,
-    advance = controls.C ~= "1" }
+    advance = not virtual and controls.C ~= "1", virtual = virtual or nil }
+end
+
+function KittyPlacements:place_virtual(command)
+  local image, id = command.image_id, command.placement_id
+  local by_image = self.virtual[image]
+  if not by_image or not by_image[id] then
+    if self.virtual_count >= KittyPlacements.max_virtual_placements then return self:reject("virtual-placement-limit") end
+    self.virtual_count = self.virtual_count + 1
+  end
+  if not by_image then by_image = {}; self.virtual[image] = by_image end
+  by_image[id] = command
+  self.next_id = self.next_id + 1
+  return command
+end
+
+function KittyPlacements:virtual_placement(image_id, placement_id)
+  local by_image = self.virtual[image_id]
+  if not by_image then return nil end
+  if by_image[placement_id] or placement_id ~= 0 then return by_image[placement_id] end
+  local first
+  for id in pairs(by_image) do
+    if not first or id < first then first = id end
+  end
+  return by_image[first]
+end
+
+function KittyPlacements:remove_virtual(image_id, placement_id)
+  local by_image = self.virtual[image_id]
+  if not by_image then return end
+  if placement_id then
+    if not by_image[placement_id] then return end
+    by_image[placement_id] = nil
+    self.virtual_count = self.virtual_count - 1
+    if not next(by_image) then self.virtual[image_id] = nil end
+  else
+    for _ in pairs(by_image) do self.virtual_count = self.virtual_count - 1 end
+    self.virtual[image_id] = nil
+  end
 end
 
 function KittyPlacements:place(command, context)
@@ -249,6 +297,7 @@ function KittyPlacements:delete(command, scope)
 end
 
 function KittyPlacements:remove_image(image_id)
+  self:remove_virtual(image_id)
   local removed = {}
   for index = #self.placements, 1, -1 do
     local placement = self.placements[index]
@@ -283,6 +332,7 @@ function KittyPlacements:clear_scope(scope)
 end
 
 function KittyPlacements:clear()
+  self.virtual, self.virtual_count = {}, 0
   local removed = {}
   for index = #self.placements, 1, -1 do removed[#removed + 1] = self:remove(self.placements[index], "reset") end
   return removed
@@ -353,7 +403,18 @@ function KittyPlacements:snapshot()
     if left.image_id ~= right.image_id then return left.image_id < right.image_id end
     return left.placement_id < right.placement_id
   end)
-  return { placements = placements, stats = copy_stats(self.stats) }
+  local virtual
+  if self.virtual_count > 0 then
+    virtual = {}
+    for _, by_image in pairs(self.virtual) do
+      for _, placement in pairs(by_image) do virtual[#virtual + 1] = placement end
+    end
+    table.sort(virtual, function(left, right)
+      if left.image_id ~= right.image_id then return left.image_id < right.image_id end
+      return left.placement_id < right.placement_id
+    end)
+  end
+  return { placements = placements, stats = copy_stats(self.stats), virtual = virtual }
 end
 
 return KittyPlacements

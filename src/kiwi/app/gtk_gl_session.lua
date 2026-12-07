@@ -129,6 +129,7 @@ function Session.new(window, host, configuration, options)
       keyboard_supported_flags = host.keyboard_supported_flags_for and
         host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
       cell_width = self.font.cell_width,
+      kitty_graphics = { unicode_placeholders = false },
       cell_height = self.font.cell_height,
       colors = { foreground = configuration.foreground, background = configuration.background,
         palette = configuration.palette },

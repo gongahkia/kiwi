@@ -34,6 +34,25 @@ local function snapshot_with_chunks(input, chunks)
 end
 
 return {
+  kitty_graphics_feature_queries_leave_chunked_transfers_untouched = function()
+    local state = State.new(4, 2, { cell_width = 1, cell_height = 1 })
+    local parser = Parser.new(state)
+    parser:feed(frame("a=T,U=1,i=9,q=2,f=24,s=1,v=1,m=1;/wAA"))
+    parser:feed(frame("a=q,i=10,e=T,U=1,C=1") .. frame("a=q,i=11,e=f,U=1") .. "\27[c")
+    Assert.truthy(state.kitty_graphics:view().transfer_open)
+    local replies = state:pop_responses()
+    Assert.equal(replies[1], frame("i=10,e=T,C=1,U=1;OK"))
+    Assert.equal(replies[2], frame("i=11;OK"))
+    Assert.truthy(replies[3]:match("^\27%[%?"))
+    parser:feed(frame("m=0"))
+    Assert.equal(state.kitty_placements.virtual_count, 1)
+    Assert.equal(#state:kitty_placements_view().placements, 0)
+    Assert.equal(#state:pop_responses(), 0)
+
+    local disabled = State.new(4, 2, { kitty_graphics = { unicode_placeholders = false } })
+    Parser.new(disabled):feed(frame("a=q,i=12,e=T,U=1"))
+    Assert.equal(disabled:pop_responses()[1], frame("i=12,e=T;OK"))
+  end,
   kitty_graphics_displays_anonymous_chafa_stream_at_the_final_chunk_cursor = function()
     local state = State.new(8, 4, { cell_width = 10, cell_height = 20 })
     local parser = Parser.new(state)

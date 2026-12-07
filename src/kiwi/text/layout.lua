@@ -1,5 +1,6 @@
 local Utf8 = require("kiwi.terminal.utf8")
 local Grapheme = require("kiwi.unicode.grapheme")
+local Placeholders = require("kiwi.terminal.kitty_placeholders")
 local Width = require("kiwi.terminal.width")
 local bit = require("bit")
 local Decoration = require("kiwi.text.decoration")
@@ -227,9 +228,11 @@ function Layout:build_runs(state, row, cells)
     end
     run = nil
   end
+  local placeholder = state.kitty_graphics and state.kitty_graphics.unicode_placeholders and Placeholders.codepoint
   for column = 0, state.columns - 1 do
     local cell = cell_at(state, column, row, cells)
-    if not cell.continuation and cell.glyph ~= " " and cell.glyph ~= "" then
+    if not cell.continuation and cell.glyph ~= " " and cell.glyph ~= ""
+      and not (placeholder and cell.codepoints and cell.codepoints[1] == placeholder) then
       self.stats.clusters_examined = self.stats.clusters_examined + 1
       local codepoints = cluster_codepoints(cell)
       local face = self.font_system:face_for_cluster(codepoints, cell.flags)

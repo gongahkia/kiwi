@@ -137,6 +137,7 @@ function KittyGraphics.new(options)
     max_width = positive_integer(options.max_width or KittyGraphics.default_max_width, "kitty graphics width limit"),
     next_generation = 0,
     next_use = 0,
+    unicode_placeholders = options.unicode_placeholders ~= false,
     decoder = options.decoder,
     pending_gpu_releases = {},
     stats = {
@@ -244,7 +245,7 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   local inline = controls.a == "T"
   local placement = inline and {} or nil
   for key, value in pairs(controls) do
-    if inline and (key == "C" or key == "X" or key == "Y" or key == "c" or key == "p" or key == "r" or key == "z") then
+    if inline and (key == "C" or key == "U" or key == "X" or key == "Y" or key == "c" or key == "p" or key == "r" or key == "z") then
       placement[key] = value
     elseif key ~= "a" and key ~= "f" and key ~= "i" and key ~= "m" and key ~= "q" and key ~= "s"
       and key ~= "S" and key ~= "t" and key ~= "v" then
@@ -252,6 +253,9 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
     end
   end
   if not inline and controls.a ~= "t" and controls.a ~= "q" then return nil, "unsupported-action" end
+  if controls.U and controls.U ~= "0" and (controls.U ~= "1" or not self.unicode_placeholders) then
+    return nil, "unsupported-placeholder-mode"
+  end
   local format = controls.f or "32"
   if (format ~= "24" and format ~= "32" and format ~= "100") or (controls.t ~= nil and controls.t ~= "d") then
     return nil, "unsupported-format"
@@ -263,6 +267,7 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   local more = controls.m == nil and 0 or unsigned_integer(controls.m, 1)
   if (controls.i ~= nil and id == nil) or (not inline and (id == nil or id == 0)) then return nil, "invalid-image-id" end
   if id == 0 then id = nil end
+  if controls.U == "1" and not id then return nil, "invalid-image-id" end
   if not self:valid_dimensions(width, height, format == "100", controls.s, controls.v) then return nil, "invalid-dimensions" end
   if more == nil then return nil, "invalid-continuation" end
   if controls.S and (size == nil or size == 0) then return nil, "invalid-size" end
@@ -399,6 +404,19 @@ function KittyGraphics:abort_transfer(reason)
   return transfer and transfer_response(transfer, result) or result
 end
 
+function KittyGraphics:feature_query(controls)
+  local id, quiet = unsigned_integer(controls.i, 0xffffffff), KittyGraphics.quiet(controls.q)
+  if not id or id == 0 or quiet == nil then return self:reject("invalid-feature-query") end
+  if quiet ~= 0 then return { ok = true } end
+  local feature = ""
+  if controls.e == "T" or controls.e == "p" then
+    feature = ",e=" .. controls.e
+    if controls.C == "1" then feature = feature .. ",C=1" end
+    if controls.U == "1" and self.unicode_placeholders then feature = feature .. ",U=1" end
+  end
+  return { ok = true, response = string.format("\27_Gi=%d%s;OK\27\\", id, feature) }
+end
+
 function KittyGraphics:apply(payload, prepare_placement)
   if type(payload) ~= "string" or #payload > self.max_apc_bytes then
     return self:abort_transfer("apc-limit")
@@ -412,6 +430,7 @@ function KittyGraphics:apply(payload, prepare_placement)
   if controls == nil then
     return self:abort_transfer(reason)
   end
+  if controls.a == "q" and controls.e then return self:feature_query(controls) end
   local data = separator and payload:sub(separator + 1) or ""
 
   if self.transfer then

@@ -414,6 +414,7 @@ function Controller.run(window, host, options)
           keyboard_supported_flags = host.keyboard_supported_flags_for and
             host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
           cell_width = font.cell_width,
+          kitty_graphics = { unicode_placeholders = false },
           cell_height = font.cell_height,
           colors = {
             foreground = configuration.foreground,

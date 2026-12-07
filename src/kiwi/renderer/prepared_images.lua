@@ -1,12 +1,14 @@
 -- Renderer-neutral selection of decoded Kitty image data and visible rows.
 -- Texture residency, upload, and release remain backend responsibilities.
+local KittyPlacements = require("kiwi.terminal.kitty_placements")
+local Placeholders = require("kiwi.terminal.kitty_placeholders")
 local PreparedImages = {}
 
 local function integer(value, minimum)
   return type(value) == "number" and value % 1 == 0 and value >= minimum
 end
 
-local function append_instances(target, placement)
+local function append_instances(target, placement, remaining)
   if not integer(placement.image_id, 1) or not integer(placement.placement_id, 0)
     or not integer(placement.column, 0) or not integer(placement.columns, 1)
     or not integer(placement.row_count, 1) then
@@ -44,6 +46,7 @@ local function append_instances(target, placement)
         end
       end
       if not draw or instance.quad then target[#target + 1] = instance end
+      if #target >= remaining then return end
     end
   end
 end
@@ -52,11 +55,65 @@ function PreparedImages.plan(view)
   local under = {}
   local over = {}
   for _, placement in ipairs(view and view.placements or {}) do
+    if #under + #over >= KittyPlacements.max_render_instances then break end
     if placement.visible then
-      append_instances((placement.z or 0) < 0 and under or over, placement)
+      if (placement.z or 0) < 0 then append_instances(under, placement, KittyPlacements.max_render_instances - #over)
+      else append_instances(over, placement, KittyPlacements.max_render_instances - #under) end
     end
   end
   return under, over
+end
+
+local function append_placeholder_run(under, over, placement, column, row, source_column, source_row, count)
+  if #under + #over >= KittyPlacements.max_render_instances then return end
+  local draw = placement.draw
+  local left = math.max(source_column, draw.x)
+  local right = math.min(source_column + count, draw.x + draw.width)
+  local top = math.max(source_row, draw.y)
+  local bottom = math.min(source_row + 1, draw.y + draw.height)
+  if right <= left or bottom <= top then return end
+  local target = placement.z < 0 and under or over
+  target[#target + 1] = {
+    image_id = placement.image_id, placement_id = placement.placement_id, z = placement.z,
+    column = column, columns = count, row = row, row_count = placement.rows, source_row = source_row,
+    quad = { x = column + left - source_column, y = row + top - source_row, width = right - left, height = bottom - top,
+      u0 = (left - draw.x) / draw.width, u1 = (right - draw.x) / draw.width,
+      v0 = (top - draw.y) / draw.height, v1 = (bottom - draw.y) / draw.height },
+  }
+end
+
+local function image_order(a, b)
+  if a.z ~= b.z then return a.z < b.z end
+  if a.image_id ~= b.image_id then return a.image_id < b.image_id end
+  if a.placement_id ~= b.placement_id then return a.placement_id < b.placement_id end
+  if a.row ~= b.row then return a.row < b.row end
+  return a.column < b.column
+end
+
+local function append_placeholders(model, under, over)
+  local placements = model.kitty_placements
+  if not placements or placements.virtual_count == 0 then return end
+  local previous_count = #under + #over
+  for row = 0, model.rows - 1 do
+    if #under + #over >= KittyPlacements.max_render_instances then break end
+    local cells = model:visible_row(row).cells
+    local previous, run, first_column, source_column, source_row
+    for column = 0, model.columns do
+      local tile = Placeholders.decode(cells[column], previous)
+      local placement = tile and placements:virtual_placement(tile.image_id, tile.placement)
+      if placement and (tile.column >= placement.columns or tile.row >= placement.rows) then placement = nil end
+      if not run or placement ~= run or tile.row ~= source_row or tile.column ~= source_column + column - first_column then
+        if run then append_placeholder_run(under, over, run, first_column, row, source_column, source_row, column - first_column) end
+        run, first_column = placement, column
+        if tile then source_column, source_row = tile.column, tile.row end
+      end
+      previous = tile
+    end
+  end
+  if previous_count ~= #under + #over and previous_count > 0 then
+    table.sort(under, image_order)
+    table.sort(over, image_order)
+  end
 end
 
 function PreparedImages.prepare(model)
@@ -64,6 +121,7 @@ function PreparedImages.prepare(model)
   if graphics == nil or type(model.kitty_placements_view) ~= "function" then return nil end
   local placement_view = model:kitty_placements_view()
   local under, over = PreparedImages.plan(placement_view)
+  append_placeholders(model, under, over)
   local wanted = {}
   local wanted_ids = {}
   for _, layer in ipairs({ under, over }) do

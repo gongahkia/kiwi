@@ -2523,6 +2523,7 @@ function Controller.run(window, host, options)
         local image_count = session_state.kitty_graphics:image_count()
         local image_generation = session_state.kitty_graphics.next_generation
         local placement_count = #session_state.kitty_placements.placements
+        local virtual_count = session_state.kitty_placements.virtual_count
         local placement_generation = session_state.kitty_placements.next_id
         session.terminal:write(output)
         session_state = Terminal.state(session.terminal)
@@ -2538,6 +2539,7 @@ function Controller.run(window, host, options)
         local kitty_graphics_changed = image_count ~= session_state.kitty_graphics:image_count()
           or image_generation ~= session_state.kitty_graphics.next_generation
           or placement_count ~= #session_state.kitty_placements.placements
+          or virtual_count ~= session_state.kitty_placements.virtual_count
           or placement_generation ~= session_state.kitty_placements.next_id
         if session.renderer and (session_state.damage.dirty_count > 0 or kitty_graphics_changed) then
           session.renderer:invalidate(kitty_graphics_changed and "kitty_images" or "terminal")
