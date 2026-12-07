@@ -995,8 +995,10 @@ scrollback Find to regular expressions. In Command Output, use the Matching
 lines button or Command+L to filter, and Copy full output to copy the entire
 block. Command+C copies selected query text in the search field. Escape clears
 Command Output Find and returns focus to the output. Press Escape again to
-close Command Output. Tight panes use Kiwi-drawn controls. Compose Command,
-Browse Command Blocks and Result Table use the inline panels on macOS.
+close Command Output. Tight panes use Kiwi-drawn controls for Find and Command Output. Compose
+Command opens an AppKit multiline editor. Command+Return inserts the draft
+for review and Command+Shift+Return runs it. Browse Command Blocks and Result
+Table use the inline panels on macOS.
 
 Send an opt-in result from a program that produces TSV with a header row.
 From an installed Kiwi shell, use `producer | kiwi --table`. From a checkout,

@@ -13,6 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+extern BOOL kiwi_cocoa_tools_edit_action(NSWindow *window, SEL selector);
 extern void kiwi_surface_set_error(const char *message);
 extern void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay);
 
@@ -1123,6 +1124,11 @@ static BOOL kiwi_cocoa_output_bar_edit_action(NSWindow *window, uint32_t action)
   uint32_t action = (uint32_t)tag;
   if (!kiwi_cocoa_menu_action_is_valid(action)) return;
   NSWindow *key_window = NSApp.keyWindow ?: NSApp.mainWindow;
+  SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)
+    : action == KIWI_ACTION_PASTE ? @selector(paste:)
+    : action == KIWI_ACTION_SELECT_ALL ? @selector(selectAll:) : NULL;
+  if ((edit != NULL || action == KIWI_ACTION_SEARCH || action == KIWI_ACTION_SEARCH_NEXT ||
+       action == KIWI_ACTION_SEARCH_PREVIOUS) && kiwi_cocoa_tools_edit_action(key_window, edit)) return;
   if (kiwi_cocoa_output_bar_edit_action(key_window, action)) return;
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
   if (registration == nil) registration = kiwi_cocoa_active_menu_registration;

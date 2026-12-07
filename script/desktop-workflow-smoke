@@ -180,6 +180,60 @@ def exercise_native_split(kiwi):
     print("Native Find and Command Output passed: AppKit editing, composition, split focus, navigation, filter, copy, and no PTY input.", flush=True)
 
 
+def exercise_composer(kiwi):
+    kiwi.file("ready", "yes")
+    kiwi.send(1, "shell export KIWI_TEST_PANE=first")
+    kiwi.send(1, "action split-down")
+    kiwi.until(1, lambda v: len(v["labels"]) == 2, "composer split")
+    kiwi.send(1, "shell export KIWI_TEST_PANE=second; printf yes > ~/composer-ready")
+    kiwi.file("composer-ready", "yes")
+    kiwi.until(1, lambda v: v.get("bracketed") == [True, True], "both shell prompts accept bracketed paste")
+    first = "printf '%s' \"$KIWI_TEST_PANE\" > ~/composed-pane"
+    second = "printf '%s' '日' > ~/composed-ime"
+    (kiwi.work / "expected-draft").write_text(first + "\n" + second)
+    kiwi.send(1, "action compose-command")
+    kiwi.send(1, "tools focus")
+    baseline = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "tools insert")
+    kiwi.send(1, "tools status Enter a command")
+    kiwi.send(1, "tools type x")
+    kiwi.send(1, "tools select-all")
+    kiwi.send(1, "tools paste " + first)
+    kiwi.send(1, "tools newline")
+    kiwi.send(1, "tools paste printf '%s' '")
+    kiwi.send(1, "tools compose 日")
+    kiwi.send(1, "tools paste ' > ~/composed-ime")
+    kiwi.send(1, "tools text-file expected-draft")
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == baseline
+    kiwi.send(1, "tools insert")
+    kiwi.send(1, "tools terminal-focus")
+    kiwi.until(1, lambda v: v["input_bytes"] > baseline, "inserted draft reached the PTY")
+    time.sleep(0.25)
+    assert not (kiwi.work / "composed-pane").exists(), "Insert executed the draft"
+    kiwi.send(1, "enter")
+    kiwi.file("composed-pane", "second")
+    kiwi.file("composed-ime", "日")
+
+    kiwi.send(1, "action compose-command")
+    (kiwi.work / "run-draft").write_text("printf first > ~/run-first\nprintf second > ~/run-second")
+    kiwi.send(1, "tools paste-file run-draft")
+    kiwi.send(1, "tools primary")
+    kiwi.file("run-first", "first")
+    kiwi.file("run-second", "second")
+    kiwi.send(1, "tools terminal-focus")
+
+    kiwi.send(1, "action compose-command")
+    kiwi.send(1, "tools paste touch ~/cancelled-draft")
+    kiwi.send(1, "tools escape")
+    kiwi.send(1, "tools terminal-focus")
+    kiwi.send(1, "shell printf yes > ~/after-cancel")
+    kiwi.file("after-cancel", "yes")
+    assert not (kiwi.work / "cancelled-draft").exists()
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: len(v["labels"]) == 1, "composer pane closed")
+    print("AppKit composer passed: selection, multiline paste and marked text, Insert, Run, Escape, and split PTY isolation.", flush=True)
+
+
 def exercise(kiwi):
     exercise_native_find(kiwi)
     kiwi.send(1, "shell for i in {1..100}; do printf '%s\\n' \"$i\"; done; printf yes > ~/scroll-ready")
@@ -200,11 +254,7 @@ def exercise(kiwi):
     kiwi.send(1, "precise-scroll -1")
     kiwi.until(1, lambda v: v["history"] == [0], "return after clicking scrollback")
 
-    kiwi.send(1, "action compose-command")
-    kiwi.label(1, "Compose Command")
-    kiwi.send(1, "text printf draft-ok > ~/draft")
-    kiwi.send(1, "run-draft")
-    kiwi.file("draft", "draft-ok")
+    exercise_composer(kiwi)
     kiwi.send(1, "action browse-command-blocks")
     kiwi.label(1, "Command Blocks")
     kiwi.send(1, "enter")
@@ -312,6 +362,7 @@ def restore(kiwi):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
     parser.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     args = parser.parse_args()
     if sys.platform != "darwin":
@@ -355,6 +406,11 @@ finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)
 """)
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
+            if args.native_tools_only:
+                exercise_composer(kiwi)
+                kiwi.quit()
+                report.write_text(json.dumps({"status": "passed", "compose_command": "passed"}) + "\n")
+                return
             if args.native_find_only:
                 exercise_native_find(kiwi)
                 exercise_native_split(kiwi)

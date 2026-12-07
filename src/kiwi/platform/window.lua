@@ -61,6 +61,11 @@ int kiwi_cocoa_progress_set(void* window, uint32_t progress, uint32_t state);
 int kiwi_cocoa_progress_round_trip(void* window);
 void kiwi_cocoa_progress_remove_bridge(void* window);
 int kiwi_cocoa_key_variants(int scancode, uint32_t* layout_key, uint32_t* shifted_key);
+typedef void (*KiwiCocoaToolsAction)(uint32_t action, uint32_t row, uint32_t column, const char* value, size_t bytes);
+int kiwi_cocoa_tools_show(void* window, int kind, const char* const* columns, size_t count, KiwiCocoaToolsAction callback);
+void kiwi_cocoa_tools_close(void* window);
+void kiwi_cocoa_tools_status(void* window, const char* status);
+int kiwi_cocoa_tools_test_input(void* window, const char* operation, const char* payload);
 const char* kiwi_surface_last_error(void);
 ]]
 
@@ -768,6 +773,36 @@ function Window:watch_files(paths)
 end
 
 if ffi.os == "OSX" then
+  Window.command_tools_templates = false
+  local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
+
+  function Window:show_command_tools(view, handler)
+    if view.kind ~= "edit" then return false end
+    self.tools_handler = handler
+    if not self.callbacks.command_tools then
+      self.callbacks.command_tools = ffi.cast("KiwiCocoaToolsAction", function(action, row, column, value, bytes)
+        local ok, reason = pcall(self.tools_handler, tools_actions[tonumber(action)], tonumber(row), tonumber(column),
+          value ~= nil and ffi.string(value, tonumber(bytes)) or nil)
+        if not ok then io.stderr:write("Kiwi Cocoa command tools action failed: ", tostring(reason), "\n") end
+      end)
+    end
+    return native.kiwi_cocoa_tools_show(self.handle, 1, nil, 0, self.callbacks.command_tools) ~= 0
+  end
+
+  function Window:command_tools_status(message)
+    native.kiwi_cocoa_tools_status(self.handle, message)
+  end
+
+  function Window:close_command_tools()
+    native.kiwi_cocoa_tools_close(self.handle)
+    self.tools_handler = nil
+  end
+
+  function Window:cocoa_tools_test_input(operation, payload)
+    return native.kiwi_cocoa_tools_test_input(self.handle, operation, payload or "") ~= 0
+  end
+  jit.off(Window.cocoa_tools_test_input)
+
   local output_actions = {
     "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit",
   }
@@ -830,7 +865,11 @@ function Window:destroy()
     end
     if ffi.os == "OSX" then native.kiwi_cocoa_notification_remove_bridge(self.handle) end
     if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
-    if ffi.os == "OSX" then self:hide_output_bar(); native.kiwi_cocoa_command_palette_remove(self.handle) end
+    if ffi.os == "OSX" then
+      self:hide_output_bar()
+      self:close_command_tools()
+      native.kiwi_cocoa_command_palette_remove(self.handle)
+    end
     if ffi.os == "OSX" then native.kiwi_cocoa_menu_remove(self.handle) end
     if ffi.os == "OSX" then self:disable_cocoa_automation() end
     glfw.lib.glfwDestroyWindow(self.handle)

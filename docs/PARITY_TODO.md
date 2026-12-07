@@ -107,7 +107,7 @@ models.
 | --- | --- | --- |
 | Command palette | Native GTK dialog | Native AppKit panel |
 | Scrollback Find and per-block Command Output controls | Native GTK entry and toolbar | Native AppKit search field and controls over WGPU output. Kiwi-drawn controls in tight panes |
-| Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | Shared actions and models with Kiwi-drawn panels |
+| Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | AppKit multiline composer. Block and result tables use Kiwi-drawn panels |
 | URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | Shared functionality with Kiwi-drawn controls |
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
@@ -126,7 +126,8 @@ GTK controls and desktop flows to AppKit. Recheck the full parity backlog on
 macOS at that point, including features added after this table was written.
 
 - [x] Port native scrollback Find and Command Output controls using the shared search and command models.
-- [ ] Port native Compose Command, Command Blocks and Result Table controls.
+- [x] Port native Compose Command.
+- [ ] Port native Command Blocks and Result Table controls.
 - [ ] Port clipboard feedback and the workspace template review dialog.
 - [ ] Review adjustable tab bar placement for AppKit and verify native tab
   reordering, detach, and close with split tabs.

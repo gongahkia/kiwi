@@ -1650,7 +1650,7 @@ function Controller.run(window, host, options)
       request_configuration_reload = function() configuration_reload_requested = true end,
       session_move_smoke_requester = options.session_move_smoke_requester,
       session_picker = panel.session_picker,
-      save_workspace_template = window.show_command_tools and panel.save_workspace_template or nil,
+      save_workspace_template = window.show_command_tools and window.command_tools_templates ~= false and panel.save_workspace_template or nil,
       set_configuration_path = function(path)
         configuration_path = path
         configuration.path = path
