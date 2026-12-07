@@ -517,7 +517,7 @@ The resulting changes are intentionally local:
 - a direct state sink avoids allocating a print action table for each production glyph while retaining callback/action-table mode for parser and conformance tests;
 - common append-only damage updates extend the active tail range in place; arbitrary insertion/merge behavior remains covered by tests;
 - attribute flag resolution uses fixed fields instead of iterating the flag map per glyph;
-- the live loop caps one PTY service turn at 4 KiB by default and exposes the last read size/count in F4 diagnostics.
+- the live loop serves PTY output in chunks of up to 4 KiB within a 16 KiB default window-turn budget. F4 diagnostics expose the last read size and count.
 
 Before those changes, the untouched M1 schema-version-2 parser/state run used 300 iterations but no warm-up or normalized memory methodology. It recorded 13.1891 ms printable ASCII, 7.6687 ms SGR-heavy, 29.5513 ms cursor/erase, 31.3167 ms scrolling-newlines, and 44.4182 ms mixed-captured-style mean CPU time. Those numbers establish the original measured state, but they are not a valid before/after comparison: M1.5 changes both the production print sink and the benchmark methodology. The schema separates such legacy data from M1.5 results for that reason.
 
@@ -662,7 +662,9 @@ input to successful presentation return while switching from an open pager.
 
 `script/bench-desktop-timing` complements the acknowledged input fixture
 with a real Bash prompt, a close-to-exit measurement, and two pacing
-workloads. Build with `make native terminfo`. Run on the target output and
+workloads. The [December 7 Linux performance pass](evidence/2026-12-07-linux-parity-performance.md)
+records the matched reader trials, resize investigation, and platform
+timing boundaries. Build with `make native terminfo`. Run on the target output and
 pass its verified current refresh rate. Use a floating window for resize
 where the compositor limits tiled-window size requests.
 
