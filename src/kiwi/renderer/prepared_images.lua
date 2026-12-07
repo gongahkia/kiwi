@@ -7,14 +7,14 @@ local function integer(value, minimum)
 end
 
 local function append_instances(target, placement)
-  if not integer(placement.image_id, 1) or not integer(placement.placement_id, 1)
+  if not integer(placement.image_id, 1) or not integer(placement.placement_id, 0)
     or not integer(placement.column, 0) or not integer(placement.columns, 1)
     or not integer(placement.row_count, 1) then
     return
   end
   for _, row in ipairs(placement.rows or {}) do
     if integer(row.row, 0) and integer(row.source_row, 0) and row.source_row < placement.row_count then
-      target[#target + 1] = {
+      local instance = {
         column = placement.column,
         columns = placement.columns,
         image_id = placement.image_id,
@@ -24,6 +24,18 @@ local function append_instances(target, placement)
         source_row = row.source_row,
         z = placement.z or 0,
       }
+      local draw = placement.draw
+      if draw then
+        local width = math.min(draw.width, placement.columns - draw.x)
+        local top = math.max(row.source_row, draw.y)
+        local bottom = math.min(row.source_row + 1, draw.y + draw.height)
+        if width > 0 and bottom > top then
+          instance.quad = { x = placement.column + draw.x, y = row.row + top - row.source_row,
+            width = width, height = bottom - top, u1 = width / draw.width,
+            v0 = (top - draw.y) / draw.height, v1 = (bottom - draw.y) / draw.height }
+        end
+      end
+      if not draw or instance.quad then target[#target + 1] = instance end
     end
   end
 end

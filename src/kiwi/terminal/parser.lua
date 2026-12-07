@@ -1,4 +1,5 @@
 local Actions = require("kiwi.terminal.actions")
+local KittyGraphics = require("kiwi.terminal.kitty_graphics")
 local Utf8 = require("kiwi.terminal.utf8")
 
 local Parser = {}
@@ -27,6 +28,7 @@ function Parser.new(emit, options)
     max_parameter_value = options.max_parameter_value or 1000000,
     max_intermediates = options.max_intermediates or 4,
     max_string_bytes = options.max_string_bytes or 4096,
+    max_kitty_apc_bytes = options.max_string_bytes or KittyGraphics.default_max_apc_bytes + 1,
     stats = { bytes = 0, actions = 0, errors = 0, ignored = 0 },
   }, Parser)
   self.utf8 = Utf8.Decoder.new(function(codepoint, text, invalid)
@@ -65,6 +67,7 @@ function Parser:reset_string(kind)
   self.string_chunks = {}
   self.string_size = 0
   self.string_overflow = false
+  self.kitty_apc = false
   self.kitty_clipboard = false
   self.string_maximum = self.max_string_bytes
 end
@@ -100,6 +103,10 @@ function Parser:enter_apc()
 end
 
 function Parser:append_string_byte(byte)
+  if self.string_size == 0 and self.string_kind == "apc" and byte == 0x47 then
+    self.kitty_apc = true
+    self.string_maximum = self.max_kitty_apc_bytes
+  end
   if self.string_size >= self.string_maximum then
     self.string_overflow = true
     return
@@ -137,18 +144,20 @@ function Parser:finish_ignore_string(reason)
 end
 
 function Parser:finish_apc()
-  local payload = table.concat(self.string_chunks)
   self.mode = "ground"
   if self.string_overflow then
     self.stats.ignored = self.stats.ignored + 1
-    self:emit_action(Actions.ignore("apc", "payload limit"))
-  elseif payload:sub(1, 1) == "G" then
-    self:emit_action(Actions.apc(payload:sub(2)))
-  elseif payload:sub(1, 11) == "KiwiTable1;" then
-    self:emit_action({ kind = "command_table", payload = payload:sub(12) })
+    if self.kitty_apc then self:emit_action(Actions.apc(nil))
+    else self:emit_action(Actions.ignore("apc", "payload limit")) end
   else
-    self.stats.ignored = self.stats.ignored + 1
-    self:emit_action(Actions.ignore("apc", "unsupported"))
+    local payload = table.concat(self.string_chunks)
+    if self.kitty_apc then self:emit_action(Actions.apc(payload:sub(2)))
+    elseif payload:sub(1, 11) == "KiwiTable1;" then
+      self:emit_action({ kind = "command_table", payload = payload:sub(12) })
+    else
+      self.stats.ignored = self.stats.ignored + 1
+      self:emit_action(Actions.ignore("apc", "unsupported"))
+    end
   end
 end
 
@@ -418,7 +427,8 @@ function Parser:process_byte(byte)
     else
       self.stats.errors = self.stats.errors + 1
       self.mode = "ground"
-      self:emit_action(Actions.ignore("apc", "malformed terminator"))
+      if self.kitty_apc then self:emit_action(Actions.apc(nil))
+      else self:emit_action(Actions.ignore("apc", "malformed terminator")) end
       self:process_byte(byte)
     end
   elseif self.mode == "dcs_escape" then
@@ -435,9 +445,22 @@ end
 
 function Parser:feed(bytes)
   assert(type(bytes) == "string", "parser input must be a byte string")
-  for index = 1, #bytes do
-    self.stats.bytes = self.stats.bytes + 1
-    self:process_byte(bytes:byte(index))
+  local index, length = 1, #bytes
+  self.stats.bytes = self.stats.bytes + length
+  while index <= length do
+    if self.mode == "apc" and self.kitty_apc then
+      -- Keep large Base64 chunks as spans instead of one Lua table entry per byte.
+      local stop = bytes:find("[\27\156]", index) or length + 1
+      local take = math.min(stop - index, self.string_maximum - self.string_size)
+      if take > 0 then
+        self.string_chunks[#self.string_chunks + 1] = bytes:sub(index, index + take - 1)
+        self.string_size = self.string_size + take
+      end
+      if stop - index > take then self.string_overflow = true end
+      index = stop
+    end
+    if index <= length then self:process_byte(bytes:byte(index)) end
+    index = index + 1
   end
 end
 

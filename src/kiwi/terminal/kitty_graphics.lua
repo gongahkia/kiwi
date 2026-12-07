@@ -3,10 +3,12 @@ local Base64 = require("kiwi.terminal.base64")
 local KittyGraphics = {}
 KittyGraphics.__index = KittyGraphics
 
-KittyGraphics.default_max_apc_bytes = 4096
+-- Stock icat uses 128 KiB Base64 chunks for direct transfers.
+local max_controls_bytes, max_chunk_bytes = 256, 128 * 1024
+KittyGraphics.default_max_apc_bytes = max_controls_bytes + 1 + max_chunk_bytes
 KittyGraphics.default_max_encoded_bytes = 1024 * 1024
 KittyGraphics.default_max_images = 64
-KittyGraphics.default_max_transfer_chunks = 256
+KittyGraphics.default_max_transfer_chunks = 2048
 KittyGraphics.default_max_width = 8192
 KittyGraphics.default_max_height = 8192
 KittyGraphics.default_max_pixels = 16 * 1024 * 1024
@@ -104,8 +106,14 @@ local function media_header(bytes)
   return bytes:byte(7) + bytes:byte(8) * 0x100, bytes:byte(9) + bytes:byte(10) * 0x100, "gif"
 end
 
-local function protocol_response(id, status)
-  return string.format("\27_Gi=%d;%s\27\\", id or 0, status)
+function KittyGraphics.quiet(value)
+  return value == nil and 0 or unsigned_integer(value, 2)
+end
+
+function KittyGraphics.response(id, status, quiet, placement)
+  if quiet == 2 or quiet == 1 and status == "OK" then return nil end
+  local suffix = placement and ",p=" .. placement or ""
+  return string.format("\27_Gi=%d%s;%s\27\\", id or 0, suffix, status)
 end
 
 function KittyGraphics.new(options)
@@ -220,22 +228,30 @@ function KittyGraphics:discard_transfer(reason)
 end
 
 function KittyGraphics:validate_transfer_controls(controls, continuation)
+  local quiet = KittyGraphics.quiet(controls.q)
+  if quiet == nil then return nil, "invalid-quiet" end
   if continuation then
-    if controls.m == nil then return nil, "continuation-missing" end
+    if controls.a and controls.a ~= continuation.action then return nil, "continuation-controls" end
+    if controls.m == nil and controls.a == nil then return nil, "continuation-missing" end
     for key in pairs(controls) do
-      if key ~= "m" then return nil, "continuation-controls" end
+      if key ~= "a" and key ~= "m" and key ~= "q" then return nil, "continuation-controls" end
     end
-    local more = unsigned_integer(controls.m, 1)
+    local more = controls.m == nil and 0 or unsigned_integer(controls.m, 1)
     if more == nil then return nil, "invalid-continuation" end
-    return { more = more }
+    return { more = more, quiet = controls.q and quiet }
   end
 
-  for key in pairs(controls) do
-    if key ~= "a" and key ~= "f" and key ~= "i" and key ~= "m" and key ~= "s" and key ~= "t" and key ~= "v" then
+  local inline = controls.a == "T"
+  local placement = inline and {} or nil
+  for key, value in pairs(controls) do
+    if inline and (key == "C" or key == "X" or key == "Y" or key == "c" or key == "p" or key == "r" or key == "z") then
+      placement[key] = value
+    elseif key ~= "a" and key ~= "f" and key ~= "i" and key ~= "m" and key ~= "q" and key ~= "s"
+      and key ~= "S" and key ~= "t" and key ~= "v" then
       return nil, "unsupported-controls"
     end
   end
-  if controls.a ~= "t" and controls.a ~= "q" then return nil, "unsupported-action" end
+  if not inline and controls.a ~= "t" and controls.a ~= "q" then return nil, "unsupported-action" end
   local format = controls.f or "32"
   if (format ~= "24" and format ~= "32" and format ~= "100") or (controls.t ~= nil and controls.t ~= "d") then
     return nil, "unsupported-format"
@@ -243,14 +259,25 @@ function KittyGraphics:validate_transfer_controls(controls, continuation)
   local id = unsigned_integer(controls.i, 0xffffffff)
   local width = unsigned_integer(controls.s, self.max_width)
   local height = unsigned_integer(controls.v, self.max_height)
+  local size = unsigned_integer(controls.S, self.max_encoded_bytes)
   local more = controls.m == nil and 0 or unsigned_integer(controls.m, 1)
-  if id == nil or id == 0 then return nil, "invalid-image-id" end
-  if width == nil or width == 0 or height == nil or height == 0 then return nil, "invalid-dimensions" end
+  if (controls.i ~= nil and id == nil) or (not inline and (id == nil or id == 0)) then return nil, "invalid-image-id" end
+  if id == 0 then id = nil end
+  if not self:valid_dimensions(width, height, format == "100", controls.s, controls.v) then return nil, "invalid-dimensions" end
   if more == nil then return nil, "invalid-continuation" end
-  local pixels = width * height
-  local decoded_bytes = pixels * 4
-  if pixels > self.max_pixels or decoded_bytes > self.max_decoded_bytes then return nil, "decoded-limit" end
-  return { action = controls.a, bytes = decoded_bytes, format = format, height = height, id = id, more = more, width = width }
+  if controls.S and (size == nil or size == 0) then return nil, "invalid-size" end
+  if width and height and not self:fits_decoded_limit(width, height) then return nil, "decoded-limit" end
+  return { action = controls.a, format = format, height = height, id = id, more = more,
+    placement = placement, quiet = quiet, size = size, width = width }
+end
+
+function KittyGraphics:valid_dimensions(width, height, optional, declared_width, declared_height)
+  return (width and width > 0 and width <= self.max_width or optional and declared_width == nil)
+    and (height and height > 0 and height <= self.max_height or optional and declared_height == nil)
+end
+
+function KittyGraphics:fits_decoded_limit(width, height)
+  return width * height <= self.max_pixels and width * height * 4 <= self.max_decoded_bytes
 end
 
 function KittyGraphics:store(image)
@@ -276,13 +303,14 @@ end
 function KittyGraphics:decode_transfer(transfer, bytes)
   if transfer.format ~= "100" then
     local rgb = transfer.format == "24"
-    local expected_bytes = rgb and transfer.width * transfer.height * 3 or transfer.bytes
+    local pixel_count = transfer.width * transfer.height
+    local expected_bytes = pixel_count * (rgb and 3 or 4)
     if #bytes ~= expected_bytes then return nil, "raw-pixel-length" end
     local pixels = rgb and bytes:gsub("(...)", "%1\255") or bytes
     return {
-      bytes = transfer.bytes,
+      bytes = pixel_count * 4,
       format = rgb and "rgb" or "rgba",
-      frame_bytes = transfer.bytes,
+      frame_bytes = pixel_count * 4,
       frames = { { pixels = pixels } },
       height = transfer.height,
       plays = 1,
@@ -292,10 +320,12 @@ function KittyGraphics:decode_transfer(transfer, bytes)
 
   local width, height, format = media_header(bytes)
   if width == nil then return nil, height end
-  if width ~= transfer.width or height ~= transfer.height then return nil, format == "gif" and "gif-dimensions" or "png-dimensions" end
+  if not self:valid_dimensions(width, height) or (transfer.width and width ~= transfer.width)
+    or (transfer.height and height ~= transfer.height) then return nil, format == "gif" and "gif-dimensions" or "png-dimensions" end
+  if not self:fits_decoded_limit(width, height) then return nil, "decoded-limit" end
   local decoder = self:decoder_for_transfer()
   if decoder == nil then return nil, "decoder-unavailable" end
-  local decoded, media, reason = pcall(decoder.decode, bytes, transfer.width, transfer.height, {
+  local decoded, media, reason = pcall(decoder.decode, bytes, width, height, {
     max_animation_bytes = self.max_animation_bytes,
     max_frames = self.max_animation_frames,
   })
@@ -303,20 +333,32 @@ function KittyGraphics:decode_transfer(transfer, bytes)
   return media, reason
 end
 
-function KittyGraphics:complete_transfer(transfer, query)
+function KittyGraphics:complete_transfer(transfer, prepare_placement)
   local encoded = table.concat(transfer.chunks)
   transfer.chunks = nil
+  -- icat omits trailing Base64 padding in its direct stream.
+  local remainder = #encoded % 4
+  if remainder >= 2 and encoded:sub(-1) ~= "=" then encoded = encoded .. string.rep("=", 4 - remainder) end
   if not strict_base64(encoded) then return self:reject("invalid-base64") end
   local decoded, bytes = pcall(Base64.decode, encoded)
   if not decoded then return self:reject("invalid-base64") end
+  if transfer.size and transfer.size ~= #bytes then return self:reject("invalid-size") end
   local media, reason = self:decode_transfer(transfer, bytes)
   if media == nil then return self:reject(reason) end
+
+  local image_id = transfer.id or 0x100000001 + self.next_generation
+  local placement
+  if transfer.placement then
+    if not prepare_placement then return self:reject("display-unavailable") end
+    placement, reason = prepare_placement(transfer.placement, media, image_id)
+    if not placement then return self:reject(reason) end
+  end
 
   self.stats.decoded = self.stats.decoded + 1
   self.stats.transfers_completed = self.stats.transfers_completed + 1
   self.stats.accepted = self.stats.accepted + 1
   self.stats.last_error = nil
-  if query then return { ok = true, response = protocol_response(transfer.id, "OK") } end
+  if transfer.action == "q" then return { ok = true } end
 
   self.next_generation = self.next_generation + 1
   local image = {
@@ -332,25 +374,43 @@ function KittyGraphics:complete_transfer(transfer, query)
     generation = self.next_generation,
     gpu_bytes = 0,
     height = media.height,
-    id = transfer.id,
+    id = image_id,
     pixels = media.frames[1].pixels,
     plays = media.plays,
     width = media.width,
   }
   if not self:store(image) then return self:reject("cpu-cache-limit") end
-  return { ok = true }
+  return { ok = true, placement = placement }
 end
 
-function KittyGraphics:apply(payload)
+local function transfer_response(transfer, result)
+  if transfer.id and (transfer.action == "q" or transfer.action == "T") then
+    local status = result.ok and "OK" or (transfer.action == "q" and "ERR:" or "EINVAL:") .. result.reason
+    local placement = transfer.placement and unsigned_integer(transfer.placement.p, 0xffffffff)
+    result.response = KittyGraphics.response(transfer.id, status, transfer.quiet, placement ~= 0 and placement or nil)
+  end
+  return result
+end
+
+function KittyGraphics:abort_transfer(reason)
+  local transfer = self.transfer
+  self:discard_transfer(reason)
+  local result = self:reject(reason)
+  return transfer and transfer_response(transfer, result) or result
+end
+
+function KittyGraphics:apply(payload, prepare_placement)
   if type(payload) ~= "string" or #payload > self.max_apc_bytes then
-    if self.transfer then self:discard_transfer("apc-limit") end
-    return self:reject("apc-limit")
+    return self:abort_transfer("apc-limit")
   end
   local separator = payload:find(";", 1, true)
+  local header = separator and separator - 1 or #payload
+  if header > max_controls_bytes or #payload - header - (separator and 1 or 0) > max_chunk_bytes then
+    return self:abort_transfer("apc-limit")
+  end
   local controls, reason = parse_controls(separator and payload:sub(1, separator - 1) or payload)
   if controls == nil then
-    if self.transfer then self:discard_transfer(reason) end
-    return self:reject(reason)
+    return self:abort_transfer(reason)
   end
   local data = separator and payload:sub(separator + 1) or ""
 
@@ -359,18 +419,16 @@ function KittyGraphics:apply(payload)
       self:discard_transfer("deleted")
       return { controls = controls, ok = true, placement_action = "d" }
     end
-    local continuation, continuation_reason = self:validate_transfer_controls(controls, true)
+    local continuation, continuation_reason = self:validate_transfer_controls(controls, self.transfer)
     if continuation == nil then
-      self:discard_transfer(continuation_reason)
-      return self:reject(continuation_reason)
+      return self:abort_transfer(continuation_reason)
     end
+    if continuation.quiet ~= nil then self.transfer.quiet = continuation.quiet end
     if self.transfer.encoded_bytes + #data > self.max_encoded_bytes then
-      self:discard_transfer("encoded-limit")
-      return self:reject("encoded-limit")
+      return self:abort_transfer("encoded-limit")
     end
     if self.transfer.chunk_count >= self.max_transfer_chunks then
-      self:discard_transfer("chunk-limit")
-      return self:reject("chunk-limit")
+      return self:abort_transfer("chunk-limit")
     end
     self.transfer.chunks[#self.transfer.chunks + 1] = data
     self.transfer.chunk_count = self.transfer.chunk_count + 1
@@ -378,7 +436,7 @@ function KittyGraphics:apply(payload)
     if continuation.more == 1 then return { ok = true } end
     local transfer = self.transfer
     self.transfer = nil
-    return self:complete_transfer(transfer, false)
+    return transfer_response(transfer, self:complete_transfer(transfer, prepare_placement))
   end
 
   if controls.a == "p" or controls.a == "d" then
@@ -387,12 +445,15 @@ function KittyGraphics:apply(payload)
   end
 
   local transfer, transfer_reason = self:validate_transfer_controls(controls, false)
-  local error_reason = separator == nil and "missing-payload" or transfer_reason
+  local error_reason = separator == nil and controls.m ~= "1" and "missing-payload" or transfer_reason
   if not error_reason and #data > self.max_encoded_bytes then error_reason = "encoded-limit" end
   if error_reason then
     local result = self:reject(error_reason)
-    local id = controls.a == "q" and unsigned_integer(controls.i, 0xffffffff)
-    if id and id > 0 then result.response = protocol_response(id, "ERR:" .. error_reason) end
+    local id = unsigned_integer(controls.i, 0xffffffff)
+    if id and id > 0 and (controls.a == "q" or controls.a == "T") then
+      result.response = KittyGraphics.response(id, (controls.a == "q" and "ERR:" or "EINVAL:") .. error_reason,
+        KittyGraphics.quiet(controls.q))
+    end
     return result
   end
   transfer.chunks = { data }
@@ -401,18 +462,16 @@ function KittyGraphics:apply(payload)
   if transfer.action == "q" then
     if transfer.more ~= 0 then
       local result = self:reject("query-continuation")
-      result.response = protocol_response(transfer.id, "ERR:query-continuation")
+      result.response = KittyGraphics.response(transfer.id, "ERR:query-continuation", transfer.quiet)
       return result
     end
-    local result = self:complete_transfer(transfer, true)
-    if not result.ok then result.response = protocol_response(transfer.id, "ERR:" .. result.reason) end
-    return result
+    return transfer_response(transfer, self:complete_transfer(transfer, prepare_placement))
   end
   if transfer.more == 1 then
     self.transfer = transfer
     return { ok = true }
   end
-  return self:complete_transfer(transfer, false)
+  return transfer_response(transfer, self:complete_transfer(transfer, prepare_placement))
 end
 
 function KittyGraphics:has_image(id)

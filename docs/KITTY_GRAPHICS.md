@@ -7,32 +7,40 @@ placed over explicit terminal cells for composition through a WGPU texture cache
 ## Framing and accepted subset
 
 The parser recognizes Kitty's `ESC _ G control ; payload ESC \\` APC framing
-(and its C1 APC/ST equivalent). The parser accepts at most 4,096 payload bytes
-per APC. It emits an APC action only when the APC starts with `G`; other APC
-data is consumed as unsupported control data.
+(and its C1 APC/ST equivalent). Kitty packets allow up to 256 bytes of
+controls and 128 KiB of Base64 data per packet. The direct stream accepts
+the larger chunks emitted by `icat`. Other APC families retain their own
+parser limits.
 
-Controls are ASCII, lowercase one-character `key=value` pairs, comma-separated,
+Controls are ASCII, case-sensitive one-character `key=value` pairs, comma-separated,
 with no duplicate or unknown keys. The only accepted actions are:
 
 | Action | Required fields | Effect |
 | --- | --- | --- |
-| `a=t` | `i`, `s`, `v`. Optional `f` and `t`. | Transfer inline image bytes and cache bounded RGBA frames after final validation. |
-| `a=q` | the same transfer fields | Validate and decode without caching; reply `OK` or a bounded error code. |
-| `a=p` | `i`, `p`, `c`, `r`, `C=1`; optional `z` | Place a stored image in a stationary explicit cell rectangle. |
-| `a=d` | `d=a`, or `d=i`/`d=I` with `i`; optional `p` for `d=i`/`d=I` | Clear visible placements, soft-delete placements, or delete image data and placements. |
+| `a=t` | `i`, plus `s` and `v` for raw pixels | Transfer inline image bytes and cache bounded RGBA frames after final validation. |
+| `a=q` | the same transfer fields | Validate and decode without caching. Reply `OK` or a bounded error code. |
+| `a=T` | `s` and `v` for raw pixels. Optional `i`, `p`, `c`, `r`, `C`, `X`, `Y`, and `z` | Transfer and display at the cursor after the final chunk. |
+| `a=p` | `i`, `p`, `c`, `r`, `C=1`. Optional `z` | Place a stored image in a stationary explicit cell rectangle. |
+| `a=d` | `d=a`/`d=A`, or `d=i`/`d=I` with `i`. Optional `p` for `d=i`/`d=I` | Clear visible placements, soft-delete placements, or delete image data and placements. |
 
-`m=1` starts or continues one transfer; its next graphics action must contain
-only `m=0` or `m=1`. Image IDs are non-zero unsigned 32-bit integers. Kiwi
+`m=1` starts or continues one transfer. Continuations can set `m` and `q`
+and repeat the transfer action. A first or final chunk can contain only
+the header. `q=1` suppresses success replies and `q=2` suppresses all replies.
+Named image IDs are non-zero unsigned 32-bit integers. Kiwi assigns anonymous
+images a private cache key and sends no acknowledgement for them. Kiwi
 accepts direct data with `t=d`, the default. `f=24` takes exactly three RGB
 bytes per pixel and expands each pixel with opaque alpha. `f=32`, the default,
 takes exactly four RGBA bytes per pixel. `f=100` accepts PNG and also accepts
-APNG or GIF as Kiwi extensions. Placement
-requires a non-zero image and placement ID, explicit positive `c`/`r`, and
-`C=1`, which selects the documented no-cursor-movement policy. It may specify a
-signed 32-bit `z` index. `a=T`, inferred dimensions, default cursor movement,
-source rectangles, pixel offsets, relative/virtual placements,
-zlib compression, filesystem/shared-memory/file-descriptor media, Unicode
-placeholders, and unlisted controls are rejected.
+APNG or GIF as Kiwi extensions. Compressed image dimensions can be inferred
+from the media header. An optional `S` declares the decoded transfer byte
+count for direct data. With `a=T`, Kiwi uses the source pixel dimensions or
+fits the image into the requested cell span while preserving aspect ratio.
+It applies `X` and `Y` pixel offsets, clips at the pane edge, and advances to
+the last image row by default. `C=1` keeps the cursor stationary. The earlier
+`a=p` fixed-cell path retains its explicit geometry and `C=1` requirement.
+Source rectangles, relative or virtual placements, zlib compression,
+filesystem and shared-memory media, and Unicode placeholders remain outside
+this subset.
 
 ## Explicit HTTPS URL helper
 
@@ -63,7 +71,8 @@ by composition fixtures.
 
 ## Bounds and validation order
 
-The default limits are 4,096 APC bytes, 1 MiB encoded transfer data, 256
+The default limits are 256 control bytes and 128 KiB of Base64 per Kitty
+packet, 1 MiB encoded transfer data, 2,048
 transfer chunks, one in-flight transfer, 64 image IDs, dimensions from 1 to
 8,192 pixels, 16 MiB pixels per canvas, 64 MiB decoded RGBA per static image,
 256 retained animation frames, 32 MiB retained composited RGBA bytes per
@@ -114,7 +123,8 @@ alternate screen clears alternate placements, while ordinary primary/alternate
 switching keeps each scope separate. A terminal reset clears all placements and
 cached image data.
 
-`a=d,d=a` clears visible placement anchors in the active viewport. `a=d,d=i`
+`a=d,d=a` clears visible placement anchors in the active viewport. `d=A`
+also frees images that have no remaining placements. `a=d,d=i`
 removes every matching placement (or the exact matching `p`) while retaining the
 image cache; `d=I` additionally releases the decoded image and creates any
 needed renderer GPU-release work. Unknown image placement replies with a
@@ -177,8 +187,9 @@ Failures record a fixed bounded reason such as `encoded-limit`,
 `invalid-base64`, `raw-pixel-length`, `png-header`, `png-dimensions`, `png-decode`, `gif-decode`,
 `apng-frame-control`, `animation-frame-limit`, `animation-byte-limit`, or
 `cpu-cache-limit`. They are surfaced in the graphics cache counters and F4
-diagnostics without logging protocol data. Ordinary transfers do not emit a
-reply. A valid `a=q` responds `ESC _ Gi=<id>;OK ESC \\`. A failed query with
+diagnostics without logging protocol data. The cache-only `a=t` action is
+silent. A valid `a=q` responds `ESC _ Gi=<id>;OK ESC \\` when enabled by `q`.
+A named `a=T` responds after validation and placement. A failed query with
 recognized controls and a valid image ID returns the same framing with a
 bounded `ERR:<reason>` code. The standard 1×1 direct RGB probe can be followed
 by a device-attributes query and receives its graphics reply first.
@@ -201,9 +212,9 @@ Run `make kitty-graphics-smoke` in a graphical session for the static PNG
 composition client, or `make kitty-animation-smoke` for the self-contained
 GIF/APNG playback client. On an adapter with timestamp-query support both report their
 Kitty image pass samples; then run `make conformance-evidence` to record/replay
-the static stream alongside the other native conformance probes. The supported
-direct-image stream is intentionally not evidence for arbitrary third-party
-Kitty client compatibility.
+the static stream alongside the other native conformance probes. The
+[real-client runs](evidence/2026-12-07-kitty-graphics-clients.md) cover
+stock `kitten icat` and Chafa on Linux.
 
 `make kitty-framebuffer-smoke` is the stronger visual complement: it enables
 an opt-in, 32 MiB-bounded GPU surface readback queue, then asserts pixels from

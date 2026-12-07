@@ -43,6 +43,8 @@ local function signature(instances)
       instance.row,
       instance.row_count,
       instance.source_row,
+      instance.quad and table.concat({ instance.quad.x, instance.quad.y, instance.quad.width, instance.quad.height,
+        instance.quad.u1, instance.quad.v0, instance.quad.v1 }, ":") or "",
     }, ":")
   end
   return table.concat(items, ";")
@@ -348,14 +350,15 @@ function KittyImages:sync(owner, model, prepared)
     for _, layer in ipairs({ visible_under, visible_over }) do
       for _, item in ipairs(layer) do
         local instance = self.instances[index]
-        instance.x = item.column / plan.columns * 2 - 1
-        instance.y = 1 - (item.row - (plan.scroll_row_shift or 0)) / plan.rows * 2
-        instance.width = item.columns / plan.columns * 2
-        instance.height = -2 / plan.rows
+        local quad = item.quad
+        instance.x = (quad and quad.x or item.column) / plan.columns * 2 - 1
+        instance.y = 1 - ((quad and quad.y or item.row) - (plan.scroll_row_shift or 0)) / plan.rows * 2
+        instance.width = (quad and quad.width or item.columns) / plan.columns * 2
+        instance.height = -(quad and quad.height or 1) * 2 / plan.rows
         instance.u0 = 0
-        instance.v0 = item.source_row / item.row_count
-        instance.u1 = 1
-        instance.v1 = (item.source_row + 1) / item.row_count
+        instance.v0 = quad and quad.v0 or item.source_row / item.row_count
+        instance.u1 = quad and quad.u1 or 1
+        instance.v1 = quad and quad.v1 or (item.source_row + 1) / item.row_count
         item.index = index
         index = index + 1
       end

@@ -27,8 +27,11 @@ when deciding whether to adopt implementation changes by default.
   [Live verification](evidence/2026-12-05-gtk-mime-clipboard.md#x11)
 - [x] Support Kitty paste-event mode with a user-initiated, single-use
   permission grant on GTK/WGPU. [Linux verification](evidence/2026-12-07-gtk-paste-events.md)
-- [ ] Qualify the Kitty graphics features applications need most, guided
-  by real client workloads and the existing graphics evidence.
+- [x] Qualify inline Kitty graphics with stock `kitten icat` and Chafa.
+  Implement transmit-and-display and verify real client pixels.
+  [Linux verification](evidence/2026-12-07-kitty-graphics-clients.md)
+- [ ] Implement and qualify Kitty Unicode placeholders for Yazi and
+  tmux image previews. Evaluate relative placements with client captures.
 
 ## Everyday workflow
 

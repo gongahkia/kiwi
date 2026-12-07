@@ -427,9 +427,8 @@ API v1 grants them no drawing or GPU-allocation capability. See
 `#88C0D055`.
 
 Kitty graphics supports bounded direct APC-G transfers for RGB, RGBA, PNG,
-APNG, and GIF, explicit
-terminal-cell placements, and renderer-owned WGPU image composition. Negative
-z-index images render behind selection/text; zero and positive z-index images
+APNG, and GIF, including inline images from `kitten icat` and Chafa on GTK/WGPU.
+Negative z-index images render behind selection and text. Zero and positive z-index images
 render after glyphs and before the cursor. Its exact parser, lifecycle, limits,
 decoder/cache ownership, fixture, and composition boundary are in
 [KITTY_GRAPHICS.md](docs/KITTY_GRAPHICS.md) and

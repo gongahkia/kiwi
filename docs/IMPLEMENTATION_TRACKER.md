@@ -40,9 +40,11 @@ for additional workflow references.
       unavailable. Evaluate Kiwi-owned multiplexing as a separate step.
 - [x] Accept bounded direct Kitty RGB/RGBA transfers and the standard graphics
       probe. Preserve exact alpha and validate payload length before caching.
-- [ ] Extend Kitty graphics from representative client captures. Start with
-      transmit-and-display, quiet replies, and relative placement. Verify
-      response ordering, clipping, scrolling, deletion, and framebuffer output.
+- [x] Support transmit-and-display and quiet replies. Verify response ordering,
+      clipping, scrolling, deletion, and framebuffer output from Kitty's
+      `icat` and Chafa. [Linux verification](evidence/2026-12-07-kitty-graphics-clients.md)
+- [ ] Extend Kitty graphics to Unicode placeholders for Yazi and tmux.
+      Evaluate relative placements when a captured client needs them.
 - [ ] Qualify Kitty keyboard alternate-key reporting with non-US layouts,
       modifiers, repeat/release, and IME on Cocoa and GTK. Exercise Neovim and
       tmux through the same input path before expanding host capability claims.

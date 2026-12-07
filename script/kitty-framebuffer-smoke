@@ -2,20 +2,24 @@
 set -euo pipefail
 
 readonly ROOT=${0:A:h:h}
-readonly MODE=${1:?usage: kitty-framebuffer-smoke png|gif|apng}
+readonly MODE=${1:?usage: kitty-framebuffer-smoke png|gif|apng|client COMMAND [ARGS...]}
 readonly MAX_FRAMES=${KIWI_MAX_FRAMES:-120}
 readonly MINIMUM_DOMINANT_PIXELS=${KIWI_FRAMEBUFFER_MINIMUM_DOMINANT_PIXELS:-256}
+shift
 
 case "$MODE" in
-  png) child="$ROOT/script/kitty-framebuffer-png-child" ;;
-  gif) child="$ROOT/script/kitty-framebuffer-gif-child" ;;
-  apng) child="$ROOT/script/kitty-framebuffer-apng-child" ;;
+  png) child=("$ROOT/script/kitty-framebuffer-png-child") ;;
+  gif) child=("$ROOT/script/kitty-framebuffer-gif-child") ;;
+  apng) child=("$ROOT/script/kitty-framebuffer-apng-child") ;;
+  client) (( $# > 0 )) || { print -u2 'A client command is required.'; exit 2; }
+    # Run the client in the settled grid, as when launched at a shell prompt.
+    child=(/bin/sh -c 'sleep 1 && "$@" && sleep 3' kiwi-graphics-client "$@") ;;
   *) print -u2 "unknown framebuffer fixture: $MODE"; exit 2 ;;
 esac
 
 set +e
 output=$(KIWI_FRAMEBUFFER_CAPTURE=1 KIWI_FRAMEBUFFER_CAPTURE_REPORT=1 KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES="$MAX_FRAMES" \
-  "${LUAJIT:-luajit}" "$ROOT/src/kiwi/app/main.lua" --no-extensions -- "$child" 2>&1)
+  "${LUAJIT:-luajit}" "$ROOT/src/kiwi/app/main.lua" --no-extensions -- "${child[@]}" 2>&1)
 exit_status=$?
 set -e
 print -r -- "$output"
@@ -38,13 +42,13 @@ while read -r frame checksum opaque red blue; do
 done < <(print -r -- "$output" | sed -nE 's/^Kiwi framebuffer sample: frame=([0-9]+) checksum=([^ ]+) opaque=([0-9]+) red=([0-9]+) blue=([0-9]+)$/\1 \2 \3 \4 \5/p')
 
 (( red_seen == 1 )) || { print -u2 "Framebuffer smoke failed: $MODE never produced a red image-sized region."; exit 1; }
-if [[ "$MODE" != png ]]; then
+if [[ "$MODE" == gif || "$MODE" == apng ]]; then
   (( blue_seen == 1 )) || { print -u2 "Framebuffer smoke failed: $MODE never produced its blue animation frame."; exit 1; }
   (( ${#checksums} >= 2 )) || { print -u2 "Framebuffer smoke failed: $MODE did not alter framebuffer pixels across animation frames."; exit 1; }
 fi
 
-if [[ "$MODE" == png ]]; then
-  print "Kitty framebuffer PNG smoke passed: compositor readback observed the expected image pixels."
+if [[ "$MODE" == gif || "$MODE" == apng ]]; then
+  print "Kitty framebuffer $MODE smoke passed: GPU readback observed the expected image pixels and animation change."
 else
-  print "Kitty framebuffer $MODE smoke passed: compositor readback observed the expected image pixels and animation change."
+  print "Kitty framebuffer $MODE smoke passed: GPU readback observed the expected image pixels."
 fi

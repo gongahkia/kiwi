@@ -2,6 +2,19 @@ local Assert = require("tests.assert")
 local PreparedImages = require("kiwi.renderer.prepared_images")
 
 return {
+  prepared_images_clips_fixed_pixel_geometry_without_rescaling_source = function()
+    local _, over = PreparedImages.plan({ placements = { {
+      image_id = 4294967296, placement_id = 0, column = 7, columns = 1, row_count = 2, visible = true,
+      draw = { x = 0, y = 0.5, width = 2, height = 1 },
+      rows = { { row = 2, source_row = 0 }, { row = 3, source_row = 1 } },
+    } } })
+    Assert.equal(#over, 2)
+    Assert.equal(over[1].quad.y, 2.5)
+    Assert.equal(over[1].quad.u1, 0.5)
+    Assert.equal(over[1].quad.v1, 0.5)
+    Assert.equal(over[2].quad.v0, 0.5)
+    Assert.equal(over[2].quad.height, 0.5)
+  end,
   prepared_images_exposes_decoded_data_and_visible_rows_without_backend_handles = function()
     local active
     local graphics = {

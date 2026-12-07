@@ -613,11 +613,9 @@ function State:detach_kitty_placement_records(records)
   end
 end
 
-function State:attach_kitty_placement(record)
-  local rows = {}
-  for _, entry in ipairs(self:selection_rows(record.scope)) do rows[entry.line_id] = entry.row end
+function State:attach_kitty_placement(record, screen, first_row)
   for _, reference in ipairs(record.rows) do
-    local row = assert(rows[reference.line_id], "kitty placement row is unavailable")
+    local row = screen.rows[first_row + reference.source_row]
     row.kitty_placement_ids = row.kitty_placement_ids or {}
     row.kitty_placement_ids[#row.kitty_placement_ids + 1] = record.id
   end
@@ -3832,44 +3830,68 @@ function State:apply_osc(action)
   end
 end
 
-local function kitty_graphics_response(image_id, placement_id, status)
-  local placement = placement_id and ",p=" .. placement_id or ""
-  return string.format("\27_Gi=%d%s;%s\27\\", image_id or 0, placement, status)
+function State:place_kitty_image(command)
+  local column, row = self.cursor.column, self.cursor.row
+  local screen = self.active_screen
+  local bottom = self.rows - 1
+  if command.advance and row >= screen.top_margin and row <= screen.bottom_margin
+    and self:cursor_within_horizontal_margins(self.cursor) then
+    bottom = screen.bottom_margin
+    local rows = math.min(command.rows, bottom - screen.top_margin + 1)
+    local scroll = row + rows - 1 - bottom
+    if scroll > 0 then
+      self:scroll_up(scroll)
+      row = row - scroll
+    end
+  end
+  local placement, previous = self.kitty_placements:place(command, {
+    column = column,
+    columns = self.columns,
+    has_image = function(id) return self.kitty_graphics:has_image(id) end,
+    row = row,
+    rows = bottom + 1,
+    scope = self:selection_scope(),
+    screen = screen,
+  })
+  if not placement then return nil, previous end
+  if previous then self:detach_kitty_placement_records({ previous }) end
+  self:attach_kitty_placement(placement, screen, row)
+  if command.advance then self:set_cursor(column + command.columns, math.min(bottom, row + command.rows - 1)) end
+  return placement
 end
 
 function State:apply_kitty_placement_action(controls)
   local command, reason = self.kitty_placements:parse(controls)
-  local image_id = tonumber(controls.i) or 0
+  local quiet = KittyGraphics.quiet(controls.q)
+  local function respond(status)
+    local id = tonumber(controls.i) or 0
+    local placement = tonumber(controls.p)
+    local response = KittyGraphics.response(id >= 0 and id <= 0xffffffff and math.floor(id) or 0, status,
+      quiet, placement and placement >= 1 and placement <= 0xffffffff and math.floor(placement) or nil)
+    if response then self:respond(response) end
+  end
+  if quiet == nil then respond("EINVAL:invalid-quiet"); return end
   if command == nil then
-    if controls.a == "p" or controls.a == "d" then
-      self:respond(kitty_graphics_response(image_id, tonumber(controls.p), "EINVAL:" .. reason))
-    end
+    respond("EINVAL:" .. reason)
     return
   end
 
   if command.kind == "place" then
-    local placement, previous = self.kitty_placements:place(command, {
-      column = self.cursor.column,
-      columns = self.columns,
-      has_image = function(id) return self.kitty_graphics:has_image(id) end,
-      row = self.cursor.row,
-      rows = self.rows,
-      scope = self:selection_scope(),
-      screen = self.active_screen,
-    })
-    if placement == nil then
-      local status = previous == "unknown-image" and "ENOENT:" or "EINVAL:"
-      self:respond(kitty_graphics_response(command.image_id, command.placement_id, status .. previous))
-      return
-    end
-    if previous then self:detach_kitty_placement_records({ previous }) end
-    self:attach_kitty_placement(placement)
-    self:respond(kitty_graphics_response(placement.image_id, placement.placement_id, "OK"))
+    local placement, failure = self:place_kitty_image(command)
+    respond(placement and "OK" or (failure == "unknown-image" and "ENOENT:" or "EINVAL:") .. failure)
     return
   end
 
-  if command.mode == "a" then
+  if command.mode == "a" or command.mode == "A" then
+    local visible = command.mode == "A" and self:kitty_placements_view()
     self:clear_visible_kitty_placements()
+    if visible then
+      for _, placement in ipairs(visible.placements) do
+        if placement.visible and not self.kitty_placements:has_image(placement.image_id) then
+          self.kitty_graphics:delete_image(placement.image_id)
+        end
+      end
+    end
     return
   end
   self:detach_kitty_placement_records(self.kitty_placements:delete(command, self:selection_scope()))
@@ -3877,7 +3899,10 @@ function State:apply_kitty_placement_action(controls)
 end
 
 function State:apply_apc(action)
-  local result = self.kitty_graphics:apply(action.payload)
+  local result = self.kitty_graphics:apply(action.payload, function(controls, image, id)
+    return self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height)
+  end)
+  if result.placement then assert(self:place_kitty_image(result.placement)) end
   if result.placement_action then self:apply_kitty_placement_action(result.controls) end
   if result.response then self:respond(result.response) end
 end

@@ -18,6 +18,11 @@ local function signed_integer(value)
   return number
 end
 
+local function pixel_offset(value)
+  if value == nil or value == "0" then return 0 end
+  return positive_integer(value, 0xffffffff)
+end
+
 local function key(image_id, placement_id)
   return tostring(image_id) .. ":" .. tostring(placement_id)
 end
@@ -40,6 +45,7 @@ local function copy_record(record)
   return {
     column = record.column,
     columns = record.columns,
+    draw = record.draw and { x = record.draw.x, y = record.draw.y, width = record.draw.width, height = record.draw.height },
     id = record.id,
     image_id = record.image_id,
     placement_id = record.placement_id,
@@ -86,7 +92,7 @@ end
 function KittyPlacements:parse(controls)
   if controls.a == "p" then
     for field in pairs(controls) do
-      if field ~= "a" and field ~= "C" and field ~= "c" and field ~= "i" and field ~= "p" and field ~= "r" and field ~= "z" then
+      if field ~= "a" and field ~= "C" and field ~= "c" and field ~= "i" and field ~= "p" and field ~= "q" and field ~= "r" and field ~= "z" then
         return self:reject("unsupported-placement-controls")
       end
     end
@@ -103,31 +109,64 @@ function KittyPlacements:parse(controls)
 
   if controls.a == "d" then
     for field in pairs(controls) do
-      if field ~= "a" and field ~= "d" and field ~= "i" and field ~= "p" then
+      if field ~= "a" and field ~= "d" and field ~= "i" and field ~= "p" and field ~= "q" then
         return self:reject("unsupported-delete-controls")
       end
     end
     local mode = controls.d or "a"
-    if mode ~= "a" and mode ~= "i" and mode ~= "I" then return self:reject("unsupported-delete") end
+    if mode ~= "a" and mode ~= "A" and mode ~= "i" and mode ~= "I" then return self:reject("unsupported-delete") end
     local image_id = controls.i and positive_integer(controls.i, 0xffffffff) or nil
     local placement_id = controls.p and positive_integer(controls.p, 0xffffffff) or nil
     if controls.i and image_id == nil or controls.p and placement_id == nil then return self:reject("invalid-delete") end
     if (mode == "i" or mode == "I") and image_id == nil then return self:reject("missing-image-id") end
-    if mode == "a" and (image_id ~= nil or placement_id ~= nil) then return self:reject("invalid-delete") end
+    if (mode == "a" or mode == "A") and (image_id ~= nil or placement_id ~= nil) then return self:reject("invalid-delete") end
     return { image_id = image_id, kind = "delete", mode = mode, placement_id = placement_id }
   end
 
   return self:reject("unsupported-action")
 end
 
+function KittyPlacements:prepare_display(controls, image, image_id, cell_width, cell_height)
+  local columns = positive_integer(controls.c, 0xffffffff)
+  local rows = positive_integer(controls.r, self.max_rows)
+  local placement_id = controls.p == "0" and 0 or positive_integer(controls.p, 0xffffffff)
+  local z = controls.z == nil and 0 or signed_integer(controls.z)
+  if (controls.c and not columns) or (controls.r and not rows) or (controls.p and not placement_id) then
+    return self:reject("invalid-placement")
+  end
+  if controls.C and controls.C ~= "0" and controls.C ~= "1" then return self:reject("unsupported-cursor-policy") end
+  local offset_x, offset_y = pixel_offset(controls.X), pixel_offset(controls.Y)
+  if offset_x == nil or offset_y == nil then return self:reject("invalid-pixel-offset") end
+  if z == nil then return self:reject("invalid-z-index") end
+  if #self.placements >= self.limit and not self:has_image(image_id) then return self:reject("placement-limit") end
+  if not cell_width then return self:reject("missing-cell-metrics") end
+
+  local width, height = image.width / cell_width, image.height / cell_height
+  local scale = (columns or rows) and math.min(columns and columns / width or math.huge,
+    rows and rows / height or math.huge) or 1
+  width, height = width * scale, height * scale
+  local x = math.min(offset_x, cell_width - 1) / cell_width + (columns and math.max(0, (columns - width) / 2) or 0)
+  local y = math.min(offset_y, cell_height - 1) / cell_height + (rows and math.max(0, (rows - height) / 2) or 0)
+  rows = rows or math.ceil(y + height)
+  if rows > self.max_rows then return self:reject("placement-row-limit") end
+  local draw = { width = width, height = height, x = x, y = y }
+  return { kind = "place", image_id = image_id, placement_id = image_id > 0xffffffff and 0 or placement_id or 0,
+    columns = columns or math.ceil(x + width), rows = rows, z = z, draw = draw,
+    advance = controls.C ~= "1" }
+end
+
 function KittyPlacements:place(command, context)
   if not context.has_image(command.image_id) then return self:reject("unknown-image") end
-  if command.columns > context.columns - context.column or command.rows > context.rows - context.row then
+  local columns, row_count = command.columns, command.rows
+  if command.draw then
+    columns = math.min(columns, context.columns - context.column)
+    row_count = math.min(row_count, context.rows - context.row)
+  elseif columns > context.columns - context.column or row_count > context.rows - context.row then
     return self:reject("placement-outside-viewport")
   end
 
   local rows = {}
-  for offset = 0, command.rows - 1 do
+  for offset = 0, row_count - 1 do
     local row = context.screen.rows[context.row + offset]
     rows[#rows + 1] = { line_id = row.line_id, source_row = offset }
   end
@@ -141,7 +180,8 @@ function KittyPlacements:place(command, context)
   self.next_id = self.next_id + 1
   local placement = {
     column = context.column,
-    columns = command.columns,
+    columns = columns,
+    draw = command.draw,
     id = self.next_id,
     image_id = command.image_id,
     placement_id = command.placement_id,
@@ -255,6 +295,7 @@ function KittyPlacements:view(scope, visible_rows)
       placements[#placements + 1] = {
         column = placement.column,
         columns = placement.columns,
+        draw = placement.draw,
         id = placement.id,
         image_id = placement.image_id,
         placement_id = placement.placement_id,
