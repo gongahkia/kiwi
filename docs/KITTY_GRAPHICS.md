@@ -76,7 +76,9 @@ still cached.
 The feature probe `a=q,i=31,e=T,U=1` reports `U=1` on the WGPU path. A probe
 can be sent while a transfer is in progress. Stock `icat` passthrough works
 in tmux. Stock Yazi 26.9.1 selects cropped tiles directly in Kiwi and does
-not yet auto-select Unicode placeholders through tmux.
+not yet auto-select Unicode placeholders through tmux. An optional Yazi
+source patch enables automatic selection after a successful placeholder
+capability probe. [Patch and build commands](../integrations/yazi/README.md) ·
 [Linux app verification](evidence/2026-12-07-terminal-image-apps.md)
 
 ## Explicit HTTPS URL helper

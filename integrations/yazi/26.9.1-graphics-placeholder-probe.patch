@@ -1,0 +1,83 @@
+diff --git i/yazi-adapter/src/drivers/drivers.rs w/yazi-adapter/src/drivers/drivers.rs
+index edec728..175a6e6 100644
+--- i/yazi-adapter/src/drivers/drivers.rs
++++ w/yazi-adapter/src/drivers/drivers.rs
+@@ -23,2 +23,3 @@ impl From<&Emulator> for Drivers {
+ 		match value.brand.get() {
++			Brand::Unknown if value.kgp.get() && value.kgp_unicode.get() => Self(vec![D::Kgp]),
+ 			Brand::Unknown => Self(match (value.kgp.get(), value.sixel.get()) {
+diff --git i/yazi-emulator/src/emulator.rs w/yazi-emulator/src/emulator.rs
+index 9fb405d..e40c30d 100644
+--- i/yazi-emulator/src/emulator.rs
++++ w/yazi-emulator/src/emulator.rs
+@@ -20,2 +20,3 @@ pub struct Emulator {
+ 	pub kgp_shm:          SyncCell<bool>,
++	pub kgp_unicode:      SyncCell<bool>,
+ 	pub sixel:            SyncCell<bool>,
+@@ -69,2 +70,3 @@ impl Emulator {
+ 		self.kgp_shm.set(false);
++		self.kgp_unicode.set(false);
+ 		self.sixel.set(false);
+@@ -94,4 +96,7 @@ impl Emulator {
+ 			Report::ColorScheme(light) => self.color_scheme.set(Some(*light)),
+-			Report::KittyGraphics { id: 278941603, ok } => self.kgp.set(*ok),
+-			Report::KittyGraphics { id: 916472805, ok } => self.kgp_shm.set(*ok),
++			Report::KittyGraphics { id: 278941603, ok, .. } => self.kgp.set(*ok),
++			Report::KittyGraphics { id: 916472805, ok, .. } => self.kgp_shm.set(*ok),
++			Report::KittyGraphics { id: 627649891, ok, unicode_placeholders } => {
++				self.kgp_unicode.set(*ok && *unicode_placeholders);
++			}
+ 			Report::Clipboard(supported) => self.osc_5522.set(*supported),
+diff --git i/yazi-emulator/src/probe.rs w/yazi-emulator/src/probe.rs
+index a98d140..37fb4de 100644
+--- i/yazi-emulator/src/probe.rs
++++ w/yazi-emulator/src/probe.rs
+@@ -8,3 +8,3 @@ use yazi_shim::cell::SyncCell;
+ use yazi_term::{TERM, event::{Event, Report}, stream::EventStream};
+-use yazi_tty::{TTY, sequence::{EraseLine, ProbeClipboard, RequestBgColor, RequestCellPixelSize, RequestColorScheme, RequestCsiU, RequestCursorBlink, RequestCursorStyle, RequestDA1, RequestKgp, RequestKgpShm, RequestXtVersion, RestoreCursor, SaveCursor, TmuxPassthrough}};
++use yazi_tty::{TTY, sequence::{EraseLine, ProbeClipboard, RequestBgColor, RequestCellPixelSize, RequestColorScheme, RequestCsiU, RequestCursorBlink, RequestCursorStyle, RequestDA1, RequestKgp, RequestKgpShm, RequestKgpUnicode, RequestXtVersion, RestoreCursor, SaveCursor, TmuxPassthrough}};
+ 
+@@ -119,5 +119,6 @@ impl Emulator {
+ 			TTY.writer(),
+-			"{SaveCursor}{RequestColorScheme}{RequestBgColor}{RequestCursorBlink}{RequestCursorStyle}{}{}{}{RequestCellPixelSize}{ProbeClipboard}{RequestCsiU}{}{}{RestoreCursor}",
++			"{SaveCursor}{RequestColorScheme}{RequestBgColor}{RequestCursorBlink}{RequestCursorStyle}{}{}{}{}{RequestCellPixelSize}{ProbeClipboard}{RequestCsiU}{}{}{RestoreCursor}",
+ 			w(RequestXtVersion, mux),
+ 			w(RequestKgp, mux),
++			w(RequestKgpUnicode, mux),
+ 			w(RequestKgpShm::new(), mux),
+diff --git i/yazi-term/src/event/report.rs w/yazi-term/src/event/report.rs
+index 9827d19..c9e6728 100644
+--- i/yazi-term/src/event/report.rs
++++ w/yazi-term/src/event/report.rs
+@@ -14,3 +14,3 @@ pub enum Report {
+ 	ColorScheme(bool),
+-	KittyGraphics { id: u32, ok: bool },
++	KittyGraphics { id: u32, ok: bool, unicode_placeholders: bool },
+ 	Clipboard(bool),
+diff --git i/yazi-term/src/parser/report.rs w/yazi-term/src/parser/report.rs
+index d353420..ee1af76 100644
+--- i/yazi-term/src/parser/report.rs
++++ w/yazi-term/src/parser/report.rs
+@@ -110,3 +110,5 @@ impl Parser {
+ 				meta.split(',').find_map(|s| s.strip_prefix("i=")).ok_or(ParseError::Invalid)?.parse()?;
+-			return Ok(Event::Report(Report::KittyGraphics { id, ok: status == "OK" }));
++			let unicode_placeholders =
++				meta.split(',').any(|s| s == "e=T") && meta.split(',').any(|s| s == "U=1");
++			return Ok(Event::Report(Report::KittyGraphics { id, ok: status == "OK", unicode_placeholders }));
+ 		}
+diff --git i/yazi-tty/src/sequence/query.rs w/yazi-tty/src/sequence/query.rs
+index ac5d321..5021319 100644
+--- i/yazi-tty/src/sequence/query.rs
++++ w/yazi-tty/src/sequence/query.rs
+@@ -49,2 +49,11 @@ impl Display for RequestKgp {
+ 
++/// Probe for Unicode placeholder placements.
++pub struct RequestKgpUnicode;
++
++impl Display for RequestKgpUnicode {
++	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++		f.write_str("\x1b_Gi=627649891,a=q,e=T,U=1;\x1b\\")
++	}
++}
++
+ /// Query Kitty graphics protocol capabilities through shared memory.

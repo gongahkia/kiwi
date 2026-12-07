@@ -39,6 +39,8 @@ when deciding whether to adopt implementation changes by default.
 - [x] Support relative Kitty image placements with bounded chains, signed
   offsets and ordinary or virtual parents.
   [Linux framebuffer verification](evidence/2026-12-07-terminal-image-apps.md#relative-placements)
+- [x] Qualify a capability-based Yazi adapter patch in tmux.
+  [Patch and reproduction](../integrations/yazi/README.md)
 - [ ] Verify stock Yazi's automatic Kitty adapter selection inside tmux when
   it recognizes Kiwi or probes for placeholders.
 

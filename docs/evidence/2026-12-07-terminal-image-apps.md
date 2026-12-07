@@ -87,3 +87,13 @@ subtree deletion, bounded depth, and rejected cyclic or missing parents.
 ```sh
 ./script/kitty-framebuffer-smoke relative
 ```
+
+## Yazi through tmux
+
+In an isolated Sway/GTK/WGPU session with tmux 3.8 and pane-local
+passthrough, stock Yazi 26.9.1 again selected Chafa. A source build with
+the optional probe patch selected `Kgp` while retaining the terminal
+identity `Kiwi(0.1.0)`. Compositor screenshots counted 62,500 red pixels
+on the first preview and 62,500 blue pixels after pressing `j`. The
+previous colour count fell to zero and `q` exited cleanly.
+[Patch and reproduction](../../integrations/yazi/README.md)
