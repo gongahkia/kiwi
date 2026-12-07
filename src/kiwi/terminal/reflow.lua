@@ -66,8 +66,9 @@ local function reuse_packed_row(row, output, map, membership, old_columns, new_c
     local last = last_content_column(row, old_columns, is_blank, context)
     length = last and last + (row.cells[last].width or 1) or 0
   end
-  if not length or length > old_columns or length > new_columns then return false end
+  if not length or length > old_columns then return false end
   row.reflow_content_columns = length
+  if length > new_columns then return false end
   local id = row.line_id
   map[id] = length
   membership[id] = id
@@ -87,7 +88,10 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
   local offsets, length, segments = {}, 0, {}
   local segment, column = start_segment(output, segments, logical, new_row, context, 0)
   for _, source in ipairs(logical) do
-    local last = last_content_column(source, old_columns, is_blank, context)
+    local cached_width = transfer_packed and source.reflow_packed_columns == old_columns
+      and source.reflow_content_columns
+    local last = cached_width and cached_width <= old_columns and cached_width - 1
+      or last_content_column(source, old_columns, is_blank, context)
     local gaps, base = not linear_gaps and {}, length
     local end_column = linear_gaps and (last or -1) or old_columns - 1
     -- Emit directly into destination rows. The old implementation allocated
