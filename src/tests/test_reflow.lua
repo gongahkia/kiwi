@@ -1,5 +1,7 @@
 local Assert = require("tests.assert")
 local Reflow = require("kiwi.terminal.reflow")
+local Parser = require("kiwi.terminal.parser")
+local State = require("kiwi.terminal.state")
 
 local function row(id, text, wrapped)
   local cells = {}
@@ -8,6 +10,25 @@ local function row(id, text, wrapped)
 end
 
 return {
+  reflow_reuses_newly_packed_history_that_fits_without_touching_wrapped_lines = function()
+    local state = State.new(12, 3, { scrollback_limit = 20 })
+    local parser = Parser.new(state)
+    parser:feed("A界\r\n123456789012next\r\nshort\r\na\r\nb\r\nc\r\nd\r\ne")
+    local first = state.scrollback:get(1)
+    local wrapped = state.scrollback:get(2)
+    local wide = first.cells[1]
+    Assert.equal(wrapped.wrapped, true)
+    state:resize(10, 4)
+    local retained = state.scrollback:get(1)
+    Assert.equal(retained, first)
+    Assert.equal(retained.cells[1], wide)
+    Assert.equal(retained.cells[2].continuation, true)
+    Assert.equal(retained.cells[2].anchor_column, 1)
+    Assert.equal(retained.cells[10], nil)
+    Assert.equal(state.scrollback:get(2) == wrapped, false)
+    Assert.equal(state.scrollback:get(2).cells[9].glyph, "0")
+    Assert.equal(state.scrollback:get(3).cells[0].glyph, "1")
+  end,
   reflow_retains_the_newest_rows_and_keeps_evicted_positions_mappable = function()
     local next_id = 10
     local sources = { row(1, "abcd", true), row(2, "efgh", false), row(3, "ij", false) }

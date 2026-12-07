@@ -56,11 +56,18 @@ local function start_segment(output, segments, logical, new_row, context, offset
   return segment, 0
 end
 
-local function reuse_packed_row(row, output, map, membership, old_columns, new_columns)
-  -- The original padding was materialized by reflow. Its cells remain
-  -- independent, and only the padding changes when the logical line fits.
+local function reuse_packed_row(row, output, map, membership, old_columns, new_columns, is_blank, context)
+  -- A physical line packed on entry to history can transfer as a whole
+  -- once its content width is known. Its padding and identity are reusable.
+  local packed_columns = row.reflow_packed_columns
+  if not packed_columns then return false end
   local length = row.reflow_content_columns
-  if not row.reflow_packed_columns or not length or length > old_columns or length > new_columns then return false end
+  if not length and packed_columns == old_columns then
+    local last = last_content_column(row, old_columns, is_blank, context)
+    length = last and last + (row.cells[last].width or 1) or 0
+  end
+  if not length or length > old_columns or length > new_columns then return false end
+  row.reflow_content_columns = length
   local id = row.line_id
   map[id] = length
   membership[id] = id
@@ -182,7 +189,7 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
   local reuse = options.transfer_packed and options.normalized_rows and options.compact_map and new_columns > 1
   for _, row in ipairs(rows) do
     if #logical ~= 0 or row.wrapped or not reuse
-      or not reuse_packed_row(row, output, map, membership, old_columns, new_columns) then
+      or not reuse_packed_row(row, output, map, membership, old_columns, new_columns, is_blank, context) then
       logical[#logical + 1] = row
       if not row.wrapped then
         flush(logical, output, map, membership, old_columns, new_columns,

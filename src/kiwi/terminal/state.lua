@@ -1235,7 +1235,11 @@ function State:scroll_up(count)
   end
   local preserve = screen == self.primary and top == 0 and bottom == self.rows - 1 and function(row)
     row.palette_generation = self.palette_generation
-    local cells = self.scrollback.limit > 0 and Cell.pack_row(row, true) or row.cells
+    local cells = row.cells
+    if self.scrollback.limit > 0 then
+      cells = Cell.pack_row(row, true)
+      row.reflow_packed_columns = self.columns
+    end
     local evicted = self.scrollback:push(row)
     if evicted then
       self:release_command_regions(evicted)
