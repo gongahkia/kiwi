@@ -86,6 +86,9 @@ when deciding whether to adopt implementation changes by default.
   Rex's session server, including stable identity, reattachment, and
   restart behavior for shells and foreground TUI applications.
   [Evaluation and Linux verification](evidence/2026-12-07-multiplexer-evaluation.md)
+- [x] Add opt-in local Zellij reconnect and explicit resurrection, and
+  checkpoint local tmux window/split layouts for recovery with fresh shells.
+  [Linux verification](evidence/2026-12-07-session-recovery.md)
 - [ ] Qualify a native Windows build with ConPTY after Linux workflows and
   terminal compatibility have stable release gates. Include Windows
   Terminal-style profile behavior and existing-window targeting.
@@ -106,7 +109,7 @@ models.
 | Copy and paste feedback | Animated native toast with live configuration toggle | AppKit toast pending |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Shared CLI launch code. Native save dialog and live verification pending |
 | Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
-| Reconnect to Session | Searchable native tmux session picker for local and configured remote sessions | Shared tmux launch and reconnect through CLI. Native picker pending |
+| Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Shared CLI launch and recovery available for qualification. Native picker pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | Shared WGPU CLI and template launch. Native palette and tab behavior pending live verification |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript action bridge. Lua control socket pending |
 | Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |

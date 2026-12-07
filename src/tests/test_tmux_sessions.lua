@@ -2,8 +2,37 @@ local Assert = require("tests.assert")
 local Actions = require("kiwi.app.actions")
 local Config = require("kiwi.config")
 local Sessions = require("kiwi.process.tmux_sessions")
+local Zellij = require("kiwi.process.zellij_sessions")
+local Options = require("kiwi.app.options")
 
 return {
+  zellij_picker_distinguishes_running_and_saved_sessions = function()
+    local sessions = Zellij.parse_list(table.concat({
+      "zulu [Created 1h ago] ", "alpha [Created 2s ago] (EXITED - attach to resurrect)",
+      "alpha [Created 2s ago] (EXITED - attach to resurrect)", "wrong [Created 5h ago] unknown status",
+      "--help [Created 3s ago] ", "bad name [Created 8s ago] ",
+    }, "\r\n"), { kind = "exit", code = 0 })
+    Assert.equal(#sessions, 2)
+    Assert.equal(sessions[1].name, "alpha")
+    Assert.equal(sessions[1].exited, true)
+    Assert.equal(sessions[2].exited, false)
+    Assert.equal(Zellij.same_target(sessions[1], { name = "alpha", exited = false }), false)
+    Assert.equal(table.concat(Zellij.attach_command(sessions[1]), " "),
+      "/usr/bin/env -u ZELLIJ -u ZELLIJ_SESSION_NAME -u ZELLIJ_PANE_ID zellij attach alpha")
+    local empty = Zellij.parse_list("No active zellij sessions found.\r\n", { kind = "exit", code = 1 })
+    Assert.equal(#empty, 0)
+  end,
+  zellij_session_flags_require_opt_in_and_restore_without_force_run = function()
+    local function parse(arguments) return Options.parse(arguments, function() return nil end) end
+    local create = parse({ "--session", "test0", "--session-backend", "zellij" })
+    Assert.equal(create.command[#create.command - 1], "--create")
+    local restore = parse({ "--session-backend", "zellij", "--restore-session", "test0" })
+    Assert.equal(restore.command[#restore.command - 1], "attach")
+    Assert.equal(restore.layout_restore, false)
+    Assert.equal(restore.zellij_operation, "--restore-session")
+    Assert.equal(pcall(parse, { "--restore-session", "test0" }), false)
+    Assert.equal(pcall(parse, { "--session-backend", "custom", "--list-sessions" }), false)
+  end,
   tmux_picker_ignores_unframed_and_invalid_labels = function()
     local sessions = Sessions.parse_list(table.concat({
       "SSH banner", "kiwi-session|25|1700000000|$2|1|zeta", "kiwi-session|25|1700000000|$1|0|Alpha project",

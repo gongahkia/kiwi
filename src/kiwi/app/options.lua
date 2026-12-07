@@ -21,9 +21,13 @@ Without a command, Kiwi starts your default shell.
   --scrollback-limit ROWS     Set retained history size
   --scrollbar POLICY          always or never
   --shell-integration MODE    auto or none
-  --session NAME              Attach to or create a persistent tmux session
-  --attach-session NAME       Attach to an existing named tmux session
-  --list-sessions             List local Kiwi tmux sessions
+  --session NAME              Attach to or create a persistent session
+  --attach-session NAME       Attach to an existing running session
+  --list-sessions             List local sessions for the selected backend
+  --session-backend BACKEND   Select tmux (default) or zellij
+  --restore-session NAME      Open an exited Zellij session from its saved layout
+  sessions save NAME PATH     Save a local tmux layout and working directories
+  sessions restore NAME PATH  Recreate a local tmux session from a checkpoint
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
   --profile NAME              Launch a profile defined in the Kiwi configuration
@@ -102,7 +106,12 @@ function Options.parse(arguments, environment, release_mode)
       options.initial_cwd = option_value(arguments, index, value)
       assert(options.initial_cwd:sub(1, 1) == "/" and #options.initial_cwd <= 2048, "--working-directory needs an absolute path of at most 2048 bytes")
       index = index + 1
-    elseif value == "--session" or value == "--attach-session" then
+    elseif value == "--session-backend" then
+      assert(not options.session_backend, "choose one session backend")
+      options.session_backend = option_value(arguments, index, value)
+      assert(options.session_backend == "tmux" or options.session_backend == "zellij", "session backend must be tmux or zellij")
+      index = index + 1
+    elseif value == "--session" or value == "--attach-session" or value == "--restore-session" then
       assert(session_name == nil, "choose one session launch option")
       session_flag = value
       session_name = option_value(arguments, index, value)
@@ -188,16 +197,23 @@ function Options.parse(arguments, environment, release_mode)
   if session_name then
     assert(not options.command and not options.replay and not options.demo,
       session_flag .. " cannot be combined with an explicit command, --replay or demo mode")
-    if session_flag == "--attach-session" then
+    if options.session_backend == "zellij" then
+      options.zellij_operation = session_flag
+      options.zellij_name = session_name
+      options.command = require("kiwi.process.zellij_sessions").attach_command({ name = session_name }, session_flag == "--session")
+      options.attach_session_name = session_name
+    elseif session_flag == "--attach-session" then
       options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-N", "-L", "kiwi", "attach-session", "-t", "=" .. session_name }
       options.attach_session_name = session_name
     else
+      assert(session_flag ~= "--restore-session", "--restore-session requires --session-backend zellij")
       options.command = { "/usr/bin/env", "-u", "TMUX", "tmux", "-L", "kiwi", "new-session", "-A", "-s", session_name }
     end
     options.initial_session = true
   end
   assert(not options.command_table or not (options.command or options.replay or options.record or options.demo),
     "--table cannot be combined with a command, recording, replay or demo")
+  assert(not options.session_backend or session_name or options.list_sessions, "--session-backend requires a session option")
   local utility = options.command_table or options.list_sessions or options.replay or options.demo
   assert(not options.control_name or not (utility or options.record), "--control requires an interactive workspace without recording")
   assert(not options.list_sessions or not (options.command_table or options.command or options.replay or options.record or options.demo),

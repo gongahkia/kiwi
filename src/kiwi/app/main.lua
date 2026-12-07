@@ -19,6 +19,16 @@ if arg[1] == "ctl" then
   end
   return
 end
+if arg[1] == "sessions" then
+  local ok, reason = pcall(function()
+    require("kiwi.process.tmux_checkpoint").run(arg[2], arg[3], #arg == 4 and arg[4] or nil)
+  end)
+  if not ok then
+    io.stderr:write("Kiwi sessions: ", tostring(reason):gsub("^.-:%d+: ", ""), "\n")
+    os.exit(2)
+  end
+  return
+end
 local function run_replay(path)
   local Replay = require("kiwi.terminal.replay")
   local Snapshot = require("kiwi.terminal.snapshot")
@@ -40,6 +50,15 @@ elseif options.version then
   io.stdout:write(Build.format(Build.info()), "\n")
 elseif options.command_table then
   require("kiwi.app.table_cli").run()
+elseif options.list_sessions and options.session_backend == "zellij" then
+  local sessions, reason = require("kiwi.process.zellij_sessions").discover()
+  if not sessions then
+    io.stderr:write("Kiwi: ", reason, "\n")
+    os.exit(2)
+  end
+  for _, session in ipairs(sessions) do
+    io.stdout:write(session.name, session.exited and "\tresurrectable\n" or "\trunning\n")
+  end
 elseif options.list_sessions then
   local ffi = require("ffi")
   ffi.cdef[[int execvp(const char *file, const char *const argv[]);]]
@@ -53,6 +72,13 @@ elseif options.replay then
 elseif options.demo then
   require("kiwi.app.demo").run()
 else
+  if options.zellij_operation then
+    local ok, reason = require("kiwi.process.zellij_sessions").check(options.zellij_name, options.zellij_operation)
+    if not ok then
+      io.stderr:write("Kiwi: ", reason, "\n")
+      os.exit(2)
+    end
+  end
   options.lifecycle = lifecycle
   if os.getenv("KIWI_COMMAND_TOOLS_SMOKE") == "1" then
     options.command_tools_smoke = true

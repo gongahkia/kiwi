@@ -18,6 +18,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--isolated", action="store_true", help="use a private headless Sway instance")
 parser.add_argument("--output", help="Hyprland output for the live workflow")
 parser.add_argument("--workspace", type=int, default=5)
+parser.add_argument("--zellij", action="store_true", help="also require and qualify local Zellij")
 args = parser.parse_args()
 if args.isolated == bool(args.output):
     parser.error("choose --isolated or --output")
@@ -28,6 +29,8 @@ account = pwd.getpwuid(os.getuid())
 desktop_tools = ("sway", "swaymsg") if args.isolated else ("hyprctl",)
 for executable in (*desktop_tools, "luajit", "wtype", "tmux", "nvim", "ssh", "sshd", "ssh-keygen", "scp", "dbus-daemon"):
     assert shutil.which(executable), "missing " + executable
+if args.zellij:
+    assert shutil.which("zellij") and shutil.which("script"), "missing zellij or script"
 
 
 def run(argv, env=outer):
@@ -441,6 +444,127 @@ ForceCommand /bin/sh {forced}
             assert subprocess.run(["tmux", "-L", "kiwi", "has-session", "-t", "=would-start"], env=attach_env,
                                   capture_output=True, timeout=3).returncode != 0
             print("PASS attach-only local launch returned failure without starting tmux, and SSH honored exact session names", flush=True)
+            checkpoint_env = dict(env, HOME=str(local_home), XDG_CONFIG_HOME=str(local_home), SHELL="/bin/sh")
+            (local_home / ".tmux.conf").write_text("set -g base-index 3\nset -g renumber-windows on\n")
+            checkpoint = path / "tmux-checkpoint.json"
+            marked = path / "tmux-old-command"
+            project = path / "project"
+            special = project / "space # directory"
+            special.mkdir()
+            old_command = f"printf x >> {shlex.quote(str(marked))}; exec sleep 60"
+            tmux(checkpoint_env, "new-session", "-d", "-s", "recovered", "-x", "120", "-y", "37",
+                 "-n", "Editor", "-c", str(project), old_command)
+            tmux(checkpoint_env, "split-window", "-h", "-t", "recovered:3", "-c", str(special).replace("#", "##"))
+            tmux(checkpoint_env, "split-window", "-v", "-t", "recovered:3.0", "-c", "/var/tmp")
+            tmux(checkpoint_env, "new-window", "-t", "recovered:7", "-n", "Logs", "-c", "/tmp")
+            expected_layout = ("#{window_index}|#{window_name}|#{window_active}|#{pane_left}|#{pane_top}|"
+                               "#{pane_width}|#{pane_height}|#{pane_active}|#{pane_current_path}")
+            before = tmux(checkpoint_env, "list-panes", "-s", "-t", "=recovered", "-F", expected_layout)
+            assert str(special) in before
+            run([*kiwi, "sessions", "save", "recovered", str(checkpoint)], checkpoint_env)
+            assert checkpoint.stat().st_mode & 0o777 == 0o600
+            for verb in ("save", "restore"):
+                failure = subprocess.run([*kiwi, "sessions", verb, "recovered", str(checkpoint)], env=checkpoint_env,
+                                         cwd=root, capture_output=True, timeout=6)
+                assert failure.returncode == 2 and b"already" in failure.stderr
+            stop_tmux(checkpoint_env)
+            wait_for(lambda: subprocess.run(["tmux", "-L", "kiwi", "has-session", "-t", "=recovered"],
+                     env=checkpoint_env, capture_output=True, timeout=3).returncode != 0, "old checkpoint server to stop")
+            invalid = path / "invalid-tmux.json"
+            damaged = json.loads(checkpoint.read_text())
+            damaged["windows"][0]["panes"][0]["cwd"] = str(path / "missing")
+            invalid.write_text(json.dumps(damaged))
+            failure = subprocess.run([*kiwi, "sessions", "restore", "recovered", str(invalid)], env=checkpoint_env,
+                                     cwd=root, capture_output=True, timeout=6)
+            assert failure.returncode == 2 and b"cannot open saved directory" in failure.stderr
+            run([*kiwi, "sessions", "restore", "recovered", str(checkpoint)], checkpoint_env)
+            assert tmux(checkpoint_env, "list-panes", "-s", "-t", "=recovered", "-F", expected_layout) == before
+            assert marked.read_text() == "x", "restore reran the old pane command"
+            print("PASS tmux rebuilt saved windows, nested splits, focus and directories after server restart", flush=True)
+
+            if args.zellij:
+                env = dict(env, ZELLIJ_SOCKET_DIR=str(path / "zellij-sockets"), XDG_CACHE_HOME=str(path / "zellij-cache"),
+                           XDG_CONFIG_HOME=str(path / "zellij-config"), SHELL="/bin/bash", HOME=str(local_home))
+                for key in ("ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID", "ZELLIJ_CONFIG_DIR"):
+                    env.pop(key, None)
+
+                zellij_config = path / "zellij-config" / "zellij"
+                zellij_config.mkdir(parents=True)
+                (zellij_config / "config.kdl").write_text(
+                    "session_serialization true\nserialization_interval 1\nshow_startup_tips false\n")
+                env["ZELLIJ_CONFIG_DIR"] = str(zellij_config)
+
+                def zellij(*words):
+                    command = shlex.join(["zellij", "--session", "kiwi-recover", "action", *words])
+                    return run(["script", "-qec", command, "/dev/null"], env).decode()
+
+                cleanup.callback(lambda: subprocess.run(["zellij", "kill-session", "kiwi-recover"],
+                                                         env=env, capture_output=True, timeout=4))
+                cli = [*kiwi, "--config", str(config), "--no-extensions", "--session-backend", "zellij"]
+
+                def detach_zellij():
+                    keys("-M", "ctrl", "-k", "o", "-m", "ctrl", "-s", "100", "-k", "d")
+
+                def listing():
+                    return run([*kiwi, "--session-backend", "zellij", "--list-sessions"], env).decode()
+
+                assert not listing()
+                app = start([*cli, "--session", "kiwi-recover"], "kiwi-zellij-create", env)
+                wait_for(lambda: "kiwi-recover\trunning" in listing(), "named Zellij session")
+                wait_for(active, "Zellij CLI window")
+                wait_for(lambda: "/bin/bash" in zellij("list-panes", "--all", "--json"), "Zellij shell pane")
+                marker = path / "zellij-command-ran"
+                probe = path / "recovery-probe.py"
+                probe.write_text(f"from pathlib import Path\nimport time\n"
+                                 f"with Path({str(marker)!r}).open('a') as out: out.write('x')\n"
+                                 f"time.sleep(120)\n")
+                zellij("new-pane", "--name", "Saved command", "--cwd", str(project), "--", "/usr/bin/python3", str(probe))
+                wait_for(marker.is_file, "the initial Zellij command")
+                zellij("save-session")
+
+                layout = zellij("dump-layout")
+                assert str(probe) in layout and str(project).lstrip("/") in layout, layout
+                detach_zellij()
+                assert app.wait(timeout=5) == 0
+                assert "kiwi-recover\trunning" in listing()
+                app = launch("kiwi-zellij-picker")
+                wait_for(lambda: active("Kiwi M2 terminal"), "Zellij picker window")
+                terminal_address = active_window()["address"]
+                reconnect("Local Zellij sessions")
+                wait_for(lambda: active("Local Zellij Sessions"), "Zellij list")
+                select("kiwi-recover")
+                wait_for(lambda: len(tabs()) == 2, "running Zellij tab")
+                detach_zellij()
+                wait_for(lambda: len(tabs()) == 1, "Zellij detach")
+                reconnect("Local Zellij sessions")
+                wait_for(lambda: active("Local Zellij Sessions"), "Zellij list before shutdown")
+                run(["zellij", "kill-session", "kiwi-recover"], env)
+                wait_for(lambda: "kiwi-recover\tresurrectable" in listing(), "Zellij saved layout")
+                select("kiwi-recover")
+                wait_for(lambda: active("The selected session is no longer available."), "Zellij state-change feedback")
+                keys("-k", "Escape")
+                rejected = subprocess.run([*cli, "--attach-session", "kiwi-recover"], cwd=root, env=env,
+                                          capture_output=True, timeout=6)
+                assert rejected.returncode == 2 and b"Use --restore-session explicitly" in rejected.stderr
+                reconnect("Local Zellij sessions")
+                wait_for(lambda: active("Local Zellij Sessions"), "saved Zellij layout picker")
+                select("kiwi-recover")
+                wait_for(lambda: len(tabs()) == 2 and "kiwi-recover\trunning" in listing(), "Zellij layout resurrection")
+                def restored_command_held():
+                    panes = json.loads(zellij("list-panes", "--all", "--json") or "[]")
+                    return any(p.get("is_held") for p in panes if not p["is_plugin"])
+
+                try:
+                    wait_for(restored_command_held, "the restored command in a suspended pane")
+                except AssertionError:
+                    print(zellij("list-panes", "--all", "--json"), flush=True)
+                    raise
+                assert marker.read_text() == "x", "Zellij reran a suspended command"
+                detach_zellij()
+                wait_for(lambda: len(tabs()) == 1, "resurrected client detached")
+                select("exit")
+                assert app.wait(timeout=3) == 0
+                print("PASS Zellij CLI creation, GTK reconnect, stale selection, and resurrection with commands suspended", flush=True)
         except Exception:
             if "active_window" in locals():
                 print(f"Active window title: {active_window().get('title')}", flush=True)

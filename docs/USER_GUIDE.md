@@ -1077,6 +1077,52 @@ client launch, which uses it when starting a session. The running shell keeps
 its existing directory on reattach. See [SSH terminfo setup](SHELL_INTEGRATION.md#ssh-terminfo-setup)
 for the SSH connection options and fallback behavior.
 
+### Multiplexer restart recovery
+
+A detached tmux or Zellij session keeps its running processes while its server
+is alive. After a server exit or a reboot, use a saved layout to start the
+workspace again. Running processes and their in-memory state cannot be resumed
+from these layouts.
+
+For a local Kiwi tmux session, take an explicit checkpoint while it is running:
+
+```sh
+kiwi sessions save project "$HOME/kiwi-project.json"
+kiwi sessions restore project "$HOME/kiwi-project.json"
+kiwi --attach-session project
+```
+
+The checkpoint saves window names, indices, split sizes, focus and each pane's
+current directory. It uses a private JSON file and refuses to overwrite it.
+Restore creates a detached session with fresh login shells and refuses to
+replace a running session of the same name. It needs the saved directories to
+still exist. Unzoom panes before saving. The format supports up to 32 windows
+and 64 panes. Paths and window names containing control characters, semicolons
+or pipe delimiters are unsupported. Shell output, commands and process state
+are outside the tmux checkpoint. Shell startup still follows the user's shell
+configuration.
+
+For local Zellij sessions, install Zellij and opt in at launch:
+
+```sh
+kiwi --session-backend zellij --session project
+kiwi --session-backend zellij --list-sessions
+kiwi --session-backend zellij --attach-session project
+zellij --session project action save-session
+kiwi --session-backend zellij --restore-session project
+```
+
+The list distinguishes running and resurrectable sessions. Zellij owns the
+saved layout, the checkpoint schedule and any optional viewport history. Set
+`session_serialization` and `serialize_pane_viewport` in Zellij as desired.
+Use **Local Zellij sessions** under **Reconnect to Session** in GTK/WGPU to
+reattach or restore a saved layout in a new tab. Kiwi checks the exact name and
+running/saved state before launching the Zellij client. Commands recorded by
+Zellij remain suspended until you resume them. Zellij's CLI provides session
+names and status for this discovery path. Configured SSH sources in the Kiwi
+picker use tmux. Bring a checkout's options to GTK with
+`make gtk-run ARGS='--session-backend zellij --session project'`.
+
 ### Saved scrollback and command output
 
 Set `restore-scrollback = true` to retain recent terminal text with a saved

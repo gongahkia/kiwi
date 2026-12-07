@@ -2635,7 +2635,7 @@ function Controller.run(window, host, options)
             local status = session.child_status
             local code = status.kind == "exit" and status.code or status.kind == "signal" and (128 + status.signal) or 1
             if code ~= 0 then
-              io.stderr:write("Kiwi tmux attachment for ", session.attach_session_name, " exited with status ", code, ".\n")
+              io.stderr:write(options.session_backend == "zellij" and "Kiwi Zellij attachment for " or "Kiwi tmux attachment for ", session.attach_session_name, " exited with status ", code, ".\n")
               options.application.exit_status = code
             end
             session.attach_session_name = nil

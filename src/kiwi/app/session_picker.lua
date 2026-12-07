@@ -1,5 +1,6 @@
 local Pty = require("kiwi.process.pty")
-local Sessions = require("kiwi.process.tmux_sessions")
+local Tmux = require("kiwi.process.tmux_sessions")
+local Zellij = require("kiwi.process.zellij_sessions")
 
 local Picker = {}
 Picker.__index = Picker
@@ -51,46 +52,58 @@ function Picker:show_sources()
   end
   local entries, choices = {}, {}
   add(entries, choices, "Local sessions", "Sessions on this machine", { kind = "list" })
+  add(entries, choices, "Local Zellij sessions", "Running sessions and saved layouts", { kind = "list", backend = Zellij })
   for _, host in ipairs(hosts) do
     add(entries, choices, host, "SSH sessions", { kind = "list", host = host })
   end
   self:show("Reconnect to Session", entries, choices)
 end
 
-function Picker:show_sessions(host, sessions, message)
+function Picker:show_sessions(request, sessions, message)
+  local host, backend = request.host, request.backend or Tmux
   local entries, choices = {}, {}
   sessions = sessions or {}
-  if #sessions == 0 then message = message or "No running sessions." end
+  if #sessions == 0 then message = message or (backend == Zellij and "No Zellij sessions or saved layouts." or "No running sessions.") end
   if #sessions > maximum_sessions then message = message or "Showing the first 62 sessions." end
   for index = 1, math.min(#sessions, maximum_sessions) do
     local session = sessions[index]
     local description = host and "SSH · " .. host or "Local tmux session"
-    if session.attached > 0 then
+    if backend == Zellij then
+      description = session.exited and "Restore saved layout · Commands stay suspended" or "Running Zellij session"
+    elseif session.attached > 0 then
       description = description .. " · " .. session.attached .. (session.attached == 1 and " attached client" or " attached clients")
     end
     add(entries, choices, session.name, description,
-      { kind = "verify", host = host, session = session })
+      { kind = "verify", host = host, backend = backend, session = session })
   end
-  add(entries, choices, "Refresh Sessions", "Check for running sessions again.", { kind = "list", host = host })
+  add(entries, choices, "Refresh Sessions", "Check for sessions again.", { kind = "list", host = host, backend = backend })
+  if not host and #self.options.hosts() == 0 then
+    if backend == Zellij then
+      add(entries, choices, "Local tmux sessions", "Switch to tmux", { kind = "list" })
+    else
+      add(entries, choices, "Local Zellij sessions", "Running sessions and saved layouts", { kind = "list", backend = Zellij })
+    end
+  end
   if #self.options.hosts() > 0 then
     add(entries, choices, "Choose Host", "List local or configured SSH hosts", { kind = "sources" })
   end
-  self:show(message or (host and "Sessions on " .. host or "Local tmux Sessions"), entries, choices)
+  self:show(message or (host and "Sessions on " .. host or (backend == Zellij and "Local Zellij Sessions" or "Local tmux Sessions")), entries, choices)
 end
 
 function Picker:finish(request, sessions, message)
+  local backend = request.backend or Tmux
   if request.session and sessions then
     for _, session in ipairs(sessions) do
-      if Sessions.same_target(session, request.session) then
-        local command = Sessions.attach_command(session, request.host, self.options.root, self.options.release)
+      if backend.same_target(session, request.session) then
+        local command = backend.attach_command(session, request.host, self.options.root, self.options.release)
         local opened, reason = self.options.attach(command)
-        if not opened then self:show_sessions(request.host, sessions, reason or "Could not open the session tab.") end
+        if not opened then self:show_sessions(request, sessions, reason or "Could not open the session tab.") end
         return
       end
     end
     message = "The selected session is no longer available."
   end
-  self:show_sessions(request.host, sessions, message)
+  self:show_sessions(request, sessions, message)
 end
 
 function Picker:step(now)
@@ -98,11 +111,13 @@ function Picker:step(now)
     local request = self.next
     self.next = nil
     if request.kind == "sources" then self:show_sources(); return end
-    local ok, pty = pcall(Pty.spawn, Sessions.list_command(request.host), 80, 24,
-      { LC_ALL = "C", TMUX = false })
+    local backend = request.backend or Tmux
+    local ok, pty = pcall(Pty.spawn, backend.list_command(request.host), 80, 24,
+      { LC_ALL = "C", TMUX = false, ZELLIJ = false, ZELLIJ_SESSION_NAME = false, ZELLIJ_PANE_ID = false })
     if not ok then self:finish(request, nil, "Could not start session discovery."); return end
     self.job = { pty = pty, request = request, output = "", deadline = now + 5 }
-    self.status = request.session and "Checking tmux session…" or "Loading tmux sessions…"
+    local label = backend == Zellij and "Zellij" or "tmux"
+    self.status = request.session and ("Checking " .. label .. " session…") or ("Loading " .. label .. " sessions…")
   end
   local job = self.job
   if not job then return end
@@ -115,7 +130,7 @@ function Picker:step(now)
   if not complete and not message then return end
   self:close()
   local sessions
-  if not message then sessions, message = Sessions.parse_list(job.output, exit, job.request.host) end
+  if not message then sessions, message = (job.request.backend or Tmux).parse_list(job.output, exit, job.request.host) end
   self:finish(job.request, sessions, message)
 end
 
