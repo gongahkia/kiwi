@@ -1235,11 +1235,7 @@ function State:scroll_up(count)
   end
   local preserve = screen == self.primary and top == 0 and bottom == self.rows - 1 and function(row)
     row.palette_generation = self.palette_generation
-    local cells = row.cells
-    if self.scrollback.limit > 0 then
-      cells = Cell.pack_row(row, true)
-      row.reflow_packed_columns = self.columns
-    end
+    local cells = self.scrollback.limit > 0 and Cell.pack_row(row, true) or row.cells
     local evicted = self.scrollback:push(row)
     if evicted then
       self:release_command_regions(evicted)
@@ -2255,7 +2251,14 @@ function State:reflow_primary(columns, rows, shared_cells)
   local old_columns = self.columns
   local old_primary = self.primary
   local source_document = {}
-  for index = 1, self.scrollback:size() do source_document[index] = self.scrollback:get(index) end
+  for index = 1, self.scrollback:size() do
+    local row = self.scrollback:get(index)
+    -- Discover existing packed rows here to keep scrollback ingestion unchanged.
+    if not shared_cells and not row.reflow_packed_columns and Cell.is_compact(row.cells[0]) then
+      row.reflow_packed_columns = #row.cells + 1
+    end
+    source_document[index] = row
+  end
   for row = 0, self.rows - 1 do source_document[#source_document + 1] = old_primary.rows[row] end
 
   local old_cursor = old_primary.cursor
