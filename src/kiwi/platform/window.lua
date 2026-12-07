@@ -63,6 +63,7 @@ void kiwi_cocoa_progress_remove_bridge(void* window);
 int kiwi_cocoa_key_variants(int scancode, uint32_t* layout_key, uint32_t* shifted_key);
 typedef void (*KiwiCocoaToolsAction)(uint32_t action, uint32_t row, uint32_t column, const char* value, size_t bytes);
 int kiwi_cocoa_tools_show(void* window, int kind, const char* const* columns, size_t count, KiwiCocoaToolsAction callback);
+void kiwi_cocoa_tools_rows(void* window, const char* const* cells, size_t count, int finished, int partial);
 void kiwi_cocoa_tools_close(void* window);
 void kiwi_cocoa_tools_status(void* window, const char* status);
 int kiwi_cocoa_tools_test_input(void* window, const char* operation, const char* payload);
@@ -777,7 +778,7 @@ if ffi.os == "OSX" then
   local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
 
   function Window:show_command_tools(view, handler)
-    if view.kind ~= "edit" then return false end
+    if view.kind ~= "edit" and not view.result then return false end
     self.tools_handler = handler
     if not self.callbacks.command_tools then
       self.callbacks.command_tools = ffi.cast("KiwiCocoaToolsAction", function(action, row, column, value, bytes)
@@ -786,7 +787,26 @@ if ffi.os == "OSX" then
         if not ok then io.stderr:write("Kiwi Cocoa command tools action failed: ", tostring(reason), "\n") end
       end)
     end
-    return native.kiwi_cocoa_tools_show(self.handle, 1, nil, 0, self.callbacks.command_tools) ~= 0
+    local result = view.result
+    local count = result and #result.columns or 0
+    local columns = result and ffi.new("const char *[?]", count) or nil
+    if columns then
+      for index, title in ipairs(result.columns) do columns[index - 1] = title end
+    end
+    local kind = not result and 1 or result.region_ids and 2 or 3
+    return native.kiwi_cocoa_tools_show(self.handle, kind, columns, count, self.callbacks.command_tools) ~= 0
+  end
+
+  function Window:update_command_tools(result, offset)
+    local total, width = #result.rows, #result.columns
+    local cells = total > offset and ffi.new("const char *[?]", (total - offset) * width) or nil
+    for row = offset + 1, total do
+      for column = 1, width do
+        cells[(row - offset - 1) * width + column - 1] = result.rows[row][column]
+      end
+    end
+    native.kiwi_cocoa_tools_rows(self.handle, cells, total - offset,
+      result.finished and 1 or 0, result.truncated and 1 or 0)
   end
 
   function Window:command_tools_status(message)

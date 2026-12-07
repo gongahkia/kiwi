@@ -997,8 +997,11 @@ block. Command+C copies selected query text in the search field. Escape clears
 Command Output Find and returns focus to the output. Press Escape again to
 close Command Output. Tight panes use Kiwi-drawn controls for Find and Command Output. Compose
 Command opens an AppKit multiline editor. Command+Return inserts the draft
-for review and Command+Shift+Return runs it. Browse Command Blocks and Result
-Table use the inline panels on macOS.
+for review and Command+Shift+Return runs it. On macOS, Browse Command Blocks
+and Result Table use AppKit tables. Filter the list, select a command, and press
+Return to open its output. In Result Table, choose a field to copy or sort
+with Command+S, or click a column header to sort by that column. Command+C
+copies the field, and Command+Shift+C copies the selected row as TSV.
 
 Send an opt-in result from a program that produces TSV with a header row.
 From an installed Kiwi shell, use `producer | kiwi --table`. From a checkout,

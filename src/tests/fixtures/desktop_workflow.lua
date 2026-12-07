@@ -9,7 +9,7 @@ local Pty = require("kiwi.process.pty")
 local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
-local bars, clipboard, input_bytes = {}, {}, 0
+local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 
 function Window:update_output_bar(command, query, status, filter)
@@ -71,7 +71,7 @@ local function status(manager)
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
         local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
-        local bracketed = {}
+        local bracketed, table_rows = {}, {}
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
           for row = 0, math.min(model.rows, 6) - 1 do
@@ -84,6 +84,7 @@ local function status(manager)
           labels[entry_index], details[entry_index] = preview[1], preview[2] or ""
           previews[entry_index] = preview
           bracketed[entry_index] = not not model.modes.bracketed_paste
+          table_rows[entry_index] = model.command_table and #model.command_table.rows or 0
           renderers[entry_index] = entry.renderer.resource_registry.generation
           history[entry_index] = model.history_offset or 0
           history_depth[entry_index] = model.scrollback and model.scrollback:size() or 0
@@ -96,7 +97,7 @@ local function status(manager)
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
-          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed }
+          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window] }
       end
     end
   end
@@ -175,7 +176,7 @@ local function dispatch(line)
   elseif verb == "native" then
     local operation, payload = value:match("^(%S+) ?(.*)$")
     assert(window:cocoa_output_bar_input_smoke(operation, payload), "AppKit input failed: " .. operation)
-  elseif verb == "tools" then
+  elseif verb == "tools" or verb == "tools-probe" then
     local operation, payload = value:match("^(%S+) ?(.*)$")
     if operation == "paste-file" or operation == "text-file" then
       assert(payload:match("^[a-z0-9-]+$"), "invalid fixture filename")
@@ -184,7 +185,9 @@ local function dispatch(line)
       source:close()
       operation = operation:match("^[^-]+")
     end
-    assert(window:cocoa_tools_test_input(operation, payload), "AppKit command tool input failed: " .. operation)
+    local ok = window:cocoa_tools_test_input(operation, payload)
+    if verb == "tools-probe" then tool_probe[window] = ok
+    else assert(ok, "AppKit command tool input failed: " .. operation) end
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")
     resize_requests[window] = window:time()

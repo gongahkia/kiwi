@@ -11,13 +11,22 @@ enum { EDIT = 1, BLOCKS, RESULTS, TEMPLATE };
 enum { CLOSE = 1, INSERT, RUN, OPEN_BLOCK, COPY_FIELD, COPY_ROW, SAVE_TEMPLATE };
 enum { MAX_DRAFT_BYTES = 8192, MAX_ROWS = 4096, MAX_COLUMNS = 16 };
 
-@interface KiwiCocoaTools : NSPanel <NSWindowDelegate, NSTextViewDelegate>
+@interface KiwiCocoaTools : NSPanel <NSWindowDelegate, NSTextViewDelegate, NSSearchFieldDelegate, NSTableViewDelegate, NSTableViewDataSource>
 @property(nonatomic, assign) KiwiCocoaToolsAction callback;
 @property(nonatomic, assign) int kind;
 @property(nonatomic, assign) NSTextView *draft;
 @property(nonatomic, assign) NSTextField *status;
 @property(nonatomic, assign) NSButton *primary;
 @property(nonatomic, assign) NSButton *secondary;
+@property(nonatomic, assign) NSSearchField *filter;
+@property(nonatomic, assign) NSTableView *table;
+@property(nonatomic, assign) NSPopUpButton *field;
+@property(nonatomic, assign) NSTextField *countLabel;
+@property(nonatomic, retain) NSMutableArray<NSArray<NSString *> *> *rows;
+@property(nonatomic, retain) NSArray<NSNumber *> *visibleRows;
+@property(nonatomic, assign) BOOL finished;
+@property(nonatomic, assign) BOOL partial;
+- (void)refreshRowsKeepingSelection:(BOOL)keep;
 - (void)emit:(NSUInteger)action;
 - (BOOL)routeKey:(NSEvent *)event;
 - (void)press:(NSButton *)sender;
@@ -113,7 +122,181 @@ static void build_composer(KiwiCocoaTools *tools) {
   [tools makeFirstResponder:tools.draft];
 }
 
+static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_t count) {
+  BOOL blocks = tools.kind == BLOCKS;
+  NSScrollView *scroll = scroll_view();
+  scroll.hasHorizontalScroller = YES;
+  NSTableView *table = [[[NSTableView alloc] initWithFrame:scroll.bounds] autorelease];
+  tools.table = table;
+  table.dataSource = tools;
+  table.delegate = tools;
+  table.usesAlternatingRowBackgroundColors = YES;
+  table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
+  table.rowHeight = 23;
+  [table setAccessibilityLabel:blocks ? @"Recorded commands" : @"Command results"];
+  if (blocks) {
+    table.target = tools;
+    table.doubleAction = @selector(openSelectedBlock:);
+  }
+  scroll.documentView = table;
+  tools.rows = [NSMutableArray array];
+  tools.visibleRows = @[];
+  tools.finished = blocks;
+  tools.filter = [[[NSSearchField alloc] initWithFrame:NSZeroRect] autorelease];
+  tools.filter.delegate = tools;
+  tools.filter.placeholderString = blocks ? @"Filter commands" : @"Filter results";
+  [tools.filter setAccessibilityLabel:tools.filter.placeholderString];
+  tools.countLabel = [NSTextField labelWithString:@""];
+  tools.countLabel.textColor = NSColor.secondaryLabelColor;
+  tools.countLabel.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+  [tools.countLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+  NSStackView *top = stack(NSUserInterfaceLayoutOrientationHorizontal, @[tools.filter, tools.countLabel], 12);
+  if (!blocks) {
+    tools.field = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
+    [tools.field setAccessibilityLabel:@"Field to copy"];
+    tools.field.target = tools;
+    tools.field.action = @selector(chooseField:);
+  }
+  for (size_t column = 0; column < count; ++column) {
+    NSString *name = [NSString stringWithUTF8String:columns[column]] ?: @"";
+    NSString *identifier = [NSString stringWithFormat:@"%zu", column];
+    NSTableColumn *item = [[[NSTableColumn alloc] initWithIdentifier:identifier] autorelease];
+    item.title = name;
+    item.minWidth = 64;
+    item.width = blocks && column == 1 ? 210 : (blocks && column == 0 ? 70 : MAX(135, 600.0 / count));
+    item.sortDescriptorPrototype = [NSSortDescriptor sortDescriptorWithKey:identifier ascending:YES];
+    [table addTableColumn:item];
+    [tools.field addItemWithTitle:[NSString stringWithFormat:@"%zu. %@", column + 1, name]];
+  }
+  NSButton *close = button(tools, @"Close", CLOSE);
+  if (blocks) {
+    tools.primary = button(tools, @"Open Output", OPEN_BLOCK);
+    layout_panel(tools, scroll, top, @[close, tools.primary]);
+  } else {
+    tools.secondary = button(tools, @"Copy Field", COPY_FIELD);
+    tools.primary = button(tools, @"Copy Row", COPY_ROW);
+    layout_panel(tools, scroll, top, @[close, tools.field, tools.secondary, tools.primary]);
+  }
+  [tools refreshRowsKeepingSelection:NO];
+  [tools makeFirstResponder:tools.filter];
+}
+
 @implementation KiwiCocoaTools
+- (void)dealloc {
+  [_rows release];
+  [_visibleRows release];
+  [super dealloc];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+  (void)tableView;
+  return self.visibleRows.count;
+}
+
+- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+  NSTextField *cell = [tableView makeViewWithIdentifier:column.identifier owner:self];
+  if (cell == nil) {
+    cell = [NSTextField labelWithString:@""];
+    cell.identifier = column.identifier;
+    cell.lineBreakMode = NSLineBreakByTruncatingTail;
+  }
+  NSString *field = self.rows[self.visibleRows[row].unsignedIntegerValue][column.identifier.integerValue];
+  cell.stringValue = field;
+  cell.toolTip = field;
+  return cell;
+}
+
+- (void)updateSelection {
+  BOOL selected = self.table.selectedRow >= 0;
+  self.primary.enabled = selected;
+  self.secondary.enabled = selected;
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification *)notification {
+  (void)notification;
+  [self updateSelection];
+}
+
+- (void)refreshRowsKeepingSelection:(BOOL)keep {
+  NSInteger position = self.table.selectedRow;
+  NSNumber *selected = keep && position >= 0 && (NSUInteger)position < self.visibleRows.count
+    ? self.visibleRows[position] : nil;
+  NSMutableArray<NSNumber *> *visible = [NSMutableArray array];
+  NSString *query = self.filter.currentEditor.string ?: self.filter.stringValue;
+  if (query.length > 256) query = [query substringToIndex:256];
+  for (NSUInteger row = 0; row < self.rows.count; ++row) {
+    if (query.length == 0) [visible addObject:@(row)];
+    else {
+      for (NSString *field in self.rows[row]) {
+        if ([field localizedCaseInsensitiveContainsString:query]) {
+          [visible addObject:@(row)];
+          break;
+        }
+      }
+    }
+  }
+  NSSortDescriptor *sort = self.table.sortDescriptors.firstObject;
+  if (sort != nil) {
+    NSUInteger column = sort.key.integerValue;
+    [visible sortUsingComparator:^NSComparisonResult(NSNumber *left, NSNumber *right) {
+      NSString *a = self.rows[left.unsignedIntegerValue][column];
+      NSString *b = self.rows[right.unsignedIntegerValue][column];
+      NSComparisonResult order = [a localizedCaseInsensitiveCompare:b];
+      if (order == NSOrderedSame) return [left compare:right];
+      return sort.ascending ? order : -order;
+    }];
+  }
+  self.visibleRows = visible;
+  [self.table reloadData];
+  NSUInteger row = selected != nil ? [visible indexOfObject:selected] : NSNotFound;
+  if (row == NSNotFound) row = 0;
+  if (visible.count > 0) [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+  [self updateSelection];
+  self.countLabel.stringValue = [NSString stringWithFormat:@"%lu of %lu rows%@%@",
+    (unsigned long)visible.count, (unsigned long)self.rows.count,
+    self.finished ? @"" : @"  ·  Streaming", self.partial ? @"  ·  Partial" : @""];
+}
+
+- (void)tableView:(NSTableView *)tableView sortDescriptorsDidChange:(NSArray<NSSortDescriptor *> *)old {
+  (void)tableView;
+  (void)old;
+  [self refreshRowsKeepingSelection:YES];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+  if (notification.object != self.filter || [(NSTextView *)self.filter.currentEditor hasMarkedText]) return;
+  [self refreshRowsKeepingSelection:NO];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)selector {
+  if (control != self.filter || editor.hasMarkedText) return NO;
+  if (selector == @selector(moveUp:) || selector == @selector(moveDown:)) {
+    if (self.visibleRows.count == 0) return YES;
+    NSInteger row = MAX(0, MIN(self.table.selectedRow + (selector == @selector(moveUp:) ? -1 : 1),
+                              (NSInteger)self.visibleRows.count - 1));
+    [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    [self.table scrollRowToVisible:row];
+    return YES;
+  }
+  if (selector == @selector(insertNewline:) && self.kind == BLOCKS) {
+    [self emit:OPEN_BLOCK];
+    return YES;
+  }
+  return NO;
+}
+
+- (void)openSelectedBlock:(id)sender {
+  (void)sender;
+  if (self.table.clickedRow >= 0) [self emit:OPEN_BLOCK];
+}
+
+- (void)chooseField:(NSPopUpButton *)field {
+  NSString *identifier = [NSString stringWithFormat:@"%ld", (long)field.indexOfSelectedItem];
+  NSInteger column = [self.table columnWithIdentifier:identifier];
+  if (column >= 0) [self.table scrollColumnToVisible:column];
+}
+
+
 - (BOOL)windowShouldClose:(NSWindow *)sender {
   (void)sender;
   [self emit:CLOSE];
@@ -127,13 +310,20 @@ static void build_composer(KiwiCocoaTools *tools) {
 - (void)emit:(NSUInteger)action {
   if (self.callback == NULL) return;
   NSString *value = nil;
+  uint32_t row = 0, column = 0;
+  if (action == OPEN_BLOCK || action == COPY_FIELD || action == COPY_ROW) {
+    NSInteger selected = self.table.selectedRow;
+    if (selected < 0 || (NSUInteger)selected >= self.visibleRows.count) return;
+    row = self.visibleRows[selected].unsignedIntValue + 1;
+    column = self.field == nil ? 1 : (uint32_t)(self.field.indexOfSelectedItem + 1);
+  }
   if (action == INSERT || action == RUN) {
     if (self.draft.hasMarkedText) return;
     value = self.draft.string;
   }
   // Actions may synchronously replace or close this panel.
   [[self retain] autorelease];
-  self.callback((uint32_t)action, 0, 0, value.UTF8String, [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+  self.callback((uint32_t)action, row, column, value.UTF8String, [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
 }
 
 - (BOOL)textView:(NSTextView *)view shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)replacement {
@@ -153,7 +343,8 @@ static void build_composer(KiwiCocoaTools *tools) {
 }
 
 - (BOOL)routeKey:(NSEvent *)event {
-  if (event.type != NSEventTypeKeyDown || self.draft.hasMarkedText) return NO;
+  NSTextView *filterEditor = (NSTextView *)self.filter.currentEditor;
+  if (event.type != NSEventTypeKeyDown || self.draft.hasMarkedText || filterEditor.hasMarkedText) return NO;
   if (event.keyCode == kVK_Escape) {
     [self emit:CLOSE];
     return YES;
@@ -164,7 +355,33 @@ static void build_composer(KiwiCocoaTools *tools) {
     [self emit:(flags & NSEventModifierFlagShift) ? RUN : INSERT];
     return YES;
   }
-  return NO;
+  if (self.kind == BLOCKS && (event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter)) {
+    [self emit:OPEN_BLOCK];
+    return YES;
+  }
+  if (!(flags & NSEventModifierFlagCommand)) return NO;
+  NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+  if (self.filter != nil && [key isEqualToString:@"f"]) return [self makeFirstResponder:self.filter];
+  if (self.kind == RESULTS && [key isEqualToString:@"s"] && self.field.indexOfSelectedItem >= 0) {
+    NSString *column = [NSString stringWithFormat:@"%ld", (long)self.field.indexOfSelectedItem];
+    self.table.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:column ascending:YES]];
+    return YES;
+  }
+  if (self.kind == RESULTS && [key isEqualToString:@"c"]) {
+    BOOL row = (flags & NSEventModifierFlagShift) != 0;
+    if (row || filterEditor.selectedRange.length == 0) {
+      [self emit:row ? COPY_ROW : COPY_FIELD];
+      return YES;
+    }
+  }
+  NSTextView *editor = self.draft ?: filterEditor;
+  if (editor == nil || self.firstResponder != editor) return NO;
+  if ([key isEqualToString:@"a"]) [editor selectAll:nil];
+  else if ([key isEqualToString:@"c"]) [editor copy:nil];
+  else if ([key isEqualToString:@"v"]) [editor paste:nil];
+  else if ([key isEqualToString:@"x"]) [editor cut:nil];
+  else return NO;
+  return YES;
 }
 
 - (void)sendEvent:(NSEvent *)event {
@@ -173,17 +390,18 @@ static void build_composer(KiwiCocoaTools *tools) {
 @end
 
 int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *columns, size_t count, KiwiCocoaToolsAction callback) {
-  (void)columns;
-  if (kind != EDIT || count != 0 || callback == NULL) return 0;
+  if (kind < EDIT || kind > RESULTS || callback == NULL) return 0;
+  if ((kind == EDIT && count != 0) || (kind != EDIT && (columns == NULL || count == 0 || count > MAX_COLUMNS))) return 0;
   @autoreleasepool {
     NSWindow *owner = owner_window(window);
     if (owner == nil || tools_for(owner) != nil) return 0;
-    KiwiCocoaTools *tools = [[[KiwiCocoaTools alloc] initWithContentRect:NSMakeRect(0, 0, 540, 330)
+    BOOL compose = kind == EDIT;
+    KiwiCocoaTools *tools = [[[KiwiCocoaTools alloc] initWithContentRect:NSMakeRect(0, 0, compose ? 540 : 660, compose ? 330 : 400)
       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
       backing:NSBackingStoreBuffered defer:NO] autorelease];
     if (tools == nil) return 0;
     tools.releasedWhenClosed = NO;
-    tools.title = @"Compose Command";
+    tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table"][kind - EDIT];
     tools.minSize = NSMakeSize(440, 230);
     tools.delegate = tools;
     tools.kind = kind;
@@ -192,7 +410,8 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
     tools.status.textColor = NSColor.secondaryLabelColor;
     objc_setAssociatedObject(owner, &tools_key, tools, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(tools, &panel_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    build_composer(tools);
+    if (compose) build_composer(tools);
+    else build_table(tools, columns, count);
 
     NSRect screen = owner.screen.visibleFrame;
     NSRect frame = tools.frame;
@@ -203,6 +422,23 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
     [owner addChildWindow:tools ordered:NSWindowAbove];
     [tools makeKeyAndOrderFront:nil];
     return 1;
+  }
+}
+
+void kiwi_cocoa_tools_rows(GLFWwindow *window, const char *const *cells, size_t count, int finished, int partial) {
+  @autoreleasepool {
+    KiwiCocoaTools *tools = tools_for(owner_window(window));
+    NSUInteger width = tools.table.numberOfColumns;
+    if (width == 0 || count > MAX_ROWS - tools.rows.count || (count != 0 && cells == NULL)) return;
+    for (size_t row = 0; row < count; ++row) {
+      NSMutableArray<NSString *> *fields = [NSMutableArray arrayWithCapacity:width];
+      for (NSUInteger column = 0; column < width; ++column)
+        [fields addObject:[NSString stringWithUTF8String:cells[row * width + column]] ?: @""];
+      [tools.rows addObject:fields];
+    }
+    tools.finished = finished != 0;
+    tools.partial = partial != 0;
+    [tools refreshRowsKeepingSelection:YES];
   }
 }
 
@@ -257,19 +493,32 @@ int kiwi_cocoa_tools_test_input(GLFWwindow *window, const char *operation, const
     }
     if (tools == nil || !tools.visible) return 0;
     if ([verb isEqualToString:@"status"]) return [tools.status.stringValue isEqualToString:text];
-    if ([verb isEqualToString:@"focus"]) return tools.firstResponder == tools.draft && [tools.draft accessibilityRole] != nil;
-    if ([verb isEqualToString:@"text"]) return [tools.draft.string isEqualToString:text];
-    if ([verb isEqualToString:@"select-all"]) { [tools.draft selectAll:nil]; return 1; }
+    NSTextView *editor = tools.draft ?: (NSTextView *)tools.filter.currentEditor;
+    if ([verb isEqualToString:@"focus"]) return editor != nil && tools.firstResponder == editor;
+    if ([verb isEqualToString:@"text"]) return [editor.string isEqualToString:text];
+    if ([verb isEqualToString:@"count"]) return [tools.countLabel.stringValue isEqualToString:text];
+    if ([verb isEqualToString:@"row"]) {
+      NSInteger row = tools.table.selectedRow;
+      return row >= 0 && [tools.rows[tools.visibleRows[row].unsignedIntegerValue][0] isEqualToString:text];
+    }
+    if ([verb isEqualToString:@"field"]) {
+      NSInteger selected = text.integerValue - 1;
+      if (selected < 0 || selected >= tools.field.numberOfItems) return 0;
+      [tools.field selectItemAtIndex:selected];
+      [tools chooseField:tools.field];
+      return 1;
+    }
+    if ([verb isEqualToString:@"select-all"]) { [editor selectAll:nil]; return editor != nil; }
     if ([verb isEqualToString:@"compose"]) {
-      [tools.draft setMarkedText:text selectedRange:NSMakeRange(text.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
-      if (!tools.draft.hasMarkedText) return 0;
-      [tools.draft insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
-      return !tools.draft.hasMarkedText;
+      [editor setMarkedText:text selectedRange:NSMakeRange(text.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+      if (!editor.hasMarkedText) return 0;
+      [editor insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+      return !editor.hasMarkedText;
     }
     if ([verb isEqualToString:@"paste"]) {
       NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
       [board setString:text forType:NSPasteboardTypeString];
-      BOOL pasted = [tools.draft readSelectionFromPasteboard:board];
+      BOOL pasted = [editor readSelectionFromPasteboard:board];
       [board releaseGlobally];
       return pasted;
     }
@@ -282,7 +531,10 @@ int kiwi_cocoa_tools_test_input(GLFWwindow *window, const char *operation, const
       text = @"\r"; key = kVK_Return;
       if (![verb isEqualToString:@"newline"]) flags = NSEventModifierFlagCommand;
       if ([verb isEqualToString:@"run"]) flags |= NSEventModifierFlagShift;
-    } else if ([verb isEqualToString:@"type"]) key = kVK_ANSI_A;
+    } else if ([verb isEqualToString:@"down"]) { key = kVK_DownArrow; text = [NSString stringWithFormat:@"%C", (unichar)NSDownArrowFunctionKey]; }
+    else if ([verb isEqualToString:@"sort"]) { key = kVK_ANSI_S; text = @"s"; flags = NSEventModifierFlagCommand; }
+    else if ([verb isEqualToString:@"copy-row"]) { key = kVK_ANSI_C; text = @"c"; flags = NSEventModifierFlagCommand | NSEventModifierFlagShift; }
+    else if ([verb isEqualToString:@"type"]) key = kVK_ANSI_A;
     else return 0;
     [tools sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
                                     timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:tools.windowNumber

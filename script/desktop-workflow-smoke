@@ -85,6 +85,9 @@ class Kiwi:
         return self.until(window, lambda view: any(label.startswith(prefix) for label in view["labels"]),
                           f"presented {prefix}")
 
+    def tool_until(self, command, description):
+        wait_for(lambda: self.send(1, "tools-probe " + command)["1"]["tool_probe"], description)
+
     def quit(self, window=1):
         self.send(window, "quit")
         status = self.process.wait(timeout=15)
@@ -234,6 +237,62 @@ def exercise_composer(kiwi):
     print("AppKit composer passed: selection, multiline paste and marked text, Insert, Run, Escape, and split PTY isolation.", flush=True)
 
 
+def exercise_tables(kiwi):
+    kiwi.send(1, "action split-down")
+    kiwi.until(1, lambda v: len(v["labels"]) == 2 and v["bracketed"][-1], "table tools split")
+    kiwi.send(1, "shell printf '%s\\n' block-''match-text; printf yes > ~/block-ready")
+    kiwi.file("block-ready", "yes")
+    kiwi.until(1, lambda v: any(line.strip() == "block-match-text" for line in v["previews"][-1]),
+               "recorded command output")
+    input_before = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "action browse-command-blocks")
+    kiwi.send(1, "tools focus")
+    kiwi.send(1, "tools paste no-such-command")
+    kiwi.tool_until("count 0 of 1 rows", "empty block filter")
+    kiwi.send(1, "tools select-all")
+    kiwi.send(1, "tools paste block-match-text")
+    kiwi.tool_until("count 1 of 1 rows", "matching recorded command")
+    kiwi.send(1, "tools newline")
+    kiwi.until(1, lambda v: v.get("bar", {}).get("command"), "opened filtered block output")
+    kiwi.send(1, "escape")
+    kiwi.until(1, lambda v: "bar" not in v, "closed block output")
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == input_before
+
+    kiwi.send(1, "shell { printf 'Name\\tValue\\nZebra\\tfirst\\n'; "
+                 "while [[ ! -f ~/table-next ]]; do sleep 0.05; done; "
+                 "printf 'Amber\\tsecond\\nÉlan\\tthird\\n'; } | make -s -C \"$KIWI_ROOT\" table")
+    kiwi.until(1, lambda v: v["table_rows"][-1] == 1, "first row from a streaming PTY table")
+    kiwi.send(1, "action open-result-table")
+    kiwi.tool_until("count 1 of 1 rows  ·  Streaming", "AppKit table streaming indicator")
+    kiwi.send(1, "tools row Zebra")
+    input_before = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "tools field 1")
+    kiwi.send(1, "tools sort")
+    (kiwi.work / "table-next").write_text("yes")
+    kiwi.tool_until("count 3 of 3 rows", "streamed rows finished")
+    kiwi.send(1, "tools row Zebra")
+    kiwi.send(1, "tools paste A")
+    kiwi.tool_until("count 3 of 3 rows", "case-insensitive result filter")
+    kiwi.send(1, "tools row Amber")
+    kiwi.send(1, "tools down")
+    kiwi.send(1, "tools row Élan")
+    kiwi.send(1, "tools select-all")
+    kiwi.send(1, "tools compose É")
+    kiwi.tool_until("count 1 of 3 rows", "marked-text result filter")
+    kiwi.send(1, "tools row Élan")
+    kiwi.send(1, "tools field 2")
+    kiwi.send(1, "tools secondary")
+    kiwi.until(1, lambda v: v.get("clipboard") == "third", "copied a field from the filtered result")
+    kiwi.send(1, "tools copy-row")
+    kiwi.until(1, lambda v: v.get("clipboard") == "Élan\tthird", "copied the same result as a TSV row")
+    kiwi.send(1, "tools escape")
+    kiwi.send(1, "tools terminal-focus")
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == input_before
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: len(v["labels"]) == 1, "table tool pane closed")
+    print("AppKit tables passed: filtered output opening, live streamed rows, sorting, keyboard selection, marked text, and field/row copy.", flush=True)
+
+
 def exercise(kiwi):
     exercise_native_find(kiwi)
     kiwi.send(1, "shell for i in {1..100}; do printf '%s\\n' \"$i\"; done; printf yes > ~/scroll-ready")
@@ -255,19 +314,7 @@ def exercise(kiwi):
     kiwi.until(1, lambda v: v["history"] == [0], "return after clicking scrollback")
 
     exercise_composer(kiwi)
-    kiwi.send(1, "action browse-command-blocks")
-    kiwi.label(1, "Command Blocks")
-    kiwi.send(1, "enter")
-    kiwi.until(1, lambda v: v.get("bar", {}).get("command"), "native Command Output")
-    kiwi.send(1, "escape")
-    kiwi.until(1, lambda v: "bar" not in v, "closed native Command Output")
-    kiwi.send(1, "shell make -s -C \"$KIWI_ROOT\" table < ~/result.tsv")
-    time.sleep(0.3)
-    kiwi.send(1, "action open-result-table")
-    kiwi.label(1, "Result Table")
-    kiwi.send(1, "text ready")
-    kiwi.label(1, "Result Table  1/2")
-    kiwi.send(1, "escape")
+    exercise_tables(kiwi)
 
     exercise_native_split(kiwi)
 
@@ -408,8 +455,10 @@ finally:
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
             if args.native_tools_only:
                 exercise_composer(kiwi)
+                exercise_tables(kiwi)
                 kiwi.quit()
-                report.write_text(json.dumps({"status": "passed", "compose_command": "passed"}) + "\n")
+                report.write_text(json.dumps({"status": "passed", "compose_command": "passed",
+                                              "command_blocks": "passed", "result_table": "passed"}) + "\n")
                 return
             if args.native_find_only:
                 exercise_native_find(kiwi)

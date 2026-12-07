@@ -17,7 +17,7 @@ exercise internal models, native boundaries and user-visible behavior.
 | `make test-pty` | Native build, terminfo, Bash/Zsh/fish/Nushell and tmux optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. With tmux installed, verifies that closing and reopening the named client preserves live shell state. |
 | `make command-tools-smoke` | Native WGPU host and desktop | Presents the inline block browser, result table and editor through the GPU renderer. Also exercises command-output search and return to the original pane. Reports first presentation and teardown timing. |
 | `./script/gtk-command-output-e2e` | GTK/WGPU build, terminfo, Bash, Sway, wtype, D-Bus, grim, Tesseract with English data, wl-clipboard | Exercises native Compose insert, run and cancel, streaming Result Table filtering and copy, scrollback Find and regex, and command block selection. Checks the command pager through resize and exact full-output copy using an 840-line Bash log on private Wayland workspace 5. |
-| `make desktop-workflow-smoke` | macOS GUI session, Python 3, native build | AppKit Find and Command Output with a live split and PTYs, inline composer and table, pane swap/cancel and divider input, live tab detach and reattach, palette dispatch, and relaunch into two tab groups and a detached window. Saves programmatic resize and presentation evidence under `.build/desktop-workflow`. |
+| `make desktop-workflow-smoke` | macOS GUI session, Python 3, native build | AppKit Find and Command Output with a live split and PTYs, native composer and tables, pane swap/cancel and divider input, live tab detach and reattach, palette dispatch, and relaunch into two tab groups and a detached window. Saves programmatic resize and presentation evidence under `.build/desktop-workflow`. |
 | `make scroll-framebuffer-smoke` | Native WGPU host and desktop | Compositor readback of clipped 5- and 15-pixel history strips, a whole-row reveal, and return to live output. |
 | `make bench-command-tools` | Native clock and fonts | Measures result streaming, command-output search and filtering, time to the first in-memory view, retained Lua heap, and scroll layout CPU with and without row reuse. |
 | `make test-pty-watch` | C17 compiler, POSIX pthreads | One-shot notifications, no byte consumption, rearm, descriptor replacement, EOF and worker shutdown. |
@@ -65,7 +65,11 @@ events, commits marked text through the field editor, and uses a private
 pasteboard for query paste. It checks selection, search results, output
 filtering and copy, pane focus restoration, and that native editing adds no PTY
 input. This exercises AppKit's field editor without driving a system IME or
-changing the user's clipboard.
+changing the user's clipboard. Use
+`./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-tools/report.json`
+for the focused command-tool workflows, including real multiline shell
+submission, incremental result streaming, and selection after filtering and
+sorting.
 
 Graphical smokes are bounded and use controlled workloads. The new interaction
 smoke disables saved-layout restore and persistence. The layout-restore smoke
