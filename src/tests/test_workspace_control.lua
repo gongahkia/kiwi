@@ -81,6 +81,32 @@ return {
     Assert.equal(control:events(batch.cursor + 1), nil)
   end,
 
+  control_observes_tab_lifecycles_at_workspace_boundaries = function()
+    local control, left, _, original = setup()
+    control:sync_workspace()
+    local first = assert(control:events(0))
+    Assert.equal(first.events[1].kind, "window-opened")
+    Assert.equal(first.events[2].kind, "tab-opened")
+    Assert.equal(first.events[2].pane_id, control:pane_id(original.session))
+    Assert.equal(first.events[3].kind, "tab-activated")
+
+    local placeholder = assert(left:new_tab({}))
+    assert(left:close_tab(placeholder.tab_id))
+    control.workspace_dirty = true
+    control:sync_workspace()
+    Assert.equal(assert(control:events()).cursor, first.cursor)
+
+    control.manager.controllers[1].adapter = nil
+    control.workspace_dirty = true
+    control:sync_workspace()
+    local closed = assert(control:events(first.cursor))
+    Assert.equal(#closed.events, 2)
+    Assert.equal(closed.events[1].kind, "tab-closed")
+    Assert.equal(closed.events[1].tab_id, original.tab_id)
+    Assert.equal(closed.events[2].kind, "window-closed")
+    Assert.equal(closed.events[2].window_id, 1)
+  end,
+
   control_rejects_invalid_actions_and_preserves_json_array_shape = function()
     local control, _, _, original = setup()
     local id = control:pane_id(original.session)

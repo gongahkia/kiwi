@@ -1,6 +1,7 @@
 local Json = require("kiwi.json")
 local Dispatcher = require("kiwi.app.product_action_dispatcher")
 local Launch = require("kiwi.session.launch")
+local WorkspaceEvents = require("kiwi.app.workspace_events")
 
 local Control = {}
 Control.__index = Control
@@ -13,7 +14,7 @@ function Control.new(manager, transport)
     window_actions = Dispatcher.new({
       application = manager, configuration_path = function() return manager.options and manager.options.config end,
     }),
-    next_pane_id = 0, sequence = 0, history = {},
+    next_pane_id = 0, sequence = 0, history = {}, workspace_dirty = true,
   }, Control)
 end
 
@@ -25,13 +26,26 @@ function Control:pane_id(session)
   return self.pane_ids[session]
 end
 
+function Control:record_event(event)
+  self.sequence = self.sequence + 1
+  event.sequence = self.sequence
+  self.history[(self.sequence - 1) % event_capacity + 1] = event
+end
+
 function Control:publish(kind, window_id, session, exit_status)
   local pane_id = self.pane_ids[session]
   if not pane_id then return end
-  self.sequence = self.sequence + 1
-  self.history[(self.sequence - 1) % event_capacity + 1] = {
-    sequence = self.sequence, kind = kind, window_id = window_id, pane_id = pane_id, exit_status = exit_status,
-  }
+  self:record_event({ kind = kind, window_id = window_id, pane_id = pane_id, exit_status = exit_status })
+end
+
+function Control:sync_workspace()
+  if not self.workspace_dirty then return end
+  self.workspace_dirty = false
+  local current = WorkspaceEvents.capture(self.manager.controllers, function(session) return self:pane_id(session) end)
+  WorkspaceEvents.publish_changes(self.workspace_state, current, function(kind, window_id, tab_id, pane_id)
+    self:record_event({ kind = kind, window_id = window_id, tab_id = tab_id, pane_id = pane_id })
+  end)
+  self.workspace_state = current
 end
 
 local function integer(value)
@@ -123,6 +137,40 @@ local function launch_intent(request, adapter)
   return nil, "unknown profile: " .. profile_name
 end
 
+local tab_actions = { ["focus-tab"] = "focus_tab", ["close-tab"] = "close_tab", ["move-tab"] = "move_tab" }
+
+function Control:tab_action(request)
+  local source_id, tab_id = request.window_id, request.tab_id
+  local source = integer(source_id) and controls(self.manager:controller(source_id))
+  if not source then return nil, "unknown window" end
+  if not integer(tab_id) or not source.workspace():tab(tab_id) then return nil, "unknown tab" end
+  local action = tab_actions[request.action]
+  if action ~= "move_tab" then
+    local completed, reason = source[action](tab_id)
+    if not completed then return nil, reason end
+    if action == "focus_tab" and source.request_focus then source.request_focus() end
+    return { window_id = source_id, tab_id = tab_id }
+  end
+
+  local target_id, anchor = request.target_window_id, request.target_tab_id
+  local target = integer(target_id) and controls(self.manager:controller(target_id))
+  if not target then return nil, "unknown target window" end
+  if anchor ~= nil and (not integer(anchor) or not target.workspace():tab(anchor)) then return nil, "unknown target tab" end
+  local before = request.before
+  if before ~= nil and (type(before) ~= "boolean" or anchor == nil) then
+    return nil, "before requires a target tab and a boolean value"
+  end
+  if target_id == source_id then
+    local tabs = target.workspace().tabs
+    local reordered, reason = target.reorder_tab(tab_id, anchor or tabs[#tabs].id, before)
+    if not reordered then return nil, reason end
+    return { window_id = target_id, tab_id = tab_id }
+  end
+  local moved, new_tab = self.manager:move_live_tab(source_id, tab_id, target_id, anchor, before)
+  if not moved then return nil, new_tab end
+  return { window_id = target_id, tab_id = new_tab }
+end
+
 function Control:handle(request)
   if type(request) ~= "table" or request.version ~= Control.version then return nil, "unsupported control protocol version" end
   local action = request.action
@@ -141,6 +189,14 @@ function Control:handle(request)
     return { profiles = profiles, window_id = window_id }
   end
   if action == "events" then return self:events(request.after) end
+  if tab_actions[action] then return self:tab_action(request) end
+  if action == "close-window" then
+    local adapter = integer(request.window_id) and controls(self.manager:controller(request.window_id))
+    if not adapter then return nil, "unknown window" end
+    local closed, reason = adapter.close_window()
+    if not closed then return nil, reason end
+    return { window_id = request.window_id }
+  end
   if action == "new-window" then
     local intent, reason = launch_intent(request, self:profile_source())
     if not intent then return nil, reason end
@@ -196,10 +252,12 @@ function Control:handle(request)
 end
 
 function Control:drain()
+  self:sync_workspace()
   self.transport:drain(function(packet)
     local decoded, request = pcall(Json.decode, packet, true)
     local ok, result, reason
     if decoded then ok, result, reason = pcall(self.handle, self, request) end
+    self:sync_workspace()
     if decoded and not ok then
       io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
     end

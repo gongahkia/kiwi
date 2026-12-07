@@ -102,7 +102,7 @@ function Manager:register_controller(id, adapter)
   if controller == nil then return nil, "unknown-window" end
   assert(type(adapter) == "table" and type(adapter.snapshot) == "function", "live window controller needs a layout snapshot adapter")
   controller.adapter = adapter
-  self.layout_dirty = true
+  self:mark_layout_dirty()
   return true
 end
 
@@ -115,7 +115,7 @@ function Manager:unregister_controller(id)
   end
   if registered == 1 and controller.adapter and not self.quit_layout then self.final_layout = self:snapshot(true) end
   controller.adapter = nil
-  self.layout_dirty = true
+  self:mark_layout_dirty()
   return true
 end
 
@@ -130,6 +130,7 @@ end
 
 function Manager:mark_layout_dirty()
   self.layout_dirty = true
+  if self.control then self.control.workspace_dirty = true end
 end
 
 function Manager:snapshot(with_history)
@@ -249,14 +250,14 @@ function Manager:move_live_tab(source_id, tab_id, target_id, target_tab, before)
     if not target or target == source or not target.adapter or not target.adapter.accept_live_tab then
       return nil, "unknown-target-window"
     end
-    local accepted, failure, rebind = target.adapter.accept_live_tab(live, target_tab, before, target.tab_transfer ~= nil)
-    if not accepted then
+    local adopted_tab, failure, rebind = target.adapter.accept_live_tab(live, target_tab, before, target.tab_transfer ~= nil)
+    if not adopted_tab then
       if rebind then source.adapter.recover_live_tab(live) end
       return nil, failure
     end
     source.adapter.release_live_tab(tab_id)
-    self.layout_dirty = true
-    return true
+    self:mark_layout_dirty()
+    return true, adopted_tab
   end
   local options = copy_options(self.options)
   options.application = self
@@ -316,7 +317,7 @@ function Manager:move_active_to_window(source_id, destination_id, placement)
     return nil, accept_reason
   end
   assert(source.adapter.complete_transfer(session))
-  self.layout_dirty = true
+  self:mark_layout_dirty()
   return true
 end
 
@@ -336,7 +337,7 @@ function Manager:duplicate_active_to_window(source_id, destination_id)
   if session == nil then return nil, session_reason or "session-create-failed" end
   local accepted, reason = destination.adapter.accept_transfer(session)
   if not accepted then source.adapter.destroy_session(session); return nil, reason end
-  self.layout_dirty = true
+  self:mark_layout_dirty()
   return true
 end
 
@@ -353,7 +354,7 @@ function Manager:confirm_transfer(target_id)
   if source == nil or source.adapter == nil then return nil, "transfer-source-closed" end
   assert(source.adapter.complete_transfer(target.options.moved_session))
   target.options.transfer_confirmed = true
-  self.layout_dirty = true
+  self:mark_layout_dirty()
   return true
 end
 
@@ -551,6 +552,7 @@ function Manager:run()
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
+    if self.control then self.control:sync_workspace() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
   end

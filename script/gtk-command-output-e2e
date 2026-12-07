@@ -16,8 +16,11 @@ history_workflow = sys.argv[1:] == ["--workspace-history"]
 hints_workflow = sys.argv[1:] == ["--regex-hints"]
 profiles_workflow = sys.argv[1:] == ["--profiles"]
 profile_control_workflow = sys.argv[1:] == ["--profile-control"]
-if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow or profile_control_workflow):
-    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints | --profiles | --profile-control]")
+workspace_lua_workflow = sys.argv[1:] == ["--workspace-lua"]
+if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow
+                         or profile_control_workflow or workspace_lua_workflow):
+    raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints"
+                     " | --profiles | --profile-control | --workspace-lua]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -566,6 +569,100 @@ assert(listed.windows[1].tabs[1].panes[1].id == tab.pane_id)
         assert app.wait(timeout=5) == 0
         print("PASS control CLI and Lua profile discovery, targeted launches, CWD overrides, and recovery after rejection", flush=True)
 
+    def workspace_lua(executable):
+        env.update(SHELL="/bin/bash", HOME=str(path))
+        (path / ".bashrc").write_text((path / "bashrc").read_text())
+        base = [*executable, "--config", str(path / "config"), "--no-extensions", "--no-restore-layout",
+                "--control", "workspace-lua"]
+        app = start([*base, "--", "/bin/bash", "--noprofile", "--rcfile", str(path / "bashrc"), "-i"], "workspace-lua")
+        cli = [*executable, "ctl", "workspace-lua"]
+        screen("probe>")
+        before = json.loads(run([*cli, "events"]))["cursor"]
+        chord("t", "ctrl", "shift")
+        wait(lambda: len(json.loads(run([*cli, "list"]))["windows"][0]["tabs"]) == 2,
+             "native new tab did not enter the workspace")
+        chord("w", "ctrl", "shift")
+        wait(lambda: len(json.loads(run([*cli, "list"]))["windows"][0]["tabs"]) == 1,
+             "native close tab did not update the workspace")
+        fixture = path / "workspace-client.lua"
+        fixture.write_text("""
+local client, cursor = ...
+local ffi = require("ffi")
+ffi.cdef[[int usleep(unsigned int usec);]]
+local seen = {}
+local function watch(kind)
+  client:on(kind, function(event, from)
+    assert(from == client and event.kind == kind)
+    assert(#seen == 0 or seen[#seen].sequence < event.sequence)
+    seen[#seen + 1] = event
+  end)
+end
+for _, kind in ipairs({ "window-opened", "window-closed", "tab-opened", "tab-closed",
+    "tab-activated", "pane-closed" }) do watch(kind) end
+assert(client:poll(tonumber(cursor)))
+assert(seen[1].kind == "tab-opened" and seen[2].kind == "tab-activated")
+assert(seen[3].kind == "pane-closed" and seen[4].kind == "tab-closed" and seen[5].kind == "tab-activated")
+assert(seen[1].tab_id == seen[4].tab_id)
+
+local function event(kind, window_id, tab_id, since)
+  for _ = 1, 80 do
+    assert(client:poll())
+    for _, entry in ipairs(seen) do
+      if entry.sequence > since and entry.kind == kind and entry.window_id == window_id and entry.tab_id == tab_id then
+        return entry
+      end
+    end
+    ffi.C.usleep(15000)
+  end
+  error("missing " .. kind .. " for window " .. window_id)
+end
+
+local source = assert(client:list()).windows[1]
+local source_tab = source.tabs[1].id
+local tab = assert(client:new_tab(source.id))
+local split = assert(client:split(tab.pane_id, "right"))
+local before_move = assert(client:list(source.id)).windows[1].tabs[2].panes
+assert(#before_move == 2 and before_move[2].id == split.pane_id)
+local since = client.cursor
+local target = assert(client:new_window()).window_id
+event("window-opened", target, nil, since)
+local anchor = assert(client:list(target)).windows[1].tabs[1].id
+
+assert(client:move_tab(source.id, tab.tab_id, source.id, { tab_id = source_tab, before = true }))
+assert(client:list(source.id).windows[1].tabs[1].id == tab.tab_id)
+since = client.cursor
+assert(client:focus_tab(source.id, source_tab))
+event("tab-activated", source.id, source_tab, since)
+local before_bad = assert(client:events()).cursor
+assert(client:move_tab(source.id, tab.tab_id, target, { tab_id = 999 }) == nil)
+assert(client:close_tab(source.id, 999) == nil)
+assert(client:events().cursor == before_bad)
+
+since = client.cursor
+local moved = assert(client:move_tab(source.id, tab.tab_id, target, { tab_id = anchor, before = true }))
+local new_first = assert(client:list(target)).windows[1].tabs[1]
+assert(new_first.id == moved.tab_id and #new_first.panes == 2)
+for index, pane in ipairs(new_first.panes) do
+  assert(pane.id == before_move[index].id and pane.pid == before_move[index].pid)
+end
+assert(event("tab-closed", source.id, tab.tab_id, since).pane_id == split.pane_id)
+assert(event("tab-opened", target, moved.tab_id, since).pane_id == split.pane_id)
+for _, entry in ipairs(seen) do assert(entry.sequence <= since or entry.kind ~= "pane-closed") end
+
+since = client.cursor
+assert(client:close_tab(target, anchor))
+event("tab-closed", target, anchor, since)
+assert(client:list(target).windows[1].tabs[1].id == moved.tab_id)
+since = client.cursor
+assert(client:close_window(target))
+event("window-closed", target, nil, since)
+assert(#client:list().windows == 1)
+print("PASS Lua callbacks, native tab lifecycle, live split-tab transfer, stable pane IDs and targeted closure")
+""")
+        print(run([*cli, "lua", str(fixture), str(before)]).decode().strip(), flush=True)
+        run(["swaymsg", '[app_id="org.gongahkia.kiwi"]', "kill"])
+        assert app.wait(timeout=5) == 0
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -584,6 +681,9 @@ assert(listed.windows[1].tabs[1].panes[1].id == tab.pane_id)
             raise SystemExit(0)
         if profile_control_workflow:
             profile_control(executable)
+            raise SystemExit(0)
+        if workspace_lua_workflow:
+            workspace_lua(executable)
             raise SystemExit(0)
         app = start([*executable, "--config", str(path / "config"),
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",

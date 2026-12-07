@@ -1,5 +1,6 @@
 local Json = require("kiwi.json")
 local Socket = require("kiwi.platform.control_socket")
+local WorkspaceEvents = require("kiwi.app.workspace_events")
 
 local Client = {}
 Client.__index = Client
@@ -58,12 +59,29 @@ function Client:close(pane_id)
   return self:request("close", { pane_id = pane_id })
 end
 
+function Client:focus_tab(window_id, tab_id)
+  return self:request("focus-tab", { window_id = window_id, tab_id = tab_id })
+end
+
+function Client:close_tab(window_id, tab_id)
+  return self:request("close-tab", { window_id = window_id, tab_id = tab_id })
+end
+
+function Client:close_window(window_id)
+  return self:request("close-window", { window_id = window_id })
+end
+
+function Client:move_tab(window_id, tab_id, target_window_id, options)
+  return self:request("move-tab", { window_id = window_id, tab_id = tab_id, target_window_id = target_window_id,
+    target_tab_id = options and options.tab_id, before = options and options.before })
+end
+
 function Client:events(after)
   return self:request("events", { after = after })
 end
 
 function Client:on(kind, callback)
-  assert(kind == "pane-closed" or kind == "command-finished", "unknown Kiwi workspace event")
+  assert(WorkspaceEvents.kinds[kind], "unknown Kiwi workspace event")
   assert(type(callback) == "function", "a Lua event callback is required")
   local callbacks = self.handlers[kind] or {}
   callbacks[#callbacks + 1] = callback

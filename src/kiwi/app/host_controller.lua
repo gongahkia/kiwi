@@ -771,6 +771,34 @@ function Controller.run(window, host, options)
       return activate_pane(assert(workspace:active_pane()).id)
     end
 
+    function panel.select_tab(id)
+      if window:should_close() then return nil, "window-closing" end
+      local tab = workspace:tab(id)
+      if not tab then return nil, "unknown-tab" end
+      if workspace.active_tab_id == id then return true end
+      assert(workspace:focus_tab(id))
+      assert(refresh_workspace_layout())
+      return activate_pane(tab.active_pane_id)
+    end
+
+    function panel.close_tab(id)
+      if window:should_close() then return nil, "window-closing" end
+      if not workspace:tab(id) then return nil, "unknown-tab" end
+      if workspace:tab_count() == 1 then window:request_close(); return true end
+      local sessions, children = {}, {}
+      for _, pane in pairs(workspace.panes) do
+        if pane.tab_id == id then
+          sessions[#sessions + 1], children[#children + 1] = pane.session, pane.session.pty
+        end
+      end
+      assert(workspace:close_tab(id))
+      Pty.shutdown_all(children)
+      for _, session in ipairs(sessions) do destroy_session(session) end
+      assert(refresh_workspace_layout(true))
+      options.application:mark_layout_dirty()
+      return true
+    end
+
     assert(refresh_workspace_layout())
     if options.workspace_smoke then assert(create_split("vertical")) end
     if options.layout_restored then
@@ -902,7 +930,7 @@ function Controller.run(window, host, options)
           return nil, failure, true
         end
         if placeholder then destroy_session(placeholder.session) end
-        return true
+        return tab.id
       end or nil,
       recover_live_tab = window.sync_workspace_tabs and function(live)
         for _, session in pairs(live.sessions) do rebind_session_to_this_window(session) end
@@ -940,6 +968,20 @@ function Controller.run(window, host, options)
       control = options.application.control and {
         workspace = function() return workspace end,
         profiles = function() return configuration.profiles end,
+        focus_tab = panel.select_tab,
+        close_tab = panel.close_tab,
+        close_window = function()
+          if window:should_close() then return nil, "window-closing" end
+          window:request_close()
+          return true
+        end,
+        reorder_tab = function(id, target, before)
+          if window:should_close() then return nil, "window-closing" end
+          local moved, reason = workspace:move_tab(id, target, before)
+          if moved == nil then return nil, reason end
+          if moved then options.application:mark_layout_dirty() end
+          return true
+        end,
         describe_pane = function(session)
           local model = Terminal.state(session.terminal)
           return {
@@ -1620,25 +1662,8 @@ function Controller.run(window, host, options)
           return
         end
         if action == "new" then handle_native_product_action("new-tab"); return end
-        if not workspace:tab(id) then return end
-        if action == "select" then
-          if workspace.active_tab_id == id then return end
-          assert(workspace:focus_tab(id))
-        elseif action == "close" then
-          if workspace:tab_count() == 1 then window:request_close(); return end
-          local sessions, children = {}, {}
-          for _, pane in pairs(workspace.panes) do
-            if pane.tab_id == id then
-              sessions[#sessions + 1] = pane.session
-              children[#children + 1] = pane.session.pty
-            end
-          end
-          assert(workspace:close_tab(id))
-          Pty.shutdown_all(children)
-          for _, session in ipairs(sessions) do destroy_session(session) end
-        end
-        assert(refresh_workspace_layout())
-        options.application:mark_layout_dirty()
+        if action == "select" then return panel.select_tab(id) end
+        if action == "close" then return panel.close_tab(id) end
       end)
       function panel.sync_tabs() tabs:sync(workspace, configuration.tab_bar_position) end
     end

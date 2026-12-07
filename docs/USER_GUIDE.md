@@ -447,13 +447,29 @@ directory string. Other actions include `focus(pane_id)`, `rename(pane_id, title
 `nil, error`. Use `require("kiwi.control").connect("dev")` from another LuaJIT
 process with Kiwi's modules on its Lua path.
 
+Lua scripts can also target whole tabs and windows.
+
+| Lua method | Effect |
+| --- | --- |
+| `client:focus_tab(window_id, tab_id)` | Select that tab and request native activation of its window |
+| `client:close_tab(window_id, tab_id)` | Close the tab and its panes. Closing the last tab closes its window |
+| `client:close_window(window_id)` | Request closure of the window and all its tabs |
+| `client:move_tab(window_id, tab_id, target_window_id, {tab_id = anchor, before = true})` | Move a live tab to the target window, preserving its panes. Returns the destination window and tab IDs |
+
+For `move_tab`, use the same window ID on both sides to reorder within a
+window. Omit the options table to place the tab at the end, or supply a
+tab anchor to place it after that tab. Set `before = true` with an anchor
+to place it before that tab. Cross-window moves use the GTK/WGPU tab
+transfer path. The destination allocates a tab ID in its own scope. Pane
+IDs and the PTY processes follow the move.
+
 ```lua
 local client = ...
-client:on("command-finished", function(event)
-  print(event.pane_id, event.exit_status)
+client:on("window-opened", function(event)
+  print("opened window", event.window_id)
 end)
-client:on("pane-closed", function(event)
-  print("closed", event.pane_id)
+client:on("tab-activated", function(event)
+  print("selected tab", event.window_id, event.tab_id, event.pane_id)
 end)
 assert(client:poll(0))
 ```
@@ -461,8 +477,17 @@ assert(client:poll(0))
 The example polls from cursor zero to dispatch retained events. A first
 `poll()` without a cursor starts at the current position. Later polls dispatch
 handlers in event order and return `cursor`, `events`, and `missed`, the number of events
-that aged out of the 256-event history. A command-finished event comes from a
-paired OSC 133 shell-integration marker and may omit the exit status. Scripts
+that aged out of the 256-event history. If events were missed, use `list()`
+to resync to the current workspace.
+
+Window events `window-opened` and `window-closed` carry `window_id`.
+Tab events `tab-opened`, `tab-closed`, and `tab-activated` also carry
+`tab_id` and the last observed selected `pane_id`. Activation refers to the
+selected tab within its window. Kiwi reports changes when the workspace
+settles after desktop input or a control request. A cross-window move reports
+the source tab closing and the destination tab opening. A `pane-closed` event
+reports the session ending. A `command-finished` event comes from a paired
+OSC 133 shell-integration marker and may omit the exit status. Scripts
 execute in the CLI process and invoke only the published workspace actions
 through protocol version 1. If a crash leaves a socket behind, remove it after
 checking that the named instance has exited.
