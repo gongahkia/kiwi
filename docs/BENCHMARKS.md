@@ -664,7 +664,9 @@ input to successful presentation return while switching from an open pager.
 with a real Bash prompt, a close-to-exit measurement, and two pacing
 workloads. The [December 7 Linux performance pass](evidence/2026-12-07-linux-parity-performance.md)
 records the matched reader trials, resize investigation, and platform
-timing boundaries. Build with `make native terminfo`. Run on the target output and
+timing boundaries. The [Linux latency follow-up](evidence/2026-12-07-linux-latency-followup.md)
+compares presentation modes and breaks down their native call timings.
+Build with `make native terminfo`. Run on the target output and
 pass its verified current refresh rate. Use a floating window for resize
 where the compositor limits tiled-window size requests.
 

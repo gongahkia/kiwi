@@ -10,7 +10,7 @@ when deciding whether to adopt implementation changes by default.
   using compositor presentation feedback. [Results and commands](evidence/2026-12-05-linux-resize.md)
 - [ ] Keep the native resize workload in regression checks and reduce its
   remaining tail latency. Repeat on a verified high-refresh output when
-  available.
+  available. [Native timing and reproduction](evidence/2026-12-07-linux-latency-followup.md)
 - [x] Qualify GTK/WGPU split dragging across windows on mixed-scale nested
   Wayland outputs and X11, including focus, typing, and clipboard after
   the drop. [Live verification](evidence/2026-12-05-gtk-split-drag.md)
