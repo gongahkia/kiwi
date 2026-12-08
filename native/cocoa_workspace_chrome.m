@@ -93,11 +93,88 @@ enum { MAX_CONTROLS = 512 };
 @property(nonatomic, assign) BOOL dragging;
 - (void)changed:(id)sender;
 - (void)trackPoint:(NSPoint)point;
+- (void)reveal;
 @end
 
-@implementation KiwiCocoaScrollback
+@implementation KiwiCocoaScrollback {
+  BOOL hovering;
+}
 - (BOOL)acceptsFirstResponder { return NO; }
 - (void)scrollWheel:(NSEvent *)event { [self.superview scrollWheel:event]; }
+
+// Follow the system scroll bar setting. With overlay scrollers the bar appears while the
+// position changes or the pointer is over it and then fades, as in NSScrollView.
+- (BOOL)overlay { return NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay; }
+
+- (void)applyPreferredStyle {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fade) object:nil];
+  self.scrollerStyle = NSScroller.preferredScrollerStyle;
+  self.alphaValue = self.overlay ? 0 : 1;
+}
+
+- (void)preferredStyleChanged:(NSNotification *)notification {
+  (void)notification;
+  [self applyPreferredStyle];
+}
+
+- (void)reveal {
+  if (!self.overlay) return;
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fade) object:nil];
+  self.alphaValue = 1;
+  if (!hovering && !self.dragging) [self performSelector:@selector(fade) withObject:nil afterDelay:1.0];
+}
+
+- (void)fade {
+  if (!self.overlay || hovering || self.dragging) return;
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    self.alphaValue = 0;
+    return;
+  }
+  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+    context.duration = 0.3;
+    self.animator.alphaValue = 0;
+  } completionHandler:nil];
+}
+
+- (void)updateTrackingAreas {
+  for (NSTrackingArea *area in self.trackingAreas) [self removeTrackingArea:area];
+  NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow |
+                                  NSTrackingInVisibleRect;
+  [self addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self
+                                                     userInfo:nil] autorelease]];
+  [super updateTrackingAreas];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+  (void)event;
+  hovering = YES;
+  [self reveal];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+  (void)event;
+  hovering = NO;
+  [self reveal];
+}
+
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow];
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  [center removeObserver:self name:NSPreferredScrollerStyleDidChangeNotification object:nil];
+  if (self.window == nil) {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fade) object:nil];
+    return;
+  }
+  [center addObserver:self selector:@selector(preferredStyleChanged:)
+                 name:NSPreferredScrollerStyleDidChangeNotification object:nil];
+  [self applyPreferredStyle];
+}
+
+- (void)dealloc {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self];
+  [NSNotificationCenter.defaultCenter removeObserver:self];
+  [super dealloc];
+}
 
 - (void)changed:(id)sender {
   (void)sender;
@@ -130,7 +207,7 @@ enum { MAX_CONTROLS = 512 };
 - (void)mouseDragged:(NSEvent *)event {
   if (self.dragging) [self trackPoint:[self convertPoint:event.locationInWindow fromView:nil]];
 }
-- (void)mouseUp:(NSEvent *)event { (void)event; self.dragging = NO; }
+- (void)mouseUp:(NSEvent *)event { (void)event; self.dragging = NO; [self reveal]; }
 @end
 
 static char chrome_key;
@@ -139,7 +216,7 @@ static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *i
   if (item->kind == SCROLLBAR) {
     KiwiCocoaScrollback *scroller = [[[KiwiCocoaScrollback alloc] initWithFrame:NSMakeRect(0, 0, 14, 100)] autorelease];
     scroller.controlID = item->id;
-    scroller.scrollerStyle = NSScrollerStyleLegacy;
+    scroller.scrollerStyle = NSScroller.preferredScrollerStyle;
     scroller.controlSize = NSControlSizeSmall;
     scroller.enabled = YES;
     scroller.target = scroller;
@@ -215,8 +292,11 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
         KiwiCocoaScrollback *scroller = (KiwiCocoaScrollback *)control;
         scroller.maximum = fmax(0, item->upper - item->page);
         scroller.knobProportion = item->upper > 0 ? fmin(1, fmax(0, item->page / item->upper)) : 1;
-        if (!scroller.dragging) scroller.doubleValue = scroller.maximum > 0
-          ? fmin(1, fmax(0, item->value / scroller.maximum)) : 0;
+        double value = scroller.maximum > 0 ? fmin(1, fmax(0, item->value / scroller.maximum)) : 0;
+        if (!scroller.dragging && value != scroller.doubleValue) {
+          scroller.doubleValue = value;
+          [scroller reveal];
+        }
       } else if (item->kind == HINT) {
         NSButton *hint = (NSButton *)control;
         hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";
