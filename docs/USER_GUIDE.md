@@ -400,12 +400,12 @@ that sends an automation request. `make cocoa-automation-smoke` validates the
 bundle definition and its bounded in-process dispatch, but does not request or
 qualify that permission.
 
-### Local workspace automation on Linux
+### Local workspace automation
 
 Start the WGPU app with `kiwi --control dev`. The named instance accepts
-workspace actions from your user account through a Unix socket in your
-private `XDG_RUNTIME_DIR`. Set `KIWI_HOST=gtk` when launching to use the GTK
-host. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
+workspace actions from your user account through a Unix socket. Linux uses
+your private `XDG_RUNTIME_DIR`. macOS uses `/tmp/kiwi-control-<uid>` with
+mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
 
 | Command after `kiwi ctl dev` | Effect |
 | --- | --- |
@@ -414,7 +414,7 @@ host. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
 | `new-window [DIR] [--profile NAME] [--cwd DIR]` | Request a new window and return its assigned ID |
 | `new-tab WINDOW [--profile NAME] [--cwd DIR]` | Open and select a tab in the specified window |
 | `split PANE right\|down [--profile NAME] [--cwd DIR]` | Split beside the specified pane and return the new pane ID |
-| `focus PANE` | Select a pane and its tab. GTK also requests native window activation |
+| `focus PANE` | Select a pane and its tab. GTK and AppKit also request native window activation |
 | `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
 | `close PANE` | Close a pane using the normal workspace lifecycle |
 | `events [CURSOR]` | Get an event cursor or read the events that followed a cursor |
@@ -434,6 +434,12 @@ the profile for `new-window`. A new tab or split uses the destination
 window's loaded configuration. An absolute `--cwd` overrides the
 profile's starting directory for that launch. Use `list WINDOW` to
 confirm that an assigned window ID has started and registered.
+
+On macOS with native tabs, each tab has its own window ID in the API. A
+`new-tab` request returns that assigned `window_id`. Use `list WINDOW` to
+discover the tab and pane IDs. Tabs in a group report `native_tab` with the
+group's lowest live window ID, position, tab count, and selection. Closing a
+window ID closes the addressed native tab and its panes.
 
 ```sh
 kiwi ctl dev profiles
@@ -464,9 +470,10 @@ Lua scripts can also target whole tabs and windows.
 For `move_tab`, use the same window ID on both sides to reorder within a
 window. Omit the options table to place the tab at the end, or supply a
 tab anchor to place it after that tab. Set `before = true` with an anchor
-to place it before that tab. Cross-window moves use the GTK/WGPU tab
-transfer path. The destination allocates a tab ID in its own scope. Pane
-IDs and the PTY processes follow the move.
+to place it before that tab. On GTK, the destination allocates a tab ID in its
+own scope. On AppKit, use another native tab's window ID as the destination.
+The move retains the source window and tab IDs. On both hosts the pane IDs
+and PTY processes follow the move.
 
 ```lua
 local client = ...
@@ -490,7 +497,8 @@ Tab events `tab-opened`, `tab-closed`, and `tab-activated` also carry
 `tab_id` and the last observed selected `pane_id`. Activation refers to the
 selected tab within its window. Kiwi reports changes when the workspace
 settles after desktop input or a control request. A cross-window move reports
-the source tab closing and the destination tab opening. A `pane-closed` event
+the source tab closing and the destination tab opening on GTK. AppKit moves
+retain their IDs and report any tab selection change. A `pane-closed` event
 reports the session ending. A `command-finished` event comes from a paired
 OSC 133 shell-integration marker and may omit the exit status. Scripts
 execute in the CLI process and invoke only the published workspace actions

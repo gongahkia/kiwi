@@ -145,4 +145,49 @@ return {
     Assert.equal(pane.cwd, nil)
     Assert.equal(pane.profile, "build")
   end,
+
+  cocoa_control_reports_tab_group_selection_and_native_launch_ids = function()
+    local control, _, _, original, other = setup()
+    local left, right = unpack(control.manager.controllers)
+    local selected = 1
+    left.adapter.native_tab = function() return "group", 2, 2, selected == 1 end
+    right.adapter.native_tab = function() return "group", 1, 2, selected == 2 end
+    right.window = {}
+    left.adapter.control.native_tab_request = true
+    left.adapter.control.perform = function(action, intent)
+      Assert.equal(action, "new-tab")
+      Assert.equal(intent.cwd, "/tmp")
+      return true, 3
+    end
+    left.adapter.control.move_native_tab = function(window, anchored, before)
+      Assert.equal(window, right.window)
+      Assert.equal(anchored, true)
+      Assert.equal(before, true)
+      return true
+    end
+    right.adapter.control.move_native_tab = function() error("wrong source tab") end
+
+    local listed = control:list(1).windows[1]
+    Assert.equal(listed.native_tab.group_window_id, 1)
+    Assert.equal(listed.native_tab.group, nil)
+    Assert.equal(listed.native_tab.index, 2)
+    Assert.equal(listed.native_tab.selected, true)
+    local opened = assert(control:handle({ version = 1, action = "new-tab", window_id = 1, cwd = "/tmp" }))
+    Assert.equal(opened.window_id, 3)
+    Assert.equal(opened.pane_id, nil)
+    local moved = assert(control:handle({ version = 1, action = "move-tab", window_id = 1, tab_id = original.tab_id,
+      target_window_id = 2, target_tab_id = other.tab_id, before = true }))
+    Assert.equal(moved.window_id, 1)
+    Assert.equal(moved.tab_id, original.tab_id)
+
+    control:sync_workspace()
+    local cursor = control:events().cursor
+    selected = 2
+    control.workspace_dirty = true
+    control:sync_workspace()
+    local batch = assert(control:events(cursor))
+    Assert.equal(#batch.events, 1)
+    Assert.equal(batch.events[1].kind, "tab-activated")
+    Assert.equal(batch.events[1].window_id, 2)
+  end,
 }

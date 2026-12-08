@@ -84,6 +84,17 @@ end
 
 function Control:list(window_id, profile_name)
   local windows = Json.array({})
+  local native_tabs, groups = {}, {}
+  for _, controller in ipairs(self.manager.controllers) do
+    local membership = controller.adapter and controller.adapter.native_tab
+    if membership then
+      local group, index, count, selected = membership()
+      if group then
+        groups[group] = math.min(groups[group] or controller.id, controller.id)
+        native_tabs[controller.id] = { group = group, index = index, count = count, selected = selected }
+      end
+    end
+  end
   for _, controller in ipairs(self.manager.controllers) do
     local adapter = (not window_id or controller.id == window_id) and controls(controller)
     if adapter then
@@ -108,7 +119,13 @@ function Control:list(window_id, profile_name)
         if profile_name and #tabs[index].panes == 0 then table.remove(tabs, index)
         else table.sort(tabs[index].panes, function(a, b) return a.id < b.id end) end
       end
-      if not profile_name or #tabs > 0 then windows[#windows + 1] = { id = controller.id, tabs = tabs } end
+      if not profile_name or #tabs > 0 then
+        local native_tab = native_tabs[controller.id]
+        if native_tab then
+          native_tab.group_window_id, native_tab.group = groups[native_tab.group], nil
+        end
+        windows[#windows + 1] = { id = controller.id, tabs = tabs, native_tab = native_tab }
+      end
     end
   end
   return { windows = windows }
@@ -141,7 +158,8 @@ local tab_actions = { ["focus-tab"] = "focus_tab", ["close-tab"] = "close_tab", 
 
 function Control:tab_action(request)
   local source_id, tab_id = request.window_id, request.tab_id
-  local source = integer(source_id) and controls(self.manager:controller(source_id))
+  local source_controller = integer(source_id) and self.manager:controller(source_id)
+  local source = controls(source_controller)
   if not source then return nil, "unknown window" end
   if not integer(tab_id) or not source.workspace():tab(tab_id) then return nil, "unknown tab" end
   local action = tab_actions[request.action]
@@ -153,12 +171,19 @@ function Control:tab_action(request)
   end
 
   local target_id, anchor = request.target_window_id, request.target_tab_id
-  local target = integer(target_id) and controls(self.manager:controller(target_id))
+  local target_controller = integer(target_id) and self.manager:controller(target_id)
+  local target = controls(target_controller)
   if not target then return nil, "unknown target window" end
   if anchor ~= nil and (not integer(anchor) or not target.workspace():tab(anchor)) then return nil, "unknown target tab" end
   local before = request.before
   if before ~= nil and (type(before) ~= "boolean" or anchor == nil) then
     return nil, "before requires a target tab and a boolean value"
+  end
+  if source.move_native_tab then
+    if not target.move_native_tab then return nil, "target does not use AppKit tabs" end
+    local moved, reason = source.move_native_tab(target_controller.window, anchor ~= nil, before == true)
+    if not moved then return nil, reason end
+    return { window_id = source_id, tab_id = tab_id }
   end
   if target_id == source_id then
     local tabs = target.workspace().tabs
@@ -213,6 +238,7 @@ function Control:handle(request)
     local opened
     opened, reason = adapter.perform("new-tab", intent)
     if not opened then return nil, reason end
+    if adapter.native_tab_request then return { window_id = reason } end
     local pane = adapter.workspace():active_pane()
     return { tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
   end

@@ -1908,6 +1908,50 @@ int kiwi_cocoa_window_detach_tab(GLFWwindow *window) {
   }
 }
 
+int kiwi_cocoa_window_move_tab(GLFWwindow *window, GLFWwindow *destination, int anchored, int before) {
+  @autoreleasepool {
+    if (![NSThread isMainThread]) return 0;
+    NSWindow *source = kiwi_cocoa_native_window(window);
+    NSWindow *target = kiwi_cocoa_native_window(destination);
+    if (source == nil || target == nil || source.tabbingMode == NSWindowTabbingModeDisallowed ||
+        target.tabbingMode == NSWindowTabbingModeDisallowed) return 0;
+    if (source == target) return 1;
+    NSWindowTabGroup *group = target.tabGroup;
+    NSArray<NSWindow *> *members = group.windows;
+    if (source.tabGroup != group && members.count >= 16) return 0;
+
+    // Removing a tab from a pair can dissolve its group.
+    NSMutableArray<NSWindow *> *remaining = [NSMutableArray arrayWithArray:members.count ? members : @[target]];
+    [remaining removeObjectIdenticalTo:source];
+    NSUInteger anchor = [remaining indexOfObjectIdenticalTo:target];
+    if (anchor == NSNotFound) return 0;
+    NSUInteger index = anchored ? anchor + (before ? 0 : 1) : remaining.count;
+    if ([members indexOfObjectIdenticalTo:source] == index && source.tabGroup == group) return 1;
+
+    [[source retain] autorelease];
+    if (source.tabGroup.windows.count > 1) [source.tabGroup removeWindow:source];
+    group = target.tabGroup;
+    if (group.windows.count > 1) {
+      [group insertWindow:source atIndex:index];
+    } else {
+      [target addTabbedWindow:source ordered:index == 0 ? NSWindowBelow : NSWindowAbove];
+    }
+    source.tabGroup.selectedWindow = source;
+    [source makeKeyAndOrderFront:nil];
+    return source.tabGroup == target.tabGroup && [target.tabGroup.windows indexOfObjectIdenticalTo:source] == index;
+  }
+}
+
+void kiwi_cocoa_focus_window(GLFWwindow *window) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    if (![NSThread isMainThread] || owner == nil) return;
+    owner.tabGroup.selectedWindow = owner;
+    [NSApp activateIgnoringOtherApps:YES];
+    [owner makeKeyAndOrderFront:nil];
+  }
+}
+
 int kiwi_cocoa_window_select_tab(GLFWwindow *window, unsigned int index) {
   @autoreleasepool {
     if (![NSThread isMainThread] || index < 1 || index > 16) {

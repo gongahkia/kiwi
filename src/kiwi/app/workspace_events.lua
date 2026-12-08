@@ -17,6 +17,10 @@ function Events.capture(controllers, pane_id)
     if adapter then
       local workspace = adapter.workspace()
       local window = { ids = {}, active = workspace.active_tab_id, panes = {} }
+      if controller.adapter.native_tab then
+        local group, _, _, selected = controller.adapter.native_tab()
+        if group and not selected then window.active = nil end
+      end
       for _, tab in ipairs(workspace.tabs) do
         window.ids[#window.ids + 1] = tab.id
         window.panes[tab.id] = pane_id(workspace.panes[tab.active_pane_id].session)

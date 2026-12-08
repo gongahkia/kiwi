@@ -115,7 +115,7 @@ models.
 | Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Searchable AppKit picker wired to local tmux and Zellij and configured SSH tmux. Live verification pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
-| Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript action bridge. Lua control socket pending |
+| Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript and a same-user control socket. AppKit tab actions and group metadata implemented. Live verification pending |
 | Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Bounded AppKit MIME transfers and one-use rich paste. Live verification pending |
 | Drop-down quick terminal | Disabled | Disabled |
 
@@ -137,6 +137,7 @@ macOS at that point, including features added after this table was written.
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
 - [x] Port the session and profile pickers to the AppKit palette.
+- [x] Add the same-user control socket and connect workspace automation to AppKit tab actions.
 - [ ] Qualify native pane movement and the session picker with `make cocoa-parity-e2e`.
 - [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
 - [x] Verify rich transfers and a one-use paste event through a headless PTY and private Cocoa pasteboard.

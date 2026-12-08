@@ -38,6 +38,8 @@ int kiwi_cocoa_window_present(void* window, void* source, int tabs_enabled);
 int kiwi_cocoa_window_tabs_round_trip(void* first, void* second);
 int kiwi_cocoa_window_is_standalone(void* window);
 uintptr_t kiwi_cocoa_window_tab_membership(void* window, unsigned int* index, unsigned int* count, int* selected);
+int kiwi_cocoa_window_move_tab(void* window, void* target, int anchored, int before);
+void kiwi_cocoa_focus_window(void* window);
 int kiwi_cocoa_precise_scroll_delta(void* window, double* delta_y);
 int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
@@ -557,6 +559,18 @@ function Window:cocoa_tab_membership()
   local id = native.kiwi_cocoa_window_tab_membership(self.handle, probe.index, probe.count, probe.selected)
   if id == 0 then return nil end
   return tostring(id), tonumber(probe.index[0]), tonumber(probe.count[0]), probe.selected[0] ~= 0
+end
+
+if ffi.os == "OSX" then
+  function Window:request_focus()
+    native.kiwi_cocoa_focus_window(self.handle)
+  end
+  jit.off(Window.request_focus)
+
+  function Window:move_cocoa_tab(target, anchored, before)
+    return native.kiwi_cocoa_window_move_tab(self.handle, target.handle, anchored and 1 or 0, before and 1 or 0) ~= 0
+  end
+  jit.off(Window.move_cocoa_tab)
 end
 
 function Window:has_transparent_framebuffer()

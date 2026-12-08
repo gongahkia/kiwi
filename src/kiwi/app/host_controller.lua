@@ -979,6 +979,13 @@ function Controller.run(window, host, options)
       control = options.application.control and {
         workspace = function() return workspace end,
         profiles = function() return configuration.profiles end,
+        native_tab_request = native_tabs or nil,
+        move_native_tab = native_tabs and window.move_cocoa_tab and function(target, anchored, before)
+          if window:should_close() or target:should_close() then return nil, "window-closing" end
+          if not window:move_cocoa_tab(target, anchored, before) then return nil, "could not move the AppKit tab" end
+          options.application:mark_layout_dirty()
+          return true
+        end or nil,
         focus_tab = panel.select_tab,
         close_tab = panel.close_tab,
         close_window = function()
