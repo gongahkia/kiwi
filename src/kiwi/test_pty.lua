@@ -50,7 +50,9 @@ local function pump(command, columns, rows, on_responses, environment, options)
 end
 
 local total = 0
+local selected = os.getenv("KIWI_PTY_TESTS")
 local function test(name, callback)
+  if selected and selected ~= "" and not name:find(selected) then return end
   total = total + 1
   local ok, message = xpcall(callback, debug.traceback)
   if not ok then
@@ -820,7 +822,7 @@ end
 
 local zellij_path = command_path("zellij")
 if zellij_path then
-  test("zellij_reattaches_a_live_shell_and_requires_explicit_saved_layout_restore", function()
+  test("zellij_reattaches_a_live_shell_and_restores_a_saved_split_explicitly", function()
     local Terminal = require("kiwi.session.terminal")
     local Options = require("kiwi.app.options")
     local Keyboard = require("kiwi.input.keyboard")
@@ -833,8 +835,8 @@ if zellij_path then
     local name = assert(work:match("/kiwi%-zellij%.([A-Za-z0-9]+)$"))
     name = "kiwi-pty-" .. name
     local environment = { HOME = work, TMPDIR = work, XDG_CONFIG_HOME = work, XDG_CACHE_HOME = work, XDG_DATA_HOME = work,
-      XDG_RUNTIME_DIR = work, ZELLIJ_SOCKET_DIR = work .. "/sockets", ZELLIJ_CONFIG_DIR = false,
-      ZELLIJ_CONFIG_FILE = work .. "/config.kdl", ZELLIJ = false, ZELLIJ_SESSION_NAME = false,
+      XDG_RUNTIME_DIR = work, ZELLIJ_SOCKET_DIR = work .. "/sockets", ZELLIJ_CONFIG_DIR = work .. "/zellij",
+      ZELLIJ_CONFIG_FILE = false, ZELLIJ = false, ZELLIJ_SESSION_NAME = false,
       ZELLIJ_PANE_ID = false, TERM = "xterm-kiwi", SHELL = "/bin/sh", ENV = false,
       TERMINFO = assert(os.getenv("KIWI_ROOT")) .. "/.build/terminfo",
       LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }
@@ -937,8 +939,13 @@ if zellij_path then
       write("shell", "#!/bin/sh\nexport PS1='kiwi-zellij> '\nprintf '%s\\n' \"$$\" > ~/shell-ready\nexec /bin/sh -i\n")
       local _, _, chmod_status = pump({ "/bin/chmod", "700", work .. "/shell" }, 100, 32, nil, environment)
       Assert.equal(chmod_status.code, 0)
-      write("fixture.kdl", "layout { pane; }\n")
-      write("config.kdl", 'default_shell "' .. work .. '/shell"\n'
+      write("fixture.kdl", 'layout {\n  pane\n  pane size=1 borderless=true { plugin location="zellij:status-bar"; }\n}\n')
+      -- Zellij 0.45.1 ignores session layouts, including resurrected ones,
+      -- when its configuration comes from ZELLIJ_CONFIG_FILE or --config.
+      -- A configuration directory matches ordinary user installs.
+      local _, _, mkdir_status = pump({ "/bin/mkdir", work .. "/zellij" }, 100, 32, nil, environment)
+      Assert.equal(mkdir_status.code, 0)
+      write("zellij/config.kdl", 'default_shell "' .. work .. '/shell"\n'
         .. 'default_layout "' .. work .. '/fixture.kdl"\n'
         .. 'on_force_close "detach"\nshow_startup_tips false\nshow_release_notes false\n'
         .. 'session_serialization true\nserialization_interval 1\nweb_server false\n')
@@ -969,8 +976,10 @@ time.sleep(45)
       zellij({ "--session", name, "action", "new-pane", "--name", "Recovery fixture", "--",
         assert(command_path("python3")), saved_command })
       Assert.equal(expect_file("command-runs"), "started")
-      local layout = zellij({ "--session", name, "action", "dump-layout" })
-      Assert.truthy(layout:find(saved_command, 1, true), layout)
+      wait("the command in the live layout", function()
+        local layout, layout_status = run({ zellij_path, "--session", name, "action", "dump-layout" }, environment)
+        return layout and layout_status.code == 0 and layout:find(saved_command, 1, true)
+      end)
       zellij({ "--session", name, "action", "save-session" })
       detach()
       zellij({ "kill-session", name })
@@ -994,6 +1003,29 @@ time.sleep(45)
       assert(output, checked)
       Assert.equal(checked.code, 0, output)
       Assert.equal(read_file(work .. "/command-runs"), "started\n")
+
+      connect("--restore-session")
+      -- Zellij 0.45.1 can panic when another client disconnects while a
+      -- resurrected session is still initializing, so wait for the restored
+      -- frame in Kiwi's terminal before querying the session from the CLI.
+      wait("the restored command pane", function()
+        local state = Terminal.state(terminal)
+        state:select_all()
+        local text = state:selection_text(8192) or ""
+        state:clear_selection()
+        return text:find("Recovery fixture", 1, true)
+      end)
+      local panes = wait("both restored panes", function()
+        local listed, listed_status = run({ zellij_path, "--session", name, "action", "list-panes" }, environment)
+        if listed and listed_status.code == 0 then
+          local count = select(2, listed:gsub("\n[^\n]*terminal_%d+%s+terminal", ""))
+          if count == 2 then return listed end
+        end
+      end)
+      Assert.truthy(panes:find("Recovery fixture", 1, true), panes)
+      expect_status("running")
+      Assert.equal(read_file(work .. "/shell-ready"), shell_pid .. "\n", "restore started a fresh default shell")
+      Assert.equal(read_file(work .. "/command-runs"), "started\n", "restore reran the suspended command")
     end, debug.traceback)
     disconnect()
     pump({ zellij_path, "kill-session", name }, 100, 32, nil, environment)

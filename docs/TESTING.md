@@ -73,10 +73,15 @@ before the resistant shell is reaped.
 With Zellij installed, the PTY suite creates a private running session, verifies
 CLI discovery, and reconnects to the same shell PID and environment after
 detaching the original client. It checks that the saved layout marks a command
-as suspended after server exit. Kiwi accepts the explicit restore request and
-rejects a regular attach to the saved layout. The fixture owns its sockets and
-cache. On the Intel Mac, Zellij 0.45.1 reopened a single shell when the saved
-layout contained two panes. Restoring that layout on macOS remains unverified.
+as suspended after server exit, and that Kiwi rejects a regular attach to the
+saved layout. It then restores the layout with `--restore-session` and requires
+both panes without rerunning the shell or the suspended command. The fixture
+owns its sockets and cache and passes its configuration through
+`ZELLIJ_CONFIG_DIR`. Zellij 0.45.1 ignores layouts when the configuration comes
+from `ZELLIJ_CONFIG_FILE` or `--config`. See the
+[restore evidence](evidence/2026-12-08-zellij-restore-macos.md). Set
+`KIWI_PTY_TESTS` to a Lua pattern, for example `KIWI_PTY_TESTS=zellij`, to run
+only the matching PTY tests.
 
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`.

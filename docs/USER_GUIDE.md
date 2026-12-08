@@ -1145,7 +1145,10 @@ saved layout, the checkpoint schedule and any optional viewport history. Set
 Use **Local Zellij sessions** under **Reconnect to Session** to
 reattach or restore a saved layout in a new tab. Kiwi checks the exact name and
 running/saved state before launching the Zellij client. Commands recorded by
-Zellij remain suspended until you resume them. Zellij's CLI provides session
+Zellij remain suspended until you resume them. Zellij 0.45.1 ignores saved
+layouts when its configuration is given with `ZELLIJ_CONFIG_FILE` or
+`--config`, and restores a single pane. Keep the configuration in Zellij's
+configuration directory or `ZELLIJ_CONFIG_DIR`. Zellij's CLI provides session
 names and status for this discovery path. Configured SSH sources in the Kiwi
 picker use tmux. Bring a checkout's options to GTK with
 `make gtk-run ARGS='--session-backend zellij --session project'`.
