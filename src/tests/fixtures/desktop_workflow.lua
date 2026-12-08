@@ -158,16 +158,17 @@ local function drag(window, verb)
   local first, second = entries[1].viewport, entries[2].viewport
   local x, y = point(window, first, 0.5, 0.5)
   local target, target_y = point(window, second, 0.5, 0.5)
-  local modifiers = keys.mod_alt + keys.mod_super
-  if verb == "divider" then
-    local scale = window:content_scale()
-    x = (first.x + first.width + second.x) / (2 * scale)
-    target, target_y, modifiers = x + 84, y, 0
+  if verb ~= "divider" then
+    assert(window:cocoa_pane_drag_test(0, x, y))
+    assert(window:cocoa_pane_drag_test(1, target, target_y))
+    assert(window:cocoa_pane_drag_test(verb == "cancel-drag" and 2 or 3, target, target_y))
+    return
   end
-  button(window, "press", x, y, modifiers)
-  window.on_pointer({ kind = "motion", x = target, y = target_y, modifiers = modifiers })
-  if verb == "cancel-drag" then key(window, keys.key_escape) end
-  button(window, "release", target, target_y, modifiers)
+  local scale = window:content_scale()
+  x = (first.x + first.width + second.x) / (2 * scale)
+  button(window, "press", x, y)
+  window.on_pointer({ kind = "motion", x = x + 84, y = y, modifiers = 0 })
+  button(window, "release", x + 84, y)
 end
 
 local function dispatch(line)
@@ -202,6 +203,11 @@ local function dispatch(line)
     if verb == "chrome-probe" then tool_probe[window] = ok else assert(ok, "native pane control unavailable") end
   elseif verb == "select" then window:cocoa_select_window_tab(assert(tonumber(value)))
   elseif verb == "drag" or verb == "cancel-drag" or verb == "divider" then drag(window, verb)
+  elseif verb == "pane-drag" then
+    local phase, entry, fraction = value:match("^(%d) (%d+) ([%d.]+)$")
+    local viewport = assert(frames[window].entries[tonumber(entry)]).viewport
+    local x, y = point(window, viewport, tonumber(fraction), 0.5)
+    assert(window:cocoa_pane_drag_test(tonumber(phase), x, y), "native pane gesture was rejected")
   elseif verb == "precise-scroll" then
     local entry = assert(frames[window]).entries[1]
     local x, y = point(window, entry.viewport, 0.5, 0.5)

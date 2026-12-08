@@ -77,6 +77,9 @@ void kiwi_cocoa_workspace_chrome(void* window, const KiwiCocoaChromeItem* items,
 int kiwi_cocoa_palette_test_select(void* window, const char* label, int invoke);
 int kiwi_cocoa_tab_test_reorder(void* window, unsigned int index);
 int kiwi_cocoa_chrome_test_input(void* window, int kind, int id, int invoke, double x, double y);
+typedef uint32_t (*KiwiCocoaPaneDrag)(int, uint32_t, uint32_t, double, double);
+void kiwi_cocoa_set_pane_drag(void* window, uint32_t id, KiwiCocoaPaneDrag callback);
+int kiwi_cocoa_pane_drag_test(void* window, int phase, double x, double y);
 typedef struct {
   double content_width, content_height, backing_width, backing_height, display_width, display_height;
   int window_number, key, active, visible, terminal_responder;
@@ -288,6 +291,7 @@ function Window:set_input_handlers(on_text, on_key, on_pointer, on_focus)
 end
 
 function Window:clear_input_handlers()
+  if self.callbacks.pane_drag then self:disable_pane_drag() end
   self:set_input_handlers(nil, nil, nil, nil)
 end
 
@@ -562,6 +566,34 @@ function Window:cocoa_tab_membership()
 end
 
 if ffi.os == "OSX" then
+  local pane_drag_phases = { [0] = "prepare", "motion", "leave", "drop" }
+
+  function Window:enable_pane_drag(id, handler)
+    if self.callbacks.pane_drag then self:disable_pane_drag() end
+    local callback = ffi.cast("KiwiCocoaPaneDrag", function(phase, source, pane, x, y)
+      local ok, result = pcall(handler, pane_drag_phases[phase], source, pane, x, y)
+      if ok then return result or 0 end
+      io.stderr:write("Kiwi Cocoa pane drag failed: ", tostring(result), "\n")
+      return 0
+    end)
+    native.kiwi_cocoa_set_pane_drag(self.handle, id, callback)
+    self.callbacks.pane_drag = callback
+  end
+
+  function Window:disable_pane_drag()
+    local callback = self.callbacks.pane_drag
+    if not callback then return end
+    native.kiwi_cocoa_set_pane_drag(self.handle, 0, nil)
+    callback:free()
+    self.callbacks.pane_drag = nil
+  end
+  jit.off(Window.disable_pane_drag)
+
+  function Window:cocoa_pane_drag_test(phase, x, y)
+    return native.kiwi_cocoa_pane_drag_test(self.handle, phase, x, y) ~= 0
+  end
+  jit.off(Window.cocoa_pane_drag_test)
+
   function Window:request_focus()
     native.kiwi_cocoa_focus_window(self.handle)
   end
@@ -973,6 +1005,7 @@ if ffi.os == "OSX" then
 end
 
 function Window:destroy()
+  if self.callbacks.pane_drag then self:disable_pane_drag() end
   if self.pty_watch then self.pty_watch:destroy(); self.pty_watch = nil end
   if self.file_watch then self.file_watch:destroy(); self.file_watch = nil end
   self.input_correlation:flush()

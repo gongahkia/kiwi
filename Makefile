@@ -219,12 +219,17 @@ test-interactive-bench:
 test-interactive-trial: native
 	LUAJIT="$(LUAJIT)" ./script/test-interactive-trial
 
-.PHONY: test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control
+.PHONY: test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-cocoa-pane-gesture
 test-cocoa-pasteboard:
 	./script/test-cocoa-pasteboard
 
 test-cocoa-control: native
 	@if [ "$$(uname -s)" = Darwin ]; then LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/cocoa_control_transport.py; else echo 'SKIP Cocoa control fixture: macOS only.'; fi
+
+test-cocoa-pane-gesture:
+	@mkdir -p .build
+	$(CC) -std=c17 -Wall -Wextra -Werror -Inative src/tests/fixtures/cocoa_pane_gesture_test.c -o .build/test-cocoa-pane-gesture
+	.build/test-cocoa-pane-gesture
 
 test-cocoa-accessibility:
 	./script/test-cocoa-accessibility
@@ -429,7 +434,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-fuzz test-pty test-pty-watch test-child-watch test-main-context-watch test-file-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-regex-oracle terminfo
+check: test test-fuzz test-pty test-pty-watch test-child-watch test-main-context-watch test-file-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

@@ -309,15 +309,15 @@ The experimental `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` mode has its
 own libadwaita tab strip for independent sessions. See the
 [native host notes](NATIVE_HOSTS.md#host-tab-contract) for its supported actions.
 
-In WGPU windows, drag a divider to resize its two sides. GTK/WGPU uses a
-native GTK divider. Hold **Option+Command** on macOS or **Alt+Ctrl** on
+In WGPU windows, drag a divider to resize its two sides. GTK and AppKit
+have native dividers. Hold **Option+Command** on macOS or **Alt+Ctrl** on
 Linux and drag a pane onto another pane in the
 current tab to exchange their positions. The highlighted outline marks the drop
 target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
 gesture and applies the new geometry when you release the pointer.
 
-With GTK and WGPU, **Alt+Ctrl** also moves a pane into another window of the
-same Kiwi instance on Wayland and X11. Drop near the left, right, top, or
+The same gesture moves a pane into another window of the same Kiwi instance
+on macOS and GTK/WGPU. Drop near the left, right, top, or
 bottom of a destination pane to split on that side. The shaded area previews
 the drop. The moved pane keeps its shell, working directory, and scrollback.
 Kiwi selects the moved pane and requests keyboard focus for its window. If

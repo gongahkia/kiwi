@@ -42,6 +42,9 @@ case "$(uname -s)-$(uname -m)" in
     cc -fPIC -Wall -Wextra -Werror -c \
       $(pkg-config --cflags glfw3) \
       "$ROOT/native/cocoa_workspace_chrome.m" -o "$ROOT/.build/native/cocoa_workspace_chrome.o"
+    cc -fPIC -Wall -Wextra -Werror -fblocks -c \
+      $(pkg-config --cflags glfw3) \
+      "$ROOT/native/cocoa_pane_drag.m" -o "$ROOT/.build/native/cocoa_pane_drag.o"
     cc -fPIC -Wall -Wextra -Werror -c "$ROOT/native/cocoa_pasteboard.m" -o "$ROOT/.build/native/cocoa_pasteboard.o"
     cc -fPIC -Wall -Wextra -Werror -c \
       $(pkg-config --cflags glfw3) \
@@ -62,7 +65,7 @@ case "$(uname -s)-$(uname -m)" in
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/control_socket_macos.c" -o "$ROOT/.build/native/control_socket_macos.o"
     cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
-      "$ROOT/.build/native/control_socket_macos.o" \
+      "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" \
       "$ROOT/.build/native/primary_selection.o" "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$WGPU/lib" -lwgpu_native $(pkg-config --libs glfw3) \
       -framework AppKit -framework Carbon -framework QuartzCore -framework UserNotifications \

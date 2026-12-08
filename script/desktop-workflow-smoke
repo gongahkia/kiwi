@@ -638,11 +638,24 @@ def exercise_pickers_and_tabs(kiwi, tmux):
     kiwi.until(1, lambda v: v["bracketed"] == [True, True], "two live panes before move")
     kiwi.send(1, "shell export KIWI_PANE_MOVE=live; printf yes > ~/move-ready")
     kiwi.file("move-ready", "yes")
-    kiwi.send(1, "action move-session-new-window")
-    kiwi.until(4, lambda v: "group" not in v and v.get("bracketed") == [True], "live pane moved to a standalone window")
-    kiwi.send(4, 'shell printf %s "$KIWI_PANE_MOVE" > ~/moved-token')
+    kiwi.send(1, "action new-window")
+    kiwi.until(4, lambda v: "group" not in v and v.get("bracketed") == [True], "native drop target")
+    kiwi.send(1, "pane-drag 0 2 0.5")
+    kiwi.send(4, "pane-drag 1 1 0.15")
+    assert kiwi.send(4, "pane-drag 2 1 0.15")["4"]["tree"]["kind"] == "leaf"
+    assert kiwi.send(0, "status")["1"]["tree"]["kind"] == "split"
+    kiwi.send(1, "pane-drag 0 2 0.5")
+    kiwi.send(4, "pane-drag 1 1 0.15")
+    kiwi.send(4, "pane-drag 3 1 0.15")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", "source collapsed after pane move")
+    kiwi.until(4, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "live pane split into target")
+    kiwi.send(4, 'shell printf %s "$KIWI_PANE_MOVE" > ~/dragged-token')
+    kiwi.file("dragged-token", "live")
+    kiwi.send(4, "action move-session-new-window")
+    kiwi.until(5, lambda v: "group" not in v and v.get("bracketed") == [True], "live pane moved to a standalone window")
+    kiwi.send(5, 'shell printf %s "$KIWI_PANE_MOVE" > ~/moved-token')
     kiwi.file("moved-token", "live")
-    kiwi.quit(4)
+    kiwi.quit(5)
 
 
 def run_native_parity(root, work, report):
