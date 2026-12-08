@@ -152,6 +152,22 @@ class Kiwi:
         self.probe_until(window, "palette-probe " + title, "native palette row " + title)
         self.send(window, "palette-entry " + title)
 
+    def shot(self, window, name):
+        """Capture one Kiwi window when KIWI_DESKTOP_SCREENSHOTS names a directory."""
+        directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+        if not directory:
+            return
+        time.sleep(0.3)
+        number = self.send(0, "status").get(str(window), {}).get("appkit", {}).get("window_number")
+        if not number:
+            return
+        target = Path(directory) / f"{name}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        captured = subprocess.run(["screencapture", "-x", "-o", "-l", str(number), str(target)], timeout=10,
+                                  capture_output=True, text=True)
+        if captured.returncode or not target.exists():
+            print(f"screenshot {name} unavailable: {captured.stderr.strip() or captured.returncode}", flush=True)
+
     def quit(self, window=1):
         self.send(window, "quit")
         status = self.process.wait(timeout=15)
@@ -184,6 +200,7 @@ def exercise_native_find(kiwi):
     kiwi.until(1, lambda v: v.get("bar", {}).get("query") == "kiwi-e2e-match", "paste replaces query")
     kiwi.send(1, "native enter")
     kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "first Find match")
+    kiwi.shot(1, "01-native-find")
     kiwi.send(1, "native terminal-focus")
     kiwi.send(1, "native click next")
     kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 2 of 2", "next Find match")
@@ -229,6 +246,7 @@ def exercise_native_split(kiwi):
     kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "output query matches")
     kiwi.send(1, "native enter")
     kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 2 of 2", "next output match")
+    kiwi.shot(1, "02-command-output-find")
     kiwi.send(1, "native click previous")
     kiwi.until(1, lambda v: v.get("bar", {}).get("status") == "Match 1 of 2", "previous output match")
     kiwi.send(1, "native click filter")
@@ -271,6 +289,7 @@ def exercise_composer(kiwi):
     kiwi.send(1, "tools compose 日")
     kiwi.send(1, "tools paste ' > ~/composed-ime")
     kiwi.send(1, "tools text-file expected-draft")
+    kiwi.shot(1, "03-compose-command")
     assert kiwi.send(0, "status")["1"]["input_bytes"] == baseline
     kiwi.send(1, "tools insert")
     kiwi.send(1, "tools terminal-focus")
@@ -319,6 +338,7 @@ def exercise_tables(kiwi):
     kiwi.send(1, "tools select-all")
     kiwi.send(1, "tools paste block-match-text")
     kiwi.tool_until("count 1 of 1 rows", "matching recorded command")
+    kiwi.shot(1, "04-command-blocks")
     kiwi.send(1, "tools newline")
     kiwi.until(1, lambda v: v.get("bar", {}).get("command"), "opened filtered block output")
     kiwi.send(1, "escape")
@@ -583,6 +603,7 @@ def exercise_native_controls(kiwi):
     kiwi.file("control-hint", "yes")
     kiwi.send(1, "action copy-url-hints")
     hint = kiwi.until(1, lambda v: v.get("hint_ids"), "visible native URL hint")["hint_ids"][0]
+    kiwi.shot(1, "05-url-hints")
     kiwi.probe_until(1, f"chrome-probe 4 {hint} 0 0", "AppKit URL hint badge")
     kiwi.send(1, f"chrome 4 {hint} 0 0")
     kiwi.send(1, "enter")
@@ -593,6 +614,7 @@ def exercise_native_controls(kiwi):
     kiwi.probe_until(1, "chrome-probe 3 1 0 0", "native split divider")
     kiwi.send(1, "chrome 3 1 0 42")
     kiwi.until(1, lambda v: v["tree"]["ratio"] > initial["tree"]["ratio"], "native divider drag committed")
+    kiwi.shot(1, "06-split-divider")
     kiwi.send(1, "action close-pane")
     kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf" and v["bracketed"] == [True], "single ready pane")
 
@@ -642,6 +664,7 @@ def exercise_pickers_and_tabs(kiwi, tmux):
     kiwi.until(4, lambda v: "group" not in v and v.get("bracketed") == [True], "native drop target")
     kiwi.send(1, "pane-drag 0 2 0.5")
     kiwi.send(4, "pane-drag 1 1 0.15")
+    kiwi.shot(4, "07-pane-drag-target")
     assert kiwi.send(4, "pane-drag 2 1 0.15")["4"]["tree"]["kind"] == "leaf"
     assert kiwi.send(0, "status")["1"]["tree"]["kind"] == "split"
     kiwi.send(1, "pane-drag 0 2 0.5")

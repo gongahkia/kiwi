@@ -85,6 +85,11 @@ only the matching PTY tests.
 
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`.
+Set `KIWI_DESKTOP_SCREENSHOTS` to a directory to save a window capture at
+each reviewed step (Find, command output, composer, command blocks, URL hints,
+split divider and pane-drag target). Capture needs Screen Recording permission
+for the process that runs the script; without it the script prints
+`screenshot NAME unavailable` and continues.
 The Cocoa desktop workflow sends process-local AppKit key and pointer
 events, commits marked text through the field editor, and uses a private
 pasteboard for query paste. It checks selection, search results, output
