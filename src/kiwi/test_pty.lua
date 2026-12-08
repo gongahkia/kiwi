@@ -760,6 +760,146 @@ else
   io.stdout:write("SKIP named tmux session PTY test (tmux unavailable).\n")
 end
 
+local zellij_path = command_path("zellij")
+if zellij_path then
+  test("named_zellij_session_retains_its_shell_across_kiwi_pty_disconnect", function()
+    local Terminal = require("kiwi.session.terminal")
+    local Options = require("kiwi.app.options")
+    local Keyboard = require("kiwi.input.keyboard")
+    local keys = require("kiwi.ffi.glfw").constants
+    local temporary = assert(io.popen("mktemp -d /tmp/kiwi-zellij.XXXXXX"))
+    local work = assert(temporary:read("*l"))
+    temporary:close()
+    local client, terminal
+    local name = assert(work:match("/kiwi%-zellij%.([A-Za-z0-9]+)$"))
+    name = "kiwi-pty-" .. name
+    local environment = { HOME = work, TMPDIR = work, XDG_CONFIG_HOME = work, XDG_CACHE_HOME = work, XDG_DATA_HOME = work,
+      XDG_RUNTIME_DIR = work, ZELLIJ_SOCKET_DIR = work .. "/sockets", ZELLIJ_CONFIG_DIR = false,
+      ZELLIJ_CONFIG_FILE = work .. "/config.kdl", ZELLIJ = false, ZELLIJ_SESSION_NAME = false,
+      ZELLIJ_PANE_ID = false, TERM = "xterm-kiwi", SHELL = "/bin/sh", ENV = false,
+      TERMINFO = assert(os.getenv("KIWI_ROOT")) .. "/.build/terminfo",
+      LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }
+    local function write(name, contents)
+      local file = assert(io.open(work .. "/" .. name, "w"))
+      assert(file:write(contents)); assert(file:close())
+    end
+    local function connect(option)
+      local args = Options.parse({ "--session-backend", "zellij", option, name })
+      client = Pty.spawn(args.command, 100, 32, environment, { cwd = work, cell_width = 10, cell_height = 20 })
+      terminal = Terminal.new({ columns = 100, rows = 32 })
+    end
+    local function service()
+      terminal:write(client:read_available(8192))
+      for _, response in ipairs(terminal:pop_responses()) do client:enqueue(response) end
+      client:flush()
+    end
+    local function wait(label, probe)
+      local deadline = Metrics.monotonic_seconds() + 8
+      while Metrics.monotonic_seconds() < deadline do
+        service()
+        local value = probe()
+        if value then return value end
+        assert(not client:poll_exit(), "Zellij client exited before " .. label)
+        ffi.C.usleep(5000)
+      end
+      local state = Terminal.state(terminal)
+      state:select_all()
+      error("Zellij did not reach " .. label .. "\n" .. (state:selection_text(8192) or ""))
+    end
+    local function expect_file(name)
+      return wait(name, function()
+        local bytes = read_file(work .. "/" .. name)
+        return bytes and bytes:match("^([^\n]+)\n$")
+      end)
+    end
+    local function wait_for_prompt()
+      wait("the attached shell prompt", function()
+        local state = Terminal.state(terminal)
+        state:select_all()
+        local text = state:selection_text(8192) or ""
+        state:clear_selection()
+        return text:find("kiwi-zellij>", 1, true)
+      end)
+    end
+    local function send(command)
+      local modes = Terminal.state(terminal).modes
+      client:enqueue(assert(Keyboard.text_sequence({ command:byte(1, #command) }, modes)))
+      client:enqueue(assert(Keyboard.key(keys.key_enter, keys.press, 0, modes, keys)).bytes)
+    end
+    local function disconnect()
+      if client then client:shutdown(); client = nil end
+      if terminal then terminal:close(); terminal = nil end
+    end
+    local function detach()
+      local modes = Terminal.state(terminal).modes
+      local command = assert(Keyboard.key(string.byte("O"), keys.press, keys.mod_control, modes, keys))
+      client:enqueue(command.bytes)
+      wait("the Zellij session menu", function()
+        local state = Terminal.state(terminal)
+        state:select_all()
+        local text = state:selection_text(8192) or ""
+        state:clear_selection()
+        return text:find("Detach", 1, true)
+      end)
+      client:enqueue(assert(Keyboard.text(string.byte("d"), Terminal.state(terminal).modes)))
+      local status = wait("the detached client to exit", function() return client:poll_exit() end)
+      Assert.equal(status.code, 0)
+      disconnect()
+    end
+    local function listing()
+      local output, _, status = pump({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "--session-backend", "zellij",
+        "--list-sessions" }, 100, 32, nil, environment)
+      Assert.equal(status.code, 0, output)
+      for line in output:gmatch("[^\r\n]+") do
+        local session, state = line:match("^([^\t]+)\t([^\t]+)$")
+        if session == name then return state end
+      end
+    end
+    local function expect_running()
+      local deadline = Metrics.monotonic_seconds() + 5
+      repeat
+        if listing() == "running" then return end
+        if client then service() end
+        ffi.C.usleep(50000)
+      until Metrics.monotonic_seconds() >= deadline
+      error("Kiwi did not discover the running Zellij fixture")
+    end
+
+    local ok, message = xpcall(function()
+      write("shell", "#!/bin/sh\nexport PS1='kiwi-zellij> '\nprintf '%s\\n' \"$$\" > ~/shell-ready\nexec /bin/sh -i\n")
+      local _, _, chmod_status = pump({ "/bin/chmod", "700", work .. "/shell" }, 100, 32, nil, environment)
+      Assert.equal(chmod_status.code, 0)
+      write("fixture.kdl", "layout { pane; }\n")
+      write("config.kdl", 'default_shell "' .. work .. '/shell"\n'
+        .. 'default_layout "' .. work .. '/fixture.kdl"\n'
+        .. 'on_force_close "detach"\nshow_startup_tips false\nshow_release_notes false\n'
+        .. 'session_serialization false\nweb_server false\n')
+      Assert.equal(listing(), nil)
+      connect("--session")
+      local shell_pid = expect_file("shell-ready")
+      wait_for_prompt()
+      send("export KIWI_ZELLIJ_MARKER=retained; printf '%s\\n' \"$$\" > ~/before")
+      Assert.equal(expect_file("before"), shell_pid)
+      expect_running()
+      detach()
+      expect_running()
+
+      connect("--attach-session")
+      wait_for_prompt()
+      send("printf '%s:%s\\n' \"$$\" \"$KIWI_ZELLIJ_MARKER\" > ~/after")
+      Assert.equal(expect_file("after"), shell_pid .. ":retained")
+      detach()
+      expect_running()
+    end, debug.traceback)
+    disconnect()
+    pump({ zellij_path, "kill-session", name }, 100, 32, nil, environment)
+    pump({ "/bin/rm", "-rf", work }, 100, 32, nil, environment)
+    assert(ok, message)
+  end)
+else
+  io.stdout:write("SKIP named Zellij session PTY test (zellij unavailable).\n")
+end
+
 if ffi.os == "OSX" then
   test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", function()
     local Terminal = require("kiwi.session.terminal")
