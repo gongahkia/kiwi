@@ -2131,6 +2131,16 @@ function Controller.run(window, host, options)
       return { handled = true, suppress_text = true }
     end
 
+    if window.set_drop_handler then
+      -- Dropped files become escaped paths in the active pane, pasted like any other text.
+      window:set_drop_handler(function(paths)
+        if panel.view or state.vi.active or state.hints.active then return end
+        local text = require("kiwi.input.dropped_paths").text(paths)
+        if text == nil then return end
+        if state.modes.bracketed_paste then text = "\27[200~" .. text .. "\27[201~" end
+        enqueue_input(text)
+      end)
+    end
     window:set_input_handlers(function(codepoints, key_event)
       if panel.view then
         handle_committed_text(Keyboard.text_sequence(codepoints, {}))
@@ -2936,6 +2946,7 @@ function Controller.run(window, host, options)
     window:clear_input_handlers()
   elseif window.set_input_handlers then
     window:set_input_handlers(nil, nil, nil, nil)
+    if window.set_drop_handler then window:set_drop_handler(nil) end
   end
   if options.application then options.application:unregister_controller(options.controller_id) end
   if panel.view and panel.close then panel.close()

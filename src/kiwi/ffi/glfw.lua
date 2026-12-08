@@ -12,6 +12,7 @@ typedef void (*GLFWscrollfun)(GLFWwindow* window, double xoffset, double yoffset
 typedef void (*GLFWwindowfocusfun)(GLFWwindow* window, int focused);
 typedef void (*GLFWwindowiconifyfun)(GLFWwindow* window, int iconified);
 typedef void (*GLFWwindowcontentscalefun)(GLFWwindow* window, float xscale, float yscale);
+typedef void (*GLFWdropfun)(GLFWwindow* window, int path_count, const char* paths[]);
 int glfwInit(void);
 void glfwInitHint(int hint, int value);
 void glfwTerminate(void);
@@ -45,6 +46,7 @@ GLFWscrollfun glfwSetScrollCallback(GLFWwindow* window, GLFWscrollfun callback);
 GLFWwindowfocusfun glfwSetWindowFocusCallback(GLFWwindow* window, GLFWwindowfocusfun callback);
 GLFWwindowiconifyfun glfwSetWindowIconifyCallback(GLFWwindow* window, GLFWwindowiconifyfun callback);
 GLFWwindowcontentscalefun glfwSetWindowContentScaleCallback(GLFWwindow* window, GLFWwindowcontentscalefun callback);
+GLFWdropfun glfwSetDropCallback(GLFWwindow* window, GLFWdropfun callback);
 void glfwSetWindowTitle(GLFWwindow* window, const char* title);
 void glfwSetClipboardString(GLFWwindow* window, const char* string);
 const char* glfwGetClipboardString(GLFWwindow* window);

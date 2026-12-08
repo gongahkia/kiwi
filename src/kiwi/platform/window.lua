@@ -294,6 +294,15 @@ function Window.new(width, height, title, options)
   glfw.lib.glfwSetWindowFocusCallback(handle, self.callbacks.focus)
   glfw.lib.glfwSetWindowIconifyCallback(handle, self.callbacks.iconify)
   glfw.lib.glfwSetWindowContentScaleCallback(handle, self.callbacks.content_scale)
+  self.callbacks.drop = ffi.cast("GLFWdropfun", function(_, count, paths)
+    if not self.on_drop then return end
+    local list = {}
+    for index = 0, math.min(count, 256) - 1 do
+      if paths[index] ~= nil then list[#list + 1] = ffi.string(paths[index]) end
+    end
+    self.on_drop(list)
+  end)
+  glfw.lib.glfwSetDropCallback(handle, self.callbacks.drop)
   return self
 end
 
@@ -302,6 +311,11 @@ function Window:set_input_handlers(on_text, on_key, on_pointer, on_focus)
   self.on_key = on_key
   self.on_pointer = on_pointer
   self.on_focus = on_focus
+end
+
+-- Receive the paths of files dropped on the window.
+function Window:set_drop_handler(on_drop)
+  self.on_drop = on_drop
 end
 
 function Window:clear_input_handlers()
