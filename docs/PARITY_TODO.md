@@ -132,19 +132,21 @@ macOS at that point, including features added after this table was written.
 - [x] Port clipboard feedback.
 
   [Native command tools, clipboard feedback and template evidence](evidence/2026-12-07-cocoa-command-tools.md)
-- [ ] Review adjustable tab bar placement for AppKit and verify native tab
-  reordering, detach, and close with split tabs.
+- [x] Verify native tab reordering, detach, and close with split tabs
+  ([desktop qualification](evidence/2026-12-09-cocoa-takeover-desktop.md)).
+- [ ] Review adjustable tab bar placement for AppKit.
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
 - [x] Port the session and profile pickers to the AppKit palette.
 - [x] Add the same-user control socket and connect workspace automation to AppKit tab actions.
-- [ ] Verify native automation, font zoom, configuration imports, regex hints,
+- [x] Verify native automation, font zoom, configuration imports, regex hints,
   and opt-in history restoration with `make cocoa-workspace-e2e`.
-- [ ] Qualify native pane movement and the session picker with `make cocoa-parity-e2e`.
+- [x] Qualify native pane movement and the session picker with `make cocoa-parity-e2e`.
 - [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
 - [x] Verify rich transfers and a one-use paste event through a headless PTY and private Cocoa pasteboard.
-- [ ] Verify the paste action in a live AppKit window with `make cocoa-parity-e2e`.
-- [ ] Verify Kitty graphics through Metal with `make cocoa-graphics-e2e`.
+- [x] Verify the paste action in a live AppKit window with `make cocoa-parity-e2e`.
+- [x] Verify Kitty graphics through Metal with `make cocoa-graphics-e2e`. Stock
+  `kitten icat` and `chafa` were not installed and were skipped.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa
   keyboard input, input methods, clipboard, tab groups, splits and physical
   multi-display behavior. Record results by feature and host.
@@ -156,7 +158,7 @@ contract. On the next MacBook session, record the revision, macOS version,
 and architecture, then run the pending checks on that hardware.
 
 - [x] Run `make check` and confirm that `test-cocoa-accessibility` passes.
-- [ ] Run `make desktop-workflow-smoke scroll-framebuffer-smoke` in a
+- [x] Run `make desktop-workflow-smoke scroll-framebuffer-smoke` in a
   graphical session.
 - [ ] Run the external accessibility client in the active Space with an
   existing macOS Accessibility grant. After the native build, run
