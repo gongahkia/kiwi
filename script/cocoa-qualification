@@ -15,9 +15,14 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def steps(desktop, artifacts, lua):
+def steps(desktop, compatibility, artifacts, lua):
     if not desktop:
-        return [("check", ["make", "-k", "check"], 480, {})]
+        commands = [("check", ["make", "-k", "check"], 480, {})]
+        if compatibility:
+            for name, script in (("applications", "test-applications"), ("loopback-ssh", "test-ssh-applications")):
+                commands.append((name, ["./script/" + script], 180,
+                                 {"KIWI_INTERACTIVE_ARTIFACTS": str(artifacts / name)}))
+        return commands
     commands = [("build", ["make", "native", "terminfo"], 480, {})]
     for name, flag in (("command-tools", "--native-tools-only"),
                        ("workspace", "--native-workspace-only"),
@@ -61,7 +66,9 @@ def run_step(name, command, timeout, overrides, artifacts, environment):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--desktop", action="store_true", help="run graphical workflows instead of the headless gate")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--desktop", action="store_true", help="run graphical workflows instead of the headless gate")
+    modes.add_argument("--compatibility", action="store_true", help="add headless application and loopback SSH workflows")
     parser.add_argument("--plan", action="store_true", help="print the commands without running them")
     parser.add_argument("--output", type=Path, help="new directory for this run's reports and logs")
     args = parser.parse_args()
@@ -69,7 +76,7 @@ def main():
         parser.error("a run requires --output")
     directory = (args.output or Path(".build/cocoa-qualification")).resolve()
     lua = os.environ.get("LUAJIT", "luajit")
-    commands = steps(args.desktop, directory, lua)
+    commands = steps(args.desktop, args.compatibility, directory, lua)
     if args.plan:
         print(json.dumps([command for _, command, _, _ in commands], indent=2))
         return 0
