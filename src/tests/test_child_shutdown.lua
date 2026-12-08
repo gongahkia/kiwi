@@ -5,6 +5,7 @@ local function new_child()
   return { pid = 1, signals = {}, open = true,
     signal_shutdown = function(self, signal) self.signals[#self.signals + 1] = signal end,
     poll_exit = function(self) return self.status end,
+    hangup = function(self) self.hung_up = #self.signals end,
     close_descriptors = function(self) self.open = false end }
 end
 
@@ -16,6 +17,7 @@ return {
     queue:add(first)
     queue:add(first)
     Assert.equal(table.concat(first.signals, ","), "1")
+    Assert.equal(first.hung_up, 1)
     now = 0.125
     queue:add(next_child)
     now = 0.25

@@ -383,6 +383,30 @@ test("pty_shutdown_reaps_a_hup_and_term_resistant_child", function()
   Assert.equal(pty.exit_fd, nil)
 end)
 
+test("pty_shutdown_hangs_up_a_child_blocked_on_unread_output", function()
+  -- An exiting child waits for the kernel to drain unread tty output. Closing
+  -- the master releases it, so a HUP-handling shell ends without escalation.
+  local pty = Pty.spawn({ "/bin/sh", "-c",
+    "trap 'exit 0' HUP; printf 'ready\\n'; line=$(printf '%0512d' 0); while :; do printf '%s\\n' \"$line\"; done" },
+    80, 24, { TERM = "xterm-kiwi" })
+  local ok, message = xpcall(function()
+    Assert.truthy(wait_for_output(pty, "ready"))
+    ffi.C.usleep(300000)
+    local start = Metrics.monotonic_seconds()
+    local queue = Pty.shutdown_queue()
+    queue:add(pty)
+    queue:finish()
+    local elapsed = Metrics.monotonic_seconds() - start
+    Assert.equal(pty.exit_status.kind, "exit")
+    Assert.equal(pty.exit_status.code, 0)
+    Assert.truthy(elapsed < 0.2, string.format("blocked child took %.3f s to exit after HUP", elapsed))
+    Assert.equal(pty.fd, nil)
+    Assert.equal(pty.exit_fd, nil)
+  end, debug.traceback)
+  pty:shutdown()
+  assert(ok, message)
+end)
+
 test("pty_sessions_keep_input_output_and_lifecycle_isolated", function()
   local first = Pty.spawn({ "/bin/sh", "-c", "IFS= read -r value; printf 'first:%s' \"$value\"" }, 10, 4, { TERM = "xterm-kiwi" })
   local second = Pty.spawn({ "/bin/sh", "-c", "IFS= read -r value; printf 'second:%s' \"$value\"" }, 17, 5, { TERM = "xterm-kiwi" })
@@ -686,6 +710,10 @@ end)
 
 test("deferred_pty_shutdown_signals_the_foreground_job_while_a_sibling_exchanges_input", function()
   local closing, live
+  local temporary = assert(io.popen("mktemp /tmp/kiwi-hangup.XXXXXX"))
+  local marker = assert(temporary:read("*l"))
+  temporary:close()
+  os.remove(marker)
   local ok, message = xpcall(function()
     closing = Pty.spawn({ assert(command_path("python3")), "-c", [[
 import os
@@ -700,7 +728,8 @@ if foreground == 0:
     os.setpgid(0, 0)
 
     def hangup(*args):
-        os.write(1, b'job-hangup')
+        with open(os.environ['KIWI_HANGUP_MARKER'], 'w') as marker:
+            marker.write('job-hangup')
         os._exit(0)
 
     signal.signal(signal.SIGHUP, hangup)
@@ -717,7 +746,7 @@ os.write(1, b'foreground-ready')
 os.waitpid(foreground, 0)
 while True:
     signal.pause()
-    ]] }, 80, 24)
+    ]] }, 80, 24, { KIWI_HANGUP_MARKER = marker })
     Assert.truthy(wait_for_output(closing, "foreground-ready"))
     live = Pty.spawn({ "/bin/sh", "-c", "printf ready; IFS= read -r value; printf 'sibling:%s' \"$value\"" }, 80, 24)
     Assert.truthy(wait_for_output(live, "ready"))
@@ -729,8 +758,12 @@ while True:
     live:flush()
     Assert.truthy(wait_for_output(live, "sibling:still-running"))
     -- No timer has advanced the shutdown yet. Only the initial hangup can
-    -- have reached the separate foreground process group.
-    Assert.truthy(wait_for_output(closing, "job-hangup"))
+    -- have reached the separate foreground process group. The master is
+    -- closed by then, so the job reports through a file.
+    local deadline = Metrics.monotonic_seconds() + 5
+    while read_file(marker) ~= "job-hangup" and Metrics.monotonic_seconds() < deadline do ffi.C.usleep(5000) end
+    Assert.equal(read_file(marker), "job-hangup")
+    Assert.equal(closing.fd, nil)
     Assert.equal(closing:poll_exit(), nil)
     queue:finish()
     Assert.equal(closing.exit_status.signal, 9)
@@ -739,6 +772,7 @@ while True:
   end, debug.traceback)
   if live then live:shutdown() end
   if closing then closing:shutdown() end
+  os.remove(marker)
   assert(ok, message)
 end)
 

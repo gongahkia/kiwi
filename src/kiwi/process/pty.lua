@@ -392,10 +392,27 @@ end
 function Pty:signal_shutdown(signal)
   -- The terminal may have handed foreground ownership to a job in a
   -- different process group. Signal both groups while the PTY still exists.
+  -- Remember it: escalation continues after hangup closes the descriptor.
   local foreground = self.fd and ffi.C.tcgetpgrp(self.fd) or -1
+  if foreground > 0 then self.shutdown_foreground = foreground else foreground = self.shutdown_foreground or -1 end
   if foreground > 0 and foreground ~= self.pid then ffi.C.kill(-foreground, signal) end
   ffi.C.kill(-self.pid, signal)
   ffi.C.kill(self.pid, signal)
+end
+
+-- Close the master like a terminal hangup. A child blocked writing to a full
+-- PTY (Kiwi stopped reading) then gets EIO and can act on SIGHUP; without
+-- this, an interactive shell that ignores SIGTERM lasts until SIGKILL. The
+-- exit watch stays open so the scheduler can still reap the child.
+function Pty:hangup()
+  if self.reader then
+    native.kiwi_pty_reader_destroy(self.reader)
+    self.reader, self.read_fd = nil, nil
+  end
+  if self.fd ~= nil then
+    ffi.C.close(self.fd)
+    self.fd = nil
+  end
 end
 
 function Pty:close_descriptors()

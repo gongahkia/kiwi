@@ -16,6 +16,7 @@ function Shutdown:add(child)
     return
   end
   child:signal_shutdown(signals[1])
+  if child.hangup then child:hangup() end
   self.pending[child] = { phase = 1, deadline = self.clock() + grace }
 end
 
