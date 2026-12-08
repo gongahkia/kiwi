@@ -118,6 +118,10 @@ if ffi.os == "OSX" then
     return window:enable_cocoa_menu(handler)
   end
 
+  function Host.set_menu_shortcuts(window, actions)
+    return window:set_cocoa_menu_shortcuts(actions:menu_shortcuts())
+  end
+
   function Host.invoke_product_action_smoke(window, action)
     return window:cocoa_menu_invoke_smoke(action)
   end
@@ -150,6 +154,7 @@ end
 function Host.run(options, title, controller)
   assert(type(controller) == "function", "GLFW host needs a controller")
   local window = Host.new(options.geometry, title, options, ffi.os == "OSX")
+  if ffi.os == "OSX" then window:cocoa_prepare_window() end
   return controller(window, Host, options)
 end
 

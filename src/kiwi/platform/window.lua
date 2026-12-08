@@ -27,6 +27,9 @@ int kiwi_cocoa_system_appearance(void* window);
 int kiwi_cocoa_menu_install(void* window, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
+int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modifiers);
+int kiwi_cocoa_prepare_window(void* window);
+int kiwi_cocoa_menu_shortcut(uint32_t action, char* output, size_t capacity);
 int kiwi_cocoa_toolbar_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_window_set_represented_directory(void* window, const char* uri);
 int kiwi_cocoa_window_directory_round_trip(void* window);
@@ -463,6 +466,33 @@ function Window:enable_cocoa_menu(handler)
   self.callbacks.cocoa_menu:free()
   self.callbacks.cocoa_menu = nil
   return false, ffi.string(native.kiwi_surface_last_error())
+end
+
+-- Install the toolbar and fit the frame to the screen before the terminal sizes its grid.
+function Window:cocoa_prepare_window()
+  if ffi.os ~= "OSX" then return nil, "Cocoa windows are unavailable on this platform" end
+  return native.kiwi_cocoa_prepare_window(self.handle) ~= 0
+end
+
+-- Show the given shortcuts, from Actions:menu_shortcuts(), as menu key equivalents.
+function Window:set_cocoa_menu_shortcuts(shortcuts)
+  if ffi.os ~= "OSX" then return nil, "Cocoa menus are unavailable on this platform" end
+  assert(type(shortcuts) == "table", "Cocoa menu shortcuts must be a table")
+  for identifier, name in pairs(cocoa_menu_actions) do
+    local shortcut = shortcuts[name]
+    native.kiwi_cocoa_menu_set_shortcut(identifier, shortcut and shortcut.key or nil, shortcut and shortcut.modifiers or 0)
+  end
+  return true
+end
+
+function Window:cocoa_menu_shortcut(action)
+  if ffi.os ~= "OSX" then return nil end
+  local identifier = cocoa_menu_action_ids[action]
+  if identifier == nil then return nil end
+  local buffer = ffi.new("char[16]")
+  if native.kiwi_cocoa_menu_shortcut(identifier, buffer, 16) == 0 then return nil end
+  local modifiers, key = ffi.string(buffer):match("^(%d+) (.*)$")
+  return { key = key, modifiers = tonumber(modifiers) }
 end
 
 function Window:cocoa_menu_invoke_smoke(action)

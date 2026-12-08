@@ -82,6 +82,15 @@ local host_effects = HostEffects.new({
   local configuration_menu_smoke, configuration_menu_smoke_message = window:cocoa_menu_invoke_smoke("open-configuration")
   require_result(configuration_menu_smoke, "Cocoa Settings menu callback bridge failed: " .. tostring(configuration_menu_smoke_message))
   require_result(#menu_actions == 2 and menu_actions[2] == "open-configuration", "Cocoa Settings menu did not route the configuration action")
+  local shortcuts_set = window:set_cocoa_menu_shortcuts(require("kiwi.app.actions").new({}, require("kiwi.ffi.glfw").constants, "OSX"):menu_shortcuts())
+  require_result(shortcuts_set, "Cocoa menu shortcuts could not be applied")
+  local new_tab_shortcut = window:cocoa_menu_shortcut("new-tab")
+  require_result(new_tab_shortcut and new_tab_shortcut.key == "t" and new_tab_shortcut.modifiers == 8, "Cocoa New Tab menu item does not show Command-T")
+  local settings_shortcut = window:cocoa_menu_shortcut("open-configuration")
+  require_result(settings_shortcut and settings_shortcut.key == "," and settings_shortcut.modifiers == 8, "Cocoa Settings menu item does not show Command-comma")
+  window:set_cocoa_menu_shortcuts({})
+  local cleared = window:cocoa_menu_shortcut("new-tab")
+  require_result(cleared and cleared.key == "", "Cocoa menu shortcut was not removed with its keybinding")
   local palette_actions = {}
   local palette_enabled, palette_message = window:show_cocoa_command_palette({
     { action = "reload-config", title = "Reload, safely", description = "Reload the trusted \"theme\"." },

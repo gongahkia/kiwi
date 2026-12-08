@@ -87,7 +87,16 @@ enum {
 - (void)handleAppleEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
 @end
 
-@interface KiwiCocoaCommandPalette : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate> {
+@interface KiwiCocoaPaletteRowView : NSTableRowView
+@end
+
+@implementation KiwiCocoaPaletteRowView
+// Focus stays in the search field, so draw the selection with the accent colour as
+// Spotlight and the Xcode Open Quickly panel do.
+- (BOOL)isEmphasized { return YES; }
+@end
+
+@interface KiwiCocoaCommandPalette : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSWindowDelegate> {
  @public
   KiwiCocoaMenuCallback callback;
   void *userdata;
@@ -97,6 +106,7 @@ enum {
   NSTableView *_table;
   NSArray *_entries;
   NSMutableArray *_filtered;
+  NSTextField *_empty;
   BOOL _invoked;
 }
 - (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count heading:(NSString *)heading;
@@ -383,25 +393,43 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     [title release];
     [description release];
   }
+  // A titled panel keeps key-window behaviour, the shadow and rounded corners; hiding its
+  // title bar gives the borderless look of Spotlight and Xcode's Open Quickly.
   _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 520.0, 340.0)
-                                        styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow)
+                                        styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView)
                                           backing:NSBackingStoreBuffered defer:NO];
   if (_panel == nil) {
     [self release];
     return nil;
   }
   _panel.title = heading ?: @"Command Palette";
-  _panel.hidesOnDeactivate = NO;
+  _panel.titleVisibility = NSWindowTitleHidden;
+  _panel.titlebarAppearsTransparent = YES;
+  _panel.movable = NO;
+  for (NSWindowButton button = NSWindowCloseButton; button <= NSWindowZoomButton; button += 1) {
+    [_panel standardWindowButton:button].hidden = YES;
+  }
+  _panel.hidesOnDeactivate = YES;
   _panel.releasedWhenClosed = NO;
-  NSView *content = _panel.contentView;
-  _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(16.0, 296.0, 488.0, 28.0)];
-  _search.placeholderString = @"Search";
+  _panel.delegate = self;
+  NSVisualEffectView *content = [[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 520.0, 340.0)] autorelease];
+  content.material = NSVisualEffectMaterialMenu;
+  content.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+  content.state = NSVisualEffectStateActive;
+  _panel.contentView = content;
+  _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(12.0, 298.0, 496.0, 30.0)];
+  _search.placeholderString = heading != nil && ![heading isEqualToString:@"Command Palette"] ? heading : @"Search Commands";
+  _search.font = [NSFont systemFontOfSize:15.0];
+  _search.controlSize = NSControlSizeLarge;
   _search.delegate = self;
   _search.target = self;
   _search.action = @selector(searchChanged:);
   [_search setSendsSearchStringImmediately:YES];
   [content addSubview:_search];
-  _table = [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 488.0, 272.0)];
+  NSBox *separator = [[[NSBox alloc] initWithFrame:NSMakeRect(0.0, 288.0, 520.0, 1.0)] autorelease];
+  separator.boxType = NSBoxSeparator;
+  [content addSubview:separator];
+  _table = [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 504.0, 280.0)];
   NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"command"];
   column.width = 488.0;
   [_table addTableColumn:column];
@@ -409,24 +437,37 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
   _table.headerView = nil;
   _table.rowHeight = 44.0;
   _table.intercellSpacing = NSMakeSize(0.0, 2.0);
+  _table.backgroundColor = NSColor.clearColor;
+  if (@available(macOS 11.0, *)) _table.style = NSTableViewStyleInset;
   _table.dataSource = self;
   _table.delegate = self;
   _table.target = self;
   _table.doubleAction = @selector(invokeSelection:);
-  NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(16.0, 16.0, 488.0, 270.0)];
+  [_table setAccessibilityLabel:@"Commands"];
+  NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(8.0, 8.0, 504.0, 278.0)];
   scroll.documentView = _table;
+  scroll.drawsBackground = NO;
   scroll.hasVerticalScroller = YES;
   scroll.autohidesScrollers = YES;
   [content addSubview:scroll];
   [scroll release];
+  _empty = [[NSTextField labelWithString:@"No Matching Commands"] retain];
+  _empty.font = [NSFont systemFontOfSize:15.0 weight:NSFontWeightMedium];
+  _empty.textColor = NSColor.secondaryLabelColor;
+  _empty.alignment = NSTextAlignmentCenter;
+  _empty.frame = NSMakeRect(8.0, 135.0, 504.0, 22.0);
+  _empty.hidden = YES;
+  [content addSubview:_empty];
   [self refresh];
   return self;
 }
 
 - (void)dealloc {
   [self close];
+  _panel.delegate = nil;
   [_search release];
   [_table release];
+  [_empty release];
   [_panel release];
   [_entries release];
   [_filtered release];
@@ -446,13 +487,35 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     }
   }
   [_table reloadData];
+  _empty.hidden = _filtered.count > 0;
   if (_filtered.count > 0) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+}
+
+- (NSTableRowView *)tableView:(NSTableView *)tableView rowViewForRow:(NSInteger)row {
+  (void)tableView;
+  (void)row;
+  return [[[KiwiCocoaPaletteRowView alloc] initWithFrame:NSZeroRect] autorelease];
+}
+
+// Like Spotlight, the palette goes away when the user clicks elsewhere.
+- (void)windowDidResignKey:(NSNotification *)notification {
+  (void)notification;
+  if (_panel.visible) [self close];
 }
 
 - (void)show {
   [self refresh];
-  if (_parent != nil) [_parent addChildWindow:_panel ordered:NSWindowAbove];
-  [_panel center];
+  if (_parent != nil) {
+    [_parent addChildWindow:_panel ordered:NSWindowAbove];
+    // Upper third of the parent window, where Spotlight-style panels open.
+    NSRect parent = _parent.frame;
+    NSRect frame = _panel.frame;
+    CGFloat top = NSMaxY(parent) - MIN(NSHeight(parent) * 0.18, 140.0);
+    frame.origin = NSMakePoint(round(NSMidX(parent) - NSWidth(frame) / 2), round(top - NSHeight(frame)));
+    [_panel setFrame:frame display:NO];
+  } else {
+    [_panel center];
+  }
   [_panel makeKeyAndOrderFront:nil];
   [_panel makeFirstResponder:_search];
 }
@@ -492,7 +555,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     [cell addSubview:description];
     [description release];
     NSTextField *shortcut = [NSTextField labelWithString:@""];
-    shortcut.frame = NSMakeRect(345.0, 20.0, 117.0, 18.0);
+    shortcut.frame = NSMakeRect(345.0, 12.0, 117.0, 18.0);
     shortcut.tag = 9002;
     shortcut.alignment = NSTextAlignmentRight;
     shortcut.textColor = NSColor.secondaryLabelColor;
@@ -757,10 +820,16 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
 
 - (NSButton *)button:(NSString *)title symbol:(NSString *)symbol action:(NSInteger)identifier {
   NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(pressed:)];
+  // The toolbar bezel takes any height and draws symbols at their natural size, like
+  // the find bars in Safari and Xcode; the default push bezel clips them to a dot.
+  button.bezelStyle = NSBezelStyleTexturedRounded;
+  button.controlSize = NSControlSizeRegular;
   if (symbol != nil) {
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
     if (image != nil) {
-      button.image = image;
+      NSImageSymbolConfiguration *size = [NSImageSymbolConfiguration configurationWithPointSize:12
+                                                                                        weight:NSFontWeightMedium];
+      button.image = [image imageWithSymbolConfiguration:size] ?: image;
       button.imagePosition = NSImageOnly;
     }
   }
@@ -799,7 +868,7 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   filter = [self button:@"Matching lines" symbol:nil action:KIWI_OUTPUT_FILTER];
   [filter setButtonType:NSButtonTypePushOnPushOff];
   copy = [self button:@"Copy full output" symbol:@"document.on.document" action:KIWI_OUTPUT_COPY];
-  close = [self button:@"Close" symbol:@"xmark" action:KIWI_OUTPUT_CLOSE];
+  close = [self button:@"Done" symbol:nil action:KIWI_OUTPUT_CLOSE];
   [self setAccessibilityElement:YES];
   [self setAccessibilityRole:NSAccessibilityGroupRole];
   return self;
@@ -819,6 +888,7 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   [filter setAccessibilityLabel:filter.title];
   close.toolTip = scrollback ? @"Close Find" : @"Close Command Output";
   [close setAccessibilityLabel:close.toolTip];
+  close.title = @"Done";
   self.accessibilityChildren = scrollback ? @[entry, previous, next, filter, status, close]
                                         : @[heading, copy, close, entry, previous, next, filter, status];
 }
@@ -828,7 +898,7 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   BOOL compact_find = scrollback && width < 420;
   CGFloat row = scrollback && !compact_find ? 6 : 39;
   CGFloat filter_width = scrollback ? 62 : 108;
-  CGFloat close_width = 28;
+  CGFloat close_width = 54;
   CGFloat status_width = MIN(scrollback ? 145 : 195, 83 + (width - 320) / 2);
   CGFloat entry_width = width - 2 * 8 - 2 * 28 - filter_width - 3 * 4;
   if (scrollback) entry_width -= status_width + close_width + 2 * 4;
@@ -1416,6 +1486,21 @@ static void kiwi_cocoa_install_window_toolbar(NSWindow *window) {
   [toolbar release];
 }
 
+static NSMenuItem *kiwi_cocoa_standard_item(NSString *title, SEL action, NSString *key,
+                                            NSEventModifierFlags modifiers) {
+  NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key] autorelease];
+  item.keyEquivalentModifierMask = modifiers;
+  return item;
+}
+
+static NSMenu *kiwi_cocoa_add_menu(NSMenu *bar, NSString *title) {
+  NSMenuItem *holder = [[[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""] autorelease];
+  NSMenu *menu = [[[NSMenu alloc] initWithTitle:title] autorelease];
+  holder.submenu = menu;
+  [bar addItem:holder];
+  return menu;
+}
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
   kiwi_cocoa_menu_registrations = [[NSMutableDictionary alloc] init];
@@ -1425,76 +1510,193 @@ static void kiwi_cocoa_install_main_menu(void) {
                                                name:NSWindowDidBecomeKeyNotification object:nil];
 
   NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Kiwi"];
-  NSMenuItem *application_item = [[[NSMenuItem alloc] initWithTitle:@"Kiwi" action:nil keyEquivalent:@""] autorelease];
-  NSMenu *application_menu = [[NSMenu alloc] initWithTitle:@"Kiwi"];
+  NSEventModifierFlags command = NSEventModifierFlagCommand;
+
+  // Application menu, in the order of the macOS Human Interface Guidelines.
+  NSMenu *application_menu = kiwi_cocoa_add_menu(menu, @"Kiwi");
+  [application_menu addItem:kiwi_cocoa_standard_item(@"About Kiwi", @selector(orderFrontStandardAboutPanel:), @"", 0)];
+  [application_menu addItem:[NSMenuItem separatorItem]];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Settings…", KIWI_COCOA_MENU_OPEN_CONFIGURATION)];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Reload Configuration", KIWI_COCOA_MENU_RELOAD_CONFIGURATION)];
+  [application_menu addItem:[NSMenuItem separatorItem]];
+  NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
+  NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
+  services.submenu = services_menu;
+  [application_menu addItem:services];
+  NSApp.servicesMenu = services_menu;
+  [application_menu addItem:[NSMenuItem separatorItem]];
+  [application_menu addItem:kiwi_cocoa_standard_item(@"Hide Kiwi", @selector(hide:), @"h", command)];
+  [application_menu addItem:kiwi_cocoa_standard_item(@"Hide Others", @selector(hideOtherApplications:), @"h",
+                                                     command | NSEventModifierFlagOption)];
+  [application_menu addItem:kiwi_cocoa_standard_item(@"Show All", @selector(unhideAllApplications:), @"", 0)];
+  [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *quit = kiwi_cocoa_menu_item(@"Quit Kiwi", KIWI_ACTION_QUIT_APPLICATION);
   quit.keyEquivalent = @"q";
+  quit.keyEquivalentModifierMask = command;
   [application_menu addItem:quit];
-  application_item.submenu = application_menu;
-  [application_menu release];
-  [menu addItem:application_item];
 
-  NSMenuItem *file_item = [[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""] autorelease];
-  NSMenu *file_menu = [[NSMenu alloc] initWithTitle:@"File"];
-  [file_menu addItem:kiwi_cocoa_menu_item(@"New Tab", KIWI_COCOA_MENU_NEW_TAB)];
+  NSMenu *file_menu = kiwi_cocoa_add_menu(menu, @"File");
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Window", KIWI_COCOA_MENU_NEW_WINDOW)];
-  [file_menu addItem:kiwi_cocoa_menu_item(@"Command Palette…", KIWI_COCOA_MENU_COMMAND_PALETTE)];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"New Tab", KIWI_COCOA_MENU_NEW_TAB)];
   [file_menu addItem:[NSMenuItem separatorItem]];
-  [file_menu addItem:kiwi_cocoa_menu_item(@"Settings…", KIWI_COCOA_MENU_OPEN_CONFIGURATION)];
-  [file_menu addItem:kiwi_cocoa_menu_item(@"Reload Configuration", KIWI_COCOA_MENU_RELOAD_CONFIGURATION)];
-  file_item.submenu = file_menu;
-  [file_menu release];
-  [menu addItem:file_item];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Split Right", KIWI_COCOA_MENU_SPLIT_RIGHT)];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Split Down", KIWI_COCOA_MENU_SPLIT_DOWN)];
+  [file_menu addItem:[NSMenuItem separatorItem]];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Close", KIWI_COCOA_MENU_CLOSE_PANE)];
+  [file_menu addItem:kiwi_cocoa_standard_item(@"Close Window", @selector(performClose:), @"w",
+                                              command | NSEventModifierFlagShift)];
 
-  NSMenuItem *edit_item = [[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""] autorelease];
-  NSMenu *edit_menu = [[NSMenu alloc] initWithTitle:@"Edit"];
+  NSMenu *edit_menu = kiwi_cocoa_add_menu(menu, @"Edit");
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Copy", KIWI_ACTION_COPY)];
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Paste", KIWI_ACTION_PASTE)];
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Select All", KIWI_ACTION_SELECT_ALL)];
-  [edit_menu addItem:kiwi_cocoa_menu_item(@"Find…", KIWI_ACTION_SEARCH)];
-  [edit_menu addItem:kiwi_cocoa_menu_item(@"Find Next", KIWI_ACTION_SEARCH_NEXT)];
-  [edit_menu addItem:kiwi_cocoa_menu_item(@"Find Previous", KIWI_ACTION_SEARCH_PREVIOUS)];
-  edit_item.submenu = edit_menu;
-  [edit_menu release];
-  [menu addItem:edit_item];
+  [edit_menu addItem:[NSMenuItem separatorItem]];
+  [edit_menu addItem:kiwi_cocoa_menu_item(@"Clear Scrollback", KIWI_ACTION_CLEAR_SCROLLBACK)];
+  [edit_menu addItem:[NSMenuItem separatorItem]];
+  NSMenuItem *find = kiwi_cocoa_standard_item(@"Find", nil, @"", 0);
+  NSMenu *find_menu = [[[NSMenu alloc] initWithTitle:@"Find"] autorelease];
+  [find_menu addItem:kiwi_cocoa_menu_item(@"Find…", KIWI_ACTION_SEARCH)];
+  [find_menu addItem:kiwi_cocoa_menu_item(@"Find Regular Expression…", KIWI_ACTION_SEARCH_REGEX)];
+  [find_menu addItem:kiwi_cocoa_menu_item(@"Find Next", KIWI_ACTION_SEARCH_NEXT)];
+  [find_menu addItem:kiwi_cocoa_menu_item(@"Find Previous", KIWI_ACTION_SEARCH_PREVIOUS)];
+  find.submenu = find_menu;
+  [edit_menu addItem:find];
 
-  NSMenuItem *view_item = [[[NSMenuItem alloc] initWithTitle:@"View" action:nil keyEquivalent:@""] autorelease];
-  NSMenu *view_menu = [[NSMenu alloc] initWithTitle:@"View"];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Increase Font Size", KIWI_ACTION_INCREASE_FONT_SIZE)];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Decrease Font Size", KIWI_ACTION_DECREASE_FONT_SIZE)];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Reset Font Size", KIWI_ACTION_RESET_FONT_SIZE)];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Zoom Pane", KIWI_ACTION_TOGGLE_PANE_ZOOM)];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Equalize Splits", KIWI_ACTION_EQUALIZE_SPLITS)];
+  NSMenu *view_menu = kiwi_cocoa_add_menu(menu, @"View");
+  [view_menu addItem:kiwi_cocoa_menu_item(@"Command Palette…", KIWI_COCOA_MENU_COMMAND_PALETTE)];
+  [view_menu addItem:[NSMenuItem separatorItem]];
+  [view_menu addItem:kiwi_cocoa_menu_item(@"Bigger", KIWI_ACTION_INCREASE_FONT_SIZE)];
+  [view_menu addItem:kiwi_cocoa_menu_item(@"Smaller", KIWI_ACTION_DECREASE_FONT_SIZE)];
+  [view_menu addItem:kiwi_cocoa_menu_item(@"Actual Size", KIWI_ACTION_RESET_FONT_SIZE)];
+  [view_menu addItem:[NSMenuItem separatorItem]];
   [view_menu addItem:kiwi_cocoa_menu_item(@"Scroll to Top", KIWI_ACTION_SCROLL_TO_TOP)];
   [view_menu addItem:kiwi_cocoa_menu_item(@"Scroll to Bottom", KIWI_ACTION_SCROLL_TO_BOTTOM)];
-  [view_menu addItem:kiwi_cocoa_menu_item(@"Clear Scrollback", KIWI_ACTION_CLEAR_SCROLLBACK)];
-  view_item.submenu = view_menu;
-  [view_menu release];
-  [menu addItem:view_item];
+  [view_menu addItem:[NSMenuItem separatorItem]];
+  // AppKit appends Show Tab Bar, Show All Tabs and Enter Full Screen to a menu titled View.
 
-  NSMenuItem *window_item = [[[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""] autorelease];
-  NSMenu *window_menu = [[NSMenu alloc] initWithTitle:@"Window"];
-  [window_menu addItemWithTitle:@"Show Tab Bar" action:@selector(toggleTabBar:) keyEquivalent:@""];
-  [window_menu addItemWithTitle:@"Move Tab to New Window" action:@selector(moveTabToNewWindow:) keyEquivalent:@""];
+  NSMenu *window_menu = kiwi_cocoa_add_menu(menu, @"Window");
+  [window_menu addItem:kiwi_cocoa_standard_item(@"Minimize", @selector(performMiniaturize:), @"m", command)];
+  [window_menu addItem:kiwi_cocoa_standard_item(@"Zoom", @selector(performZoom:), @"", 0)];
   [window_menu addItem:[NSMenuItem separatorItem]];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Next Tab", KIWI_COCOA_MENU_NEXT_TAB)];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Previous Tab", KIWI_ACTION_PREVIOUS_TAB)];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Next Pane", KIWI_ACTION_NEXT_PANE)];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Previous Pane", KIWI_ACTION_PREVIOUS_PANE)];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Close Pane", KIWI_COCOA_MENU_CLOSE_PANE)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Show Next Tab", KIWI_COCOA_MENU_NEXT_TAB)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Show Previous Tab", KIWI_ACTION_PREVIOUS_TAB)];
+  [window_menu addItem:kiwi_cocoa_standard_item(@"Move Tab to New Window", @selector(moveTabToNewWindow:), @"", 0)];
+  [window_menu addItem:kiwi_cocoa_standard_item(@"Merge All Windows", @selector(mergeAllWindows:), @"", 0)];
   [window_menu addItem:[NSMenuItem separatorItem]];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Split Right", KIWI_COCOA_MENU_SPLIT_RIGHT)];
-  [window_menu addItem:kiwi_cocoa_menu_item(@"Split Down", KIWI_COCOA_MENU_SPLIT_DOWN)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Select Next Pane", KIWI_ACTION_NEXT_PANE)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Select Previous Pane", KIWI_ACTION_PREVIOUS_PANE)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Zoom Pane", KIWI_ACTION_TOGGLE_PANE_ZOOM)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Equalize Panes", KIWI_ACTION_EQUALIZE_SPLITS)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Move Session to New Window", KIWI_COCOA_MENU_MOVE_SESSION_NEW_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Move Session to Window…", KIWI_COCOA_MENU_MOVE_SESSION_SELECT_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to New Window", KIWI_COCOA_MENU_DUPLICATE_SESSION_NEW_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to Window…", KIWI_COCOA_MENU_DUPLICATE_SESSION_SELECT_WINDOW)];
-  window_item.submenu = window_menu;
-  [window_menu release];
-  [menu addItem:window_item];
+  [window_menu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:kiwi_cocoa_standard_item(@"Bring All to Front", @selector(arrangeInFront:), @"", 0)];
+
+  NSMenu *help_menu = kiwi_cocoa_add_menu(menu, @"Help");
+
   NSApp.mainMenu = menu;
+  NSApp.windowsMenu = window_menu;
+  NSApp.helpMenu = help_menu;
   [menu release];
+}
+
+static void kiwi_cocoa_menu_visit(NSMenu *menu, void (^visit)(NSMenuItem *item)) {
+  for (NSMenuItem *item in menu.itemArray) {
+    if (item.submenu != nil) kiwi_cocoa_menu_visit(item.submenu, visit);
+    else visit(item);
+  }
+}
+
+/* Mirror the active keybindings as menu key equivalents. Only Kiwi's own items change,
+   so the fixed system shortcuts (⌘Q, ⌘H, ⌘M, ⇧⌘W) stay put. Returns the items updated. */
+int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char *key, uint32_t modifiers) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || NSApp.mainMenu == nil || kiwi_cocoa_menu_dispatcher == nil) return 0;
+    if (action == KIWI_ACTION_QUIT_APPLICATION) return 0;
+    NSString *equivalent = key == NULL ? @"" : [NSString stringWithUTF8String:key];
+    if (equivalent == nil || equivalent.length > 1) equivalent = @"";
+    NSEventModifierFlags mask = 0;
+    if (modifiers & 1) mask |= NSEventModifierFlagShift;
+    if (modifiers & 2) mask |= NSEventModifierFlagControl;
+    if (modifiers & 4) mask |= NSEventModifierFlagOption;
+    if (modifiers & 8) mask |= NSEventModifierFlagCommand;
+    if (equivalent.length == 0) mask = 0;
+    __block int updated = 0;
+    kiwi_cocoa_menu_visit(NSApp.mainMenu, ^(NSMenuItem *item) {
+      if (item.target != kiwi_cocoa_menu_dispatcher || item.action != @selector(invokeAction:) ||
+          (uint32_t)item.tag != action) return;
+      item.keyEquivalent = equivalent;
+      item.keyEquivalentModifierMask = mask;
+      updated += 1;
+    });
+    return updated;
+  }
+}
+
+/* Report one item's equivalent for the menu smoke: "<modifiers> <key>" or "" when unset. */
+int kiwi_cocoa_menu_shortcut(uint32_t action, char *output, size_t capacity) {
+  @autoreleasepool {
+    if (output == NULL || capacity == 0) return 0;
+    output[0] = '\0';
+    __block NSMenuItem *found = nil;
+    kiwi_cocoa_menu_visit(NSApp.mainMenu, ^(NSMenuItem *item) {
+      if (found == nil && item.target == kiwi_cocoa_menu_dispatcher && (uint32_t)item.tag == action) found = item;
+    });
+    if (found == nil) return 0;
+    NSEventModifierFlags mask = found.keyEquivalentModifierMask;
+    unsigned bits = ((mask & NSEventModifierFlagShift) ? 1u : 0u) | ((mask & NSEventModifierFlagControl) ? 2u : 0u) |
+                    ((mask & NSEventModifierFlagOption) ? 4u : 0u) | ((mask & NSEventModifierFlagCommand) ? 8u : 0u);
+    snprintf(output, capacity, "%u %s", bits, found.keyEquivalent.UTF8String ?: "");
+    return 1;
+  }
+}
+
+/* AppKit shows the "+" button in a window's tab bar when the window answers
+   newWindowForTab:. GLFW owns the window class, so add the method at runtime and route it
+   to Kiwi's New Tab action for that window. */
+static void kiwi_cocoa_new_window_for_tab(id self, SEL command, id sender) {
+  (void)command;
+  (void)sender;
+  KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window((NSWindow *)self);
+  if (registration != nil && registration->callback != NULL) {
+    registration->callback(registration->userdata, KIWI_COCOA_MENU_NEW_TAB);
+  }
+}
+
+static void kiwi_cocoa_enable_tab_bar_new_button(NSWindow *window) {
+  if (window == nil) return;
+  Class window_class = object_getClass(window);
+  if (class_getInstanceMethod(window_class, @selector(newWindowForTab:)) != NULL) return;
+  class_addMethod(window_class, @selector(newWindowForTab:), (IMP)kiwi_cocoa_new_window_for_tab, "v@:@");
+}
+
+/* Give a new, still hidden terminal window its final shape before its shell starts:
+   the unified toolbar, and a frame that fits the screen. Otherwise AppKit shrinks the
+   window when it is shown, the shell receives SIGWINCH during startup, and zsh leaves a
+   partial-line marker above the first prompt. */
+int kiwi_cocoa_prepare_window(GLFWwindow *window) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || window == NULL) return 0;
+    NSWindow *native_window = glfwGetCocoaWindow(window);
+    if (native_window == nil) return 0;
+    kiwi_cocoa_install_main_menu();
+    kiwi_cocoa_install_window_toolbar(native_window);
+    NSScreen *screen = native_window.screen ?: NSScreen.mainScreen;
+    if (screen == nil) return 1;
+    NSRect visible = screen.visibleFrame;
+    NSRect frame = native_window.frame;
+    if (NSWidth(frame) <= NSWidth(visible) && NSHeight(frame) <= NSHeight(visible) &&
+        NSContainsRect(visible, frame)) return 1;
+    frame.size.width = MIN(NSWidth(frame), NSWidth(visible));
+    frame.size.height = MIN(NSHeight(frame), NSHeight(visible));
+    frame.origin.x = NSMinX(visible) + floor((NSWidth(visible) - NSWidth(frame)) / 2);
+    frame.origin.y = NSMinY(visible) + floor((NSHeight(visible) - NSHeight(frame)) / 2);
+    [native_window setFrame:frame display:NO];
+    return 1;
+  }
 }
 
 int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, void *userdata) {
@@ -1515,6 +1717,7 @@ int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, 
     registration->owner = kiwi_cocoa_native_window(window);
     [kiwi_cocoa_menu_registrations setObject:registration forKey:key];
     kiwi_cocoa_install_window_toolbar(glfwGetCocoaWindow(window));
+    kiwi_cocoa_enable_tab_bar_new_button(glfwGetCocoaWindow(window));
     if (NSApp.keyWindow == glfwGetCocoaWindow(window) || kiwi_cocoa_active_menu_registration == nil) {
       kiwi_cocoa_active_menu_registration = registration;
     }

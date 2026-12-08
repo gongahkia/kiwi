@@ -1356,6 +1356,7 @@ function Controller.run(window, host, options)
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
+      if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       workspace_columns, workspace_rows = plan.columns, plan.rows
       local _, _, padding, padding_y = dimensions(window, font, configuration)
       local _, _, splits = workspace:layout(workspace_columns, workspace_rows)
@@ -1723,6 +1724,7 @@ function Controller.run(window, host, options)
     if host.set_product_action_handler then
       local menu_enabled, menu_reason = host.set_product_action_handler(window, handle_native_product_action)
       product_action_handler_enabled = menu_enabled == true
+      if menu_enabled and host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       if not menu_enabled then io.stderr:write("Kiwi native menu unavailable: ", menu_reason or "unknown error", "\n") end
     end
 

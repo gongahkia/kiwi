@@ -538,6 +538,37 @@ function Actions:shortcut_labels()
   return labels
 end
 
+local menu_keys = { comma = ",", equal = "=", minus = "-", plus = "+", enter = "\r", tab = "\t",
+  escape = "\27", backspace = "\8", delete = "\127" }
+local menu_modifier_bits = { shift = 1, control = 2, alt = 4, super = 8 }
+
+-- The single-step Command shortcut of each action, as an AppKit key equivalent: the
+-- lowercase key character and a modifier mask (shift 1, control 2, option 4, command 8).
+function Actions:menu_shortcuts()
+  local shortcuts, priorities = {}, {}
+  local function visit(node)
+    if node.action and #node.shortcut == 1 then
+      local step = node.shortcut[1]
+      local key = menu_keys[step.key] or (#step.key == 1 and step.key:lower() or nil)
+      if key and step.modifiers.super then
+        local bits, score = 0, node.configured and 0 or 1000
+        for modifier, bit_value in pairs(menu_modifier_bits) do
+          if step.modifiers[modifier] then bits, score = bits + bit_value, score + 1 end
+        end
+        local previous = priorities[node.action]
+        local current = shortcuts[node.action]
+        if not previous or score < previous or (score == previous and (key < current.key or
+            (key == current.key and bits < current.modifiers))) then
+          shortcuts[node.action], priorities[node.action] = { key = key, modifiers = bits }, score
+        end
+      end
+    end
+    for _, child in pairs(node.children) do visit(child) end
+  end
+  visit(self.root)
+  return shortcuts
+end
+
 function Actions.palette_entries(configured, shortcuts, reconnect, save_template, profiles)
   configured = configured or {}
   assert(type(configured) == "table", "configured command-palette entries must be a table")
