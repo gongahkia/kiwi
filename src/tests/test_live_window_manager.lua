@@ -101,8 +101,25 @@ return {
     assert(controller_options[2].interaction_smoke == false, "new controllers must not repeat interaction smoke actions")
     assert(controller_options[2].host_tab == true, "native-tab requests must retain their explicit host intent")
     assert(controller_options[2].host_tab_source_id == controller_options[1].controller_id, "native-tab requests must retain their source controller")
-    assert(waits == 2 and polls == 2, "each controller turn should share one platform event wait and poll")
+    assert(waits == 1 and polls == 1, "closing the first controller must not defer the next controller")
     assert(manager:window_count() == 0, "ended controllers must leave the manager")
+  end,
+
+  live_window_manager_starts_the_next_window_after_an_early_exit = function()
+    local resumed = false
+    local manager = Manager.new(function(options)
+      if options.controller_id == 1 then
+        assert(options.application:request_window())
+        return
+      end
+      options.application:await_events({}, 0)
+      resumed = true
+    end, {}, {
+      window_api = { wait_events_for = function() end, poll_events_for = function() end },
+    })
+    manager:run()
+    assert(resumed)
+    assert(manager:window_count() == 0)
   end,
 
   live_window_manager_rejects_recording_and_window_limit_requests = function()

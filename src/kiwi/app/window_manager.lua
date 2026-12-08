@@ -452,14 +452,10 @@ function Manager:_start_pending()
           controller.window:request_close()
         end
       end
-      if self.controllers[index] and self.controllers[index].state == "new" then
+      if self.controllers[index] == controller and controller.state == "new" then
         return nil, "live window controller did not enter the event scheduler"
       end
-      if self.controllers[index] ~= controller then
-        -- The controller ended during initialization, so the next entry shifted into this index.
-      else
-        index = index + 1
-      end
+      if self.controllers[index] == controller then index = index + 1 end
     else
       index = index + 1
     end
@@ -490,17 +486,13 @@ end
 function Manager:_run_controllers()
   local index = 1
   while index <= #self.controllers do
-    if self.controllers[index].state == "waiting" then
+    local controller = self.controllers[index]
+    if controller.state == "waiting" then
       local resumed, reason = self:_resume(index)
       if not resumed then return nil, reason end
-      if self.controllers[index] == nil then
-        -- The controller ended after processing this application event turn.
-      else
-        index = index + 1
-      end
-    else
-      index = index + 1
     end
+    -- Closing a controller shifts its successor into this slot.
+    if self.controllers[index] == controller then index = index + 1 end
   end
   return true
 end
