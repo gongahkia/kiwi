@@ -24,6 +24,7 @@ Config.edit_template = [[# Kiwi configuration
 # live-config-reload = true
 # clipboard-toast = true
 # confirm-close = true
+# bell = system
 # tab-bar-position = top
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -252,6 +253,7 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     confirm_close = true,
+    bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
     notify_on_command_finish_after = 5,
@@ -471,6 +473,12 @@ local function apply_value(config, key, raw, line)
     config.restore_command_blocks = parse_boolean(raw, line)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
+  elseif key == "bell" then
+    local bell = parse_string(raw, line):lower()
+    if bell ~= "system" and bell ~= "attention" and bell ~= "off" then
+      error("configuration line " .. line .. " bell must be system, attention, or off")
+    end
+    config.bell = bell
   elseif key == "tab-bar-position" then
     local edge = parse_string(raw, line):lower()
     if edge ~= "top" and edge ~= "bottom" and edge ~= "left" and edge ~= "right" then

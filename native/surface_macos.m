@@ -1699,6 +1699,86 @@ int kiwi_cocoa_prepare_window(GLFWwindow *window) {
   }
 }
 
+@interface KiwiCocoaContextMenuChoice : NSObject {
+ @public
+  NSInteger chosen;
+}
+- (void)choose:(id)sender;
+@end
+
+@implementation KiwiCocoaContextMenuChoice
+- (void)choose:(id)sender {
+  chosen = [sender tag];
+}
+@end
+
+/* Show the terminal context menu at the pointer and return the chosen action id, or 0.
+   The spec is "id<TAB>enabled<TAB>title" lines with "-" for a separator. The choice is
+   returned rather than dispatched so that Lua is not re-entered during menu tracking. */
+static uint32_t kiwi_cocoa_context_menu_run(GLFWwindow *window, const char *spec, NSInteger smoke_index) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || window == NULL || spec == NULL) return 0;
+    NSWindow *native_window = glfwGetCocoaWindow(window);
+    NSView *view = native_window.contentView;
+    if (view == nil) return 0;
+    KiwiCocoaContextMenuChoice *choice = [[[KiwiCocoaContextMenuChoice alloc] init] autorelease];
+    NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+    menu.autoenablesItems = NO;
+    NSString *text = [NSString stringWithUTF8String:spec] ?: @"";
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+      if ([line isEqualToString:@"-"]) {
+        [menu addItem:[NSMenuItem separatorItem]];
+        continue;
+      }
+      NSArray<NSString *> *fields = [line componentsSeparatedByString:@"\t"];
+      if (fields.count != 3) continue;
+      NSInteger identifier = fields[0].integerValue;
+      if (identifier <= 0) continue;
+      NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:fields[2] action:@selector(choose:)
+                                              keyEquivalent:@""] autorelease];
+      item.target = choice;
+      item.tag = identifier;
+      item.enabled = [fields[1] isEqualToString:@"1"];
+      [menu addItem:item];
+    }
+    if (menu.numberOfItems == 0) return 0;
+    NSPoint location = [view convertPoint:[native_window mouseLocationOutsideOfEventStream] fromView:nil];
+    if (smoke_index >= 0) {
+      /* The smoke picks an item from inside menu tracking, as a click would. */
+      NSTimer *timer = [NSTimer timerWithTimeInterval:0.2 repeats:NO block:^(NSTimer *unused) {
+        (void)unused;
+        if (smoke_index < menu.numberOfItems) [menu performActionForItemAtIndex:smoke_index];
+        [menu cancelTracking];
+      }];
+      [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:location inView:view];
+    return choice->chosen > 0 && choice->chosen <= UINT32_MAX ? (uint32_t)choice->chosen : 0;
+  }
+}
+
+uint32_t kiwi_cocoa_context_menu(GLFWwindow *window, const char *spec) {
+  return kiwi_cocoa_context_menu_run(window, spec, -1);
+}
+
+uint32_t kiwi_cocoa_context_menu_smoke(GLFWwindow *window, const char *spec, uint32_t index) {
+  return kiwi_cocoa_context_menu_run(window, spec, (NSInteger)index);
+}
+
+/* Answer the terminal bell: the system alert sound when audible, and a Dock bounce when
+   the bell rang in a window the user is not looking at. */
+int kiwi_cocoa_bell(GLFWwindow *window, int audible, int seen) {
+  @autoreleasepool {
+    if (![NSThread isMainThread]) return 0;
+    if (audible) NSBeep();
+    NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
+    if (!seen || !NSApp.isActive || (native_window != nil && !native_window.isKeyWindow)) {
+      [NSApp requestUserAttention:NSInformationalRequest];
+    }
+    return 1;
+  }
+}
+
 /* Ask before closing something that would terminate a running job, as Terminal does.
    With a visible window the alert is a sheet; the call still waits for the answer so the
    Lua caller can act on it. Returns 1 to close, 0 to keep, -1 when no alert can be shown. */

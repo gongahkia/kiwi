@@ -118,6 +118,14 @@ if ffi.os == "OSX" then
     return window:enable_cocoa_menu(handler)
   end
 
+  function Host.ring_bell(window, audible, seen)
+    return window:ring_cocoa_bell(audible, seen)
+  end
+
+  function Host.show_context_menu(window, items)
+    return window:show_cocoa_context_menu(items)
+  end
+
   function Host.set_menu_shortcuts(window, actions)
     return window:set_cocoa_menu_shortcuts(actions:menu_shortcuts())
   end

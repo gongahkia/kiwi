@@ -1,0 +1,51 @@
+-- The macOS terminal context menu: which clicks open it and what it offers.
+local ContextMenu = {}
+
+local right_button, left_button = 1, 0
+
+-- A secondary click, or Control-click as on every Mac, opens the menu unless a
+-- program in the terminal is tracking the mouse and should receive the click.
+function ContextMenu.requested(event, mouse_tracking, glfw)
+  if event.kind ~= "button" or event.action ~= "press" then return false end
+  if mouse_tracking ~= nil and mouse_tracking ~= "none" then return false end
+  local modifiers = event.modifiers or 0
+  if event.button == right_button then return true end
+  return event.button == left_button and bit.band(modifiers, glfw.mod_control) ~= 0
+    and bit.band(modifiers, bit.bor(glfw.mod_shift, glfw.mod_super)) == 0
+end
+
+-- The items, in Terminal's order. Copy is available only with a selection.
+function ContextMenu.items(has_selection)
+  return {
+    { action = "copy", title = "Copy", enabled = has_selection == true },
+    { action = "paste", title = "Paste", enabled = true },
+    { action = "select-all", title = "Select All", enabled = true },
+    "separator",
+    { action = "split-right", title = "Split Right", enabled = true },
+    { action = "split-down", title = "Split Down", enabled = true },
+    "separator",
+    { action = "search", title = "Find…", enabled = true },
+    { action = "clear-scrollback", title = "Clear Scrollback", enabled = true },
+  }
+end
+
+-- Encode items for the native menu as "id<TAB>enabled<TAB>title" lines, with "-"
+-- for a separator. Actions without a menu identifier are left out.
+function ContextMenu.spec(items, identifiers)
+  local lines = {}
+  for _, item in ipairs(items) do
+    if item == "separator" then
+      if #lines > 0 and lines[#lines] ~= "-" then lines[#lines + 1] = "-" end
+    else
+      local identifier = identifiers[item.action]
+      if identifier then
+        assert(not item.title:find("[\t\n]"), "context menu titles cannot contain tabs or newlines")
+        lines[#lines + 1] = identifier .. "\t" .. (item.enabled and "1" or "0") .. "\t" .. item.title
+      end
+    end
+  end
+  if lines[#lines] == "-" then lines[#lines] = nil end
+  return table.concat(lines, "\n")
+end
+
+return ContextMenu

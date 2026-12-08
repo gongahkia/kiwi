@@ -91,6 +91,9 @@ local host_effects = HostEffects.new({
   window:set_cocoa_menu_shortcuts({})
   local cleared = window:cocoa_menu_shortcut("new-tab")
   require_result(cleared and cleared.key == "", "Cocoa menu shortcut was not removed with its keybinding")
+  local context_choice = window:cocoa_context_menu_smoke(require("kiwi.app.context_menu").items(false), 4)
+  require_result(context_choice == "split-right", "Cocoa context menu did not return the chosen Split Right action: " .. tostring(context_choice))
+  require_result(window:ring_cocoa_bell(false, true), "Cocoa bell bridge did not answer")
   local palette_actions = {}
   local palette_enabled, palette_message = window:show_cocoa_command_palette({
     { action = "reload-config", title = "Reload, safely", description = "Reload the trusted \"theme\"." },

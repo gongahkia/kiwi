@@ -108,6 +108,7 @@ local suites = {
   "tests.test_vi_input",
   "tests.test_hints",
   "tests.test_window_title",
+  "tests.test_context_menu",
   "tests.test_dropped_paths",
   "tests.test_hints_input",
   "tests.test_regex",

@@ -29,6 +29,9 @@ void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modifiers);
 int kiwi_cocoa_prepare_window(void* window);
+int kiwi_cocoa_bell(void* window, int audible, int seen);
+uint32_t kiwi_cocoa_context_menu(void* window, const char* spec);
+uint32_t kiwi_cocoa_context_menu_smoke(void* window, const char* spec, uint32_t index);
 int kiwi_cocoa_confirm_close(void* window, const char* message, const char* informative, const char* button);
 int kiwi_cocoa_menu_shortcut(uint32_t action, char* output, size_t capacity);
 int kiwi_cocoa_toolbar_invoke_smoke(void* window, uint32_t action);
@@ -487,6 +490,27 @@ end
 function Window:cocoa_prepare_window()
   if ffi.os ~= "OSX" then return nil, "Cocoa windows are unavailable on this platform" end
   return native.kiwi_cocoa_prepare_window(self.handle) ~= 0
+end
+
+function Window:ring_cocoa_bell(audible, seen)
+  if ffi.os ~= "OSX" then return nil end
+  return native.kiwi_cocoa_bell(self.handle, audible and 1 or 0, seen and 1 or 0) ~= 0
+end
+
+-- Show the context menu for ContextMenu.items() and return the chosen action name.
+function Window:show_cocoa_context_menu(items)
+  if ffi.os ~= "OSX" then return nil end
+  local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
+  local chosen = native.kiwi_cocoa_context_menu(self.handle, spec)
+  return cocoa_menu_actions[tonumber(chosen)]
+end
+
+-- Open the context menu and choose the item at a zero-based menu index from inside
+-- menu tracking. Used by the Cocoa smoke.
+function Window:cocoa_context_menu_smoke(items, index)
+  if ffi.os ~= "OSX" then return nil end
+  local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
+  return cocoa_menu_actions[tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index))]
 end
 
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,

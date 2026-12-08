@@ -789,6 +789,7 @@ function Controller.run(window, host, options)
       return count
     end
     local close_confirmed = false
+    local bell_rung_at = -math.huge
 
     -- Ask, as Terminal does, before closing terminates a running job.
     local function confirm_terminate(scope, jobs)
@@ -2282,6 +2283,14 @@ function Controller.run(window, host, options)
       if route_pane_gesture(event) then return end
       local pane = pointer_pane(event)
       if pane == nil then return end
+      if host.show_context_menu and require("kiwi.app.context_menu").requested(event, state.modes.mouse_tracking, glfw) then
+        pointer_pane_id = nil
+        local selection = state:selection_view()
+        local chosen = host.show_context_menu(window, require("kiwi.app.context_menu").items(
+          selection.active and selection.visible and not selection.empty))
+        if chosen then handle_native_product_action(chosen) end
+        return
+      end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
       event.column = event.selection_column + 1
       event.row = event.selection_row + 1
@@ -2693,6 +2702,12 @@ function Controller.run(window, host, options)
             sync_represented_directory()
           elseif effect.kind == "pointer_shape_changed" and session == active_session then
             sync_pointer_shape()
+          elseif effect.kind == "bell" and host.ring_bell then
+            -- A burst of BEL characters rings once.
+            if configuration.bell ~= "off" and now - bell_rung_at >= 0.25 then
+              bell_rung_at = now
+              host.ring_bell(window, configuration.bell == "system", window_focused and session == active_session)
+            end
           else
             local consumed, status, first_report = configuration.host_effects:consume(effect, {
               focused = window_focused and session == active_session,
