@@ -42,8 +42,18 @@ local function window_request(manager, request)
   if profile ~= nil and (type(profile) ~= "table" or not Launch.valid_profile_name(profile.name)) then
     return nil, "invalid-profile"
   end
+  local command = request.command
+  if command ~= nil then
+    if profile ~= nil or not Launch.validate({ command = command }) then return nil, "invalid-command" end
+    local copy = {}
+    for index = 1, #command do
+      if command[index] == nil then return nil, "invalid-command" end
+      copy[index] = command[index]
+    end
+    command = copy
+  end
   if request.kind == "standalone" and request.source_controller_id == nil then
-    return { initial_cwd = initial_cwd, kind = "standalone", profile = profile }
+    return { initial_cwd = initial_cwd, kind = "standalone", profile = profile, command = command }
   end
   if request.kind ~= "host-tab" then return nil, "invalid-window-request" end
   local source_controller_id = request.source_controller_id
@@ -52,7 +62,7 @@ local function window_request(manager, request)
   end
   if manager:controller(source_controller_id) == nil then return nil, "unknown-source-window" end
   return { initial_cwd = initial_cwd, kind = "host-tab", source_controller_id = source_controller_id,
-    profile = profile }
+    profile = profile, command = command }
 end
 
 function Manager.new(run_window, options, dependencies)
@@ -374,7 +384,7 @@ function Manager:request_window(configuration_path, request)
   if intent == nil then return nil, intent_reason end
   local options = copy_options(self.options)
   options.application = self
-  options.command = nil
+  options.command = intent.command
   options.multi_window_smoke_requester = false
   options.session_move_smoke_requester = false
   options.workspace_smoke = false

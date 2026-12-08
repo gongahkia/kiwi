@@ -113,8 +113,8 @@ models.
 | Copy and paste feedback | Animated native toast with live configuration toggle | Native AppKit confirmation with live configuration toggle |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Native AppKit pane review and save, plus CLI launch |
 | Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Configurable tab bar placement pending |
-| Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Shared CLI launch and recovery available for qualification. Native picker pending |
-| Named launch profiles | Native palette picker, CLI launch and template references verified | Shared WGPU CLI and template launch. Native palette and tab behavior pending live verification |
+| Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Searchable AppKit picker wired to local tmux and Zellij and configured SSH tmux. Live verification pending |
+| Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript action bridge. Lua control socket pending |
 | Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
 | Drop-down quick terminal | Disabled | Disabled |

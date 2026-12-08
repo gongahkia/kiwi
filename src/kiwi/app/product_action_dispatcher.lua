@@ -122,7 +122,7 @@ function Dispatcher:handle(action)
   if action == "reconnect-session" then
     local picker = context.session_picker
     if picker then picker:request()
-    else rejected(context, "session picker", "requires the GTK WGPU host") end
+    else rejected(context, "session picker", "unavailable on this host") end
     return true, false
   end
   if action == "save-workspace-template" then

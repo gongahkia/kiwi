@@ -17,7 +17,7 @@ typedef struct KiwiCocoaTextInput KiwiCocoaTextInput;
 typedef void (*KiwiCocoaTextInputCallback)(void* userdata, const char* text, size_t text_bytes, int32_t selection_start, int32_t selection_end);
 typedef void (*KiwiCocoaMenuCallback)(void* userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void* userdata, uint32_t action);
-typedef struct KiwiCocoaCommandPaletteEntry { uint32_t action; const char* title; const char* description; const char* shortcut; } KiwiCocoaCommandPaletteEntry;
+typedef struct KiwiCocoaCommandPaletteEntry { const char* title; const char* description; const char* shortcut; } KiwiCocoaCommandPaletteEntry;
 KiwiCocoaTextInput* kiwi_cocoa_text_input_new(void* window, KiwiCocoaTextInputCallback preedit, KiwiCocoaTextInputCallback commit, void* userdata);
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput* adapter);
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, double y, double width, double height);
@@ -43,7 +43,7 @@ int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
 int kiwi_cocoa_window_select_next_tab(void* window);
 int kiwi_cocoa_window_select_previous_tab(void* window);
-int kiwi_cocoa_command_palette_show(void* window, const KiwiCocoaCommandPaletteEntry* entries, size_t count, KiwiCocoaMenuCallback callback, void* userdata);
+int kiwi_cocoa_command_palette_show(void* window, const KiwiCocoaCommandPaletteEntry* entries, size_t count, const char* heading, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_command_palette_remove(void* window);
 int kiwi_cocoa_command_palette_invoke_smoke(void* window);
 typedef void (*KiwiCocoaOutputAction)(uint32_t action, const char* query, size_t bytes);
@@ -577,11 +577,9 @@ local function command_palette_entries(entries)
   local values = ffi.new("KiwiCocoaCommandPaletteEntry[?]", #entries)
   for index, entry in ipairs(entries) do
     assert(type(entry) == "table", "Cocoa command palette entry must be a table")
-    local action = cocoa_menu_action_ids[entry.action]
-    assert(action ~= nil and entry.action ~= "command-palette", "Cocoa command palette entry names an unavailable action")
+    assert(type(entry.action) == "string" and #entry.action > 0, "Cocoa command palette entry needs a stable action")
     assert(type(entry.title) == "string" and #entry.title > 0 and #entry.title <= 128 and not entry.title:find("\0", 1, true), "Cocoa command palette title is invalid")
     assert(type(entry.description) == "string" and #entry.description <= 256 and not entry.description:find("\0", 1, true), "Cocoa command palette description is invalid")
-    values[index - 1].action = action
     values[index - 1].title = entry.title
     values[index - 1].description = entry.description
     values[index - 1].shortcut = entry.shortcut or ""
@@ -589,26 +587,22 @@ local function command_palette_entries(entries)
   return values
 end
 
-function Window:show_cocoa_command_palette(entries, handler)
+function Window:show_cocoa_command_palette(entries, handler, heading)
   if ffi.os ~= "OSX" then return nil, "Cocoa command palettes are unavailable on this platform" end
   assert(type(handler) == "function", "Cocoa command palette needs an action handler")
   local values = command_palette_entries(entries)
-  if self.callbacks.cocoa_command_palette ~= nil then
-    native.kiwi_cocoa_command_palette_remove(self.handle)
-    self.callbacks.cocoa_command_palette:free()
-    self.callbacks.cocoa_command_palette = nil
+  if self.callbacks.cocoa_command_palette == nil then
+    self.callbacks.cocoa_command_palette = ffi.cast("KiwiCocoaMenuCallback", function(_, row)
+      local entry = self.cocoa_palette_entries and self.cocoa_palette_entries[tonumber(row)]
+      if not entry then return end
+      local ok, message = pcall(self.cocoa_palette_handler, entry.action)
+      if not ok then io.stderr:write("Kiwi Cocoa command palette action failed: ", tostring(message), "\n") end
+    end)
   end
-  local callback = ffi.cast("KiwiCocoaMenuCallback", function(_, action)
-    local name = cocoa_menu_actions[tonumber(action)]
-    if name == nil or name == "command-palette" then return end
-    local ok, message = pcall(handler, name)
-    if not ok then io.stderr:write("Kiwi Cocoa command palette action failed: ", tostring(message), "\n") end
-  end)
-  if native.kiwi_cocoa_command_palette_show(self.handle, values, #entries, callback, nil) ~= 0 then
-    self.callbacks.cocoa_command_palette = callback
+  if native.kiwi_cocoa_command_palette_show(self.handle, values, #entries, heading, self.callbacks.cocoa_command_palette, nil) ~= 0 then
+    self.cocoa_palette_entries, self.cocoa_palette_handler = entries, handler
     return true
   end
-  callback:free()
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 

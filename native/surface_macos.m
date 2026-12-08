@@ -21,7 +21,6 @@ typedef void (*KiwiCocoaMenuCallback)(void *userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void *userdata, uint32_t action);
 
 typedef struct KiwiCocoaCommandPaletteEntry {
-  uint32_t action;
   const char *title;
   const char *description;
   const char *shortcut;
@@ -99,7 +98,7 @@ enum {
   NSMutableArray *_filtered;
   BOOL _invoked;
 }
-- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count;
+- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count heading:(NSString *)heading;
 - (void)show;
 - (void)close;
 - (void)invokeSelection:(id)sender;
@@ -359,7 +358,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
 
 @implementation KiwiCocoaCommandPalette
 
-- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count {
+- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count heading:(NSString *)heading {
   self = [super init];
   if (self == nil) return nil;
   _parent = [window retain];
@@ -376,7 +375,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
       return nil;
     }
     NSDictionary *entry = [[NSDictionary alloc] initWithObjectsAndKeys:
-        [NSNumber numberWithUnsignedInt:entries[index].action], @"action",
+        @(index + 1), @"row",
         title, @"title", description, @"description", shortcut, @"shortcut", nil];
     [(NSMutableArray *)_entries addObject:entry];
     [entry release];
@@ -390,12 +389,12 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     [self release];
     return nil;
   }
-  _panel.title = @"Command Palette";
+  _panel.title = heading ?: @"Command Palette";
   _panel.hidesOnDeactivate = NO;
   _panel.releasedWhenClosed = NO;
   NSView *content = _panel.contentView;
   _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(16.0, 296.0, 488.0, 28.0)];
-  _search.placeholderString = @"Type to filter actions";
+  _search.placeholderString = @"Search";
   _search.delegate = self;
   _search.target = self;
   _search.action = @selector(searchChanged:);
@@ -518,13 +517,21 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
   if (row < 0 || row >= (NSInteger)_filtered.count || _invoked) return;
   _invoked = YES;
   NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
-  if (callback != NULL) callback(userdata, [[entry objectForKey:@"action"] unsignedIntValue]);
+  [[self retain] autorelease];
   [self close];
+  if (callback != NULL) callback(userdata, [[entry objectForKey:@"row"] unsignedIntValue]);
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
   (void)control;
-  (void)textView;
+  if (textView.hasMarkedText) return NO;
+  if ((command == @selector(moveDown:) || command == @selector(moveUp:)) && _filtered.count > 0) {
+    NSInteger row = MIN(MAX(0, _table.selectedRow + (command == @selector(moveDown:) ? 1 : -1)),
+                        (NSInteger)_filtered.count - 1);
+    [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    [_table scrollRowToVisible:row];
+    return YES;
+  }
   if (command == @selector(insertNewline:)) {
     [self invokeSelection:nil];
     return YES;
@@ -1619,7 +1626,7 @@ void kiwi_cocoa_menu_remove(GLFWwindow *window) {
 
 int kiwi_cocoa_command_palette_show(GLFWwindow *window,
                                     const KiwiCocoaCommandPaletteEntry *entries,
-                                    size_t count, KiwiCocoaMenuCallback callback,
+                                    size_t count, const char *heading, KiwiCocoaMenuCallback callback,
                                     void *userdata) {
   @autoreleasepool {
     NSWindow *native_window = kiwi_cocoa_native_window(window);
@@ -1629,10 +1636,13 @@ int kiwi_cocoa_command_palette_show(GLFWwindow *window,
       kiwi_surface_set_error("Cocoa command palette needs a main-thread window, callback, and one through 64 entries");
       return 0;
     }
+    NSString *title = heading != NULL && strlen(heading) <= 256 ? [NSString stringWithUTF8String:heading] : nil;
+    if (heading != NULL && title == nil) {
+      kiwi_surface_set_error("Cocoa command palette heading must be bounded UTF-8");
+      return 0;
+    }
     for (size_t index = 0; index < count; index += 1) {
-      if (!kiwi_cocoa_menu_action_is_valid(entries[index].action) ||
-          entries[index].action == KIWI_COCOA_MENU_COMMAND_PALETTE ||
-          entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
+      if (entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
           entries[index].title[0] == '\0' || strlen(entries[index].title) > 128 ||
           strlen(entries[index].description) > 256 || strlen(entries[index].shortcut) > 128) {
         kiwi_surface_set_error("Cocoa command palette received an invalid bounded entry");
@@ -1647,7 +1657,7 @@ int kiwi_cocoa_command_palette_show(GLFWwindow *window,
       [existing close];
       [kiwi_cocoa_command_palette_registrations removeObjectForKey:key];
     }
-    KiwiCocoaCommandPalette *palette = [[KiwiCocoaCommandPalette alloc] initWithWindow:native_window entries:entries count:count];
+    KiwiCocoaCommandPalette *palette = [[KiwiCocoaCommandPalette alloc] initWithWindow:native_window entries:entries count:count heading:title];
     if (palette == nil) {
       kiwi_surface_set_error("Cocoa command palette could not copy valid UTF-8 entries");
       return 0;

@@ -707,6 +707,7 @@ function Controller.run(window, host, options)
         return options.application:request_window(configuration_path, {
           initial_cwd = cwd or profile and profile.directory or active_working_directory(),
           profile = profile,
+          command = command,
           kind = "host-tab",
           source_controller_id = options.controller_id,
         })
@@ -721,7 +722,7 @@ function Controller.run(window, host, options)
       return activate_pane(pane.id)
     end
 
-    if host.platform == "GTK" and host.show_command_palette and not recorder then
+    if host.show_command_palette and not recorder then
       panel.session_picker = require("kiwi.app.session_picker").new({
         hosts = function() return configuration.session_ssh_hosts end,
         show = function(entries, selected, heading) return host.show_command_palette(window, entries, selected, heading) end,

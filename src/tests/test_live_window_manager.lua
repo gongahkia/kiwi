@@ -141,6 +141,27 @@ return {
     assert(manager.controllers[2].options.host_tab_source_id == source.id)
   end,
 
+  native_tab_requests_keep_attach_argv_and_profile_launch_context = function()
+    local manager = Manager.new(function() end, { command = { "old-child" } })
+    local source = assert(manager:_start({}))
+    local command = { "/usr/bin/env", "-u", "TMUX", "tmux", "attach-session", "-t", "$3" }
+    assert(manager:request_window(nil, { kind = "host-tab", source_controller_id = source.id, command = command }))
+    command[7] = "$9"
+    local attached = manager.controllers[2].options
+    assert(attached.host_tab_source_id == source.id and attached.command[7] == "$3")
+    assert(attached.initial_profile == nil)
+    local profile = { name = "build", directory = "/tmp/build", command = { "/bin/zsh" } }
+    assert(manager:request_window(nil, {
+      kind = "host-tab", source_controller_id = source.id, profile = profile, initial_cwd = profile.directory,
+    }))
+    local profiled = manager.controllers[3].options
+    assert(profiled.command == nil and profiled.initial_profile == profile and profiled.initial_cwd == "/tmp/build")
+    local opened, reason = manager:request_window(nil, {
+      kind = "host-tab", source_controller_id = source.id, command = { "tmux", "bad\0arg" },
+    })
+    assert(opened == nil and reason == "invalid-command" and #manager.controllers == 3)
+  end,
+
   live_window_manager_transfers_live_sessions_transactionally_and_persists_topology = function()
     local persisted
     local manager = Manager.new(function() end, { layout_persistence = true, layout_restore = false }, {

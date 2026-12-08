@@ -138,8 +138,8 @@ if ffi.os == "OSX" then
     return window:cocoa_automation_invoke_smoke(action)
   end
 
-  function Host.show_command_palette(window, entries, handler)
-    return window:show_cocoa_command_palette(entries, handler)
+  function Host.show_command_palette(window, entries, handler, heading)
+    return window:show_cocoa_command_palette(entries, handler, heading)
   end
 
   function Host.invoke_command_palette_smoke(window)
