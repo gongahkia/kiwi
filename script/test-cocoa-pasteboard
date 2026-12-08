@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+if [ "$(uname -s)" != Darwin ]; then
+  printf '%s\n' 'SKIP Cocoa pasteboard fixture: macOS only.'
+  exit 0
+fi
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+cc -Wall -Wextra -Werror -I"$root/native" \
+  "$root/native/cocoa_pasteboard.m" "$root/src/tests/fixtures/cocoa_pasteboard_test.m" \
+  -framework AppKit -o "$fixture/kiwi-pasteboard"
+"$fixture/kiwi-pasteboard"

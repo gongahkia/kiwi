@@ -53,6 +53,7 @@ local suites = {
   "tests.test_parser",
   "tests.test_kitty_graphics",
   "tests.test_kitty_clipboard",
+  "tests.test_cocoa_clipboard",
   "tests.test_animated_images",
   "tests.test_kitty_placements",
   "tests.test_kitty_image_script",

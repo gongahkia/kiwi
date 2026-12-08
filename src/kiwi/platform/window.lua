@@ -773,6 +773,30 @@ function Window:watch_files(paths)
 end
 
 if ffi.os == "OSX" then
+  local pasteboard = require("kiwi.platform.cocoa_clipboard").new(native)
+
+  function Window:clipboard_mime_types(primary)
+    if primary then return nil, "ENOSYS" end
+    return pasteboard:types()
+  end
+
+  function Window:clipboard_mime_revision(primary)
+    if not primary then return pasteboard:revision() end
+  end
+
+  function Window:clipboard_mime_read(primary, mime, maximum)
+    if primary then return nil, "ENOSYS" end
+    local bytes, reason = pasteboard:read(mime, maximum)
+    if not bytes then return nil, reason end
+    -- The shared Kitty state machine also accepts asynchronously fulfilled GDK reads.
+    return { poll = function() return bytes end, destroy = function() end }
+  end
+
+  function Window:clipboard_mime_write(primary, items)
+    if primary then return nil, "ENOSYS" end
+    return pasteboard:write(items)
+  end
+
   function Window:sync_workspace_chrome(items, handler)
     if not self.callbacks.chrome then
       self.callbacks.chrome = ffi.cast("KiwiCocoaChromeAction", function(kind, id, action, x, y)

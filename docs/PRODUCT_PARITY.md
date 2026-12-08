@@ -136,8 +136,8 @@ drops on Wayland and X11. The [GTK drag evidence](evidence/2026-12-05-gtk-split-
 records mixed-scale and focus-policy checks. Linux WGPU exposes opt-in
 workspace commands and a Lua client with pane-close and shell
 command-finish events. See the [user guide](USER_GUIDE.md#local-workspace-automation-on-linux)
-for the interface. GTK supports direct MIME clipboard transfers over Kitty
-OSC 5522 under Kiwi's clipboard permissions. [Linux validation](evidence/2026-12-05-gtk-mime-clipboard.md)
+for the interface. GTK and Cocoa support direct MIME clipboard transfers over
+Kitty OSC 5522 under Kiwi's clipboard permissions. [Linux validation](evidence/2026-12-05-gtk-mime-clipboard.md)
 covers both presenters on Wayland and X11. [Rich paste validation](evidence/2026-12-07-gtk-paste-events.md)
 covers GTK/WGPU on both display protocols. Physical high-refresh display
 timing remains open.

@@ -83,6 +83,20 @@ return {
     t:close()
   end,
 
+  kitty_paste_rechecks_revision_after_a_synchronous_platform_read = function()
+    local t, sink, bridge = terminal(false, false, true, true), pty(), paste_bridge()
+    t:write("\27[?5522h")
+    local credential = expect_paste_event(t, bridge, sink, 0, false)
+    bridge.clipboard_mime_read = function(self)
+      self.revision = self.revision + 1
+      return { poll = function() return "new clipboard bytes" end }
+    end
+    t:write(osc("type=read" .. credential, Base64.encode("image/png")))
+    t:poll_clipboard(bridge, sink, 1)
+    Assert.equal(table.concat(sink.queue, "", 2), osc("type=read:status=EBUSY"))
+    t:close()
+  end,
+
   kitty_paste_events_expire_and_revoke_on_replacement_clipboard_or_terminal_reset = function()
     local t, sink, bridge = terminal(false, false, true, true), pty(), paste_bridge()
     local payload = Base64.encode("image/png")

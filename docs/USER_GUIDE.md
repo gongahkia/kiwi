@@ -547,8 +547,8 @@ a prompt or per-program grant. `osc52-write` remains `false` by default;
 setting it to `true` permits only validated, bounded OSC 52 clipboard writes.
 OSC 52 addresses the ordinary clipboard and denies clear requests.
 
-The GTK host also uses these two settings for Kitty OSC 5522 MIME data.
-Start Kiwi with `KIWI_HOST=gtk` to use it. A program may list offered formats
+The GTK and Cocoa hosts also use these two settings for Kitty OSC 5522 MIME
+data. A program may list offered formats
 with either permission setting. To read or write the actual bytes, enable the
 corresponding setting in a configuration you use for trusted programs.
 Programs can transfer several formats, alias data under another MIME name,
@@ -556,10 +556,14 @@ and address PRIMARY where the display supports it. Kiwi stages writes
 until completion, caps aggregate staging at 64 MiB, and caps a read at 16 MiB.
 Replies carry terminal status codes and preserve request identifiers of up to
 128 valid characters. GTK handles both the WGPU and experimental GL
-presenters. For GLFW, MIME data requests with permission return `ENOSYS`.
-Direct data requests use Kiwi's static grants. On GTK/WGPU, a program can
-enable DEC private mode 5522 to receive the available MIME types when you
-paste. Use Ctrl+Shift+V for the clipboard, or Shift+Insert or a local
+presenters. Cocoa maps plain text, HTML, RTF, PNG, JPEG, GIF, TIFF and PDF to
+standard pasteboard types. It preserves other MIME names as Kiwi pasteboard
+types. PRIMARY is available on supported Linux desktops. Linux GLFW returns
+`ENOSYS` for MIME data requests with permission.
+Direct data requests use Kiwi's static grants. On GTK/WGPU and Cocoa/WGPU,
+a program can enable DEC private mode 5522 to receive the available MIME
+types when you paste. Use Ctrl+Shift+V on Linux or Command+V on macOS for the
+clipboard. On supported Linux desktops, use Shift+Insert or a local
 middle-click for PRIMARY. The program can use the event's token for one
 read from that selection in the same pane within five seconds, including
 when `osc52-read = deny`. Changing the clipboard owner, leaving the pane,

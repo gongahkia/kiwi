@@ -116,7 +116,7 @@ models.
 | Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Searchable AppKit picker wired to local tmux and Zellij and configured SSH tmux. Live verification pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript action bridge. Lua control socket pending |
-| Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Text clipboard and OSC 52. OSC 5522 pending |
+| Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Bounded AppKit MIME transfers and one-use rich paste. Live verification pending |
 | Drop-down quick terminal | Disabled | Disabled |
 
 ## macOS parity pass
@@ -136,8 +136,9 @@ macOS at that point, including features added after this table was written.
   reordering, detach, and close with split tabs.
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
-- [ ] Qualify native pane movement and the tmux picker. Port OSC 5522
-  multi-format transfers and paste events through the macOS pasteboard.
+- [ ] Qualify native pane movement and the session picker.
+- [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
+- [ ] Verify rich reads, writes and paste gestures through a live Cocoa PTY.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa
   keyboard input, input methods, clipboard, tab groups, splits and physical
   multi-display behavior. Record results by feature and host.

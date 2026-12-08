@@ -299,6 +299,7 @@ local function read_data(bridge, job, now)
     end
     job.next_type = job.next_type + 1
   end
+  if bridge.clipboard_mime_revision and bridge:clipboard_mime_revision(job.primary) ~= job.revision then return "EBUSY" end
   job.sending, job.index, job.offset, job.deadline = true, 0, 1, now + timeout
 end
 
