@@ -33,6 +33,8 @@ stage_app() {
   rm -rf "$APP"
   mkdir -p "$MACOS" "$RESOURCES"
   cp "$ROOT/packaging/macos/Info.plist" "$APP/Contents/Info.plist"
+  plutil -insert CFBundleShortVersionString -string "$(<"$ROOT/VERSION")" "$APP/Contents/Info.plist"
+  plutil -insert CFBundleVersion -string "$(<"$ROOT/VERSION")" "$APP/Contents/Info.plist"
   cp "$ROOT/packaging/macos/Kiwi.sdef" "$RESOURCES/Kiwi.sdef"
   cc -std=c17 -Wall -Wextra -Werror \
     -DKIWI_APP_LUA_ROOT_RELATIVE='"src"' \

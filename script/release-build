@@ -125,6 +125,8 @@ chmod 755 "$STAGE/bin/kiwi"
 if [[ "$TARGET" == macos-* ]]; then
   mkdir -p "$STAGE/Kiwi.app/Contents/MacOS" "$STAGE/Kiwi.app/Contents/Resources"
   cp "$ROOT/packaging/macos/Info.plist" "$STAGE/Kiwi.app/Contents/Info.plist"
+  plutil -insert CFBundleShortVersionString -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
+  plutil -insert CFBundleVersion -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
   cp "$ROOT/packaging/macos/Kiwi.sdef" "$STAGE/Kiwi.app/Contents/Resources/Kiwi.sdef"
   cc -std=c17 -Wall -Wextra -Werror "$ROOT/native/macos_macho_uuid.c" -o "$ROOT/.build/macos-macho-uuid"
   cc -std=c17 -Wall -Wextra -Werror -Wl,-no_adhoc_codesign \
