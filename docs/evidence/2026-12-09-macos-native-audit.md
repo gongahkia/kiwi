@@ -1,0 +1,92 @@
+# macOS native-feel audit, 2026-12-09
+
+This audit checked whether Kiwi's Cocoa port behaves like a Mac app. The
+baseline was the AppKit conventions of the macOS Human Interface Guidelines and
+the behaviour of Terminal.app.
+
+No macOS-specific audit skill was available. The plugin catalogue's design and
+UX-audit skills target web interfaces, so they were not used.
+
+## Method
+
+- Ran Kiwi on an Intel Mac running macOS 15.7. The app was the staged
+  `dist/Kiwi-dev.app` with an isolated `HOME`, and layout restore and
+  persistence were off.
+- Drove the app through the accessibility interface and the menu bar, and
+  captured window screenshots before and after each change.
+- Measured the PTY size at startup and again one second later.
+- Machine-specific reports are in `.build/cocoa-polish-desktop-*/`. They are not
+  committed.
+
+## Fixed and verified
+
+| Finding | Change | How it was checked |
+| --- | --- | --- |
+| Shells launched from Finder started in `Contents/Resources`. | GLFW's chdir-to-resources hint is off, and the bundle host changes to `$HOME` when LaunchServices starts it in `/`. | Live: the prompt showed `~`. |
+| The window title read `Kiwi M2 terminal`. | On macOS the title falls back to the working directory, abbreviated with `~`. | Unit tests and live: the title showed `~`, then `~/project`. |
+| zsh printed `%` above the first prompt. | The window is fitted to the screen before it is shown and the toolbar is installed before the shell starts. Previously the shell started at 132×35 and was resized to 119×30. | Live: the PTY was 119×30 both immediately and one second later. |
+| The menu bar was missing standard items and showed no key equivalents. | The menus are now Kiwi, File, Edit, View, Window and Help, with Services, Hide, Minimize, Zoom, Bring All to Front and a Find submenu. Configured single-step ⌘ bindings appear as key equivalents and update on configuration reload. | `test_actions` and the Cocoa smoke shortcut assertions. Live check of the menus. |
+| Links opened with Control-click, which is the Mac context-menu gesture. | Links open with Command-click on macOS. | `test_hyperlink`. |
+| The pointer was an arrow over text. | The pointer is an I-beam over text unless a program is tracking the mouse. | Live. |
+| The scroll bar was always visible. | The scroll bar follows `NSScroller.preferredScrollerStyle`. As an overlay it fades, and it respects Reduce Motion. | Live: the bar was hidden at rest and appeared while scrolling. |
+| The Find bar's buttons looked like a web page's. | Textured rounded buttons, SF Symbols and a Done button. The accessibility labels are unchanged. | Live, and the native Find smokes. |
+| The command palette was an ordinary titled window. | A borderless translucent panel in the upper third of the window, with a "No Matching Commands" empty state. It closes when it loses focus. | Live and `cocoa-palette-smoke`. |
+| The native tab bar had no **+** button. | `newWindowForTab:` maps to New Tab. | Live. |
+| Info.plist was incomplete. | Added the display name, development region, category, high-resolution flag, and version keys taken from `VERSION`. | `plutil -lint`. |
+| Closing or quitting silently killed running jobs. | A sheet for pane and window close, and an alert for quit, both modelled on Terminal. There is a `confirm-close` setting. | Unit tests for the quit hook and the config key. Live: File > Close, the red close button and Quit Kiwi each asked; Cancel kept `sleep 300` running; Quit ended it. |
+
+After these changes:
+
+- `make test` passed 841 tests.
+- `make check` passed.
+- `./script/cocoa-qualification --desktop` passed the build, command-tools,
+  workspace, parity, desktop, scroll-framebuffer and graphics stages.
+
+## Not yet done
+
+These items are open, highest value first:
+
+- **Right-click.** There is no context menu (Copy, Paste, Split, Look Up,
+  Services).
+- **Drag and drop.** Files and text dropped on a pane do not paste shell-escaped
+  paths.
+- **Bell.** The bell has no Mac response: no `NSBeep`, no Dock bounce through
+  `requestUserAttention`, and no badge.
+- **Notifications.** There is no notification delegate, so command-finished
+  notifications cannot be clicked to focus the pane.
+- **Option as Meta.** Not checked live. With international layouts, Option
+  must still produce composed characters unless Option-as-Meta is enabled.
+- **Window lifecycle.**
+  - The app quits when its last window closes.
+  - The Dock icon does not reopen a window.
+  - There is no Dock menu.
+  - New windows do not cascade.
+- **Toolbar.**
+  - The toolbar cannot be customized.
+  - Settings opens the configuration file instead of a settings window.
+- **Command tools.**
+  - Panels have no default-button or Escape key equivalents.
+  - Templates are saved without `NSSavePanel`.
+- **Text services.** There are no Services, Look Up or Force Touch lookups,
+  and no `CFBundleDocumentTypes`.
+- **App icon.** There is no `.icns`, so alerts and the Dock show a blank icon.
+  The close-confirmation sheet shows it.
+- **Smaller items.**
+  - `activateIgnoringOtherApps:` is deprecated.
+  - There is no document-edited dot.
+  - The clipboard toast is on by default.
+  - Reduce Transparency is not honoured by the palette.
+  - ⌘F in the Find field does not select its text.
+  - Find is not incremental: the status says "Enter to find".
+- **Control socket.** A stale `--control` socket left by a crash blocks the
+  next launch until it is deleted.
+
+## Not verified
+
+- Apple Silicon.
+- Full-screen and Stage Manager.
+- VoiceOver use of the new sheets.
+- A second display with a different scale.
+- Notarized release bundles. `sdp` needs full Xcode, which is not installed, so
+  the aggregate `make cocoa-smoke` target cannot run. The individual Lua smokes
+  were run directly instead.

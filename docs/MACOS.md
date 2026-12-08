@@ -86,6 +86,46 @@ metadata clear it rather than presenting a remote path as a Finder URL. The
 smokes check local assignment and remote clearing, not interactive Finder
 disclosure or a user's actual shell/SSH hostname behavior.
 
+## Mac conventions
+
+Kiwi on macOS follows these AppKit conventions:
+
+- **Menu bar.** The menus are Kiwi, File, Edit, View, Window and Help, with
+  Services, Hide, Hide Others, Show All, Minimize, Zoom and Bring All to Front.
+  Find has its own submenu under Edit. Each menu item shows the Command
+  shortcut that your configuration binds to the action, and the shortcuts
+  follow configuration reloads. Chorded bindings, such as `cmd+k>r`, have no
+  key equivalent.
+- **Window titles.** Before the shell sets a title, a window shows its working
+  directory with your home folder written as `~`, for example `~/project`.
+  When the shell sets a title, that title is used instead. Linux keeps the
+  `Kiwi M2 terminal` placeholder.
+- **Starting directory.** A shell started from Finder or the Dock opens in your
+  home folder, not the app bundle.
+- **Window size.** Kiwi fits the first window to the screen before the shell
+  starts, so the shell does not receive a resize during startup.
+- **Links and pointer.** Command-click opens a link. Control-click is left for
+  the context menu. The pointer is an I-beam over text unless a program has
+  taken the mouse.
+- **Scroll bar.** The scrollback bar follows the system "Show scroll bars"
+  setting. As an overlay it appears while you scroll and fades afterwards; the
+  fade is instant with Reduce Motion.
+- **Find bar.** The Find bar uses textured buttons and has a Done button.
+- **Command palette.** The palette is a translucent panel in the upper third
+  of the window. It shows "No Matching Commands" when nothing matches and
+  closes when you click elsewhere.
+- **Tab bar.** The native tab bar's **+** button opens a new tab.
+- **Close and quit confirmation.** Kiwi asks before you close a pane or
+  window, or quit, if that would end a running process. A process counts as
+  running when a program other than the idle shell owns the terminal. Closing
+  a window asks with a sheet and quitting asks with an alert. **Terminate** or
+  **Quit** is the default button, and Escape cancels. Set
+  `confirm-close = false` to turn the confirmation off. Hidden windows, such
+  as those in automated runs, never ask.
+
+The [native audit](evidence/2026-12-09-macos-native-audit.md) lists the macOS
+conventions that are still missing.
+
 ## Bounded AppleScript actions
 
 `Kiwi.app` is a real application process: `native/macos_app_host.c` loads the

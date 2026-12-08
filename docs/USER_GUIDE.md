@@ -234,6 +234,11 @@ clipboard copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi appl
 setting on configuration reload. Clipboard operations issued by terminal
 programs through OSC 52 or OSC 5522 do not show the confirmation.
 
+On macOS, Kiwi asks before closing a pane or window, or quitting, would
+terminate a running program. A program counts as running when it owns the
+terminal instead of an idle shell. Set `confirm-close = false` to close
+without asking. See [macOS conventions](MACOS.md#mac-conventions).
+
 At launch, these documented command-line settings use the same validation as
 the file and take precedence over file and `KIWI_*` environment values:
 
