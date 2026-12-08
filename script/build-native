@@ -59,7 +59,10 @@ case "$(uname -s)-$(uname -m)" in
       "$ROOT/native/process_metrics.c" -o "$ROOT/.build/native/process_metrics.o"
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/primary_selection.c" -o "$ROOT/.build/native/primary_selection.o"
+    cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
+      "$ROOT/native/control_socket_macos.c" -o "$ROOT/.build/native/control_socket_macos.o"
     cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
+      "$ROOT/.build/native/control_socket_macos.o" \
       "$ROOT/.build/native/primary_selection.o" "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$WGPU/lib" -lwgpu_native $(pkg-config --libs glfw3) \
       -framework AppKit -framework Carbon -framework QuartzCore -framework UserNotifications \

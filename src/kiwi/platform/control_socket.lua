@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+if ffi.os == "OSX" then return require("kiwi.platform.control_socket_macos") end
 local bit = require("bit")
 
 ffi.cdef[[
