@@ -868,6 +868,11 @@ mode. Typing a label never opens a link by itself. With only one result, Enter
 activates it directly. GTK/WGPU shows native badge buttons. Click one to select
 its destination, then press Enter to open or copy it. Press Escape to leave
 Command Output before invoking URL Hints on the terminal viewport.
+Labels stay on screen while new output arrives or scrolls their lines, as
+long as those lines are unchanged; a link that scrolls out of view loses its
+label without renumbering the others. If output rewrites a labeled line,
+clears the screen, or the window resizes, the hints are cancelled. Press
+Ctrl+R to rescan.
 
 Discovery recognizes ASCII `http://`, `https://`, and `mailto:` text and eligible
 OSC 8 links. An OSC 8 link's actual destination takes precedence over displayed
