@@ -108,7 +108,7 @@ models.
 | Command palette | Native GTK dialog | Native AppKit panel |
 | Scrollback Find and per-block Command Output controls | Native GTK entry and toolbar | Native AppKit search field and controls over WGPU output. Kiwi-drawn controls in tight panes |
 | Compose Command, Browse Command Blocks, Result Table | Native GTK editor and tables | Native AppKit editor and tables |
-| URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | Shared functionality with Kiwi-drawn controls |
+| URL hints, scrollback scrollbar and split dividers | Native GTK badge buttons, scrollbar and divider controls | AppKit badges, scrollbar and divider handles using the shared pane model. Live verification pending |
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | Native AppKit confirmation with live configuration toggle |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Native AppKit pane review and save, plus CLI launch |
@@ -134,8 +134,8 @@ macOS at that point, including features added after this table was written.
   [Native command tools, clipboard feedback and template evidence](evidence/2026-12-07-cocoa-command-tools.md)
 - [ ] Review adjustable tab bar placement for AppKit and verify native tab
   reordering, detach, and close with split tabs.
-- [ ] Port interactive URL badges, the scrollback scrollbar and split
-  dividers. Verify modifier-wheel zoom, selection, and keyboard focus.
+- [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
+- [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
 - [ ] Qualify native pane movement and the tmux picker. Port OSC 5522
   multi-format transfers and paste events through the macOS pasteboard.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa

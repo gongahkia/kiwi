@@ -9,9 +9,10 @@ end
 
 function Chrome:sync(spec, handler)
   local state, layouts, font = spec.state, spec.layouts, spec.font
-  local revision = state.hints.revision
+  local revision, scale = state.hints.revision, font.content_scale or 1
   local changed = self.layouts ~= layouts or self.state ~= state or self.revision ~= revision
     or self.visible ~= spec.visible or self.scrollbar_policy ~= spec.scrollbar
+    or self.scale ~= scale or self.font ~= font or self.dividers ~= spec.dividers
   if not spec.visible then
     if self.visible then self.window:sync_workspace_chrome({}, handler) end
     self.visible = false
@@ -19,6 +20,7 @@ function Chrome:sync(spec, handler)
   end
   self.visible, self.layouts, self.state = true, layouts, state
   self.revision, self.scrollbar_policy = revision, spec.scrollbar
+  self.scale, self.font, self.dividers = scale, font, spec.dividers
   for id in pairs(self.scrollbars) do
     if not layouts[id] then self.scrollbars[id] = nil; changed = true end
   end
@@ -34,7 +36,7 @@ function Chrome:sync(spec, handler)
   end
   if not changed then return end
 
-  local items, scale = {}, font.content_scale or 1
+  local items = {}
   local function points(pixels) return math.floor(pixels / scale + 0.5) end
   local function add(kind, id, x, y, w, h)
     local left, top = points(x), points(y)

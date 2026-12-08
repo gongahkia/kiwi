@@ -69,6 +69,9 @@ void kiwi_cocoa_tools_status(void* window, const char* status);
 int kiwi_cocoa_tools_test_input(void* window, const char* operation, const char* payload);
 void kiwi_cocoa_clipboard_toast(void* window, int kind);
 int kiwi_cocoa_clipboard_toast_test_kind(void* window);
+typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
+typedef struct { int kind, id, x, y, width, height; double value, upper, page; const char* label; } KiwiCocoaChromeItem;
+void kiwi_cocoa_workspace_chrome(void* window, const KiwiCocoaChromeItem* items, size_t count, KiwiCocoaChromeAction callback);
 const char* kiwi_surface_last_error(void);
 ]]
 
@@ -770,6 +773,27 @@ function Window:watch_files(paths)
 end
 
 if ffi.os == "OSX" then
+  function Window:sync_workspace_chrome(items, handler)
+    if not self.callbacks.chrome then
+      self.callbacks.chrome = ffi.cast("KiwiCocoaChromeAction", function(kind, id, action, x, y)
+        local ok, result = pcall(self.chrome_handler, kind, id, action, x, y)
+        if not ok then io.stderr:write("Kiwi Cocoa pane control failed: ", tostring(result), "\n") end
+        return ok and result and 1 or 0
+      end)
+    end
+    self.chrome_handler = handler
+    local entries = #items > 0 and ffi.new("KiwiCocoaChromeItem[?]", #items) or nil
+    for index, item in ipairs(items) do
+      local entry = entries[index - 1]
+      entry.kind, entry.id = item.kind, item.id
+      entry.x, entry.y, entry.width, entry.height = item.x, item.y, item.width, item.height
+      entry.value, entry.upper, entry.page, entry.label = item.value or 0, item.upper or 0, item.page or 0, item.label
+    end
+    native.kiwi_cocoa_workspace_chrome(self.handle, entries, #items, self.callbacks.chrome)
+  end
+  -- Removing a divider can synchronously cancel its active drag.
+  jit.off(Window.sync_workspace_chrome)
+
   function Window:clipboard_toast(kind)
     native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
   end
@@ -893,6 +917,7 @@ function Window:destroy()
     if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
     if ffi.os == "OSX" then
       self:hide_output_bar()
+      native.kiwi_cocoa_workspace_chrome(self.handle, nil, 0, nil)
       self:clipboard_toast()
       self:close_command_tools()
       native.kiwi_cocoa_command_palette_remove(self.handle)

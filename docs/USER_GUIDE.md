@@ -225,8 +225,8 @@ and defaults to `always`. It appears when the primary screen has retained
 history. Clicking the track or dragging the thumb moves the local history
 viewport even while an application has mouse tracking enabled. Normal pointer
 events outside the scrollbar retain the application's mouse-mode ownership.
-GTK/WGPU uses a native GTK scrollbar. Cocoa and the experimental GTK OpenGL
-presenter use Kiwi's drawn scrollbar. The alternate screen hides the control.
+GTK/WGPU and Cocoa/WGPU use native scrollbars. The experimental GTK OpenGL
+presenter uses Kiwi's drawn scrollbar. The alternate screen hides the control.
 `KIWI_SCROLLBAR` accepts the same two values.
 
 GTK/WGPU and Cocoa/WGPU show a short confirmation after a successful

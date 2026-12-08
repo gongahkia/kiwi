@@ -1,0 +1,235 @@
+#define GLFW_EXPOSE_NATIVE_COCOA
+#import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+#include <GLFW/glfw3.h>
+#include <GLFW/glfw3native.h>
+#include <math.h>
+#include <stdint.h>
+
+extern void kiwi_cocoa_accessibility_set_chrome(NSView *view, NSView *chrome);
+
+typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
+typedef struct {
+  int kind, id, x, y, width, height;
+  double value, upper, page;
+  const char *label;
+} KiwiCocoaChromeItem;
+
+enum { SCROLLBAR = 1, VERTICAL_DIVIDER, HORIZONTAL_DIVIDER, HINT };
+enum { VALUE = 0, PRESS, DRAG, RELEASE, CANCEL };
+enum { MAX_CONTROLS = 512 };
+
+@interface KiwiCocoaChrome : NSView
+@property(nonatomic, assign) KiwiCocoaChromeAction callback;
+@property(nonatomic, retain) NSMutableDictionary<NSNumber *, NSView *> *controls;
+- (void)selectHint:(NSButton *)button;
+@end
+
+@implementation KiwiCocoaChrome
+- (BOOL)isFlipped { return YES; }
+
+- (NSView *)hitTest:(NSPoint)point {
+  NSView *view = [super hitTest:point];
+  return view == self ? nil : view;
+}
+
+- (void)scrollWheel:(NSEvent *)event { [self.superview scrollWheel:event]; }
+
+- (void)selectHint:(NSButton *)button {
+  if (self.callback != NULL) self.callback(HINT, (int)button.tag, VALUE, 0, 0);
+}
+
+- (void)dealloc {
+  [_controls release];
+  [super dealloc];
+}
+@end
+
+@interface KiwiCocoaDivider : NSView
+@property(nonatomic, assign) int kind;
+@property(nonatomic, assign) int controlID;
+@property(nonatomic, assign) BOOL dragging;
+@property(nonatomic, assign) NSPoint offset;
+- (void)route:(NSEvent *)event phase:(int)phase;
+@end
+
+@implementation KiwiCocoaDivider
+- (void)drawRect:(NSRect)dirty {
+  NSRect bounds = self.bounds;
+  NSRect line = self.kind == VERTICAL_DIVIDER
+    ? NSMakeRect(NSMidX(bounds), NSMinY(bounds), 1, NSHeight(bounds))
+    : NSMakeRect(NSMinX(bounds), NSMidY(bounds), NSWidth(bounds), 1);
+  [NSColor.separatorColor setFill];
+  NSRectFill(NSIntersectionRect(line, dirty));
+}
+
+- (void)resetCursorRects {
+  NSCursor *cursor = self.kind == VERTICAL_DIVIDER ? NSCursor.resizeLeftRightCursor : NSCursor.resizeUpDownCursor;
+  [self addCursorRect:self.bounds cursor:cursor];
+}
+
+- (void)route:(NSEvent *)event phase:(int)phase {
+  KiwiCocoaChrome *chrome = (KiwiCocoaChrome *)self.superview;
+  KiwiCocoaChromeAction callback = chrome.callback;
+  if (callback == NULL) return;
+  NSPoint point = [chrome convertPoint:event.locationInWindow fromView:nil];
+  if (phase == PRESS) {
+    self.offset = NSMakePoint(NSMidX(self.frame) - point.x, NSMidY(self.frame) - point.y);
+  }
+  BOOL consumed = callback(self.kind, self.controlID, phase, point.x + self.offset.x, point.y + self.offset.y);
+  if (phase == PRESS) self.dragging = consumed;
+  else if (phase == RELEASE) self.dragging = NO;
+}
+
+- (void)mouseDown:(NSEvent *)event { [self route:event phase:PRESS]; }
+- (void)mouseDragged:(NSEvent *)event { if (self.dragging) [self route:event phase:DRAG]; }
+- (void)mouseUp:(NSEvent *)event { if (self.dragging) [self route:event phase:RELEASE]; }
+@end
+
+@interface KiwiCocoaScrollback : NSScroller
+@property(nonatomic, assign) int controlID;
+@property(nonatomic, assign) double maximum;
+@property(nonatomic, assign) CGFloat knobOffset;
+@property(nonatomic, assign) BOOL dragging;
+- (void)changed:(id)sender;
+- (void)trackPoint:(NSPoint)point;
+@end
+
+@implementation KiwiCocoaScrollback
+- (BOOL)acceptsFirstResponder { return NO; }
+- (void)scrollWheel:(NSEvent *)event { [self.superview scrollWheel:event]; }
+
+- (void)changed:(id)sender {
+  (void)sender;
+  KiwiCocoaChrome *chrome = (KiwiCocoaChrome *)self.superview;
+  if (chrome.callback != NULL) chrome.callback(SCROLLBAR, self.controlID, VALUE, self.doubleValue * self.maximum, 0);
+}
+
+// AppKit draws the scroller. Handle tracking with ordinary window events so
+// each drag can return to the terminal's render loop before the mouse is up.
+- (void)trackPoint:(NSPoint)point {
+  NSRect slot = [self rectForPart:NSScrollerKnobSlot];
+  NSRect knob = [self rectForPart:NSScrollerKnob];
+  CGFloat travel = NSHeight(slot) - NSHeight(knob);
+  if (travel <= 0 || self.maximum <= 0) return;
+  CGFloat position = self.isFlipped ? point.y - NSMinY(slot) : NSMaxY(slot) - point.y;
+  self.doubleValue = fmin(1, fmax(0, (position - self.knobOffset) / travel));
+  [self changed:self];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+  NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+  NSRect knob = [self rectForPart:NSScrollerKnob];
+  BOOL onKnob = NSPointInRect(point, knob);
+  self.knobOffset = onKnob
+    ? (self.isFlipped ? point.y - NSMinY(knob) : NSMaxY(knob) - point.y)
+    : NSHeight(knob) / 2;
+  self.dragging = YES;
+  if (!onKnob) [self trackPoint:point];
+}
+- (void)mouseDragged:(NSEvent *)event {
+  if (self.dragging) [self trackPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+- (void)mouseUp:(NSEvent *)event { (void)event; self.dragging = NO; }
+@end
+
+static char chrome_key;
+
+static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *item) {
+  if (item->kind == SCROLLBAR) {
+    KiwiCocoaScrollback *scroller = [[[KiwiCocoaScrollback alloc] initWithFrame:NSMakeRect(0, 0, 14, 100)] autorelease];
+    scroller.controlID = item->id;
+    scroller.scrollerStyle = NSScrollerStyleLegacy;
+    scroller.controlSize = NSControlSizeSmall;
+    scroller.enabled = YES;
+    scroller.target = scroller;
+    scroller.action = @selector(changed:);
+    [scroller setAccessibilityLabel:@"Terminal scrollback"];
+    return scroller;
+  }
+  if (item->kind == HINT) {
+    NSButton *hint = [NSButton buttonWithTitle:@"" target:chrome action:@selector(selectHint:)];
+    hint.tag = item->id;
+    hint.bezelStyle = NSBezelStyleInline;
+    hint.font = [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightSemibold];
+    hint.refusesFirstResponder = YES;
+    return hint;
+  }
+  KiwiCocoaDivider *divider = [[[KiwiCocoaDivider alloc] initWithFrame:NSZeroRect] autorelease];
+  divider.kind = item->kind;
+  divider.controlID = item->id;
+  [divider setAccessibilityElement:NO];
+  return divider;
+}
+
+static void cancel_divider(KiwiCocoaChrome *chrome, NSView *control) {
+  if (![control isKindOfClass:KiwiCocoaDivider.class]) return;
+  KiwiCocoaDivider *divider = (KiwiCocoaDivider *)control;
+  if (divider.dragging && chrome.callback != NULL) chrome.callback(divider.kind, divider.controlID, CANCEL, 0, 0);
+  divider.dragging = NO;
+}
+
+void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *items, size_t count,
+                                KiwiCocoaChromeAction callback) {
+  @autoreleasepool {
+    if (window == NULL || count > MAX_CONTROLS || (count > 0 && (items == NULL || callback == NULL))) return;
+    NSView *content = glfwGetCocoaView(window);
+    if (content == nil) return;
+    KiwiCocoaChrome *chrome = objc_getAssociatedObject(content, &chrome_key);
+    if (count == 0) {
+      if (chrome == nil) return;
+      if (callback == NULL) chrome.callback = NULL;
+      for (NSView *control in chrome.controls.allValues) cancel_divider(chrome, control);
+      chrome.callback = NULL;
+      kiwi_cocoa_accessibility_set_chrome(content, nil);
+      [chrome removeFromSuperview];
+      objc_setAssociatedObject(content, &chrome_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      return;
+    }
+    if (chrome == nil) {
+      chrome = [[[KiwiCocoaChrome alloc] initWithFrame:content.bounds] autorelease];
+      chrome.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+      chrome.controls = [NSMutableDictionary dictionary];
+      [chrome setAccessibilityElement:YES];
+      [chrome setAccessibilityRole:NSAccessibilityGroupRole];
+      [chrome setAccessibilityLabel:@"Terminal controls"];
+      [content addSubview:chrome positioned:NSWindowBelow relativeTo:nil];
+      objc_setAssociatedObject(content, &chrome_key, chrome, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      kiwi_cocoa_accessibility_set_chrome(content, chrome);
+    }
+    chrome.callback = callback;
+    NSMutableSet<NSNumber *> *seen = [NSMutableSet setWithCapacity:count];
+    for (size_t index = 0; index < count; ++index) {
+      const KiwiCocoaChromeItem *item = &items[index];
+      if (item->kind < SCROLLBAR || item->kind > HINT || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
+      NSNumber *key = @(((uint64_t)item->kind << 32) | (uint32_t)item->id);
+      [seen addObject:key];
+      NSView *control = chrome.controls[key];
+      if (control == nil) {
+        control = control_for(chrome, item);
+        chrome.controls[key] = control;
+        [chrome addSubview:control positioned:item->kind == HINT ? NSWindowAbove : NSWindowBelow relativeTo:nil];
+      }
+      control.frame = NSMakeRect(item->x, item->y, item->width, item->height);
+      if (item->kind == SCROLLBAR) {
+        KiwiCocoaScrollback *scroller = (KiwiCocoaScrollback *)control;
+        scroller.maximum = fmax(0, item->upper - item->page);
+        scroller.knobProportion = item->upper > 0 ? fmin(1, fmax(0, item->page / item->upper)) : 1;
+        if (!scroller.dragging) scroller.doubleValue = scroller.maximum > 0
+          ? fmin(1, fmax(0, item->value / scroller.maximum)) : 0;
+      } else if (item->kind == HINT) {
+        NSButton *hint = (NSButton *)control;
+        hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";
+        hint.contentTintColor = item->value != 0 ? NSColor.controlAccentColor : NSColor.labelColor;
+        [hint setAccessibilityLabel:[NSString stringWithFormat:@"Terminal hint %@", hint.title]];
+      }
+    }
+    for (NSNumber *key in chrome.controls.allKeys) {
+      if ([seen containsObject:key]) continue;
+      NSView *control = chrome.controls[key];
+      cancel_divider(chrome, control);
+      [control removeFromSuperview];
+      [chrome.controls removeObjectForKey:key];
+    }
+  }
+}

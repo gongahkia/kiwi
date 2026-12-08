@@ -327,7 +327,7 @@ function Controller.run(window, host, options)
       child.startup_command, child.startup_directory = startup_command, cwd
       return child
     end
-    local native_chrome = window.sync_workspace_chrome and require("kiwi.app.gtk_workspace_chrome").new(window)
+    local native_chrome = window.sync_workspace_chrome and require("kiwi.app.workspace_chrome").new(window)
     local render_options = renderer_options(options, configuration, native_chrome)
     local clipboard = Clipboard.new(window, { on_success = window.clipboard_toast and function(kind)
       if configuration.clipboard_toast then window:clipboard_toast(kind) end

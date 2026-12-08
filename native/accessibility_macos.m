@@ -67,6 +67,8 @@ typedef struct KiwiAccessibility {
   NSView *view;
   NSArray *previous_children;
   NSAccessibilityElement *terminal;
+  NSView *overlay;
+  NSView *chrome;
   NSRange selected_range;
   int active;
 } KiwiAccessibility;
@@ -74,13 +76,26 @@ typedef struct KiwiAccessibility {
 static char kiwi_accessibility_error[512];
 static char kiwi_accessibility_adapter_key;
 
+static void kiwi_a11y_update_children(KiwiAccessibility *adapter) {
+  NSMutableArray *children = [NSMutableArray arrayWithArray:adapter->previous_children ?: @[]];
+  [children addObject:adapter->terminal];
+  if (adapter->chrome != nil) [children addObject:adapter->chrome];
+  if (adapter->overlay != nil) [children addObject:adapter->overlay];
+  adapter->view.accessibilityChildren = children;
+}
+
 void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay) {
   KiwiAccessibility *adapter = [objc_getAssociatedObject(view, &kiwi_accessibility_adapter_key) pointerValue];
   if (adapter == NULL) return;
-  NSMutableArray *children = [NSMutableArray arrayWithArray:adapter->previous_children ?: @[]];
-  [children addObject:adapter->terminal];
-  if (overlay != nil) [children addObject:overlay];
-  view.accessibilityChildren = children;
+  adapter->overlay = overlay;
+  kiwi_a11y_update_children(adapter);
+}
+
+void kiwi_cocoa_accessibility_set_chrome(NSView *view, NSView *chrome) {
+  KiwiAccessibility *adapter = [objc_getAssociatedObject(view, &kiwi_accessibility_adapter_key) pointerValue];
+  if (adapter == NULL) return;
+  adapter->chrome = chrome;
+  kiwi_a11y_update_children(adapter);
 }
 
 static void kiwi_a11y_set_error(const char *message) {

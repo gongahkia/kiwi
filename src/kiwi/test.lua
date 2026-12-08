@@ -30,6 +30,7 @@ local suites = {
   "tests.test_compatibility_qualification",
   "tests.test_application_protocols",
   "tests.test_workspace",
+  "tests.test_workspace_chrome",
   "tests.test_window_manager",
   "tests.test_layout_store",
   "tests.test_live_window_manager",
