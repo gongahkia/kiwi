@@ -138,6 +138,8 @@ macOS at that point, including features added after this table was written.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
 - [x] Port the session and profile pickers to the AppKit palette.
 - [x] Add the same-user control socket and connect workspace automation to AppKit tab actions.
+- [ ] Verify native automation, font zoom, configuration imports, regex hints,
+  and opt-in history restoration with `make cocoa-workspace-e2e`.
 - [ ] Qualify native pane movement and the session picker with `make cocoa-parity-e2e`.
 - [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
 - [x] Verify rich transfers and a one-use paste event through a headless PTY and private Cocoa pasteboard.

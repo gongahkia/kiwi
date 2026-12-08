@@ -121,9 +121,12 @@ desktop-workflow-smoke: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: cocoa-parity-e2e
+.PHONY: cocoa-parity-e2e cocoa-workspace-e2e
 cocoa-parity-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-parity-only --report .build/cocoa-parity-e2e/report.json
+
+cocoa-workspace-e2e: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-workspace-only --report .build/cocoa-workspace-e2e/report.json
 
 bench-command-tools: native
 	@$(LUAJIT) src/kiwi/bench/command_tools.lua

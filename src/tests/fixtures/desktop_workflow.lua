@@ -10,7 +10,14 @@ local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
+local titles = {}
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
+local set_title = Window.set_title
+
+function Window:set_title(title)
+  titles[self] = title
+  return set_title(self, title)
+end
 
 function Window:update_output_bar(command, query, status, filter)
   bars[self] = { command = command, query = query, status = status, filter = not not filter }
@@ -82,7 +89,7 @@ local function status(manager)
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
         local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
-        local bracketed, table_rows, hint_ids = {}, {}, {}
+        local bracketed, table_rows, hint_ids, cell_heights = {}, {}, {}, {}
         local rich_paste = false
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
@@ -102,6 +109,7 @@ local function status(manager)
             for _, hint in ipairs(model.hints:labels(model)) do hint_ids[#hint_ids + 1] = hint.index end
           end
           renderers[entry_index] = entry.renderer.resource_registry.generation
+          cell_heights[entry_index] = model.cell_height
           history[entry_index] = model.history_offset or 0
           history_depth[entry_index] = model.scrollback and model.scrollback:size() or 0
           local view = entry.present_model
@@ -112,6 +120,7 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
+          cell_heights = cell_heights, title = titles[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -172,6 +181,12 @@ local function dispatch(line)
   elseif verb == "clipboard" then assert(window:clipboard_write(value))
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
+  elseif verb == "zoom-key" then
+    local bindings = { increase = string.byte("="), reset = string.byte("0") }
+    key(window, assert(bindings[value]), keys.mod_super)
+  elseif verb == "zoom-wheel" then
+    window.on_pointer({ kind = "wheel", x = 20, y = 20, delta = assert(tonumber(value)),
+      modifiers = keys.mod_super, time = window:time() })
   elseif verb == "escape" then key(window, keys.key_escape)
   elseif verb == "action" then assert(handlers[window](value))
   elseif verb == "menu" then assert(Host.invoke_product_action_smoke(window, value))
@@ -243,4 +258,6 @@ end
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
 local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
 if template then arg[#arg + 1], arg[#arg + 2] = "--workspace-file", template end
+local control = os.getenv("KIWI_DESKTOP_WORKFLOW_CONTROL")
+if control then arg[#arg + 1], arg[#arg + 2] = "--control", control end
 dofile("src/kiwi/app/main.lua")

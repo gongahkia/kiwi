@@ -73,6 +73,13 @@ creation in a second group, and reattachment. Physical mouse gestures,
 interactive filtering, keyboard navigation, and native split content have
 separate qualification requirements.
 
+Launch Kiwi with `--control NAME` to use the local workspace CLI and Lua API.
+The control socket accepts connections from the same user and exposes pane
+and AppKit tab operations. See the [workspace automation guide](USER_GUIDE.md#local-workspace-automation)
+for commands and native tab IDs. `make test-cocoa-control` exercises the
+socket and CLI headlessly. `make cocoa-workspace-e2e` exercises the live AppKit
+workflows in a graphical session.
+
 The OSC 7 bridge does not stat, resolve, or automatically open a path. It is a
 titlebar proxy affordance for the active local shell only; remote and absent
 metadata clear it rather than presenting a remote path as a Finder URL. The

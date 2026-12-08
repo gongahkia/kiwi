@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 
 def wait_for(predicate, description, seconds=8):
@@ -27,8 +28,10 @@ def diagnostic_state(state):
 
 
 class Kiwi:
-    def __init__(self, root, work, artifacts, name, template=None, tmux_root=None):
+    def __init__(self, root, work, artifacts, name, template=None, tmux_root=None, control=None):
         self.work = work
+        self.root, self.control = root, control
+        self.lua = os.environ.get("LUAJIT", "luajit")
         self.events = (artifacts / f"{name}-events.jsonl").open("w")
         self.started_at = time.monotonic()
         for file in ("request", "reply", "reply.tmp"):
@@ -45,11 +48,14 @@ class Kiwi:
             env["TMUX_TMPDIR"] = str(tmux_root)
             env.pop("TMUX", None)
         env.pop("KIWI_DESKTOP_WORKFLOW_TEMPLATE", None)
+        env.pop("KIWI_DESKTOP_WORKFLOW_CONTROL", None)
+        if control is not None:
+            env["KIWI_DESKTOP_WORKFLOW_CONTROL"] = control
         if template is not None:
             env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
         with (artifacts / f"{name}.log").open("w") as log:
             self.process = subprocess.Popen(
-                [os.environ.get("LUAJIT", "luajit"), "src/tests/fixtures/desktop_workflow.lua"],
+                [self.lua, "src/tests/fixtures/desktop_workflow.lua"],
                 cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             )
 
@@ -65,6 +71,17 @@ class Kiwi:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait(timeout=5)
+        if self.control is not None:
+            Path(f"/tmp/kiwi-control-{os.geteuid()}/{self.control}.sock").unlink(missing_ok=True)
+
+    def ctl(self, *args, pending=False):
+        completed = subprocess.run([self.lua, "src/kiwi/app/main.lua", "ctl", self.control, *map(str, args)],
+                                   cwd=self.root, capture_output=True, text=True, timeout=5)
+        if completed.returncode == 0:
+            return json.loads(completed.stdout)
+        if pending and "could not connect to the named Kiwi instance" in completed.stderr:
+            return None
+        raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}")
 
     def record(self, window, command, status, began, state=None):
         verb, *tail = command.split(maxsplit=2)
@@ -658,6 +675,133 @@ def run_native_parity(root, work, report):
                                   "profile": "passed", "tmux_reconnect": "passed", "tab_and_pane_moves": "passed"}) + "\n")
 
 
+def exercise_automation(kiwi):
+    initial = wait_for(lambda: kiwi.ctl("list", 1, pending=True), "Cocoa control listener")
+    if not initial["windows"]:
+        initial = wait_for(lambda: (result := kiwi.ctl("list", 1))["windows"] and result,
+                           "initial Cocoa control window")
+    original = initial["windows"][0]["tabs"][0]["panes"][0]
+    cursor = kiwi.ctl("events")["cursor"]
+    new = kiwi.ctl("new-tab", 1, "--profile", "automation")
+    opened = wait_for(lambda: (listed := kiwi.ctl("list", new["window_id"]))["windows"] and listed["windows"][0],
+                      "native tab registered with the control server")
+    assert opened["native_tab"]["count"] == 2 and opened["native_tab"]["selected"]
+    tab = opened["tabs"][0]
+    pane = tab["panes"][0]
+    assert pane["profile"] == "automation"
+
+    destination = kiwi.ctl("new-window")["window_id"]
+    kiwi.until(destination, lambda v: "group" not in v and v.get("frame"), "standalone tab-move target")
+    script = kiwi.work / "check-native-tabs.lua"
+    script.write_text("""
+local client, origin, source, tab, target, pid, cursor = ...
+origin, source, tab, target, pid, cursor = tonumber(origin), tonumber(source), tonumber(tab), tonumber(target), tonumber(pid), tonumber(cursor)
+assert(client:focus_tab(origin, 1))
+assert(client:list(origin).windows[1].native_tab.selected)
+local moved = assert(client:move_tab(source, tab, target, { tab_id = 1, before = true }))
+assert(moved.window_id == source and moved.tab_id == tab)
+local window = assert(client:list(source)).windows[1]
+assert(window.native_tab.index == 1 and window.native_tab.count == 2 and window.native_tab.selected)
+assert(window.tabs[1].panes[1].pid == pid)
+local activated = false
+client:on('tab-activated', function(event) if event.window_id == source then activated = true end end)
+assert(client:poll(cursor))
+assert(activated)
+assert(client:close_tab(source, tab))
+assert(client:close_window(target))
+assert(client:focus_tab(origin, 1))
+print(require('kiwi.json').encode({ pid = pid }))
+""")
+    result = kiwi.ctl("lua", script, 1, opened["id"], tab["id"], destination, pane["pid"], cursor)
+    assert result["pid"] == pane["pid"]
+    kiwi.until(1, lambda v: "group" not in v and v.get("appkit", {}).get("key"), "original window focused")
+    return original["pid"]
+
+
+def exercise_import_and_hints(kiwi, imported, policy, pid):
+    kiwi.file("ready", "yes")
+    height = kiwi.until(1, lambda v: v["cell_heights"], "initial font metrics")["cell_heights"][0]
+
+    def larger(view):
+        return view["cell_heights"] and view["cell_heights"][0] > height
+
+    kiwi.send(1, "zoom-key increase")
+    kiwi.until(1, larger, "Command-plus changed cell metrics")
+    kiwi.send(1, "zoom-key reset")
+    kiwi.until(1, lambda v: v["cell_heights"] == [height], "Command-zero restored metrics")
+    kiwi.send(1, "zoom-wheel 2")
+    kiwi.until(1, larger, "Command-wheel changed cell metrics")
+    kiwi.send(1, "zoom-key reset")
+    kiwi.until(1, lambda v: v["cell_heights"] == [height], "zoom reset before reload")
+    imported.write_text(policy + "font-size = 21\n")
+    enlarged = kiwi.until(1, larger, "imported font change applied")["cell_heights"][0]
+    imported.write_text(policy + "font-size = invalid\n")
+    rejected = kiwi.until(1, lambda v: "Configuration error" in v.get("title", ""), "invalid import error")
+    assert rejected["cell_heights"] == [enlarged]
+    imported.write_text(policy + "font-size = 14\n")
+    kiwi.until(1, lambda v: v["cell_heights"] == [height] and "Configuration error" not in v.get("title", ""),
+               "valid import recovered")
+    assert kiwi.ctl("list", 1)["windows"][0]["tabs"][0]["panes"][0]["pid"] == pid
+
+    kiwi.send(1, r"shell printf '\033[2J\033[HKIWI-\x34\x32\n'")
+    kiwi.label(1, "KIWI-42")
+    kiwi.send(1, "action regex-hints")
+    hint_id = kiwi.until(1, lambda v: len(v.get("hint_ids", [])) == 1, "configured regex badge")["hint_ids"][0]
+    kiwi.probe_until(1, f"chrome-probe 4 {hint_id} 0 0", "AppKit regex hint button")
+    kiwi.send(1, f"chrome 4 {hint_id} 0 0")
+    kiwi.send(1, "enter")
+    kiwi.until(1, lambda v: v.get("clipboard") == "KIWI-42", "exact regex hint copy")
+
+
+def run_native_workspace(root, work, report):
+    imported = work / "workspace-settings.conf"
+    policy = "restore-scrollback = true\nrestore-command-blocks = true\nhint-regex = copy | KIWI-[0-9]+\n"
+    imported.write_text(policy + "font-size = 14\n")
+    profile = {"name": "automation", "label": "Automation Fixture", "directory": str(work)}
+    (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nprofile = ' + json.dumps(profile) + "\n")
+    with (work / ".zshrc").open("a") as rc:
+        rc.write("archive_fixture() { printf '%s\\n' cocoa-archived-output; return 7; }\n")
+    control = "desktop-" + uuid.uuid4().hex[:20]
+    with Kiwi(root, work, report.parent, "workspace-original", control=control) as kiwi:
+        pid = exercise_automation(kiwi)
+        exercise_import_and_hints(kiwi, imported, policy, pid)
+        cursor = kiwi.ctl("events")["cursor"]
+        kiwi.send(1, "shell archive_fixture")
+        wait_for(lambda: any(event.get("exit_status") == 7 for event in kiwi.ctl("events", cursor)["events"]),
+                 "archived shell command completed")
+        kiwi.send(1, "shell for i in {1..100}; do print $i; done")
+        kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 30, "archived output scrolled offscreen")
+        kiwi.quit()
+
+    snapshot = work / "layout.json"
+    assert snapshot.stat().st_mode & 0o777 == 0o600
+    history = json.loads(snapshot.read_text())["windows"][0]["history"][0]
+    assert "cocoa-archived-output" in history["scrollback"]
+    assert any(command["output"] == "cocoa-archived-output\n" and command["exit_status"] == 7
+               for command in history["commands"])
+    with Kiwi(root, work, report.parent, "workspace-restored", control=control) as kiwi:
+        kiwi.until(1, lambda v: v["bracketed"] == [True] and v["history_depth"][0] > 0,
+                   "new shell and restored scrollback")
+        assert kiwi.ctl("list", 1)["windows"][0]["tabs"][0]["panes"][0]["pid"] != pid
+        kiwi.send(1, "action browse-command-blocks")
+        kiwi.send(1, "tools focus")
+        kiwi.send(1, "tools paste archive_fixture")
+        kiwi.tool_until(f"count 1 of {len(history['commands'])} rows", "restored command block")
+        kiwi.send(1, "tools newline")
+        kiwi.until(1, lambda v: bool(v.get("bar", {}).get("command")) and v["bar"]["command"].find("archive_fixture") >= 0,
+                   "restored command opened in native output")
+        kiwi.send(1, "native click copy")
+        kiwi.until(1, lambda v: v.get("clipboard", "").rstrip("\n") == "cocoa-archived-output", "exact archived output copy")
+        kiwi.quit()
+    imported.write_text("font-size = 14\n")
+    with Kiwi(root, work, report.parent, "workspace-opt-out") as kiwi:
+        kiwi.until(1, lambda v: v["bracketed"] == [True] and v["history_depth"] == [0], "history opt-out")
+        kiwi.quit()
+    assert "history" not in json.loads(snapshot.read_text())["windows"][0]
+    report.write_text(json.dumps({"status": "passed", "automation": "passed", "font_zoom": "passed",
+                                  "configuration_imports": "passed", "regex_hints": "passed", "history_restore": "passed"}) + "\n")
+
+
 def run_workflow(root, report, args):
     with tempfile.TemporaryDirectory(prefix="kiwi-desktop-workflow-") as directory:
         work = Path(directory)
@@ -697,6 +841,9 @@ finally:
         if args.native_parity_only:
             run_native_parity(root, work, report)
             return
+        if args.native_workspace_only:
+            run_native_workspace(root, work, report)
+            return
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
             if args.native_tools_only:
                 exercise_composer(kiwi)
@@ -735,6 +882,7 @@ def main():
     modes.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
+    modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("the Cocoa desktop workflow requires macOS")
