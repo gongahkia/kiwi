@@ -10,10 +10,15 @@ Service.max_seconds = 0.008
 function Service.new(options)
   options = options or {}
   local bytes = options.max_bytes or Service.default_max_bytes
+  local transfer_bytes = options.transfer_bytes or 0
   assert(type(bytes) == "number" and bytes >= 1 and bytes < math.huge and bytes % 1 == 0,
     "output service requires a positive integer byte budget")
+  assert(type(transfer_bytes) == "number" and transfer_bytes >= 0 and transfer_bytes < math.huge and transfer_bytes % 1 == 0,
+    "output service requires a nonnegative integer transfer budget")
+  assert(transfer_bytes == 0 or type(options.transfer_active) == "function", "output service requires a transfer predicate")
   assert(type(options.clock) == "function", "output service requires a monotonic wall clock")
-  return setmetatable({ max_bytes = bytes, clock = options.clock, pending = false }, Service)
+  return setmetatable({ max_bytes = bytes, transfer_bytes = transfer_bytes, transfer_active = options.transfer_active,
+    clock = options.clock, pending = false }, Service)
 end
 
 function Service:drain(sessions, consume)
@@ -25,23 +30,28 @@ function Service:drain(sessions, consume)
     if session.pty == self.next_pty then index = candidate; break end
   end
   local quantum = math.min(Service.chunk_bytes, math.max(1, math.floor(self.max_bytes / count)))
-  local remaining, calls, drained, empty = self.max_bytes, 0, 0, {}
+  local remaining, extra = self.max_bytes, self.transfer_bytes
+  local calls, drained, skipped, empty = 0, 0, 0, {}
   local started = self.clock()
   local previous = started
-  while remaining > 0 and drained < count do
-    if not empty[index] then
-      local session = sessions[index]
-      local requested = math.min(quantum, remaining)
+  while (remaining > 0 or extra > 0) and drained < count and skipped < count do
+    local ordinary = remaining > 0
+    local session = sessions[index]
+    if not empty[index] and (ordinary or self.transfer_active(session)) then
+      skipped = 0
+      local requested = ordinary and math.min(quantum, remaining) or math.min(Service.chunk_bytes, extra)
       local output = session.pty:read_available(requested)
       assert(type(output) == "string" and #output <= requested, "PTY exceeded its output service allowance")
-      calls, remaining = calls + 1, remaining - #output
+      calls = calls + 1
+      if ordinary then remaining = remaining - #output else extra = extra - #output end
       if #output < requested or session.pty.eof then
         empty[index], drained = true, drained + 1
       end
       index = index % count + 1
       -- Retain identity, not an array position: panes can move or close between
       -- turns. Advance before parsing so the next hot pane gets the next turn.
-      self.next_pty = sessions[index].pty
+      -- Extra image reads must not take away the next ordinary pane's turn.
+      if ordinary then self.next_pty = sessions[index].pty end
       if #output > 0 then consume(session, output) end
       local now = self.clock()
       assert(now >= previous, "output service clock moved backwards")
@@ -49,12 +59,13 @@ function Service:drain(sessions, consume)
       if now - started >= Service.max_seconds then break end
     else
       index = index % count + 1
+      skipped = skipped + 1
     end
   end
   -- Arrange an immediate host turn when work was deferred, even if a skipped
   -- session's previous read happened to empty its descriptor.
   self.pending = drained < count
-  return self.max_bytes - remaining, calls
+  return self.max_bytes - remaining + self.transfer_bytes - extra, calls
 end
 
 return Service

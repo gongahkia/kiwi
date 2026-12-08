@@ -549,7 +549,7 @@ The same run measured real full-screen scroll at 0.0336 ms mean for 80x24 and 0.
 
 The checked limits are exact defaults, overrideable only for deliberately different test environments:
 
-- `KIWI_PTY_READ_BUDGET=16384`: ordinary output service reads at most 16 KiB per window turn, in chunks no larger than 4 KiB. It checks an 8 ms wall-time target after each read/parse chunk and yields when spent. One chunk cannot be preempted. Hot panes share the byte ceiling and rotate priority after a time-limited turn. An already-open Kitty graphics transfer retains its separately divided `KIWI_KITTY_TRANSFER_READ_BUDGET=262144` fast path;
+- `KIWI_PTY_READ_BUDGET=16384`: ordinary output service reads at most 16 KiB per window turn, in chunks no larger than 4 KiB. It checks an 8 ms wall-time target after each read/parse chunk and yields when spent. One chunk cannot be preempted. Hot panes share the byte ceiling and rotate priority after a time-limited turn. When an open Kitty graphics transfer uses the additional `KIWI_KITTY_TRANSFER_READ_BUDGET=262144` allowance, those reads share the same chunk size and elapsed-time target. Ordinary panes retain their priority for the next turn;
 - `KIWI_BURST_MAX_SERVICE_MS=250`: a service turn above 250 ms fails the run;
 - `KIWI_BURST_MAX_HEAP_KIB=65536`: retained Lua heap growth above 64 MiB fails the run.
 

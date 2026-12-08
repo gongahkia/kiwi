@@ -439,8 +439,10 @@ function Controller.run(window, host, options)
     local soak_seconds = number_from_env("KIWI_DEVICE_SOAK_SECONDS", 0)
     local soak = soak_seconds > 0 and require("kiwi.bench.device_soak").Lifecycle.new(window, { seconds = soak_seconds }) or nil
     local pty_read_budget = number_from_env("KIWI_PTY_READ_BUDGET", OutputService.default_max_bytes)
-    local output_service = OutputService.new({ max_bytes = pty_read_budget, clock = function() return window:time() end })
-    local kitty_transfer_read_budget = number_from_env("KIWI_KITTY_TRANSFER_READ_BUDGET", 256 * 1024)
+    local output_service = OutputService.new({ max_bytes = pty_read_budget,
+      transfer_bytes = number_from_env("KIWI_KITTY_TRANSFER_READ_BUDGET", 256 * 1024),
+      transfer_active = function(session) return Terminal.state(session.terminal).kitty_graphics.transfer ~= nil end,
+      clock = function() return window:time() end })
     local kitty_graphics_report = os.getenv("KIWI_KITTY_GRAPHICS_REPORT") == "1"
     local kitty_transfer_started_at
     local kitty_first_visible_at
@@ -2599,13 +2601,6 @@ function Controller.run(window, host, options)
         if view.observed_rows ~= #result.rows or view.observed_finished ~= result.finished or view.observed_partial ~= result.truncated then
           view.observed_rows, view.observed_finished, view.observed_partial = #result.rows, result.finished, result.truncated
           view.dirty = true
-        end
-      end
-
-      local per_session_kitty_transfer_budget = math.max(1, math.floor(kitty_transfer_read_budget / math.max(1, #sessions)))
-      for _, session in ipairs(sessions) do
-        if Terminal.state(session.terminal).kitty_graphics.transfer ~= nil then
-          consume_session_output(session, session.pty:read_available(per_session_kitty_transfer_budget))
         end
       end
 

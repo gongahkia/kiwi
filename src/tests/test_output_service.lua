@@ -95,6 +95,44 @@ return {
       target.terminal:close(); reference:close()
     end
   end,
+  output_service_transfer_allowance_shares_the_elapsed_budget = function()
+    local now = 0
+    local image, text = session(string.rep("i", 20 * 1024)), session("interactive")
+    image.transfer = true
+    local service = Service.new({ max_bytes = 4, transfer_bytes = 16 * 1024,
+      transfer_active = function(target) return target.transfer end, clock = function() return now end })
+    local bytes, calls = service:drain({ image, text }, function(target, data)
+      consume(target, data)
+      now = now + 0.003
+    end)
+    Assert.equal(bytes, 4 + Service.chunk_bytes)
+    Assert.equal(calls, 3)
+    Assert.equal(image.pty.reads[2], Service.chunk_bytes)
+    Assert.equal(text.output, "in")
+    Assert.truthy(service.pending)
+
+    -- Finishing the image can reveal ordinary text in that chunk. The next
+    -- chunk still needs an ordinary allowance, as does the other pane.
+    service:drain({ image, text }, function(target, data)
+      consume(target, data)
+      if #data == Service.chunk_bytes then target.transfer = false end
+    end)
+    Assert.equal(text.output, "inte")
+    Assert.equal(#image.output, 4 + Service.chunk_bytes * 2)
+    Assert.truthy(service.pending)
+  end,
+  output_service_never_enters_the_transfer_pass_after_an_expensive_parse = function()
+    local now = 0
+    local target = session(string.rep("i", 20 * 1024))
+    local service = Service.new({ max_bytes = 4, transfer_bytes = 16 * 1024,
+      transfer_active = function() return true end, clock = function() return now end })
+    local bytes, calls = service:drain({ target }, function()
+      now = now + Service.max_seconds
+    end)
+    Assert.equal(bytes, 4)
+    Assert.equal(calls, 1)
+    Assert.truthy(service.pending)
+  end,
   output_service_rejects_invalid_limits_and_broken_reader_contracts = function()
     for _, bytes in ipairs({ 0, -1, 1.5, math.huge }) do
       Assert.equal(pcall(Service.new, { max_bytes = bytes, clock = function() return 0 end }), false)
