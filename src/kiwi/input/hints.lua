@@ -21,8 +21,91 @@ function Hints:clear(status)
   self.active, self.job, self.selected = false, nil, nil
   self.rules, self.directory = nil, nil
   self.matches, self.prefix, self.page, self.status = {}, "", 1, status or "inactive"
-  self.truncated, self.paged = false, false
+  self.truncated, self.paged, self.fingerprints, self.restarts, self.snapshot_pending = false, false, nil, 0, false
   self:changed()
+end
+-- Output elsewhere on screen (a prompt redraw, a status line) must not
+-- discard labels whose cells are unchanged. A label is kept only when every
+-- matched cell still shows the same glyph and link, so it cannot retarget.
+Hints.maximum_revalidated_cells = 16384
+Hints.maximum_scan_restarts = 3
+-- Fingerprint every logical line a match touches: a neighbouring cell can
+-- extend a URL or regex match even when the matched cells are unchanged.
+local function line_rows(document, columns, first, finish)
+  local count = document:count()
+  local top, bottom = math.floor(first / columns) + 1, math.floor((finish - 1) / columns) + 1
+  while top > 1 and bottom - top < 64 do
+    local above = document:row(top - 1)
+    if not (above and above.row.wrapped) then break end
+    top = top - 1
+  end
+  while bottom < count and bottom - top < 64 do
+    local entry = document:row(bottom)
+    if not (entry and entry.row.wrapped) then break end
+    bottom = bottom + 1
+  end
+  return top, bottom
+end
+local function fingerprint(document, columns, top, bottom)
+  local parts = {}
+  for index = top, bottom do
+    local entry = document:row(index)
+    if not entry then return nil end
+    for column = 0, columns - 1 do
+      local cell = entry.row.cells[column]
+      if not cell then return nil end
+      parts[#parts + 1] = (cell.glyph or "") .. "\0" .. tostring(cell.hyperlink_id or "")
+    end
+    parts[#parts + 1] = entry.row.wrapped and "\2" or "\3"
+  end
+  return table.concat(parts, "\1")
+end
+function Hints:snapshot(state)
+  local document = state:document(self.scope)
+  local spans, cells = {}, 0
+  for index, match in ipairs(self.matches) do
+    local top, bottom = line_rows(document, self.columns, self.first + match.first, self.first + match.finish)
+    spans[index] = { top, bottom }
+    cells = cells + (bottom - top + 1) * self.columns
+    if cells > Hints.maximum_revalidated_cells then self.fingerprints = nil; return end
+  end
+  self.fingerprints = {}
+  for index, span in ipairs(spans) do
+    local entry = document:row(span[1])
+    self.fingerprints[index] = { top = span[1], bottom = span[2], line_id = entry and entry.line_id,
+      text = fingerprint(document, self.columns, span[1], span[2]) }
+  end
+end
+-- Follow unchanged lines when output scrolls them. Every match must move by
+-- the same number of rows and keep identical line content; labels keep their
+-- codes, and matches that leave the viewport are hidden rather than renumbered.
+function Hints:relocate(state)
+  if not self.fingerprints then return false end
+  local document = state:document(self.scope)
+  local delta
+  for _, saved in ipairs(self.fingerprints) do
+    if not saved.line_id then return false end
+    local index = document:position(saved.line_id, saved.top + (delta or 0))
+    if not index then return false end
+    local moved = index - saved.top
+    if delta == nil then delta = moved elseif delta ~= moved then return false end
+    if fingerprint(document, self.columns, index, index + saved.bottom - saved.top) ~= saved.text then return false end
+  end
+  delta = delta or 0
+  for _, saved in ipairs(self.fingerprints) do saved.top, saved.bottom = saved.top + delta, saved.bottom + delta end
+  local previous = self.first
+  self.top = document:top()
+  self.first, self.finish = (self.top - 1) * self.columns, (self.top - 1 + self.rows) * self.columns
+  local limit = self.rows * self.columns
+  for _, match in ipairs(self.matches) do
+    local shift = previous + delta * self.columns - self.first
+    match.first, match.finish = match.first + shift, match.finish + shift
+    match.hidden = match.first < 0 or match.finish > limit or nil
+  end
+  if self.selected and self.matches[self.selected].hidden then self.selected = nil end
+  self.generation = state.search_generation
+  self:changed()
+  return true
 end
 function Hints:reconcile(state)
   if not self.active then return false end
@@ -31,17 +114,29 @@ function Hints:reconcile(state)
   local reason
   if self.scope ~= state:selection_scope() then reason = "screen-changed"
   elseif self.columns ~= state.columns or self.rows ~= state.rows then reason = "resized"
-  elseif self.generation ~= state.search_generation then reason = "output-changed"
-  elseif self.top ~= document:top() then reason = "viewport-changed"
+  elseif self.top ~= document:top() or self.generation ~= state.search_generation then
+    if self.job and self.prefix == "" and (self.restarts or 0) < Hints.maximum_scan_restarts then
+      -- No label has been shown yet, so scanning the new output is safe.
+      local restarts = (self.restarts or 0) + 1
+      self:prepare(state, self.action, self.rules)
+      self.restarts = restarts
+      return self.active
+    elseif self.job or not self:relocate(state) then
+      reason = self.top ~= document:top() and "viewport-changed" or "output-changed"
+    end
   elseif self.rules and self.directory ~= (directory and directory.uri) then reason = "directory-changed" end
   if reason and self.status ~= reason then
     self.matches, self.job, self.selected, self.prefix, self.status = {}, nil, nil, "", reason
+    self.fingerprints, self.snapshot_pending = nil, false
     self.page, self.paged = 1, false
     self:changed()
   end
   return reason == nil
 end
 function Hints:begin(state, action, rules)
+  if self:prepare(state, action, rules) then self:step(state) end
+end
+function Hints:prepare(state, action, rules)
   assert(action == "open" or action == "copy" or action == "regex", "invalid hint action")
   self:clear()
   local document = state:document()
@@ -53,7 +148,7 @@ function Hints:begin(state, action, rules)
     self.rules = rules or {}
     local directory = state.shell.current_directory
     self.directory = directory and directory.uri
-    if #self.rules == 0 then self:finish_scan("no-patterns"); return end
+    if #self.rules == 0 then self:finish_scan("no-patterns"); self.snapshot_pending = false; self:snapshot(state); return false end
     self.job = { start = self.top, last = self.top + self.rows - 1, work = 0, rule = 1, occupied = {} }
   else
     -- A little context finds complete URLs crossing either viewport boundary.
@@ -63,7 +158,7 @@ function Hints:begin(state, action, rules)
   end
   self.status = "scanning"
   self:changed()
-  self:step(state)
+  return true
 end
 function Hints:record(uri, first, finish, kind, action)
   local start, stop = math.max(first, self.first), math.min(finish, self.finish)
@@ -84,6 +179,7 @@ function Hints:finish_scan(status)
       if match.finish - match.first < 2 then self.paged = true; break end
     end
   end
+  self.fingerprints, self.snapshot_pending = nil, true
   self:changed()
 end
 
@@ -153,6 +249,14 @@ local function plain_valid(text)
   return body:match("^[^/?#]+") ~= nil
 end
 function Hints:step(state, budget)
+  local finished = self:scan(state, budget)
+  if self.snapshot_pending and not self.job and self.generation == state.search_generation then
+    self.snapshot_pending = false
+    self:snapshot(state)
+  end
+  return finished
+end
+function Hints:scan(state, budget)
   budget = budget or Hints.step_budget
   assert(type(budget) == "number" and budget >= 1 and budget <= Hints.step_budget and budget % 1 == 0)
   self.last_step_work = 0
@@ -271,8 +375,8 @@ function Hints:labels(state)
       local high, low = math.floor((index - 1) / base) + 1, (index - 1) % base + 1
       code = Hints.alphabet:sub(high, high) .. Hints.alphabet:sub(low, low)
     end
-    if code:sub(1, #self.prefix) == self.prefix then
-      local match = self.matches[index]
+    local match = self.matches[index]
+    if not match.hidden and code:sub(1, #self.prefix) == self.prefix then
       labels[#labels + 1] = { code = code, first = match.first, finish = match.finish, index = index, selected = self.selected == index }
     end
   end
@@ -302,7 +406,7 @@ function Hints:next_page(direction)
 end
 function Hints:target(state)
   if not self:reconcile(state) or self.job then return nil, self.status end
-  local index = self.selected or (#self.matches == 1 and 1)
+  local index = self.selected or (#self.matches == 1 and not self.matches[1].hidden and 1)
   if not index then return nil, "choose-label" end
   local match = self.matches[index]
   return { uri = match.uri }, match.action or self.action

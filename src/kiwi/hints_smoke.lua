@@ -88,7 +88,9 @@ Host.await_events = function(application, window, timeout)
     assert(received() == "")
     assert(dispatcher:handle("open-url-hints")); stage = 3
   elseif stage == 3 and not state:hints_pending() then
-    text(window, "a"); live:write("x")
+    -- Output that rewrites the selected link's line must cancel it; output
+    -- elsewhere keeps unchanged labels (covered by the hint model tests).
+    text(window, "a"); live:write("\27[1;3Hx")
     key(window, keys.key_enter, keys.press); key(window, keys.key_enter, keys.release)
     assert(#opened == 1 and state.hints.status == "output-changed")
     stage = 4
