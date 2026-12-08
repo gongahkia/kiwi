@@ -5,6 +5,7 @@ local suites = {
   "tests.test_cluster_pool",
   "tests.test_shape_cache",
   "tests.test_interactive_bench",
+  "tests.test_desktop_display",
   "tests.test_sustained",
   "tests.test_retained_heap",
   "tests.test_damage",

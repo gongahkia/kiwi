@@ -690,6 +690,16 @@ present returns and the count of scheduled slots, issued requests, and
 matches. The slot and gap counters describe application cadence. The
 default fixture has no compositor feedback, scan-out, or physical input timestamps.
 
+On macOS, each trial samples the display containing its window at the first
+presentation, after settling, and before close. The report includes the
+CoreGraphics mode refresh rate, pixel dimensions, backing scale, and AppKit
+maximum frame rate when available. A change between sampled displays or modes
+invalidates the trial. A reported mode must match `--refresh` within 0.75 Hz,
+and the reported configuration must be consistent across trials.
+When CoreGraphics reports no nominal rate, the report labels `--refresh` as
+the requested rate. AppKit's maximum rate is a separate field and can differ
+from the current mode. Neither field measures actual compositor presentation.
+
 On Linux Wayland with GLFW, pass `--wayland-output HDMI-A-1` (or the actual output
 name) to add compositor feedback from the GLFW window's `wp_presentation`
 surface. This builds a temporary observer with a C compiler, GLFW and

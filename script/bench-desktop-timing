@@ -139,6 +139,8 @@ try:
                 if status or line is None:
                     raise RuntimeError(f"trial {trial} failed (exit {status}), see {log.name}")
             data = json.loads(line)
+            if results["trials"] and data.get("cocoa_display") != results["trials"][0].get("cocoa_display"):
+                raise RuntimeError(f"trial {trial} used a different Cocoa display configuration")
             if trace_path and not trace_path.is_file():
                 raise RuntimeError(f"trial {trial} did not write its application trace")
             if args.wayland_output:

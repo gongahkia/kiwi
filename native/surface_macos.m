@@ -1,6 +1,7 @@
 #define GLFW_EXPOSE_NATIVE_COCOA
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <UserNotifications/UserNotifications.h>
 #import <objc/runtime.h>
@@ -1747,6 +1748,30 @@ int kiwi_cocoa_desktop_probe(GLFWwindow *window, KiwiCocoaDesktopProbe *probe) {
       owner.isKeyWindow, NSApp.isActive, owner.visible,
       [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view]
     };
+    return 1;
+  }
+}
+
+typedef struct {
+  uint32_t display;
+  uint32_t pixel_width, pixel_height;
+  double scale, mode_hz, maximum_hz;
+} KiwiCocoaDisplayTiming;
+
+int kiwi_cocoa_display_timing(GLFWwindow *window, KiwiCocoaDisplayTiming *timing) {
+  @autoreleasepool {
+    NSScreen *screen = kiwi_cocoa_native_window(window).screen;
+    NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+    if (number == nil || timing == NULL) return 0;
+    *timing = (KiwiCocoaDisplayTiming){ .display = number.unsignedIntValue, .scale = screen.backingScaleFactor };
+    if (@available(macOS 12.0, *)) timing->maximum_hz = screen.maximumFramesPerSecond;
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(timing->display);
+    if (mode != NULL) {
+      timing->mode_hz = CGDisplayModeGetRefreshRate(mode);
+      timing->pixel_width = (uint32_t)CGDisplayModeGetPixelWidth(mode);
+      timing->pixel_height = (uint32_t)CGDisplayModeGetPixelHeight(mode);
+      CGDisplayModeRelease(mode);
+    }
     return 1;
   }
 }

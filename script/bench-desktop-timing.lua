@@ -16,6 +16,7 @@ local tick, requests = 0, 0
 local pending, geometry, presented = nil, nil, {}
 local resize_frames, requested_sizes, acknowledged_tick = {}, {}, 0
 local first_geometry
+local first_display, settled_display, display_report
 local input_interrupted
 local synthetic_scroll = false
 local resize_driver, resize_pid
@@ -144,6 +145,9 @@ function Compositor:render(entries, ...)
   local at = now()
   assert(#entries == 1, "desktop timing requires one pane")
   model = entries[1].model
+  if not first_frame and self.context.window.cocoa_display_timing then
+    first_display = self.context.window:cocoa_display_timing()
+  end
   first_frame = first_frame or at
   if not ready and model.columns >= 11 and prompt_visible(model) then
     ready, settled = at, at + 0.5
@@ -193,12 +197,18 @@ function Host.await_events(application, current, timeout)
   if not ready then return await(application, current, math.min(timeout, 0.1)) end
   if at < settled then return await(application, current, math.min(timeout, settled - at)) end
   if not start then
-    start = at
     first_geometry = geometry
+    if current.cocoa_display_timing then settled_display = current:cocoa_display_timing() end
     if workload == "scroll" then assert(model.scrollback:size() >= 100, "insufficient scrollback") end
+    at = now()
+    start = at
   end
   local next_tick = math.floor((at - start) * refresh) + 1
   if workload == "lifecycle" or next_tick > frame_count then
+    if current.cocoa_display_timing then
+      display_report = assert(require("kiwi.bench.desktop_display").qualify(refresh, first_display, settled_display,
+        current:cocoa_display_timing()))
+    end
     close = now()
     current:request_close()
     return
@@ -251,4 +261,4 @@ print("KIWI_DESKTOP_TIMING " .. Json.encode({ first_frame_ms = (first_frame - la
   requested = requests, scheduled = workload == "lifecycle" and 0 or frame_count,
   observed = presented, resize_frames = workload == "resize" and resize_frames or nil,
   initial_drawable = first_geometry, wayland_presentations = trace_frames,
-  resize_profile_ms = resize_profile }))
+  cocoa_display = display_report, resize_profile_ms = resize_profile }))

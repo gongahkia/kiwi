@@ -85,6 +85,11 @@ typedef struct {
   int window_number, key, active, visible, terminal_responder;
 } KiwiCocoaDesktopProbe;
 int kiwi_cocoa_desktop_probe(void* window, KiwiCocoaDesktopProbe* probe);
+typedef struct {
+  uint32_t display, pixel_width, pixel_height;
+  double scale, mode_hz, maximum_hz;
+} KiwiCocoaDisplayTiming;
+int kiwi_cocoa_display_timing(void* window, KiwiCocoaDisplayTiming* timing);
 const char* kiwi_surface_last_error(void);
 ]]
 
@@ -859,6 +864,14 @@ if ffi.os == "OSX" then
       visible = view.visible ~= 0, terminal_responder = view.terminal_responder ~= 0,
       width = view.content_width, height = view.content_height, backing_width = view.backing_width,
       backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height }
+  end
+
+  function Window:cocoa_display_timing()
+    local value = ffi.new("KiwiCocoaDisplayTiming[1]")
+    if native.kiwi_cocoa_display_timing(self.handle, value) == 0 then return nil end
+    local mode = value[0]
+    return { display = mode.display, pixel_width = mode.pixel_width, pixel_height = mode.pixel_height,
+      scale = mode.scale, mode_hz = mode.mode_hz, maximum_hz = mode.maximum_hz }
   end
 
   function Window:cocoa_palette_test_select(title, invoke)
