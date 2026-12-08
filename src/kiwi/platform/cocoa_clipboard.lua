@@ -4,6 +4,8 @@ local Protocol = require("kiwi.terminal.kitty_clipboard")
 ffi.cdef[[
 typedef struct { const char* type; const char* bytes; size_t length; } KiwiCocoaPasteboardItem;
 typedef struct { void* storage; const char* bytes; size_t length; } KiwiCocoaPasteboardData;
+char* kiwi_cocoa_test_pasteboard_create(void);
+void kiwi_cocoa_test_pasteboard_destroy(char* name);
 int64_t kiwi_cocoa_pasteboard_revision(const char* name);
 int kiwi_cocoa_pasteboard_formats(const char* name, char* buffer, size_t capacity, size_t* length);
 int kiwi_cocoa_pasteboard_read(const char* name, const char* type, size_t maximum, KiwiCocoaPasteboardData* output);
@@ -52,6 +54,19 @@ end
 
 function Clipboard.new(native, name)
   return setmetatable({ native = native, name = name }, Clipboard)
+end
+
+function Clipboard.private_for_test(native)
+  local owned = assert(native.kiwi_cocoa_test_pasteboard_create())
+  local board = Clipboard.new(native, ffi.string(owned))
+  board.owned = ffi.gc(owned, native.kiwi_cocoa_test_pasteboard_destroy)
+  return board
+end
+
+function Clipboard:close_private_test_board()
+  if not self.owned then return end
+  self.native.kiwi_cocoa_test_pasteboard_destroy(ffi.gc(self.owned, nil))
+  self.owned, self.name = nil, nil
 end
 
 function Clipboard:revision()

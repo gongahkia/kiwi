@@ -1064,8 +1064,9 @@ Exiting the last shell in a session ends it under tmux's default settings.
 Sessions depend on the tmux server staying alive and end when that machine
 reboots. tmux configuration can change detachment behavior.
 
-On Linux GTK/WGPU, open the command palette with `Ctrl+Shift+P` and select
-**Reconnect to Session**. Search by session name and press Enter to attach in a
+Open the command palette with `Ctrl+Shift+P` on Linux GTK/WGPU or
+`Command+Shift+P` on macOS and select **Reconnect to Session**.
+Search by session name and press Enter to attach in a
 new tab. The picker shows the number of attached clients when a session
 already has clients. It checks the server PID, server start time, and
 session ID before attaching, so a rename keeps the same selection valid.
@@ -1133,7 +1134,7 @@ kiwi --session-backend zellij --restore-session project
 The list distinguishes running and resurrectable sessions. Zellij owns the
 saved layout, the checkpoint schedule and any optional viewport history. Set
 `session_serialization` and `serialize_pane_viewport` in Zellij as desired.
-Use **Local Zellij sessions** under **Reconnect to Session** in GTK/WGPU to
+Use **Local Zellij sessions** under **Reconnect to Session** to
 reattach or restore a saved layout in a new tab. Kiwi checks the exact name and
 running/saved state before launching the Zellij client. Commands recorded by
 Zellij remain suspended until you resume them. Zellij's CLI provides session
@@ -1194,7 +1195,7 @@ Named layout restore and tmux reattachment remain separate launch options.
 ### Named launch profiles
 
 Use one `profile` line per shell, project, or SSH host in a Kiwi configuration
-file. The Linux GTK/WGPU palette opens profiles through **New Tab from Profile**.
+file. On Linux GTK/WGPU and macOS, open the palette and choose **New Tab from Profile**.
 
 ```ini
 profile = {"name":"local","label":"Local Shell","theme":"nord"}

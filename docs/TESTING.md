@@ -14,11 +14,13 @@ exercise internal models, native boundaries and user-visible behavior.
 | `./script/gtk-atspi-smoke --backend x11 --orca --report /tmp/orca.json` | Above Python/native dependencies, Orca 46 or 51, Xvfb, xauth, Openbox and xdotool | Real Orca reading commands and generated speech for a Unicode terminal line, palette focus and exact vi selection, on a private X11 desktop. Detects the supported Orca CLI and configures a private profile. Add `--presenter gl` for GL. Excludes audio, braille, flat-review geometry and physical keyboard qualification. |
 | `make test-applications` | Native build, Python 3, Bash, Zsh, fish, Vim, Neovim, tmux, less, system top | Eleven real-program workflows, independent saved-file assertions, job control, resize, parser diagnostics and chunk-invariant replay. Optional explicit Nushell case; no display is needed. |
 | `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup, replay, and reattachment to the same shell through `kiwi-ssh --no-terminfo --session`. |
-| `make test-pty` | Native build, terminfo, Bash/Zsh/fish/Nushell and tmux optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. With tmux installed, verifies that closing and reopening the named client preserves live shell state. |
+| `make test-pty` | Native build, terminfo, Python 3 on macOS, Bash/Zsh/fish/Nushell and tmux optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. With tmux installed, verifies that closing and reopening the named client preserves live shell state. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
+| `make test-cocoa-pasteboard` | macOS, Objective-C compiler and AppKit | Private pasteboard format mapping, binary bytes, change counts and transfer bounds. Opens no windows. |
 | `make command-tools-smoke` | Native WGPU host and desktop | Presents the inline block browser, result table and editor through the GPU renderer. Also exercises command-output search and return to the original pane. Reports first presentation and teardown timing. |
 | `./script/gtk-command-output-e2e` | GTK/WGPU build, terminfo, Bash, Sway, wtype, D-Bus, grim, Tesseract with English data, wl-clipboard | Exercises native Compose insert, run and cancel, streaming Result Table filtering and copy, scrollback Find and regex, and command block selection. Checks the command pager through resize and exact full-output copy using an 840-line Bash log on private Wayland workspace 5. |
 | `make desktop-workflow-smoke` | macOS GUI session, Python 3, native build | AppKit Find and Command Output with a live split and PTYs, native composer and tables, pane swap/cancel and divider input, live tab detach and reattach, palette dispatch, and relaunch into two tab groups and a detached window. Saves programmatic resize and presentation evidence under `.build/desktop-workflow`. |
 | `make cocoa-command-tools-e2e` | macOS GUI session, Python 3, native build | Drives AppKit controls with live split PTYs. Verifies multiline Compose insertion and execution, block and streaming result tables, private clipboard feedback and reload, and reopening a saved split template in a fresh Kiwi process. |
+| `make cocoa-parity-e2e` | macOS GUI session, Python 3, tmux, native build | Drives AppKit pane controls, an isolated tmux reconnect and named profile, rich one-use paste through a real PTY, AppKit tab reorder and detach/reattach, and moving a live split pane into its own window. |
 | `make scroll-framebuffer-smoke` | Native WGPU host and desktop | Compositor readback of clipped 5- and 15-pixel history strips, a whole-row reveal, and return to live output. |
 | `make bench-command-tools` | Native clock and fonts | Measures result streaming, command-output search and filtering, time to the first in-memory view, retained Lua heap, and scroll layout CPU with and without row reuse. |
 | `make test-pty-watch` | C17 compiler, POSIX pthreads | One-shot notifications, no byte consumption, rearm, descriptor replacement, EOF and worker shutdown. |
@@ -71,6 +73,15 @@ complete focused workflows. It writes a pass or failure JSON report, an
 application log per launch, and a JSON-lines timeline with window IDs,
 operation names and timings in `.build/cocoa-command-tools-e2e/`. The
 timeline omits draft, clipboard, and fixture command payloads.
+
+Run `make cocoa-parity-e2e` from an active macOS desktop to exercise the pane
+controls and session workflows. The fixture uses a private pasteboard and
+isolated tmux server. Its report and event log are in `.build/cocoa-parity-e2e/`.
+For resize and tab transitions, the desktop fixture records the requested
+logical size, presented geometry, AppKit content and backing sizes, and window
+selection and focus state. Tab reorder and tear-out use process-local AppKit
+operations. Physical drag gestures and changes between displays require manual
+verification.
 
 Graphical smokes are bounded and use controlled workloads. The new interaction
 smoke disables saved-layout restore and persistence. The layout-restore smoke

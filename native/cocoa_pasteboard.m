@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #include "cocoa_pasteboard.h"
 #include <string.h>
+#include <stdlib.h>
 
 enum {
   MAX_TYPE_BYTES = 320,
@@ -100,5 +101,20 @@ int kiwi_cocoa_pasteboard_write(const char *name, const KiwiCocoaPasteboardItem 
     }
     [board clearContents];
     return [board writeObjects:@[item]] ? KIWI_PASTEBOARD_OK : KIWI_PASTEBOARD_UNAVAILABLE;
+  }
+}
+
+char *kiwi_cocoa_test_pasteboard_create(void) {
+  @autoreleasepool {
+    const char *name = [NSPasteboard pasteboardWithUniqueName].name.UTF8String;
+    return name != NULL ? strdup(name) : NULL;
+  }
+}
+
+void kiwi_cocoa_test_pasteboard_destroy(char *name) {
+  @autoreleasepool {
+    if (name == NULL) return;
+    [pasteboard(name) releaseGlobally];
+    free(name);
   }
 }

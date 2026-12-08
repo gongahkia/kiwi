@@ -72,6 +72,14 @@ int kiwi_cocoa_clipboard_toast_test_kind(void* window);
 typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
 typedef struct { int kind, id, x, y, width, height; double value, upper, page; const char* label; } KiwiCocoaChromeItem;
 void kiwi_cocoa_workspace_chrome(void* window, const KiwiCocoaChromeItem* items, size_t count, KiwiCocoaChromeAction callback);
+int kiwi_cocoa_palette_test_select(void* window, const char* label, int invoke);
+int kiwi_cocoa_tab_test_reorder(void* window, unsigned int index);
+int kiwi_cocoa_chrome_test_input(void* window, int kind, int id, int invoke, double x, double y);
+typedef struct {
+  double content_width, content_height, backing_width, backing_height, display_width, display_height;
+  int window_number, key, active, visible, terminal_responder;
+} KiwiCocoaDesktopProbe;
+int kiwi_cocoa_desktop_probe(void* window, KiwiCocoaDesktopProbe* probe);
 const char* kiwi_surface_last_error(void);
 ]]
 
@@ -777,16 +785,16 @@ if ffi.os == "OSX" then
 
   function Window:clipboard_mime_types(primary)
     if primary then return nil, "ENOSYS" end
-    return pasteboard:types()
+    return (self.cocoa_test_pasteboard or pasteboard):types()
   end
 
   function Window:clipboard_mime_revision(primary)
-    if not primary then return pasteboard:revision() end
+    if not primary then return (self.cocoa_test_pasteboard or pasteboard):revision() end
   end
 
   function Window:clipboard_mime_read(primary, mime, maximum)
     if primary then return nil, "ENOSYS" end
-    local bytes, reason = pasteboard:read(mime, maximum)
+    local bytes, reason = (self.cocoa_test_pasteboard or pasteboard):read(mime, maximum)
     if not bytes then return nil, reason end
     -- The shared Kitty state machine also accepts asynchronously fulfilled GDK reads.
     return { poll = function() return bytes end, destroy = function() end }
@@ -794,7 +802,36 @@ if ffi.os == "OSX" then
 
   function Window:clipboard_mime_write(primary, items)
     if primary then return nil, "ENOSYS" end
-    return pasteboard:write(items)
+    return (self.cocoa_test_pasteboard or pasteboard):write(items)
+  end
+
+  function Window:cocoa_desktop_probe()
+    local value = ffi.new("KiwiCocoaDesktopProbe[1]")
+    if native.kiwi_cocoa_desktop_probe(self.handle, value) == 0 then return nil end
+    local view = value[0]
+    return { window_number = view.window_number, key = view.key ~= 0, active = view.active ~= 0,
+      visible = view.visible ~= 0, terminal_responder = view.terminal_responder ~= 0,
+      width = view.content_width, height = view.content_height, backing_width = view.backing_width,
+      backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height }
+  end
+
+  function Window:cocoa_palette_test_select(title, invoke)
+    return native.kiwi_cocoa_palette_test_select(self.handle, title, invoke and 1 or 0) ~= 0
+  end
+  jit.off(Window.cocoa_palette_test_select)
+
+  function Window:cocoa_tab_test_reorder(index)
+    return native.kiwi_cocoa_tab_test_reorder(self.handle, index) ~= 0
+  end
+  jit.off(Window.cocoa_tab_test_reorder)
+
+  function Window:cocoa_chrome_test_input(kind, id, invoke, x, y)
+    return native.kiwi_cocoa_chrome_test_input(self.handle, kind, id, invoke and 1 or 0, x or 0, y or 0) ~= 0
+  end
+  jit.off(Window.cocoa_chrome_test_input)
+
+  function Window:cocoa_enable_private_test_pasteboard()
+    self.cocoa_test_pasteboard = require("kiwi.platform.cocoa_clipboard").private_for_test(native)
   end
 
   function Window:sync_workspace_chrome(items, handler)
@@ -948,6 +985,10 @@ function Window:destroy()
     end
     if ffi.os == "OSX" then native.kiwi_cocoa_menu_remove(self.handle) end
     if ffi.os == "OSX" then self:disable_cocoa_automation() end
+    if self.cocoa_test_pasteboard then
+      self.cocoa_test_pasteboard:close_private_test_board()
+      self.cocoa_test_pasteboard = nil
+    end
     glfw.lib.glfwDestroyWindow(self.handle)
     self.handle = nil
     live_windows = live_windows - 1

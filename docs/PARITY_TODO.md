@@ -136,9 +136,11 @@ macOS at that point, including features added after this table was written.
   reordering, detach, and close with split tabs.
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
-- [ ] Qualify native pane movement and the session picker.
+- [x] Port the session and profile pickers to the AppKit palette.
+- [ ] Qualify native pane movement and the session picker with `make cocoa-parity-e2e`.
 - [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
-- [ ] Verify rich reads, writes and paste gestures through a live Cocoa PTY.
+- [x] Verify rich transfers and a one-use paste event through a headless PTY and private Cocoa pasteboard.
+- [ ] Verify the paste action in a live AppKit window with `make cocoa-parity-e2e`.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa
   keyboard input, input methods, clipboard, tab groups, splits and physical
   multi-display behavior. Record results by feature and host.

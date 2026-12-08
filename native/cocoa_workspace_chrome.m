@@ -233,3 +233,38 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
     }
   }
 }
+
+/* Process-local driver for the explicit, windowed parity fixture. */
+int kiwi_cocoa_chrome_test_input(GLFWwindow *window, int kind, int id, int invoke, double x, double y) {
+  @autoreleasepool {
+    NSView *content = window == NULL ? nil : glfwGetCocoaView(window);
+    KiwiCocoaChrome *chrome = objc_getAssociatedObject(content, &chrome_key);
+    NSNumber *key = @(((uint64_t)kind << 32) | (uint32_t)id);
+    NSView *view = chrome.controls[key];
+    if (view == nil || view.window == nil || !view.window.visible) return 0;
+    if (!invoke) return 1;
+    NSPoint center = [view convertPoint:NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds)) toView:nil];
+    NSView *hit = [content hitTest:[content convertPoint:center fromView:nil]];
+    if (hit != view && ![hit isDescendantOf:view]) return 0;
+    if (kind == HINT) { [(NSButton *)view performClick:nil]; return 1; }
+    NSPoint start = center;
+    NSPoint finish = NSMakePoint(center.x + x, center.y - y);
+    if (kind == SCROLLBAR) {
+      // Hit a slot endpoint. Allow the knob's centre to move in either direction.
+      start = finish = [view convertPoint:NSMakePoint(NSMidX(view.bounds),
+        [view isFlipped] ? NSMinY(view.bounds) + 1 : NSMaxY(view.bounds) - 1) toView:nil];
+    }
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    for (int phase = PRESS; phase <= RELEASE; ++phase) {
+      NSEventType type = phase == PRESS ? NSEventTypeLeftMouseDown
+        : phase == DRAG ? NSEventTypeLeftMouseDragged : NSEventTypeLeftMouseUp;
+      NSEvent *event = [NSEvent mouseEventWithType:type location:phase == PRESS ? start : finish modifierFlags:0
+                                        timestamp:now windowNumber:view.window.windowNumber context:nil
+                                      eventNumber:0 clickCount:1 pressure:phase == RELEASE ? 0 : 1];
+      if (phase == PRESS) [view mouseDown:event];
+      else if (phase == DRAG) [view mouseDragged:event];
+      else [view mouseUp:event];
+    }
+    return 1;
+  }
+}

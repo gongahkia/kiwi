@@ -732,4 +732,63 @@ else
   io.stdout:write("SKIP named tmux session PTY test (tmux unavailable).\n")
 end
 
+if ffi.os == "OSX" then
+  test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", function()
+    local Terminal = require("kiwi.session.terminal")
+    local Clipboard = require("kiwi.platform.cocoa_clipboard")
+    local surface = require("kiwi.ffi.wgpu").surface
+    local board = Clipboard.private_for_test(surface)
+    local temporary = assert(io.popen("mktemp -d /tmp/kiwi-rich-paste.XXXXXX"))
+    local directory = assert(temporary:read("*l"))
+    temporary:close()
+    local bridge = {
+      clipboard_mime_types = function() return board:types() end,
+      clipboard_mime_revision = function() return board:revision() end,
+      clipboard_mime_write = function(_, _, items) return board:write(items) end,
+      clipboard_mime_read = function(_, _, mime, maximum)
+        local bytes, reason = board:read(mime, maximum)
+        if not bytes then return nil, reason end
+        return { poll = function() return bytes end, destroy = function() end }
+      end,
+    }
+    local terminal = Terminal.new({
+      columns = 80, rows = 24, clipboard_mime_supported = true, clipboard_paste_supported = true,
+      state_options = { osc52_read = false, osc52_write = true },
+    })
+    local child
+    local ok, message = xpcall(function()
+      child = Pty.spawn({ assert(command_path("python3")), "src/tests/fixtures/cocoa_rich_paste.py", directory },
+        80, 24, { TERM = "xterm-256color" })
+      local deadline = Metrics.monotonic_seconds() + 12
+      local granted, exit = false, nil
+      repeat
+        terminal:write(child:read_available(4096))
+        for _, response in ipairs(terminal:pop_responses()) do child:enqueue(response) end
+        local now = Metrics.monotonic_seconds()
+        if not granted and Terminal.state(terminal).modes.clipboard_paste_events then
+          Assert.truthy(terminal:paste_event(bridge, child, now, false))
+          granted = true
+        end
+        terminal:poll_clipboard(bridge, child, now)
+        child:flush()
+        exit = child:poll_exit()
+        if exit and child.eof then break end
+        ffi.C.usleep(1000)
+      until Metrics.monotonic_seconds() >= deadline
+      Assert.truthy(granted, "PTY did not negotiate a private paste event")
+      Assert.truthy(exit and exit.kind == "exit" and exit.code == 0, "rich paste client did not complete")
+      local evidence = assert(io.open(directory .. "/rich-result", "r"))
+      Assert.equal(evidence:read("*a"), "passed")
+      evidence:close()
+    end, debug.traceback)
+    if child then child:shutdown() end
+    terminal:close()
+    board:close_private_test_board()
+    os.remove(directory .. "/rich-result")
+    os.remove(directory .. "/rich-ready")
+    os.remove(directory)
+    assert(ok, message)
+  end)
+end
+
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))

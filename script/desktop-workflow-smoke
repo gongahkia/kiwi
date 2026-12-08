@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -20,8 +21,13 @@ def wait_for(predicate, description, seconds=8):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
+def diagnostic_state(state):
+    return {key: state.get(key) for key in
+            ("frame", "geometry", "appkit", "group", "index", "count", "selected", "resize_requested")}
+
+
 class Kiwi:
-    def __init__(self, root, work, artifacts, name, template=None):
+    def __init__(self, root, work, artifacts, name, template=None, tmux_root=None):
         self.work = work
         self.events = (artifacts / f"{name}-events.jsonl").open("w")
         self.started_at = time.monotonic()
@@ -33,6 +39,11 @@ class Kiwi:
                    KIWI_HOST="glfw", LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/zsh",
                    HOME=str(work), ZDOTDIR=str(work), XDG_CONFIG_HOME=str(work),
                    XDG_STATE_HOME=str(work))
+        env.pop("KIWI_DESKTOP_WORKFLOW_PARITY", None)
+        if tmux_root is not None:
+            env["KIWI_DESKTOP_WORKFLOW_PARITY"] = "1"
+            env["TMUX_TMPDIR"] = str(tmux_root)
+            env.pop("TMUX", None)
         env.pop("KIWI_DESKTOP_WORKFLOW_TEMPLATE", None)
         if template is not None:
             env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
@@ -55,12 +66,16 @@ class Kiwi:
                 self.process.kill()
                 self.process.wait(timeout=5)
 
-    def record(self, window, command, status, began):
+    def record(self, window, command, status, began, state=None):
         verb, *tail = command.split(maxsplit=2)
         operation = tail[0] if tail and verb in ("action", "menu", "native", "tools", "tools-probe") else None
         event = {"at_ms": round((began - self.started_at) * 1000, 2),
                  "elapsed_ms": round((time.monotonic() - began) * 1000, 2),
                  "window": window, "command": verb, "operation": operation, "status": status}
+        if state and (verb in ("wait", "resize", "attach", "detach", "reorder-tab") or operation == "find"):
+            event["state"] = diagnostic_state(state)
+        if verb == "resize":
+            event["requested_size"] = [int(value) for value in command.split()[1:]]
         self.events.write(json.dumps(event) + "\n")
         self.events.flush()
 
@@ -83,11 +98,12 @@ class Kiwi:
             self.record(window, command, "failed", began)
             raise
         if command != "status":
-            self.record(window, command, "received", began)
+            self.record(window, command, "received", began, reply["windows"].get(str(window)))
         return reply["windows"]
 
     def until(self, window, predicate, description, seconds=8):
         candidate = None
+        began = time.monotonic()
 
         def observe():
             nonlocal candidate
@@ -97,6 +113,7 @@ class Kiwi:
         try:
             return wait_for(observe, description, seconds=seconds)
         except AssertionError as error:
+            self.record(window, "wait", "failed", began, candidate)
             raise AssertionError(f"{error}. Last window state: {candidate}") from error
 
     def file(self, name, expected=None):
@@ -109,7 +126,14 @@ class Kiwi:
                           f"presented {prefix}")
 
     def tool_until(self, command, description):
-        wait_for(lambda: self.send(1, "tools-probe " + command)["1"]["tool_probe"], description)
+        self.probe_until(1, "tools-probe " + command, description)
+
+    def probe_until(self, window, command, description):
+        wait_for(lambda: self.send(window, command)[str(window)].get("tool_probe"), description)
+
+    def choose_palette(self, window, title):
+        self.probe_until(window, "palette-probe " + title, "native palette row " + title)
+        self.send(window, "palette-entry " + title)
 
     def quit(self, window=1):
         self.send(window, "quit")
@@ -457,15 +481,22 @@ def exercise(kiwi):
     kiwi.file("reattached-token", "first")
 
     times, latency, generations = [], [], []
+    base = kiwi.until(2, lambda v: v.get("selected") and v.get("appkit", {}).get("visible")
+                      and v.get("geometry"), "visible selected tab before grouped resize")
+    # Choose sizes within the current display and near the tab's actual allocation.
+    # The equality assertion still checks that each requested size was presented.
+    limit = base["appkit"]
+    width_base = max(280, min(base["geometry"]["width"] - 48, int(limit["display_width"]) - 160))
+    height_base = max(240, min(base["geometry"]["height"] - 38, int(limit["display_height"]) - 110))
     for index in range(8):
         before_frame = kiwi.send(0, "status")["2"]["frame"]
-        width, height = 916 + index * 16, 569 + index * 9
+        width, height = width_base + index * 16, height_base + index * 9
         kiwi.send(2, f"resize {width} {height}")
         rendered = kiwi.until(2, lambda v: v["frame"] > before_frame
                               and v["geometry"]["width"] == width
-                              and v["geometry"]["height"] == height, "frame at the requested size")
+                              and v["geometry"]["height"] == height, f"frame at requested size {width}x{height}")
         times.append(rendered["time"])
-        latency.append(round((rendered["time"] - rendered["resize_requested"]) * 1000, 2))
+        latency.append(round((rendered["time"] - rendered["resize_requested"]["time"]) * 1000, 2))
         generations.append(tuple(rendered["renderers"]))
     gaps = [round((last - first) * 1000, 2) for first, last in zip(times, times[1:])]
     assert all(0 < gap < 750 for gap in gaps), gaps
@@ -520,6 +551,113 @@ def restore(kiwi):
     kiwi.quit()
 
 
+def exercise_native_controls(kiwi):
+    kiwi.file("ready", "yes")
+    kiwi.send(1, "shell for i in {1..125}; do printf '%s\\n' \"$i\"; done; printf yes > ~/control-history")
+    kiwi.file("control-history", "yes")
+    pane = kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 20, "scrollback for AppKit scroller")
+    pane_id = pane["tree"]["pane_id"]
+    kiwi.probe_until(1, f"chrome-probe 1 {pane_id} 0 0", "native scrollback control")
+    kiwi.send(1, f"chrome 1 {pane_id} 0 0")
+    kiwi.until(1, lambda v: v["history"][0] > 10, "native scrollbar changed retained-history position")
+    kiwi.send(1, "action scroll-to-bottom")
+    kiwi.until(1, lambda v: v["history"] == [0], "returned to live output")
+    kiwi.send(1, "shell printf '%s\\n' https:''//example.invalid/kiwi-hint; printf yes > ~/control-hint")
+    kiwi.file("control-hint", "yes")
+    kiwi.send(1, "action copy-url-hints")
+    hint = kiwi.until(1, lambda v: v.get("hint_ids"), "visible native URL hint")["hint_ids"][0]
+    kiwi.probe_until(1, f"chrome-probe 4 {hint} 0 0", "AppKit URL hint badge")
+    kiwi.send(1, f"chrome 4 {hint} 0 0")
+    kiwi.send(1, "enter")
+    kiwi.until(1, lambda v: v.get("clipboard") == "https://example.invalid/kiwi-hint", "selected hint copy")
+
+    kiwi.send(1, "action split-down")
+    initial = kiwi.until(1, lambda v: v["tree"]["kind"] == "split", "divider split")
+    kiwi.probe_until(1, "chrome-probe 3 1 0 0", "native split divider")
+    kiwi.send(1, "chrome 3 1 0 42")
+    kiwi.until(1, lambda v: v["tree"]["ratio"] > initial["tree"]["ratio"], "native divider drag committed")
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf" and v["bracketed"] == [True], "single ready pane")
+
+
+def exercise_rich_paste(kiwi):
+    kiwi.send(1, 'shell python3 "$KIWI_ROOT/src/tests/fixtures/cocoa_rich_paste.py" "$HOME"')
+    kiwi.file("rich-ready", "ready")
+    kiwi.until(1, lambda v: v["rich_paste"], "PTY requested rich paste events")
+    kiwi.send(1, "action paste")
+    kiwi.file("rich-result", "passed")
+    kiwi.until(1, lambda v: not v["rich_paste"] and v["bracketed"] == [True], "rich client returned to the shell")
+
+
+def exercise_pickers_and_tabs(kiwi, tmux):
+    kiwi.send(1, "action open-profile")
+    kiwi.choose_palette(1, "Cocoa Parity Profile")
+    kiwi.file("profile-cwd", str((kiwi.work / "profile-directory").resolve()) + "\n")
+    profile = kiwi.until(2, lambda v: v.get("count") == 2 and v.get("selected"), "profile joined originating native tab group")
+    kiwi.send(2, "action reconnect-session")
+    kiwi.choose_palette(2, "kiwi-cocoa-e2e")
+    reconnected = kiwi.until(3, lambda v: v.get("count") == 3 and v.get("selected"), "tmux joined originating native tab group")
+    assert reconnected["group"] == profile["group"]
+
+    def connected():
+        clients = tmux("list-clients", "-F", "#{client_session}").stdout.splitlines()
+        return "kiwi-cocoa-e2e" in clients
+
+    wait_for(connected, "real tmux attach in new tab")
+    target = 1 if reconnected["index"] != 1 else 3
+    kiwi.send(3, f"reorder-tab {target}")
+    kiwi.until(3, lambda v: v.get("index") == target and v.get("group") == profile["group"], "AppKit tab order changed")
+    kiwi.send(3, "detach")
+    kiwi.until(3, lambda v: "group" not in v and v.get("frame"), "running tmux tab detached")
+    wait_for(connected, "tmux stayed attached during tear-out")
+    kiwi.send(3, "attach 2")
+    kiwi.until(3, lambda v: v.get("group") == profile["group"] and v.get("count") == 3, "running tab reattached")
+    wait_for(connected, "tmux stayed attached during reattach")
+
+    index = kiwi.send(0, "status")["1"]["index"]
+    kiwi.send(1, f"select {index}")
+    kiwi.until(1, lambda v: v.get("selected"), "original tab selected")
+    kiwi.send(1, "action split-down")
+    kiwi.until(1, lambda v: v["bracketed"] == [True, True], "two live panes before move")
+    kiwi.send(1, "shell export KIWI_PANE_MOVE=live; printf yes > ~/move-ready")
+    kiwi.file("move-ready", "yes")
+    kiwi.send(1, "action move-session-new-window")
+    kiwi.until(4, lambda v: "group" not in v and v.get("bracketed") == [True], "live pane moved to a standalone window")
+    kiwi.send(4, 'shell printf %s "$KIWI_PANE_MOVE" > ~/moved-token')
+    kiwi.file("moved-token", "live")
+    kiwi.quit(4)
+
+
+def run_native_parity(root, work, report):
+    executable = shutil.which("tmux")
+    if executable is None:
+        raise AssertionError("the Cocoa parity fixture requires tmux")
+    profile_directory = work / "profile-directory"
+    profile_directory.mkdir()
+    profile = {"name": "cocoa-parity", "label": "Cocoa Parity Profile", "directory": str(profile_directory),
+               "command": ["/bin/sh", "-c", 'pwd -P > "$HOME/profile-cwd"; exec /bin/zsh']}
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + "osc52-write = true\nprofile = " + json.dumps(profile) + "\n")
+    with tempfile.TemporaryDirectory(prefix="kiwi-cocoa-tmux-", dir="/tmp") as socket_root:
+        env = dict(os.environ, TMUX_TMPDIR=socket_root)
+        env.pop("TMUX", None)
+
+        def tmux(*args, check=True):
+            return subprocess.run([executable, "-f", "/dev/null", "-L", "kiwi", *args], env=env,
+                                  capture_output=True, text=True, timeout=5, check=check)
+
+        try:
+            tmux("new-session", "-d", "-s", "kiwi-cocoa-e2e", "exec /bin/sleep 90")
+            with Kiwi(root, work, report.parent, "native-parity", tmux_root=socket_root) as kiwi:
+                exercise_native_controls(kiwi)
+                exercise_rich_paste(kiwi)
+                exercise_pickers_and_tabs(kiwi, tmux)
+        finally:
+            tmux("kill-server", check=False)
+    report.write_text(json.dumps({"status": "passed", "pane_controls": "passed", "rich_paste": "passed",
+                                  "profile": "passed", "tmux_reconnect": "passed", "tab_and_pane_moves": "passed"}) + "\n")
+
+
 def run_workflow(root, report, args):
     with tempfile.TemporaryDirectory(prefix="kiwi-desktop-workflow-") as directory:
         work = Path(directory)
@@ -556,6 +694,9 @@ try:
 finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)
 """)
+        if args.native_parity_only:
+            run_native_parity(root, work, report)
+            return
         with Kiwi(root, work, report.parent, "first-launch") as kiwi:
             if args.native_tools_only:
                 exercise_composer(kiwi)
@@ -590,8 +731,10 @@ finally:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
-    parser.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
+    modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
+    modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("the Cocoa desktop workflow requires macOS")

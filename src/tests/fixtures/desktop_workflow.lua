@@ -50,7 +50,10 @@ end
 
 function Host.present_window(window, options, native_tabs)
   local ok, reason = present(window, options, native_tabs)
-  if ok then windows[options.controller_id] = window end
+  if ok then
+    windows[options.controller_id] = window
+    if os.getenv("KIWI_DESKTOP_WORKFLOW_PARITY") == "1" then window:cocoa_enable_private_test_pasteboard() end
+  end
   return ok, reason
 end
 
@@ -79,7 +82,8 @@ local function status(manager)
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
         local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
-        local bracketed, table_rows = {}, {}
+        local bracketed, table_rows, hint_ids = {}, {}, {}
+        local rich_paste = false
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
           for row = 0, math.min(model.rows, 6) - 1 do
@@ -93,6 +97,10 @@ local function status(manager)
           previews[entry_index] = preview
           bracketed[entry_index] = not not model.modes.bracketed_paste
           table_rows[entry_index] = model.command_table and #model.command_table.rows or 0
+          rich_paste = rich_paste or model.modes.clipboard_paste_events == true
+          if model.hints and model.hints.active then
+            for _, hint in ipairs(model.hints:labels(model)) do hint_ids[#hint_ids + 1] = hint.index end
+          end
           renderers[entry_index] = entry.renderer.resource_registry.generation
           history[entry_index] = model.history_offset or 0
           history_depth[entry_index] = model.scrollback and model.scrollback:size() or 0
@@ -103,6 +111,7 @@ local function status(manager)
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, resize_requested = resize_requests[window],
+          appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -168,6 +177,14 @@ local function dispatch(line)
   elseif verb == "menu" then assert(Host.invoke_product_action_smoke(window, value))
   elseif verb == "detach" then assert(window:cocoa_detach_tab())
   elseif verb == "attach" then assert(window:cocoa_present(assert(windows[tonumber(value)]), true))
+  elseif verb == "reorder-tab" then assert(window:cocoa_tab_test_reorder(assert(tonumber(value))))
+  elseif verb == "palette-entry" or verb == "palette-probe" then
+    local ok = window:cocoa_palette_test_select(value, verb == "palette-entry")
+    if verb == "palette-probe" then tool_probe[window] = ok else assert(ok, "native palette entry unavailable") end
+  elseif verb == "chrome" or verb == "chrome-probe" then
+    local kind, control, dx, dy = value:match("^(%d+) (%d+) (-?%d+) (-?%d+)$")
+    local ok = window:cocoa_chrome_test_input(tonumber(kind), tonumber(control), verb == "chrome", tonumber(dx), tonumber(dy))
+    if verb == "chrome-probe" then tool_probe[window] = ok else assert(ok, "native pane control unavailable") end
   elseif verb == "select" then window:cocoa_select_window_tab(assert(tonumber(value)))
   elseif verb == "drag" or verb == "cancel-drag" or verb == "divider" then drag(window, verb)
   elseif verb == "precise-scroll" then
@@ -199,7 +216,7 @@ local function dispatch(line)
     else assert(ok, "AppKit command tool input failed: " .. operation) end
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")
-    resize_requests[window] = window:time()
+    resize_requests[window] = { time = window:time(), width = tonumber(width), height = tonumber(height) }
     window:set_size(tonumber(width), tonumber(height))
   elseif verb == "quit" then assert(Host.invoke_product_action_smoke(window, "quit-application"))
   elseif verb == "palette-select" then assert(Host.invoke_command_palette_smoke(window))

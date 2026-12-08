@@ -1107,10 +1107,19 @@ int kiwi_cocoa_output_bar_input_smoke(GLFWwindow *window, const char *verb, cons
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
                                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:owner.windowNumber
                                      context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:key];
-    [NSApp sendEvent:event];
-    [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:flags
-                                   timestamp:event.timestamp windowNumber:owner.windowNumber context:nil
-                                  characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:key]];
+    // A terminal Find shortcut should reach the test-owned terminal even when
+    // another AppKit window just became key during a pane or tab transition.
+    BOOL terminalFind = editor == nil && [operation isEqualToString:@"find"];
+    NSEvent *release = [NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:flags
+                                      timestamp:event.timestamp windowNumber:owner.windowNumber context:nil
+                                     characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:key];
+    if (terminalFind) {
+      [owner sendEvent:event];
+      [owner sendEvent:release];
+    } else {
+      [NSApp sendEvent:event];
+      [NSApp sendEvent:release];
+    }
     return 1;
   }
 }
@@ -1696,6 +1705,65 @@ int kiwi_cocoa_command_palette_invoke_smoke(GLFWwindow *window) {
     }
     [palette invokeSelection:nil];
     return 1;
+  }
+}
+
+int kiwi_cocoa_palette_test_select(GLFWwindow *window, const char *label, int invoke) {
+  @autoreleasepool {
+    NSValue *key = kiwi_cocoa_menu_window_key(window);
+    KiwiCocoaCommandPalette *palette = key == nil ? nil : [kiwi_cocoa_command_palette_registrations objectForKey:key];
+    NSString *query = label != NULL ? [NSString stringWithUTF8String:label] : nil;
+    if (palette == nil || !palette->_panel.visible || query.length == 0) return 0;
+    palette->_search.stringValue = query;
+    [palette searchChanged:nil];
+    for (NSUInteger index = 0; index < palette->_filtered.count; ++index) {
+      if (![[palette->_filtered[index] objectForKey:@"title"] isEqualToString:query]) continue;
+      [palette->_table selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+      if (invoke) [palette invokeSelection:nil];
+      return 1;
+    }
+    return 0;
+  }
+}
+
+typedef struct {
+  double content_width, content_height, backing_width, backing_height;
+  double display_width, display_height;
+  int window_number, key, active, visible, terminal_responder;
+} KiwiCocoaDesktopProbe;
+
+int kiwi_cocoa_desktop_probe(GLFWwindow *window, KiwiCocoaDesktopProbe *probe) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    NSView *view = owner.contentView;
+    if (view == nil || probe == NULL) return 0;
+    NSRect bounds = view.bounds;
+    NSRect backing = [view convertRectToBacking:bounds];
+    NSRect display = owner.screen.visibleFrame;
+    NSResponder *responder = owner.firstResponder;
+    *probe = (KiwiCocoaDesktopProbe){
+      NSWidth(bounds), NSHeight(bounds), NSWidth(backing), NSHeight(backing),
+      NSWidth(display), NSHeight(display), (int)owner.windowNumber,
+      owner.isKeyWindow, NSApp.isActive, owner.visible,
+      [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view]
+    };
+    return 1;
+  }
+}
+
+int kiwi_cocoa_tab_test_reorder(GLFWwindow *window, unsigned int index) {
+  @autoreleasepool {
+    NSWindow *owner = kiwi_cocoa_native_window(window);
+    NSWindowTabGroup *group = owner.tabGroup;
+    NSArray<NSWindow *> *members = group.windows;
+    if (index < 1 || index > members.count || members.count < 3 || members[index - 1] == owner) return 0;
+    // Keep two tabs in the group while the chosen tab changes position.
+    NSWindow *selected = group.selectedWindow;
+    [[owner retain] autorelease];
+    [group removeWindow:owner];
+    [group insertWindow:owner atIndex:index - 1];
+    if (selected != nil) group.selectedWindow = selected;
+    return group.windows.count == members.count && group.windows[index - 1] == owner;
   }
 }
 
