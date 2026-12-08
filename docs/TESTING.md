@@ -24,7 +24,7 @@ exercise internal models, native boundaries and user-visible behavior.
 | `make desktop-workflow-smoke` | macOS GUI session, Python 3, native build | AppKit Find and Command Output with a live split and PTYs, native composer and tables, pane swap/cancel and divider input, live tab detach and reattach, palette dispatch, and relaunch into two tab groups and a detached window. Saves programmatic resize and presentation evidence under `.build/desktop-workflow`. |
 | `make cocoa-command-tools-e2e` | macOS GUI session, Python 3, native build | Drives AppKit controls with live split PTYs. Verifies multiline Compose insertion and execution, block and streaming result tables, private clipboard feedback and reload, and reopening a saved split template in a fresh Kiwi process. |
 | `make cocoa-parity-e2e` | macOS GUI session, Python 3, tmux, native build | Drives AppKit pane controls, an isolated tmux reconnect and named profile, rich one-use paste through a real PTY, AppKit tab reorder and detach/reattach, and moving a live split pane into its own window. |
-| `make cocoa-workspace-e2e` | macOS GUI session, Python 3, native build | Drives the CLI and a Lua client against AppKit tabs and live PTYs. Checks zoom, imported configuration reload and recovery, regex hint copying, saved scrollback and command blocks, and history opt-out. Reports in `.build/cocoa-workspace-e2e/`. |
+| `make cocoa-workspace-e2e` | macOS GUI session, Python 3, native build | Drives the CLI and a Lua client against AppKit tabs and live PTYs. Checks zoom, imported configuration reload and recovery, regex hint copying, saved scrollback and command blocks, and history opt-out. Types into one split pane while its sibling floods styled Unicode, then closes the split tab and requires both shells to exit. Records those latencies. Reports in `.build/cocoa-workspace-e2e/`. |
 | `make cocoa-graphics-e2e` | macOS GUI session, Python 3, native build, optional `kitten` and Chafa | Metal framebuffer pixel checks for PNG, GIF, APNG and relative Kitty placements. Also checks installed graphics clients using a generated red fixture. Logs in `.build/cocoa-graphics-e2e/`. Set `KIWI_REQUIRE_GRAPHICS_CLIENTS=1` to require both clients. |
 | `make scroll-framebuffer-smoke` | Native WGPU host and desktop | Compositor readback of clipped 5- and 15-pixel history strips, a whole-row reveal, and return to live output. |
 | `make bench-command-tools` | Native clock and fonts | Measures result streaming, command-output search and filtering, time to the first in-memory view, retained Lua heap, and scroll layout CPU with and without row reuse. |
@@ -104,6 +104,11 @@ logical size, presented geometry, AppKit content and backing sizes, and window
 selection and focus state. Tab reorder and tear-out use process-local AppKit
 operations. Physical drag gestures and changes between displays require manual
 verification.
+
+Keep Kiwi frontmost during the Cocoa desktop workflows. If another
+application takes activation, a covered Kiwi window receives no Metal
+drawable and stops presenting, so cross-window steps time out. Failure
+states record `appkit.active` and `key` for this reason.
 
 Graphical smokes are bounded and use controlled workloads. The new interaction
 smoke disables saved-layout restore and persistence. The layout-restore smoke
