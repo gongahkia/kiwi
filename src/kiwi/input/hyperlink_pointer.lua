@@ -7,10 +7,14 @@ local function application_mouse_enabled(modes)
   return modes and (modes.mouse_tracking == "x10" or modes.mouse_tracking == "normal" or modes.mouse_tracking == "button" or modes.mouse_tracking == "any")
 end
 
-function HyperlinkPointer.new(activator, glfw)
+-- Links open with Command-click on macOS, where Control-click is a secondary click,
+-- and with Control-click elsewhere.
+function HyperlinkPointer.new(activator, glfw, platform)
   assert(type(activator) == "table" and type(activator.activate) == "function", "hyperlink pointer needs an activator")
   assert(type(glfw) == "table" and type(glfw.mod_control) == "number", "hyperlink pointer needs GLFW control modifier")
-  return setmetatable({ activator = activator, control_modifier = glfw.mod_control }, HyperlinkPointer)
+  local modifier = platform == "OSX" and glfw.mod_super or glfw.mod_control
+  assert(type(modifier) == "number", "hyperlink pointer needs a GLFW activation modifier")
+  return setmetatable({ activator = activator, control_modifier = modifier }, HyperlinkPointer)
 end
 
 function HyperlinkPointer:handle(event, state, modes)

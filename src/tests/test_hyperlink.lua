@@ -77,6 +77,12 @@ return {
     state:set_cursor(0, 0)
     Assert.truthy(activator:activate(state:hyperlink_at_cursor()))
     Assert.equal(activator:snapshot().counters.activated, 2)
+    state:apply(Actions.csi({ 1000 }, "?", "", "l"))
+    local mac = HyperlinkPointer.new(activator, glfw, "OSX")
+    handled = mac:handle({ action = "press", button = 0, kind = "button", modifiers = glfw.mod_control, selection_column = 0, selection_row = 0 }, state, state.modes)
+    Assert.truthy(not handled, "Control-click is a secondary click on macOS")
+    handled = mac:handle({ action = "press", button = 0, kind = "button", modifiers = glfw.mod_super, selection_column = 0, selection_row = 0 }, state, state.modes)
+    Assert.truthy(handled, "Command-click opens links on macOS")
   end,
 
   hyperlink_renderer_exposes_only_bounded_visible_affordance_metadata = function()

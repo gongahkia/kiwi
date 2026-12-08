@@ -457,7 +457,7 @@ function Controller.run(window, host, options)
     local power = power_report and require("kiwi.bench.power").new({ event_driven = true, active_poll_seconds = 0.050, minimized_poll_seconds = 0.250 }) or nil
     local power_synthetic_input = power and os.getenv("KIWI_POWER_SYNTHETIC_INPUT") == "1"
     local synthetic_input_sent = false
-    local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw)
+    local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw, host.platform)
     local configuration_reload_requested = false
     local configuration_status = require("kiwi.app.configuration_watch").new()
     local configuration_watch
@@ -520,6 +520,10 @@ function Controller.run(window, host, options)
       if type(host.set_pointer_shape) ~= "function" then return end
       local shape = hover_divider and (hover_divider.vertical and "col-resize" or "row-resize")
         or state and state.pointer_shape or "default"
+      -- Mac terminals show the I-beam over text unless an application has taken the mouse.
+      if shape == "default" and host.platform == "OSX" and state and state.modes.mouse_tracking == "none" then
+        shape = "text"
+      end
       if shape == last_pointer_shape then return end
       local applied, reason = host.set_pointer_shape(window, shape)
       if applied then
