@@ -144,6 +144,7 @@ macOS at that point, including features added after this table was written.
 - [x] Bridge OSC 5522 multi-format transfers and paste events to the macOS pasteboard.
 - [x] Verify rich transfers and a one-use paste event through a headless PTY and private Cocoa pasteboard.
 - [ ] Verify the paste action in a live AppKit window with `make cocoa-parity-e2e`.
+- [ ] Verify Kitty graphics through Metal with `make cocoa-graphics-e2e`.
 - [ ] Run the corresponding live workflows on a MacBook, including Cocoa
   keyboard input, input methods, clipboard, tab groups, splits and physical
   multi-display behavior. Record results by feature and host.

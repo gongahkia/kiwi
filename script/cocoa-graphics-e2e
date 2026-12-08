@@ -1,0 +1,70 @@
+#!/usr/bin/env sh
+set -eu
+cd "$(dirname "$0")/.."
+
+test "$(uname -s)" = Darwin || { echo 'Cocoa graphics requires macOS.' >&2; exit 2; }
+export KIWI_HOST=glfw
+export LUA_PATH='src/?.lua;src/?/init.lua;;'
+directory=.build/cocoa-graphics-e2e
+mkdir -p "$directory"
+status="$directory/status.tsv"
+printf 'case\tstatus\n' > "$status"
+failures=0
+
+run() {
+  label=$1
+  shift
+  log="$directory/$label.log"
+  if ./script/kitty-framebuffer-smoke "$@" > "$log" 2>&1; then
+    result=passed
+  else
+    result=failed
+    failures=$((failures + 1))
+  fi
+  printf '%s\t%s\n' "$label" "$result" | tee -a "$status"
+}
+
+client_missing() {
+  result=skipped
+  if [ "${KIWI_REQUIRE_GRAPHICS_CLIENTS:-0}" = 1 ]; then
+    result=failed
+    failures=$((failures + 1))
+  fi
+  printf '%s\t%s\n' "$1" "$result" | tee -a "$status"
+}
+
+for format in png gif apng relative; do
+  run "$format" "$format"
+done
+
+# A deterministic red fixture gives all external clients the same pixel oracle.
+python3 - "$directory/red.png" <<'PY'
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+
+def chunk(kind, payload):
+    body = kind + payload
+    return struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body))
+
+
+width, height = 96, 48
+raw = (b"\0" + b"\xff\0\0" * width) * height
+Path(sys.argv[1]).write_bytes(b"\x89PNG\r\n\x1a\n" +
+    chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+    chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+PY
+if command -v kitten >/dev/null 2>&1; then
+  run kitten client kitten icat --stdin=no "$directory/red.png"
+else
+  client_missing kitten
+fi
+if command -v chafa >/dev/null 2>&1; then
+  run chafa client chafa --format kitty --size 15x5 --animate off "$directory/red.png"
+else
+  client_missing chafa
+fi
+
+test "$failures" = 0

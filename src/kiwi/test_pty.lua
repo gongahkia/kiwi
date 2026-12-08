@@ -682,6 +682,34 @@ test("a_window_of_resistant_children_uses_one_shutdown_grace_period", function()
   assert(ok, message)
 end)
 
+test("image_helper_uploads_a_chunked_png_and_reuses_it_after_pty_acknowledgement", function()
+  local transcript, state, status = pump({ "/bin/sh", "-c", [[
+    set -e
+    ./script/kiwi-image --file assets/kiwi-bird.png --id 41 --placement-id 17 --columns 8 --rows 4 --no-cursor-advance
+    printf '\033[7;12H'
+    ./script/kiwi-image --place-only --id 41 --placement-id 18 --columns 5 --rows 3 --no-cursor-advance
+  ]] }, 80, 24)
+  Assert.equal(status.kind, "exit")
+  Assert.equal(status.code, 0, transcript:sub(-300))
+  local graphics = state.kitty_graphics:view()
+  Assert.equal(graphics.image_count, 1)
+  Assert.equal(graphics.stats.decoded, 1)
+  Assert.equal(graphics.images[1].width, 320)
+  Assert.equal(graphics.images[1].height, 320)
+  local placements = state:kitty_placements_view().placements
+  Assert.equal(#placements, 2)
+  Assert.equal(placements[1].image_id, 41)
+  Assert.equal(placements[1].placement_id, 17)
+  Assert.equal(#placements[1].rows, 4)
+  Assert.equal(placements[2].image_id, 41)
+  Assert.equal(placements[2].placement_id, 18)
+  Assert.equal(placements[2].column, 11)
+  Assert.equal(placements[2].rows[1].row, 6)
+  Assert.equal(#placements[2].rows, 3)
+  Assert.equal(state.cursor.row, 6)
+  Assert.equal(state.cursor.column, 11)
+end)
+
 local tmux_path = command_path("tmux")
 if tmux_path then
   test("named_tmux_session_retains_the_shell_after_the_kiwi_pty_closes", function()
