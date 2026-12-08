@@ -280,6 +280,16 @@ static int kiwi_install_pid_cleanup(const char *path) {
   return 0;
 }
 
+/* Finder, the Dock and `open` start applications in "/". Begin shells in the home
+   directory instead, as Terminal.app does, but keep a directory chosen by a caller. */
+static void kiwi_start_in_home_when_launched_from_finder(void) {
+  char current[PATH_MAX];
+  const char *home = getenv("HOME");
+  if (getcwd(current, sizeof(current)) == NULL || strcmp(current, "/") != 0) return;
+  if (home == NULL || home[0] != '/') return;
+  (void)chdir(home);
+}
+
 int main(int argc, char *argv[]) {
   char root[PATH_MAX];
   char bundle[PATH_MAX];
@@ -287,6 +297,7 @@ int main(int argc, char *argv[]) {
   char pid_path[PATH_MAX] = { 0 };
   if (kiwi_application_paths(root, sizeof(root), bundle, sizeof(bundle)) != 0 ||
       kiwi_configure_environment(root, bundle) != 0) return 1;
+  kiwi_start_in_home_when_launched_from_finder();
   if (kiwi_join(script, sizeof(script), root, KIWI_APP_LUA_ROOT_RELATIVE "/kiwi/app/main.lua") != 0) {
     fputs("Kiwi app host: application entrypoint path is too long\n", stderr);
     return 1;

@@ -122,7 +122,7 @@ else
     end
   end
   local manager = LiveWindowManager.new(function(controller_options)
-    return Host.run(controller_options, "Kiwi M2 terminal", HostController.run)
+    return Host.run(controller_options, require("kiwi.app.window_title").fallback(require("ffi").os == "OSX" and "OSX" or nil, nil, nil), HostController.run)
   end, options, {
     legacy_layout_path = not options.workspace_name and not os.getenv("KIWI_LAYOUT_PATH") and LayoutStore.legacy_path() or nil,
     layout_path = options.workspace_name and LayoutStore.named_path(options.workspace_name) or os.getenv("KIWI_LAYOUT_PATH") or LayoutStore.path(),

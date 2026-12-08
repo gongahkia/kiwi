@@ -107,6 +107,7 @@ local suites = {
   "tests.test_vi",
   "tests.test_vi_input",
   "tests.test_hints",
+  "tests.test_window_title",
   "tests.test_hints_input",
   "tests.test_regex",
   "tests.test_search_renderer",

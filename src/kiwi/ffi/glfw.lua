@@ -13,6 +13,7 @@ typedef void (*GLFWwindowfocusfun)(GLFWwindow* window, int focused);
 typedef void (*GLFWwindowiconifyfun)(GLFWwindow* window, int iconified);
 typedef void (*GLFWwindowcontentscalefun)(GLFWwindow* window, float xscale, float yscale);
 int glfwInit(void);
+void glfwInitHint(int hint, int value);
 void glfwTerminate(void);
 void glfwWindowHint(int hint, int value);
 GLFWwindow* glfwCreateWindow(int width, int height, const char* title, void* monitor, GLFWwindow* share);
@@ -62,6 +63,7 @@ return {
   lib = glfw,
   constants = {
     client_api = 0x00022001,
+    cocoa_chdir_resources = 0x00051001,
     no_api = 0,
     resizable = 0x00020003,
     transparent_framebuffer = 0x0002000A,

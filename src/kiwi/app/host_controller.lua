@@ -211,7 +211,7 @@ function Controller.run(window, host, options)
   if host.presentation_backend == "gtk-gl" then
     return require("kiwi.app.gtk_gl_controller").run(window, host, options)
   end
-  local default_title = "Kiwi M2 terminal"
+  local default_title = require("kiwi.app.window_title").fallback(host.platform, nil, nil)
   local glfw = host.keymap
   local system_appearance = host.system_appearance and host.system_appearance(window) or nil
   local configuration_source = { dependencies = {} }
@@ -1543,7 +1543,8 @@ function Controller.run(window, host, options)
 
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
-        or (active_session.profile and active_session.profile.label) or state.title or default_title
+        or (active_session.profile and active_session.profile.label) or state.title
+        or require("kiwi.app.window_title").fallback(host.platform, active_working_directory(), os.getenv("HOME"))
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)

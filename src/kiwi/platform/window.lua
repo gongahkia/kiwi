@@ -170,6 +170,11 @@ function Window.new(width, height, title, options)
   options = options or {}
   assert(options.visible == nil or type(options.visible) == "boolean", "window visibility must be a boolean")
   assert(options.focused == nil or type(options.focused) == "boolean", "window focus must be a boolean")
+  if live_windows == 0 then
+    -- GLFW otherwise changes the process directory to Contents/Resources in an app bundle,
+    -- and every shell would start there.
+    glfw.lib.glfwInitHint(glfw.constants.cocoa_chdir_resources, glfw.constants.no)
+  end
   if live_windows == 0 and glfw.lib.glfwInit() == 0 then
     error("Unable to initialize GLFW: " .. glfw_error())
   end
