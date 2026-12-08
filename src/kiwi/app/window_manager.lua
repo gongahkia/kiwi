@@ -406,6 +406,11 @@ function Manager:await_events(window, timeout)
   return coroutine.yield({ kind = "wait-events", timeout = timeout, window = window })
 end
 
+function Manager:stop_child(pty)
+  if not self.child_shutdown then self.child_shutdown = require("kiwi.process.pty").shutdown_queue() end
+  self.child_shutdown:add(pty)
+end
+
 function Manager:_remove(index)
   self:_restore_failed_transfer(self.controllers[index])
   table.remove(self.controllers, index)
@@ -473,6 +478,10 @@ function Manager:_wait_for_controllers()
     end
   end
   if #windows == 0 then return true end
+  if self.child_shutdown then
+    local child_timeout = self.child_shutdown:poll()
+    timeout = math.min(timeout, child_timeout)
+  end
   if self.control then timeout = self.control.transport:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
@@ -497,7 +506,7 @@ function Manager:_run_controllers()
   return true
 end
 
-function Manager:run()
+local function run(self)
   if self.options.record and self.options.multi_window_smoke then error("--multi-window-smoke is unavailable while --record is active") end
   local restored = self:_read_layout()
   local restore_selection
@@ -564,6 +573,12 @@ function Manager:run()
   end
   local written, write_reason = self:_write_layout()
   if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
+end
+
+function Manager:run()
+  local ok, reason = xpcall(run, debug.traceback, self)
+  if self.child_shutdown then self.child_shutdown:finish() end
+  if not ok then error(reason, 0) end
 end
 
 return Manager

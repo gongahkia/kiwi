@@ -17,6 +17,7 @@ driver_source = r'''
 local scenario = arg[1]
 local Terminal = require("kiwi.session.terminal")
 local Pty = require("kiwi.process.pty")
+local ChildShutdown = require("kiwi.process.child_shutdown")
 local Metrics = require("kiwi.bench.process_metrics")
 local ffi = require("ffi")
 local Window = {}
@@ -43,7 +44,8 @@ end
 package.loaded["kiwi.platform.window"] = Window
 package.loaded["kiwi.app.glfw_host"] = Host
 package.loaded["kiwi.renderer.compositor"] = Compositor
-local originals = { spawn = Pty.spawn, shutdown = Pty.shutdown, set_input_handlers = Window.set_input_handlers,
+local originals = { spawn = Pty.spawn, shutdown_add = ChildShutdown.add, close_descriptors = Pty.close_descriptors,
+  set_input_handlers = Window.set_input_handlers,
   enable_text_input = Host.enable_text_input,
   request_close = Window.request_close, should_close = Window.should_close }
 package.preload["kiwi.app.main"] = function()
@@ -118,12 +120,19 @@ package.preload["kiwi.app.main"] = function()
       end
     end
   end, debug.traceback)
-  child:shutdown()
+  if scenario == "child-exit" then
+    child:shutdown()
+  else
+    local queue = Pty.shutdown_queue()
+    queue:add(child)
+    queue:finish()
+  end
   terminal:close()
   assert(ok, message)
 end
 local ok, message = pcall(dofile, "src/kiwi/interactive_bench.lua")
-assert(Pty.spawn == originals.spawn and Pty.shutdown == originals.shutdown, "PTY hooks were not restored")
+assert(Pty.spawn == originals.spawn and Pty.close_descriptors == originals.close_descriptors and
+  ChildShutdown.add == originals.shutdown_add, "PTY hooks were not restored")
 assert(Window.request_close == originals.request_close and Window.should_close == originals.should_close,
   "window hooks were not restored")
 assert(Window.set_input_handlers == originals.set_input_handlers, "input hooks were not restored")

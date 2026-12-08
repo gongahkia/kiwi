@@ -56,10 +56,9 @@ local constants = {
   eagain = ffi.os == "OSX" and 35 or 11,
   eintr = 4,
   eio = 5,
+  echild = 10,
   wnohang = 1,
   sighup = 1,
-  sigterm = 15,
-  sigkill = 9,
 }
 
 local function errno_message(prefix)
@@ -367,7 +366,8 @@ function Pty:poll_exit()
   end
   if result < 0 then
     local error_code = ffi.errno()
-    if error_code == 10 then
+    if error_code == constants.eintr then return nil end
+    if error_code == constants.echild then
       self.exited = true
       close_exit_watch(self)
       self.exit_status = { kind = "unknown" }
@@ -389,44 +389,42 @@ function Pty:is_foreground()
   return self.fd ~= nil and not self.eof and not self.exited and ffi.C.tcgetpgrp(self.fd) == self.pid
 end
 
-local function signal_child_and_group(pty, signal)
-  -- interactive shells can put themselves in a different foreground process
-  -- group. Signal the group first for its jobs, then the direct child so an
-  -- application shutdown cannot wait indefinitely for a moved shell.
-  ffi.C.kill(-pty.pid, signal)
-  ffi.C.kill(pty.pid, signal)
+function Pty:signal_shutdown(signal)
+  -- The terminal may have handed foreground ownership to a job in a
+  -- different process group. Signal both groups while the PTY still exists.
+  local foreground = self.fd and ffi.C.tcgetpgrp(self.fd) or -1
+  if foreground > 0 and foreground ~= self.pid then ffi.C.kill(-foreground, signal) end
+  ffi.C.kill(-self.pid, signal)
+  ffi.C.kill(self.pid, signal)
+end
+
+function Pty:close_descriptors()
+  close_exit_watch(self)
+  if self.reader then
+    native.kiwi_pty_reader_destroy(self.reader)
+    self.reader, self.read_fd = nil, nil
+  end
+  if self.fd ~= nil then
+    ffi.C.close(self.fd)
+    self.fd = nil
+  end
+end
+
+function Pty.shutdown_queue()
+  local clock = require("kiwi.bench.process_metrics").monotonic_seconds
+  return require("kiwi.process.child_shutdown").new(clock, function(delay)
+    ffi.C.usleep(math.ceil(delay * 1000000))
+  end)
 end
 
 function Pty.shutdown_all(ptys)
-  local running = {}
-  for _, pty in ipairs(ptys) do
-    if pty.pid ~= nil and not pty.exited then running[#running + 1] = pty end
-  end
-  for _, signal in ipairs({ constants.sighup, constants.sigterm, constants.sigkill }) do
-    if #running == 0 then break end
-    for _, pty in ipairs(running) do signal_child_and_group(pty, signal) end
-    for _ = 1, 25 do
-      for index = #running, 1, -1 do if running[index]:poll_exit() then table.remove(running, index) end end
-      if #running == 0 then break end
-      ffi.C.usleep(10000)
-    end
-  end
-  for _, pty in ipairs(ptys) do
-    if pty.pid ~= nil and not pty.exited and not pty:poll_exit() then
-      -- SIGKILL was delivered to the direct child, but a pathological kernel
-      -- reaping delay must not block the terminal's window teardown forever.
-      pty.exited = true
-      pty.exit_status = { kind = "unknown" }
-    end
-    close_exit_watch(pty)
-    if pty.reader then
-      native.kiwi_pty_reader_destroy(pty.reader)
-      pty.reader, pty.read_fd = nil, nil
-    end
-    if pty.fd ~= nil then
-      ffi.C.close(pty.fd)
-      pty.fd = nil
-    end
+  local queue = Pty.shutdown_queue()
+  for _, pty in ipairs(ptys) do queue:add(pty) end
+  queue:finish()
+  for pty in pairs(queue.pending) do
+    -- A synchronous caller has no scheduler to keep polling. Preserve its
+    -- bounded exit status while leaving waitpid available on the PTY object.
+    pty.exit_status = { kind = "unknown" }
   end
 end
 

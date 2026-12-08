@@ -25,7 +25,8 @@ end
 
 function Picker:close()
   if self.job then
-    self.job.pty:shutdown()
+    if self.options.stop_child then self.options.stop_child(self.job.pty)
+    else self.job.pty:shutdown() end
     self.job = nil
   end
   self.next, self.status = nil, nil

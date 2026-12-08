@@ -682,6 +682,64 @@ test("a_window_of_resistant_children_uses_one_shutdown_grace_period", function()
   assert(ok, message)
 end)
 
+test("deferred_pty_shutdown_signals_the_foreground_job_while_a_sibling_exchanges_input", function()
+  local closing, live
+  local ok, message = xpcall(function()
+    closing = Pty.spawn({ assert(command_path("python3")), "-c", [[
+import os
+import signal
+
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+ready, announce = os.pipe()
+foreground = os.fork()
+if foreground == 0:
+    os.close(ready)
+    os.setpgid(0, 0)
+
+    def hangup(*args):
+        os.write(1, b'job-hangup')
+        os._exit(0)
+
+    signal.signal(signal.SIGHUP, hangup)
+    os.write(announce, b'1')
+    os.close(announce)
+    while True:
+        signal.pause()
+
+os.close(announce)
+assert os.read(ready, 1) == b'1'
+os.close(ready)
+os.tcsetpgrp(0, foreground)
+os.write(1, b'foreground-ready')
+os.waitpid(foreground, 0)
+while True:
+    signal.pause()
+    ]] }, 80, 24)
+    Assert.truthy(wait_for_output(closing, "foreground-ready"))
+    live = Pty.spawn({ "/bin/sh", "-c", "printf ready; IFS= read -r value; printf 'sibling:%s' \"$value\"" }, 80, 24)
+    Assert.truthy(wait_for_output(live, "ready"))
+
+    local queue = Pty.shutdown_queue()
+    queue:add(closing)
+    Assert.truthy(queue.pending[closing] and not closing.exited)
+    live:enqueue("still-running\n")
+    live:flush()
+    Assert.truthy(wait_for_output(live, "sibling:still-running"))
+    -- No timer has advanced the shutdown yet. Only the initial hangup can
+    -- have reached the separate foreground process group.
+    Assert.truthy(wait_for_output(closing, "job-hangup"))
+    Assert.equal(closing:poll_exit(), nil)
+    queue:finish()
+    Assert.equal(closing.exit_status.signal, 9)
+    Assert.equal(closing.fd, nil)
+    Assert.equal(closing.exit_fd, nil)
+  end, debug.traceback)
+  if live then live:shutdown() end
+  if closing then closing:shutdown() end
+  assert(ok, message)
+end)
+
 test("image_helper_uploads_a_chunked_png_and_reuses_it_after_pty_acknowledgement", function()
   local transcript, state, status = pump({ "/bin/sh", "-c", [[
     set -e

@@ -42,7 +42,24 @@ is no standalone terminal SDK, public Lua facade, or C terminal ABI.
 
 ## PTY and process boundary
 
-`process/pty.lua` owns a `forkpty` child lifecycle. It validates argv/environment values, establishes the initial winsize, uses a nonblocking PTY master, reads output through a cooperative service capped by `KIWI_PTY_READ_BUDGET` (16 KiB per window turn by default, in chunks no larger than 4 KiB), queues partial writes, observes exit with `waitpid(WNOHANG)`, and performs bounded HUP → TERM → KILL shutdown/reap on window close. The budget leaves event polling, terminal responses, and presentation opportunities between a busy child's chunks; no bytes are discarded. A terminal with an already-open Kitty graphics transfer receives an additional bounded, fairly divided `KIWI_KITTY_TRANSFER_READ_BUDGET` (256 KiB by default) and a 1 ms poll cap until the transfer closes, so a complete image becomes eligible for decode and presentation without making ordinary bulk output monopolize the loop. It builds a child-only environment vector before the fork and calls the native `kiwi_execvpe` bridge: Linux delegates to `execvpe`, while macOS searches the child-only `PATH` and calls `execve`. The live child receives `TERM=xterm-kiwi`, the source or installed `TERMINFO`, and `COLORTERM=truecolor`, matching Kiwi's 256-colour/direct-RGB terminfo contract. The default command is an absolute `$SHELL` or `/bin/sh`; `-- command args...` bypasses shell selection.
+`process/pty.lua` owns the `forkpty` child lifecycle, nonblocking PTY master,
+partial input writes, and `waitpid(WNOHANG)`. The cooperative output service
+reads up to 16 KiB by default (`KIWI_PTY_READ_BUDGET`), in chunks of at most
+4 KiB. An open Kitty graphics transfer can use `KIWI_KITTY_TRANSFER_READ_BUDGET`
+and the same elapsed-time target before yielding to the host.
+
+The WGPU application queues child shutdown when a pane, tab, or window closes.
+`process/child_shutdown.lua` advances HUP, TERM, and KILL on the application
+scheduler, so open windows continue servicing events during the grace periods.
+Shutdown signals go to the shell and its terminal's foreground job. The final
+application exit waits for the bounded grace periods. Utilities can invoke the
+same queue synchronously.
+
+Kiwi builds the child environment before the fork. Linux uses `execvpe` and
+macOS searches the child-only `PATH` before calling `execve`. Live children
+receive `TERM=xterm-kiwi`, the source or installed `TERMINFO`, and
+`COLORTERM=truecolor`. The default command is an absolute `$SHELL` or `/bin/sh`.
+`-- command args...` supplies the child command directly.
 
 The WGPU host sets both cell and text-area pixel dimensions in the PTY
 winsize at launch and when the pane grid or font metrics change. A client

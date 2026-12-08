@@ -8,6 +8,7 @@ local RetainedHeap = require("kiwi.bench.retained_heap")
 local Terminal = require("kiwi.session.terminal")
 local Scrollback = require("kiwi.terminal.scrollback")
 local Pty = require("kiwi.process.pty")
+local ChildShutdown = require("kiwi.process.child_shutdown")
 local OutputService = require("kiwi.process.output_service")
 local Compositor = require("kiwi.renderer.compositor")
 local gtk = os.getenv("KIWI_HOST") == "gtk"
@@ -35,7 +36,8 @@ local heap_measurement = os.getenv("KIWI_INTERACTIVE_BENCH_HEAP_MEASUREMENT") or
 assert(heap_measurement == "sampled" or (heap_measurement == "retained" and sustained), "invalid heap measurement mode")
 local retained_heap = heap_measurement == "retained" and RetainedHeap.new(Metrics.monotonic_seconds) or nil
 local originals = { history_push = Scrollback.push, new_terminal = Terminal.new, write = Terminal.write, read = Pty.read_available, flush = Pty.flush, prepare = Compositor.update_models,
-  spawn = Pty.spawn, shutdown = Pty.shutdown, request_close = Window.request_close, should_close = Window.should_close,
+  spawn = Pty.spawn, shutdown_add = ChildShutdown.add, close_descriptors = Pty.close_descriptors,
+  request_close = Window.request_close, should_close = Window.should_close,
   set_input_handlers = Window.set_input_handlers,
   enable_text_input = Host.enable_text_input,
   new_window = Window.new, render = Compositor.render, await = Host.await_events }
@@ -103,18 +105,22 @@ Pty.spawn = function(...)
   lifecycle.child = { pid = pty.pid }
   return pty
 end
-Pty.shutdown = function(self, ...)
+ChildShutdown.add = function(self, pty)
   local child = lifecycle.child
-  if child and self.pid == child.pid and not child.shutdown_at then
+  if child and pty.pid == child.pid and not child.shutdown_at then
     child.shutdown_at = Metrics.monotonic_seconds()
-    child.eof_before_shutdown = self.eof == true
-    child.status_before_shutdown = self.exit_status
-    local result = originals.shutdown(self, ...)
-    child.status_after_shutdown = self.exit_status
-    child.pty_closed = self.fd == nil
-    return result
+    child.eof_before_shutdown = pty.eof == true
+    child.status_before_shutdown = pty.exit_status
   end
-  return originals.shutdown(self, ...)
+  return originals.shutdown_add(self, pty)
+end
+Pty.close_descriptors = function(self)
+  originals.close_descriptors(self)
+  local child = lifecycle.child
+  if child and self.pid == child.pid then
+    child.status_after_shutdown = self.exit_status or { kind = "unknown" }
+    child.pty_closed = self.fd == nil
+  end
 end
 Window.request_close = function(self, ...)
   if not lifecycle.close_requested then
@@ -325,7 +331,7 @@ local snapshot_ok, jit_snapshot = pcall(require("kiwi.bench.environment").jit_sn
 if not snapshot_ok then jit_snapshot = { unavailable_reason = tostring(jit_snapshot):sub(1, 512) } end
 Terminal.new, Terminal.write, Pty.read_available = originals.new_terminal, originals.write, originals.read
 Pty.flush, Compositor.update_models = originals.flush, originals.prepare
-Pty.spawn, Pty.shutdown = originals.spawn, originals.shutdown
+Pty.spawn, Pty.close_descriptors, ChildShutdown.add = originals.spawn, originals.close_descriptors, originals.shutdown_add
 Window.request_close, Window.should_close = originals.request_close, originals.should_close
 Window.set_input_handlers = originals.set_input_handlers
 Host.enable_text_input = originals.enable_text_input

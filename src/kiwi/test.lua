@@ -70,6 +70,7 @@ local suites = {
   "tests.test_longrun",
   "tests.test_pacing",
   "tests.test_poll_schedule",
+  "tests.test_child_shutdown",
   "tests.test_output_service",
   "tests.test_pacing_budget",
   "tests.test_power",

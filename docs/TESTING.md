@@ -67,6 +67,9 @@ foreground `less` session prevents submission and that quitting restores the
 prompt. A separate PTY case streams `kiwi --table` through the terminal parser.
 The image helper case uploads a multi-chunk PNG via `kiwi-image`, requires the
 terminal's placement reply, and reuses that image at a second grid position.
+A shutdown case uses a separate foreground process group and a second live
+PTY to verify that the job receives HUP and that sibling input still succeeds
+before the resistant shell is reaped.
 With Zellij installed, the PTY suite creates a private running session, verifies
 CLI discovery, and reconnects to the same shell PID and environment after
 detaching the original client. The fixture owns its sockets and cache. Native

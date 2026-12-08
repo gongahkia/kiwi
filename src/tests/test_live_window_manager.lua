@@ -1,6 +1,35 @@
 local Manager = require("kiwi.app.window_manager")
+local Shutdown = require("kiwi.process.child_shutdown")
 
 return {
+  live_window_manager_services_another_window_while_a_closing_child_is_in_grace = function()
+    local now, sibling, signals = 0, false, {}
+    local child = { pid = 1,
+      signal_shutdown = function(_, signal) signals[#signals + 1] = signal end,
+      poll_exit = function() if signals[3] then return { kind = "signal", signal = 9 } end end,
+      close_descriptors = function(self) self.closed = true end }
+    local manager = Manager.new(function(options)
+      local app = options.application
+      if options.controller_id == 1 then assert(app:request_window()) end
+      app:await_events({}, 3)
+      if options.controller_id == 1 then
+        app:stop_child(child)
+      else
+        sibling = true
+        assert(#signals == 1 and signals[1] == 1 and not child.closed)
+        app:await_events({}, 3)
+      end
+    end, {}, {
+      window_api = { poll_events_for = function() end, wait_events_for = function(timeout)
+        if #signals > 0 then assert(timeout <= 0.01) end
+        now = now + timeout
+      end },
+    })
+    manager.child_shutdown = Shutdown.new(function() return now end, function(delay) now = now + delay end)
+    manager:run()
+    assert(sibling and child.closed and table.concat(signals, ",") == "1,15,9")
+  end,
+
   live_window_manager_preflights_and_rolls_back_targeted_pane_drops = function()
     local manager = Manager.new(function() end, {})
     local source = assert(manager:_start({}))

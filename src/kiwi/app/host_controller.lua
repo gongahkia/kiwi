@@ -489,11 +489,11 @@ function Controller.run(window, host, options)
       if options.application.control then
         options.application.control:publish("pane-closed", options.controller_id, session)
       end
+      options.application:stop_child(session.pty)
       if session.renderer then
         session.renderer:destroy()
         session.renderer = nil
       end
-      session.pty:shutdown()
       session.terminal:close()
     end
 
@@ -729,6 +729,7 @@ function Controller.run(window, host, options)
         hosts = function() return configuration.session_ssh_hosts end,
         show = function(entries, selected, heading) return host.show_command_palette(window, entries, selected, heading) end,
         attach = create_tab,
+        stop_child = function(child) options.application:stop_child(child) end,
         root = root,
         release = options.release_mode,
         report = function(message) io.stderr:write(message, "\n") end,
@@ -798,14 +799,13 @@ function Controller.run(window, host, options)
       if window:should_close() then return nil, "window-closing" end
       if not workspace:tab(id) then return nil, "unknown-tab" end
       if workspace:tab_count() == 1 then window:request_close(); return true end
-      local sessions, children = {}, {}
+      local sessions = {}
       for _, pane in pairs(workspace.panes) do
         if pane.tab_id == id then
-          sessions[#sessions + 1], children[#children + 1] = pane.session, pane.session.pty
+          sessions[#sessions + 1] = pane.session
         end
       end
       assert(workspace:close_tab(id))
-      Pty.shutdown_all(children)
       for _, session in ipairs(sessions) do destroy_session(session) end
       assert(refresh_workspace_layout(true))
       options.application:mark_layout_dirty()
@@ -2895,11 +2895,6 @@ function Controller.run(window, host, options)
     options.moved_session.renderer = nil
   end
   if workspace and destroy_session then
-    local closing = {}
-    for _, pane in pairs(workspace.panes) do
-      if not (preserve_transferred_session and pane.session == options.moved_session) then closing[#closing + 1] = pane.session.pty end
-    end
-    Pty.shutdown_all(closing)
     for _, pane in pairs(workspace.panes) do
       if pane.session.pty and not (preserve_transferred_session and pane.session == options.moved_session) then destroy_session(pane.session) end
     end
@@ -2917,7 +2912,7 @@ function Controller.run(window, host, options)
     accessibility = nil
   end
   if panel.session_picker then panel.session_picker:close() end
-  if pty then pty:shutdown() end
+  if pty then options.application:stop_child(pty) end
   if terminal then terminal:close() end
   if recorder then recorder:close() end
   if renderer then renderer:destroy() end
