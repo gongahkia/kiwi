@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 test "$(uname -s)" = Darwin || { echo 'Cocoa graphics requires macOS.' >&2; exit 2; }
 export KIWI_HOST=glfw
 export LUA_PATH='src/?.lua;src/?/init.lua;;'
-directory=.build/cocoa-graphics-e2e
+directory=${KIWI_COCOA_GRAPHICS_ARTIFACTS:-.build/cocoa-graphics-e2e}
 mkdir -p "$directory"
 status="$directory/status.tsv"
 printf 'case\tstatus\n' > "$status"

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Run one bounded Cocoa qualification pass and retain each result."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import signal
+import subprocess
+import sys
+import time
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def steps(desktop, artifacts, lua):
+    if not desktop:
+        return [("check", ["make", "-k", "check"], 480, {})]
+    commands = [("build", ["make", "native", "terminfo"], 480, {})]
+    for name, flag in (("command-tools", "--native-tools-only"),
+                       ("workspace", "--native-workspace-only"),
+                       ("parity", "--native-parity-only"), ("desktop", None)):
+        command = ["./script/desktop-workflow-smoke", "--report", str(artifacts / name / "report.json")]
+        if flag:
+            command.append(flag)
+        commands.append((name, command, 260, {}))
+    commands.append(("scroll-framebuffer", [lua, "src/kiwi/scroll_framebuffer_smoke.lua"], 60, {}))
+    commands.append(("graphics", ["./script/cocoa-graphics-e2e"], 180,
+                     {"KIWI_COCOA_GRAPHICS_ARTIFACTS": str(artifacts / "graphics")}))
+    return commands
+
+
+def run_step(name, command, timeout, overrides, artifacts, environment):
+    started = time.monotonic()
+    logfile = artifacts / (name + ".log")
+    result = {"name": name, "command": command, "log": logfile.name}
+    with logfile.open("w") as output:
+        with subprocess.Popen(command, cwd=ROOT, env=dict(environment, **overrides), stdout=output,
+                              stderr=subprocess.STDOUT, start_new_session=True) as process:
+            try:
+                result["exit"] = process.wait(timeout=timeout)
+                result["status"] = "passed" if result["exit"] == 0 else "failed"
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+                try:
+                    os.killpg(process.pid, signal.SIGINT)
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                except ProcessLookupError:
+                    pass
+                result["exit"] = process.wait()
+                result["status"] = "timed-out" if isinstance(error, subprocess.TimeoutExpired) else "interrupted"
+    result["seconds"] = round(time.monotonic() - started, 2)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desktop", action="store_true", help="run graphical workflows instead of the headless gate")
+    parser.add_argument("--plan", action="store_true", help="print the commands without running them")
+    parser.add_argument("--output", type=Path, help="new directory for this run's reports and logs")
+    args = parser.parse_args()
+    if not (args.plan or args.output):
+        parser.error("a run requires --output")
+    directory = (args.output or Path(".build/cocoa-qualification")).resolve()
+    lua = os.environ.get("LUAJIT", "luajit")
+    commands = steps(args.desktop, directory, lua)
+    if args.plan:
+        print(json.dumps([command for _, command, _, _ in commands], indent=2))
+        return 0
+    if sys.platform != "darwin":
+        parser.error("Cocoa qualification requires macOS")
+    try:
+        directory.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        parser.error("--output must be a new directory")
+
+    report = {"mode": "desktop" if args.desktop else "headless", "status": "running", "steps": [],
+              "macos": platform.mac_ver()[0], "architecture": platform.machine(),
+              "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()}
+    environment = dict(os.environ, LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_ROOT=str(ROOT), LUAJIT=lua,
+                       KIWI_HOST="glfw")
+
+    def save():
+        pending = directory / "report.new"
+        pending.write_text(json.dumps(report, indent=2) + "\n")
+        pending.replace(directory / "report.json")
+
+    save()
+    try:
+        for name, command, timeout, overrides in commands:
+            current = run_step(name, command, timeout, overrides, directory, environment)
+            report["steps"].append(current)
+            save()
+            print(name, current["status"], flush=True)
+            if current["status"] == "interrupted" or (name == "build" and current["status"] != "passed"):
+                break
+        report["status"] = "passed" if all(step["status"] == "passed" for step in report["steps"]) else "failed"
+    except OSError as error:
+        report.update(status="failed", error=str(error))
+    finally:
+        save()
+    print(directory / "report.json")
+    return 0 if report["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
