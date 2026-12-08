@@ -23,6 +23,7 @@ Config.edit_template = [[# Kiwi configuration
 # import = "common.conf"
 # live-config-reload = true
 # clipboard-toast = true
+# confirm-close = true
 # tab-bar-position = top
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -250,6 +251,7 @@ local function defaults()
     osc52_write = false,
     osc9_notifications = "off",
     clipboard_toast = true,
+    confirm_close = true,
     osc9_progress = "off",
     notify_on_command_finish = "never",
     notify_on_command_finish_after = 5,
@@ -453,6 +455,8 @@ local function apply_value(config, key, raw, line)
     config.live_config_reload = parse_boolean(raw, line)
   elseif key == "clipboard-toast" then
     config.clipboard_toast = parse_boolean(raw, line)
+  elseif key == "confirm-close" then
+    config.confirm_close = parse_boolean(raw, line)
   elseif key == "font-size" then
     config.font_size = parse_integer(raw, line, 1, 256)
   elseif key == "ligatures" then

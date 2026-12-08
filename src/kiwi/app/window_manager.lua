@@ -130,8 +130,21 @@ function Manager:unregister_controller(id)
   return true
 end
 
+-- Count jobs other than idle shells across every window, for the quit confirmation.
+function Manager:running_jobs()
+  local count = 0
+  for _, controller in ipairs(self.controllers) do
+    if controller.adapter and controller.adapter.running_jobs then count = count + controller.adapter.running_jobs() end
+  end
+  return count
+end
+
 function Manager:quit()
   if self.quit_layout then return end
+  if self.confirm_quit then
+    local jobs = self:running_jobs()
+    if jobs > 0 and self.confirm_quit(jobs) == false then return end
+  end
   self.quit_layout = self:snapshot(true)
   self.layout_dirty = true
   for _, controller in ipairs(self.controllers) do

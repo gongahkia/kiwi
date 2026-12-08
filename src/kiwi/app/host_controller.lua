@@ -778,9 +778,45 @@ function Controller.run(window, host, options)
       return closed, reason
     end
 
+    -- A pane has a job when something other than its shell owns the terminal foreground.
+    local function running_jobs(only_pane)
+      local count = 0
+      for _, pane in pairs(only_pane and { only_pane } or workspace.panes) do
+        local pty = pane.session and pane.session.pty
+        if pty and type(pty.is_foreground) == "function" and pty.fd ~= nil and not pty.eof and not pty.exited
+          and not pty:is_foreground() then count = count + 1 end
+      end
+      return count
+    end
+    local close_confirmed = false
+
+    -- Ask, as Terminal does, before closing terminates a running job.
+    local function confirm_terminate(scope, jobs)
+      if jobs == 0 or not configuration.confirm_close or not window.confirm_close then return true end
+      local answer = window:confirm_close("Do you want to terminate running processes in this " .. scope .. "?",
+        "Closing this " .. scope .. " will terminate the running " .. (jobs == 1 and "process" or "processes") .. " in it.",
+        "Terminate")
+      return answer ~= false
+    end
+
+    local function close_requested()
+      if not window:should_close() then return false end
+      if close_confirmed or (options.application and options.application.quit_layout) then return true end
+      if confirm_terminate("window", running_jobs()) then
+        close_confirmed = true
+        return true
+      end
+      window:cancel_close()
+      return false
+    end
+
     local function close_active_pane()
-      local closed, reason = remove_pane(assert(workspace:active_pane()))
+      local active = assert(workspace:active_pane())
+      local last = workspace:pane_count() == 1
+      if not confirm_terminate(last and "window" or "pane", running_jobs(active)) then return nil, "close-cancelled" end
+      local closed, reason = remove_pane(active)
       if closed == nil and reason == "last-pane" then
+        close_confirmed = true
         window:request_close()
         return true
       end
@@ -913,7 +949,15 @@ function Controller.run(window, host, options)
     end
 
     local action_dispatcher
+    if options.application and options.application.confirm_quit == nil and window.confirm_application_close then
+      options.application.confirm_quit = function(jobs)
+        if not configuration.confirm_close then return true end
+        return window.confirm_application_close("Do you want to quit Kiwi?",
+          "Quitting will terminate " .. (jobs == 1 and "a running process" or jobs .. " running processes") .. ".", "Quit") ~= false
+      end
+    end
     assert(options.application:register_controller(options.controller_id, {
+      running_jobs = function() return running_jobs() end,
       accept_transfer = accept_transfer,
       can_accept_split = can_accept_split,
       begin_transfer = begin_transfer,
@@ -2398,7 +2442,7 @@ function Controller.run(window, host, options)
       assert(panel.view and panel.view.result.rows[1][3]:find("PAGER-READY", 1, true))
       panel.smoke = "blocks"
     end
-    while not window:should_close() do
+    while not close_requested() do
       local now = window:time()
       if max_seconds > 0 and now - started_at >= max_seconds then break end
       local shown = panel.entries()
@@ -2441,7 +2485,7 @@ function Controller.run(window, host, options)
       while pending_transfer and not window:should_close() do
         host.await_events(options.application, window, 0)
       end
-      if window:should_close() then break end
+      if close_requested() then break end
       if panel.session_picker then panel.session_picker:step(window:time()) end
       local primary_bytes, _, primary_query_changed = primary_selection:poll(state, configuration.primary_selection)
       if primary_bytes then enqueue_input(primary_bytes) end

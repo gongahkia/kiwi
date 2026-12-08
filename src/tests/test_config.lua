@@ -48,6 +48,8 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     assert(ok, reason)
   end,
   tab_bar_position_defaults_to_top_and_accepts_each_edge = function()
+    Assert.equal(Config.parse("", "test").confirm_close, true)
+    Assert.equal(Config.parse("confirm-close = false", "test").confirm_close, false)
     Assert.equal(Config.parse("", "test").tab_bar_position, "top")
     for _, edge in ipairs({ "top", "bottom", "left", "right" }) do
       Assert.equal(Config.parse("tab-bar-position = " .. edge, "test").tab_bar_position, edge)

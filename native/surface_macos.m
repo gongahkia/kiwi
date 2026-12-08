@@ -1699,6 +1699,43 @@ int kiwi_cocoa_prepare_window(GLFWwindow *window) {
   }
 }
 
+/* Ask before closing something that would terminate a running job, as Terminal does.
+   With a visible window the alert is a sheet; the call still waits for the answer so the
+   Lua caller can act on it. Returns 1 to close, 0 to keep, -1 when no alert can be shown. */
+int kiwi_cocoa_confirm_close(GLFWwindow *window, const char *message, const char *informative, const char *button) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || message == NULL || button == NULL) return -1;
+    NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
+    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = [NSString stringWithUTF8String:message] ?: @"";
+    if (informative != NULL) alert.informativeText = [NSString stringWithUTF8String:informative] ?: @"";
+    NSButton *confirm = [alert addButtonWithTitle:[NSString stringWithUTF8String:button] ?: @"Terminate"];
+    if (@available(macOS 11.0, *)) confirm.hasDestructiveAction = YES;
+    [alert addButtonWithTitle:@"Cancel"]; /* NSAlert gives a button titled Cancel the Escape key. */
+    NSModalResponse response;
+    /* A hidden window (an automated run) or one already showing a sheet closes without asking. */
+    if (window != NULL && (native_window == nil || !native_window.isVisible || native_window.attachedSheet != nil)) return -1;
+    if (window == NULL) {
+      BOOL any_visible = NO;
+      for (NSWindow *candidate in NSApp.windows) any_visible = any_visible || candidate.isVisible;
+      if (!any_visible) return -1;
+      [NSApp activateIgnoringOtherApps:YES];
+    }
+    if (native_window != nil) {
+      [NSApp activateIgnoringOtherApps:YES];
+      [native_window makeKeyAndOrderFront:nil];
+      [alert beginSheetModalForWindow:native_window completionHandler:^(NSModalResponse code) {
+        [NSApp stopModalWithCode:code];
+      }];
+      response = [NSApp runModalForWindow:alert.window];
+    } else {
+      response = [alert runModal];
+    }
+    return response == NSAlertFirstButtonReturn ? 1 : 0;
+  }
+}
+
 int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, void *userdata) {
   @autoreleasepool {
     if (![NSThread isMainThread] || window == NULL || callback == NULL) {

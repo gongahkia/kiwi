@@ -2,6 +2,41 @@ local Manager = require("kiwi.app.window_manager")
 local Shutdown = require("kiwi.process.child_shutdown")
 
 return {
+  live_window_manager_asks_before_quitting_running_jobs = function()
+    local manager = Manager.new(function() end, {})
+    local first = assert(manager:_start({}))
+    local second = assert(manager:_start({}))
+    local closed, jobs = {}, { 1, 2 }
+    for index, controller in ipairs({ first, second }) do
+      controller.window = { request_close = function() closed[#closed + 1] = index end }
+      assert(manager:register_controller(controller.id, {
+        snapshot = function() return { geometry = {}, workspace = { tabs = {} } } end,
+        running_jobs = function() return jobs[index] end,
+      }))
+    end
+    local asked, answer = nil, false
+    manager.confirm_quit = function(count) asked = count; return answer end
+    manager:quit()
+    assert(asked == 3 and #closed == 0 and manager.quit_layout == nil)
+    answer = true
+    manager:quit()
+    assert(#closed == 2 and manager.quit_layout ~= nil)
+  end,
+
+  live_window_manager_quits_idle_shells_without_asking = function()
+    local manager = Manager.new(function() end, {})
+    local controller = assert(manager:_start({}))
+    local closed = false
+    controller.window = { request_close = function() closed = true end }
+    assert(manager:register_controller(controller.id, {
+      snapshot = function() return { geometry = {}, workspace = { tabs = {} } } end,
+      running_jobs = function() return 0 end,
+    }))
+    manager.confirm_quit = function() error("an idle shell must not ask before quitting") end
+    manager:quit()
+    assert(closed)
+  end,
+
   live_window_manager_services_another_window_while_a_closing_child_is_in_grace = function()
     local now, sibling, signals = 0, false, {}
     local child = { pid = 1,

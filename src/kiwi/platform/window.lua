@@ -29,6 +29,7 @@ void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modifiers);
 int kiwi_cocoa_prepare_window(void* window);
+int kiwi_cocoa_confirm_close(void* window, const char* message, const char* informative, const char* button);
 int kiwi_cocoa_menu_shortcut(uint32_t action, char* output, size_t capacity);
 int kiwi_cocoa_toolbar_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_window_set_represented_directory(void* window, const char* uri);
@@ -472,6 +473,27 @@ end
 function Window:cocoa_prepare_window()
   if ffi.os ~= "OSX" then return nil, "Cocoa windows are unavailable on this platform" end
   return native.kiwi_cocoa_prepare_window(self.handle) ~= 0
+end
+
+-- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,
+-- and nil when the platform has no native alert (callers then close as before).
+function Window:confirm_close(message, informative, button)
+  if ffi.os ~= "OSX" then return nil end
+  local answer = native.kiwi_cocoa_confirm_close(self.handle, message, informative, button)
+  if answer < 0 then return nil end
+  return answer == 1
+end
+
+-- The same question for the whole application, as an application-modal alert.
+function Window.confirm_application_close(message, informative, button)
+  if ffi.os ~= "OSX" then return nil end
+  local answer = native.kiwi_cocoa_confirm_close(nil, message, informative, button)
+  if answer < 0 then return nil end
+  return answer == 1
+end
+
+function Window:cancel_close()
+  glfw.lib.glfwSetWindowShouldClose(self.handle, 0)
 end
 
 -- Show the given shortcuts, from Actions:menu_shortcuts(), as menu key equivalents.
