@@ -14,7 +14,7 @@ exercise internal models, native boundaries and user-visible behavior.
 | `./script/gtk-atspi-smoke --backend x11 --orca --report /tmp/orca.json` | Above Python/native dependencies, Orca 46 or 51, Xvfb, xauth, Openbox and xdotool | Real Orca reading commands and generated speech for a Unicode terminal line, palette focus and exact vi selection, on a private X11 desktop. Detects the supported Orca CLI and configures a private profile. Add `--presenter gl` for GL. Excludes audio, braille, flat-review geometry and physical keyboard qualification. |
 | `make test-applications` | Native build, Python 3, Bash, Zsh, fish, Vim, Neovim, tmux, less, system top | Eleven real-program workflows, independent saved-file assertions, job control, resize, parser diagnostics and chunk-invariant replay. Optional explicit Nushell case; no display is needed. |
 | `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup, replay, and reattachment to the same shell through `kiwi-ssh --no-terminfo --session`. |
-| `make test-pty` | Native build, terminfo, Python 3 on macOS, Bash/Zsh/fish/Nushell and tmux/Zellij optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. Verifies shell state on reattach with installed multiplexers. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
+| `make test-pty` | Native build, terminfo, Python 3, Bash/Zsh/fish/Nushell and tmux/Zellij optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. Verifies shell state on reattach with installed multiplexers. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
 | `make test-cocoa-pasteboard` | macOS, Objective-C compiler and AppKit | Private pasteboard format mapping, binary bytes, change counts and transfer bounds. Opens no windows. |
 | `make test-cocoa-control` | macOS, native build, Python 3 | Real CLI and local control listener, packet bounds, incomplete-client timeout, duplicate names and socket cleanup. Opens no windows. |
 | `make test-cocoa-pane-gesture` | C17 compiler | Drag threshold, reversal, cancellation and release. Opens no windows. |
@@ -72,8 +72,11 @@ PTY to verify that the job receives HUP and that sibling input still succeeds
 before the resistant shell is reaped.
 With Zellij installed, the PTY suite creates a private running session, verifies
 CLI discovery, and reconnects to the same shell PID and environment after
-detaching the original client. The fixture owns its sockets and cache. Native
-picker interactions and layout resurrection have separate desktop coverage.
+detaching the original client. It checks that the saved layout marks a command
+as suspended after server exit. Kiwi accepts the explicit restore request and
+rejects a regular attach to the saved layout. The fixture owns its sockets and
+cache. On the Intel Mac, Zellij 0.45.1 reopened a single shell when the saved
+layout contained two panes. Restoring that layout on macOS remains unverified.
 
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`.

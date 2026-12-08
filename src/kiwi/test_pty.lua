@@ -820,10 +820,11 @@ end
 
 local zellij_path = command_path("zellij")
 if zellij_path then
-  test("named_zellij_session_retains_its_shell_across_kiwi_pty_disconnect", function()
+  test("zellij_reattaches_a_live_shell_and_requires_explicit_saved_layout_restore", function()
     local Terminal = require("kiwi.session.terminal")
     local Options = require("kiwi.app.options")
     local Keyboard = require("kiwi.input.keyboard")
+    local run = require("kiwi.process.session_command").run
     local keys = require("kiwi.ffi.glfw").constants
     local temporary = assert(io.popen("mktemp -d /tmp/kiwi-zellij.XXXXXX"))
     local work = assert(temporary:read("*l"))
@@ -905,22 +906,31 @@ if zellij_path then
       disconnect()
     end
     local function listing()
-      local output, _, status = pump({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "--session-backend", "zellij",
-        "--list-sessions" }, 100, 32, nil, environment)
+      local output, status = run({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "--session-backend", "zellij",
+        "--list-sessions" }, environment)
+      assert(output, status)
       Assert.equal(status.code, 0, output)
       for line in output:gmatch("[^\r\n]+") do
         local session, state = line:match("^([^\t]+)\t([^\t]+)$")
         if session == name then return state end
       end
     end
-    local function expect_running()
+    local function expect_status(expected)
       local deadline = Metrics.monotonic_seconds() + 5
       repeat
-        if listing() == "running" then return end
+        if listing() == expected then return end
         if client then service() end
         ffi.C.usleep(50000)
       until Metrics.monotonic_seconds() >= deadline
-      error("Kiwi did not discover the running Zellij fixture")
+      error("Kiwi did not discover the Zellij fixture as " .. expected)
+    end
+    local function zellij(arguments)
+      local command = { zellij_path }
+      for _, argument in ipairs(arguments) do command[#command + 1] = argument end
+      local output, status = run(command, environment)
+      assert(output, status)
+      Assert.equal(status.code, 0, output)
+      return output
     end
 
     local ok, message = xpcall(function()
@@ -931,23 +941,59 @@ if zellij_path then
       write("config.kdl", 'default_shell "' .. work .. '/shell"\n'
         .. 'default_layout "' .. work .. '/fixture.kdl"\n'
         .. 'on_force_close "detach"\nshow_startup_tips false\nshow_release_notes false\n'
-        .. 'session_serialization false\nweb_server false\n')
+        .. 'session_serialization true\nserialization_interval 1\nweb_server false\n')
       Assert.equal(listing(), nil)
       connect("--session")
       local shell_pid = expect_file("shell-ready")
       wait_for_prompt()
       send("export KIWI_ZELLIJ_MARKER=retained; printf '%s\\n' \"$$\" > ~/before")
       Assert.equal(expect_file("before"), shell_pid)
-      expect_running()
+      expect_status("running")
       detach()
-      expect_running()
+      expect_status("running")
 
       connect("--attach-session")
       wait_for_prompt()
       send("printf '%s:%s\\n' \"$$\" \"$KIWI_ZELLIJ_MARKER\" > ~/after")
       Assert.equal(expect_file("after"), shell_pid .. ":retained")
+
+      local saved_command = work .. "/saved-command.py"
+      write("saved-command.py", [[
+from pathlib import Path
+import time
+
+with (Path.home() / "command-runs").open("a") as output:
+    output.write("started\n")
+time.sleep(45)
+      ]])
+      zellij({ "--session", name, "action", "new-pane", "--name", "Recovery fixture", "--",
+        assert(command_path("python3")), saved_command })
+      Assert.equal(expect_file("command-runs"), "started")
+      local layout = zellij({ "--session", name, "action", "dump-layout" })
+      Assert.truthy(layout:find(saved_command, 1, true), layout)
+      zellij({ "--session", name, "action", "save-session" })
       detach()
-      expect_running()
+      zellij({ "kill-session", name })
+      expect_status("resurrectable")
+      local saved, saved_status = run({ "/usr/bin/find", work, "-name", "session-layout.kdl",
+        "-exec", "/bin/cat", "{}", ";" }, environment)
+      assert(saved, saved_status)
+      Assert.equal(saved_status.code, 0, saved)
+      local _, command_end = saved:find(saved_command, 1, true)
+      Assert.truthy(command_end, "the saved layout lost the command")
+      local command_body = saved:sub(command_end + 1):match("^([^}]+)")
+      Assert.truthy(command_body and command_body:find("start_suspended true", 1, true),
+        "the saved command was not marked suspended")
+
+      local output, checked = run({ arg[-1] or "luajit", "-e", [[
+        local Sessions = require("kiwi.process.zellij_sessions")
+        local attached, reason = Sessions.check(arg[1], "--attach-session")
+        assert(not attached and reason:find("Use --restore-session explicitly", 1, true), reason)
+        assert(Sessions.check(arg[1], "--restore-session"))
+      ]], "--", "/dev/null", name }, environment)
+      assert(output, checked)
+      Assert.equal(checked.code, 0, output)
+      Assert.equal(read_file(work .. "/command-runs"), "started\n")
     end, debug.traceback)
     disconnect()
     pump({ zellij_path, "kill-session", name }, 100, 32, nil, environment)
