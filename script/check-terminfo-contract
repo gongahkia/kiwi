@@ -1,33 +1,34 @@
-#!/usr/bin/env zsh
+#!/usr/bin/env bash
 set -euo pipefail
 
-readonly ROOT=${0:A:h:h}
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+readonly ROOT
 readonly TERMINFO_DIR=${1:?usage: check-terminfo-contract TERMINFO_DIR}
 readonly LUAJIT_BIN=${LUAJIT:-luajit}
 
 [[ -d "$TERMINFO_DIR" ]] || {
-  print -u2 -- "Kiwi terminfo contract needs a compiled terminfo directory: $TERMINFO_DIR"
+  echo >&2 "Kiwi terminfo contract needs a compiled terminfo directory: $TERMINFO_DIR"
   exit 2
 }
 
 {
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput sgr0
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput setaf 196
-  print -n -- F
+  printf %s F
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput setab 21
-  print -n -- B
+  printf %s B
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput setrgbf 17 34 51
-  print -n -- R
+  printf %s R
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput setrgbb 68 85 102
-  print -n -- b
+  printf %s b
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput Smulx 3
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput Setulc 1223476
-  print -n -- U
+  printf %s U
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput sitm
-  print -n -- I
+  printf %s I
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput ritm
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput rmul
-  print -n -- N
+  printf %s N
 } | LUA_PATH="$ROOT/src/?.lua;$ROOT/src/?/init.lua;;" "$LUAJIT_BIN" "$ROOT/src/kiwi/terminfo_contract.lua"
 
-print "Kiwi terminfo contract passed: indexed/RGB colours, styled/coloured underlines and italic reach terminal state."
+echo "Kiwi terminfo contract passed: indexed/RGB colours, styled/coloured underlines and italic reach terminal state."

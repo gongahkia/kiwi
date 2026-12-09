@@ -1,32 +1,33 @@
-#!/usr/bin/env zsh
+#!/usr/bin/env bash
 set -euo pipefail
 
-readonly ROOT=${0:A:h:h}
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+readonly ROOT
 readonly WGPU="$ROOT/.deps/wgpu-native-v29.0.1.1"
 readonly OUTPUT="$ROOT/.build/native/libkiwi_gtk_host.so"
 
 [[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]] || {
-  print -u2 "GTK host build supports Linux x86_64; found $(uname -s) $(uname -m)."
+  echo >&2 "GTK host build supports Linux x86_64; found $(uname -s) $(uname -m)."
   exit 1
 }
 [[ -f "$WGPU/include/webgpu/webgpu.h" && -f "$WGPU/lib/libwgpu_native.so" ]] || {
-  print -u2 "wgpu-native v29.0.1.1 is missing; run make bootstrap first."
+  echo >&2 "wgpu-native v29.0.1.1 is missing; run make bootstrap first."
   exit 1
 }
 pkg-config --atleast-version=4.14 gtk4 || {
-  print -u2 "GTK4 development files version 4.14 or newer are required; install gtk4-devel."
+  echo >&2 "GTK4 development files version 4.14 or newer are required; install gtk4-devel."
   exit 1
 }
 pkg-config --atleast-version=1.4 libadwaita-1 || {
-  print -u2 "libadwaita development files version 1.4 or newer are required; install libadwaita-devel."
+  echo >&2 "libadwaita development files version 1.4 or newer are required; install libadwaita-devel."
   exit 1
 }
 pkg-config --exists epoxy || {
-  print -u2 "libepoxy development files are required for the GTK OpenGL renderer; install libepoxy-devel."
+  echo >&2 "libepoxy development files are required for the GTK OpenGL renderer; install libepoxy-devel."
   exit 1
 }
 
-mkdir -p "${OUTPUT:h}"
+mkdir -p "$(dirname "$OUTPUT")"
 cc -std=c17 -pthread -fPIC -shared -Wall -Wextra -Werror \
   -I"$WGPU/include" \
   -I"$ROOT/native/protocols" \
@@ -42,4 +43,4 @@ cc -std=c17 -pthread -fPIC -shared -Wall -Wextra -Werror \
   -Wl,-rpath,'$ORIGIN/../../.deps/wgpu-native-v29.0.1.1/lib' -Wl,-rpath,'$ORIGIN' \
   -o "$OUTPUT"
 
-print "Built $OUTPUT"
+echo "Built $OUTPUT"

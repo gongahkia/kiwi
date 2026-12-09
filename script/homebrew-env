@@ -1,4 +1,4 @@
-# Sourced by native build scripts; preserves explicit pkg-config search paths.
+# Sourced by native build scripts (bash or zsh); preserves explicit pkg-config search paths.
 if [[ "$(uname -s)" == Darwin ]]; then
   typeset -a kiwi_homebrew_prefixes
   if [[ "$(uname -m)" == arm64 ]]; then
@@ -6,7 +6,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   else
     kiwi_homebrew_prefixes=(/usr/local /opt/homebrew)
   fi
-  for kiwi_dependency_prefix in $kiwi_homebrew_prefixes; do
+  for kiwi_dependency_prefix in "${kiwi_homebrew_prefixes[@]}"; do
     for kiwi_dependency_formula in glfw freetype harfbuzz fontconfig libpng; do
       kiwi_package_path="$kiwi_dependency_prefix/opt/$kiwi_dependency_formula/lib/pkgconfig"
       if [[ -d "$kiwi_package_path" ]]; then
