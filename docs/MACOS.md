@@ -192,4 +192,7 @@ first). It uses an isolated `HOME`. `script/demo-reel-scene` plays the opening
 scene: logo, 24-bit colour, text shaping, underline styles, a hyperlink and a
 5,000-line output burst. The driver then uses `kiwi ctl` to open themed profile
 splits (an animated 24-bit plasma panel and a git history) and an editor tab. `screencapture` records only the
-Kiwi window. Pass `--no-record` to rehearse without recording.
+Kiwi window. Pass `--no-record` to rehearse without recording. The plasma
+aims for 30 fps using synchronized output. On the Intel MacBook Pro it reaches
+about 30 fps unrecorded but only about 13 fps while `screencapture -v` is
+recording, so the video looks choppier than the live app.
