@@ -132,3 +132,23 @@ here as a flake in a short native-window recording, not a terminfo regression.
   - **The Intel job** waited about 1.5 hours in the Homebrew install step. It
     was cancelled as a runner stall.
 
+## Second CI run (`80a1b977`)
+
+- **Linux CI passed:** both new gates, and every existing check.
+- **macOS CI:** Apple Silicon check, Intel compatibility (including
+  `cocoa-smoke`) and the release artifact passed. The Intel multi-window failure
+  did not recur, and the `PWD` fix and the lazygit popup handling held.
+- **yazi now opens its test folder,** and the gate named three sequences
+  Kiwi does not understand:
+  - `CSI ?5522h` and `CSI ?5522l` are kitty's clipboard paste-events mode
+    ([kitty docs](https://sw.kovidgoyal.net/kitty/clipboard/)). yazi asks with
+    `CSI ?5522$p` first, and Kiwi replies `CSI ?5522;0$y`, "not recognised",
+    so yazi keeps to bracketed paste.
+  - `OSC 72`, four times, is kitty's drag-and-drop protocol
+    ([kitty docs](https://sw.kovidgoyal.net/kitty/dnd-protocol/)). yazi offers
+    drags and accepts `text/uri-list` drops, so dragging files into yazi does
+    nothing in Kiwi.
+
+  Both are missing features, not bugs, and are now listed with these reasons in
+  `popular_known_gaps.lua`. They are the first entries there.
+
