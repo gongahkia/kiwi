@@ -153,6 +153,15 @@ function Pty.spawn(command, columns, rows, environment, options)
     assert(name:match("^[A-Za-z_][A-Za-z0-9_]*$") and (value == false or (type(value) == "string" and not value:find("\0", 1, true))), "invalid PTY environment entry")
   end
 
+  if cwd ~= nil and type(environment.PWD) ~= "string" then
+    -- chdir alone leaves the inherited PWD naming Kiwi's own directory.
+    -- Shells repair it, but programs started directly (yazi, editors) trust it.
+    local copy = {}
+    for name, value in pairs(environment) do copy[name] = value end
+    copy.PWD = cwd
+    environment = copy
+  end
+
   local argv = ffi.new("char *[?]", #command + 1)
   for index, argument in ipairs(command) do
     argv[index - 1] = ffi.cast("char *", argument)

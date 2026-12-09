@@ -109,6 +109,20 @@ test("pty_starts_a_child_in_a_validated_local_working_directory", function()
   Assert.truthy(not pcall(Pty.spawn, { "/bin/sh" }, 16, 4, { TERM = "xterm-kiwi" }, { cwd = "relative" }))
 end)
 
+test("pty_working_directory_sets_pwd_for_programs_that_read_it", function()
+  -- No shell runs here to repair PWD: programs such as yazi trust it directly.
+  local transcript, _, status = pump({ "/usr/bin/printenv", "PWD" }, 80, 4, nil, {
+    TERM = "xterm-kiwi", PWD = false,
+  }, { cwd = "/tmp" })
+  Assert.equal(status.kind, "exit")
+  Assert.equal(status.code, 0)
+  Assert.equal(transcript:gsub("[\r\n]+$", ""), "/tmp")
+  local explicit = pump({ "/usr/bin/printenv", "PWD" }, 80, 4, nil, {
+    TERM = "xterm-kiwi", PWD = "/tmp/explicit",
+  }, { cwd = "/tmp" })
+  Assert.equal(explicit:gsub("[\r\n]+$", ""), "/tmp/explicit")
+end)
+
 test("pty_missing_working_directory_fails_without_executing_the_command", function()
   local transcript, _, status = pump({ "/bin/sh", "-c", "printf COMMAND_MUST_NOT_RUN" }, 80, 4, nil, nil,
     { cwd = "/kiwi-nonexistent-working-directory/child" })
