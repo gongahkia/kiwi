@@ -122,6 +122,8 @@ static NSMutableDictionary *kiwi_cocoa_automation_registrations;
 static KiwiCocoaAutomationDispatcher *kiwi_cocoa_automation_dispatcher;
 static KiwiCocoaAutomationRegistration *kiwi_cocoa_active_automation_registration;
 static NSMutableDictionary *kiwi_cocoa_notification_registrations;
+/* Windows whose notification was clicked and not yet taken by Lua. */
+static NSMutableSet *kiwi_cocoa_notification_clicks;
 static NSMutableDictionary *kiwi_cocoa_progress_registrations;
 static NSMutableDictionary *kiwi_cocoa_command_palette_registrations;
 static NSString *const KIWI_COCOA_TABBING_IDENTIFIER = @"io.github.gongahkia.kiwi";
@@ -270,7 +272,8 @@ static void kiwi_cocoa_notification_remove(GLFWwindow *window) {
   NSValue *key = kiwi_cocoa_notification_window_key(window);
   NSString *identifier = key == nil ? nil :
       [kiwi_cocoa_notification_registrations objectForKey:key];
-  if (identifier != nil) {
+  /* The notification centre asserts in a process without a bundle identifier. */
+  if (identifier != nil && NSBundle.mainBundle.bundleIdentifier != nil) {
     NSArray *identifiers = [NSArray arrayWithObject:identifier];
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     [center removePendingNotificationRequestsWithIdentifiers:identifiers];
@@ -279,7 +282,71 @@ static void kiwi_cocoa_notification_remove(GLFWwindow *window) {
   if (key != nil && kiwi_cocoa_notification_registrations != nil) {
     [kiwi_cocoa_notification_registrations removeObjectForKey:key];
   }
+  if (key != nil) [kiwi_cocoa_notification_clicks removeObject:key];
 }
+
+static NSWindow *kiwi_cocoa_notification_window(NSString *identifier, NSValue **key_out) {
+  if (identifier == nil || kiwi_cocoa_notification_registrations == nil) return nil;
+  for (NSValue *key in kiwi_cocoa_notification_registrations) {
+    if (![[kiwi_cocoa_notification_registrations objectForKey:key] isEqualToString:identifier]) continue;
+    NSWindow *window = (NSWindow *)key.pointerValue;
+    if (![NSApp.windows containsObject:window]) return nil;
+    if (key_out != NULL) *key_out = key;
+    return window;
+  }
+  return nil;
+}
+
+/* Bring the window that posted a clicked notification to the front, select its tab, and
+   leave a click for the controller to focus the pane that posted it. */
+static BOOL kiwi_cocoa_notification_activate(NSString *identifier) {
+  NSValue *key = nil;
+  NSWindow *window = kiwi_cocoa_notification_window(identifier, &key);
+  if (window == nil) return NO;
+  if (window.isMiniaturized) [window deminiaturize:nil];
+  [NSApp activateIgnoringOtherApps:YES];
+  [window makeKeyAndOrderFront:nil];
+  if (kiwi_cocoa_notification_clicks == nil) kiwi_cocoa_notification_clicks = [[NSMutableSet alloc] init];
+  [kiwi_cocoa_notification_clicks addObject:key];
+  glfwPostEmptyEvent();
+  return YES;
+}
+
+@interface KiwiCocoaNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation KiwiCocoaNotificationDelegate
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+    didReceiveNotificationResponse:(UNNotificationResponse *)response
+             withCompletionHandler:(void (^)(void))completionHandler {
+  (void)center;
+  NSString *identifier = response.notification.request.identifier;
+  if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      kiwi_cocoa_notification_activate(identifier);
+    });
+  }
+  completionHandler();
+}
+
+/* Show the banner unless the window that posted it is already in front. */
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+  (void)center;
+  NSString *identifier = notification.request.identifier;
+  void (^handler)(UNNotificationPresentationOptions) = [[completionHandler copy] autorelease];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSWindow *window = kiwi_cocoa_notification_window(identifier, NULL);
+    BOOL seen = window != nil && NSApp.isActive && window.isKeyWindow;
+    UNNotificationPresentationOptions options = UNNotificationPresentationOptionList;
+    if (@available(macOS 11.0, *)) options |= UNNotificationPresentationOptionBanner;
+    handler(seen ? UNNotificationPresentationOptionNone : options);
+  });
+}
+@end
+
+static KiwiCocoaNotificationDelegate *kiwi_cocoa_notification_delegate;
 
 int kiwi_cocoa_notification_prepare(void) {
   @autoreleasepool {
@@ -287,8 +354,28 @@ int kiwi_cocoa_notification_prepare(void) {
       kiwi_surface_set_error("Cocoa notification authorization needs the main thread");
       return 0;
     }
+    if (kiwi_cocoa_notification_delegate == nil) {
+      kiwi_cocoa_notification_delegate = [[KiwiCocoaNotificationDelegate alloc] init];
+      [UNUserNotificationCenter currentNotificationCenter].delegate = kiwi_cocoa_notification_delegate;
+    }
     kiwi_cocoa_request_notification_permission();
     return 1;
+  }
+}
+
+/* Return 1 once after a notification posted by this window was clicked. */
+int kiwi_cocoa_notification_take_click(GLFWwindow *window) {
+  NSValue *key = kiwi_cocoa_notification_window_key(window);
+  if (key == nil || ![kiwi_cocoa_notification_clicks containsObject:key]) return 0;
+  [kiwi_cocoa_notification_clicks removeObject:key];
+  return 1;
+}
+
+/* Act as if this window's notification had been clicked. Used by the Cocoa smoke. */
+int kiwi_cocoa_notification_click_smoke(GLFWwindow *window) {
+  @autoreleasepool {
+    if (![NSThread isMainThread]) return 0;
+    return kiwi_cocoa_notification_activate(kiwi_cocoa_notification_identifier(window)) ? 1 : 0;
   }
 }
 

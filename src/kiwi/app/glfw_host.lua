@@ -86,6 +86,10 @@ if ffi.os == "OSX" then
     return window:cocoa_prepare_notifications()
   end
 
+  function Host.take_notification_click(window)
+    return window:cocoa_take_notification_click()
+  end
+
   function Host.notify(window, title, body)
     return window:cocoa_notify(title, body)
   end

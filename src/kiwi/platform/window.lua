@@ -66,6 +66,8 @@ int kiwi_cocoa_output_bar_input_smoke(void* window, const char* verb, const char
 int kiwi_cocoa_notification_prepare(void);
 int kiwi_cocoa_notify(void* window, const char* title, const char* body);
 void kiwi_cocoa_notification_remove_bridge(void* window);
+int kiwi_cocoa_notification_take_click(void* window);
+int kiwi_cocoa_notification_click_smoke(void* window);
 int kiwi_cocoa_progress_set(void* window, uint32_t progress, uint32_t state);
 int kiwi_cocoa_progress_round_trip(void* window);
 void kiwi_cocoa_progress_remove_bridge(void* window);
@@ -773,6 +775,17 @@ function Window:cocoa_prepare_notifications()
   if ffi.os ~= "OSX" then return nil, "Cocoa notifications are unavailable on this platform" end
   if native.kiwi_cocoa_notification_prepare() ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
+end
+
+-- True once after the user clicked a notification this window posted.
+function Window:cocoa_take_notification_click()
+  if ffi.os ~= "OSX" then return false end
+  return native.kiwi_cocoa_notification_take_click(self.handle) ~= 0
+end
+
+function Window:cocoa_notification_click_smoke()
+  if ffi.os ~= "OSX" then return nil end
+  return native.kiwi_cocoa_notification_click_smoke(self.handle) ~= 0
 end
 
 function Window:cocoa_notify(title, body)

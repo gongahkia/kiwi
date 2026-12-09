@@ -94,6 +94,10 @@ local host_effects = HostEffects.new({
   local context_choice = window:cocoa_context_menu_smoke(require("kiwi.app.context_menu").items(false), 4)
   require_result(context_choice == "split-right", "Cocoa context menu did not return the chosen Split Right action: " .. tostring(context_choice))
   require_result(window:ring_cocoa_bell(false, true), "Cocoa bell bridge did not answer")
+  require_result(not window:cocoa_take_notification_click(), "Cocoa notification click was reported before any click")
+  require_result(window:cocoa_notification_click_smoke(), "Cocoa notification click did not find the posting window")
+  require_result(window:cocoa_take_notification_click(), "Cocoa notification click did not reach the posting window")
+  require_result(not window:cocoa_take_notification_click(), "Cocoa notification click was reported twice")
   local palette_actions = {}
   local palette_enabled, palette_message = window:show_cocoa_command_palette({
     { action = "reload-config", title = "Reload, safely", description = "Reload the trusted \"theme\"." },

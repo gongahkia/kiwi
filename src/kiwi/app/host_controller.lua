@@ -790,6 +790,7 @@ function Controller.run(window, host, options)
     end
     local close_confirmed = false
     local bell_rung_at = -math.huge
+    local notified_pane_id
 
     -- Ask, as Terminal does, before closing terminates a running job.
     local function confirm_terminate(scope, jobs)
@@ -2505,6 +2506,12 @@ function Controller.run(window, host, options)
         host.await_events(options.application, window, 0)
       end
       if close_requested() then break end
+      if host.take_notification_click and host.take_notification_click(window) then
+        if notified_pane_id and workspace.panes[notified_pane_id] and workspace:active_pane().id ~= notified_pane_id then
+          activate_pane(notified_pane_id)
+        end
+        notified_pane_id = nil
+      end
       if panel.session_picker then panel.session_picker:step(window:time()) end
       local primary_bytes, _, primary_query_changed = primary_selection:poll(state, configuration.primary_selection)
       if primary_bytes then enqueue_input(primary_bytes) end
@@ -2714,6 +2721,8 @@ function Controller.run(window, host, options)
               now = now,
               source = session,
             })
+            -- A click on this notification returns to the pane that posted it.
+            if consumed and status == "submitted" then notified_pane_id = pane.id end
             if consumed and first_report and (status == "invalid" or status == "unavailable" or status == "rejected") then
               local subject = effect.kind == "shell_marker" and "command-finish notification"
                 or effect.kind == "notification_requested" and "OSC 9 notification" or "OSC 9 progress"
