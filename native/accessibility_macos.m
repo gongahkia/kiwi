@@ -166,8 +166,9 @@ void kiwi_accessibility_destroy(KiwiAccessibility *adapter) {
   free(adapter);
 }
 
-int kiwi_accessibility_update(KiwiAccessibility *adapter, const char *text, size_t text_bytes, int32_t character_count,
-                              int32_t caret_offset, int32_t selection_start, int32_t selection_end, int focused, const char *title) {
+static int kiwi_accessibility_update_projection(KiwiAccessibility *adapter, const char *text, size_t text_bytes,
+                                                int32_t character_count, int32_t caret_offset, int32_t selection_start,
+                                                int32_t selection_end, int focused, const char *title) {
   kiwi_accessibility_error[0] = '\0';
   if (adapter == NULL || !adapter->active || text == NULL || title == NULL || text_bytes > KIWI_A11Y_MAX_TEXT_BYTES || strlen(title) > KIWI_A11Y_MAX_TITLE_BYTES || memchr(text, '\0', text_bytes) != NULL
       || character_count < 0 || caret_offset < -1 || caret_offset > character_count || selection_start < -1 || selection_end < -1
@@ -227,6 +228,16 @@ int kiwi_accessibility_update(KiwiAccessibility *adapter, const char *text, size
   if (selection_changed) NSAccessibilityPostNotification(adapter->terminal, NSAccessibilitySelectedTextChangedNotification);
   if (focus_changed && focused != 0) NSAccessibilityPostNotification(adapter->terminal, NSAccessibilityFocusedUIElementChangedNotification);
   return 1;
+}
+
+/* Lua calls this from its own loop, outside any AppKit event dispatch, so no
+   autorelease pool would ever drain the per-update text and range objects. */
+int kiwi_accessibility_update(KiwiAccessibility *adapter, const char *text, size_t text_bytes, int32_t character_count,
+                              int32_t caret_offset, int32_t selection_start, int32_t selection_end, int focused, const char *title) {
+  @autoreleasepool {
+    return kiwi_accessibility_update_projection(adapter, text, text_bytes, character_count, caret_offset,
+                                                selection_start, selection_end, focused, title);
+  }
 }
 
 int kiwi_cocoa_accessibility_round_trip(void *opaque_window) {

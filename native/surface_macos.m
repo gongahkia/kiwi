@@ -364,11 +364,14 @@ int kiwi_cocoa_notification_prepare(void) {
 }
 
 /* Return 1 once after a notification posted by this window was clicked. */
+/* Polled on every loop turn from Lua, so its lookup key needs a local pool. */
 int kiwi_cocoa_notification_take_click(GLFWwindow *window) {
-  NSValue *key = kiwi_cocoa_notification_window_key(window);
-  if (key == nil || ![kiwi_cocoa_notification_clicks containsObject:key]) return 0;
-  [kiwi_cocoa_notification_clicks removeObject:key];
-  return 1;
+  @autoreleasepool {
+    NSValue *key = kiwi_cocoa_notification_window_key(window);
+    if (key == nil || ![kiwi_cocoa_notification_clicks containsObject:key]) return 0;
+    [kiwi_cocoa_notification_clicks removeObject:key];
+    return 1;
+  }
 }
 
 /* Act as if this window's notification had been clicked. Used by the Cocoa smoke. */

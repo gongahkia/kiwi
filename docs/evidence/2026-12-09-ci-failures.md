@@ -77,3 +77,22 @@ With the `kiwi-ssh` fix, Apple Silicon passed. Two failures remained:
   CI does not upload Kiwi's log, so the smoke now prints the end of that log
   whenever Kiwi quits with an error.
 
+## After the third push
+
+- **Apple Silicon soak, RSS growth 130.9 MiB over a 64 MiB budget:** RSS rose
+  steadily for the whole 60 s soak, while scrollback stayed at its limit and
+  the Lua heap was flat. A local `heap` diff under styled Unicode output showed
+  about 3,000 new ~9 KiB `CFString`s and 16,000 `NSValue`s in 30 s.
+  `kiwi_accessibility_update` copied the visible text and ranges into
+  autoreleased objects on every update, and `kiwi_cocoa_notification_take_click`
+  built an autoreleased key on every loop turn. Lua calls both outside any
+  AppKit event dispatch, so no pool ever drained them. Each now has its own
+  `@autoreleasepool`. Local malloc growth fell from about 31 MB per 30 s to
+  about 2 MB per 40 s; the rest is Metal resource lists. The leak predates the
+  frame pacer: the 21 Nov soak grew 19 MiB for 4.4 MB of output. The pacer
+  multiplied soak throughput, so the same leak per byte now exceeds the budget.
+- **Intel `scroll-framebuffer-smoke`:** still "surface occluded" for all 584
+  renders, even with focus requests.
+- **Linux `gtk-atspi-smoke`:** under sway, the child never redrew its multiline
+  fixture after the `r` key. This check has not run since 22 Nov.
+
