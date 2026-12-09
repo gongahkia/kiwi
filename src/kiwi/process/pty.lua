@@ -1,6 +1,6 @@
 local bit = require("bit")
 local ffi = require("ffi")
-local ShellMetadata = require("kiwi.terminal.shell_integration")
+local LocalDirectory = require("kiwi.process.local_directory")
 
 ffi.cdef[[
 typedef struct { unsigned short ws_row; unsigned short ws_col; unsigned short ws_xpixel; unsigned short ws_ypixel; } KiwiWinsize;
@@ -8,7 +8,6 @@ int forkpty(int* amaster, char* name, const void* termp, const KiwiWinsize* winp
 void _exit(int status);
 int close(int fd);
 int chdir(const char* path);
-int gethostname(char* name, unsigned long length);
 long readlink(const char* path, char* buffer, unsigned long length);
 long write(int fd, const void* buffer, unsigned long count);
 int waitpid(int pid, int* status, int options);
@@ -201,18 +200,10 @@ function Pty.spawn(command, columns, rows, environment, options)
   }, Pty)
 end
 
-function Pty.local_hostname()
-  local buffer = ffi.new("char[256]")
-  if ffi.C.gethostname(buffer, 256) ~= 0 then return nil end
-  local raw = ffi.string(buffer, 256)
-  local terminator = raw:find("\0", 1, true)
-  if terminator == nil or terminator == 1 then return nil end
-  local hostname = raw:sub(1, terminator - 1)
-  return hostname
-end
+Pty.local_hostname = LocalDirectory.hostname
 
 function Pty.local_working_directory(directory)
-  return ShellMetadata.local_path(directory, Pty.local_hostname())
+  return LocalDirectory.path(directory)
 end
 
 function Pty.process_directory(pid)

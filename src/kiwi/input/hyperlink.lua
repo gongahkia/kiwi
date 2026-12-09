@@ -40,7 +40,7 @@ function Hyperlink:activate_path(path, directory)
     or path:match("^[%a][%w+%.%-]*:") or path:sub(1, 1) == "~" then
     return false, "invalid-path"
   end
-  local cwd = directory and require("kiwi.process.pty").local_working_directory(directory)
+  local cwd = directory and require("kiwi.process.local_directory").path(directory)
   if directory and not cwd then return false, "remote-directory" end
   if path:sub(1, 1) ~= "/" then
     if not cwd then return false, "no-local-directory" end
