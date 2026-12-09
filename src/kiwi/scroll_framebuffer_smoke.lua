@@ -9,7 +9,10 @@ local Compositor = require("kiwi.renderer.compositor")
 
 local window, context, font, renderer, compositor
 local ok, message = xpcall(function()
-  window = Window.new(220, 180, "Kiwi pixel scrolling verification")
+  window = Window.new(400, 240, "Kiwi pixel scrolling verification")
+  -- Keep clear of the screen centre, where a hosted runner's system dialog
+  -- can cover a small new window completely.
+  window:set_position(40, 80)
   context = Context.new(Host, window, { framebuffer_capture = true })
   font = Font.new({ pixel_height = 16 })
   local state = State.new(8, 6, { cell_width = 10, cell_height = 20, scrollback_limit = 32 })
@@ -45,6 +48,10 @@ local ok, message = xpcall(function()
         return
       end
     until window:time() >= deadline
+    if jit.os == "OSX" then
+      -- Uploaded with the Intel compatibility evidence, to show what covered the window.
+      os.execute("mkdir -p .build/application-evidence && screencapture -x .build/application-evidence/scroll-smoke-timeout.png")
+    end
     error(string.format("scroll framebuffer readback timed out after %d renders (last: %s, frame %d, %d samples)",
       attempts, tostring(last_result), compositor.frame, #context.framebuffer_samples))
   end
