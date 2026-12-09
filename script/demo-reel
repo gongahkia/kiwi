@@ -2,7 +2,7 @@
 # Record a short demo video of Kiwi on macOS.
 #
 # Opens a staged Kiwi.app with an isolated HOME, plays script/demo-reel-scene,
-# then drives splits, themed profiles and a tab over `kiwi ctl` while
+# then drives splits, themed profiles (an animated plasma and the git history) and a tab over `kiwi ctl` while
 # screencapture records only the Kiwi window.
 #
 # usage: script/demo-reel [--output PATH] [--no-record]
@@ -37,7 +37,7 @@ EOF
 : > "$WORK/home/.zshenv"
 cat > "$WORK/kiwi.conf" <<EOF
 font-size = 14
-profile = {"name":"monitor","label":"System monitor","command":["btop"],"theme":"tokyo-night"}
+profile = {"name":"plasma","label":"Plasma","command":["luajit","$ROOT/script/demo-reel-plasma.lua"],"theme":"tokyo-night"}
 profile = {"name":"history","label":"Kiwi history","command":["zsh","-c","git -C '$ROOT' log --graph --oneline --color=always -40; exec zsh -i"],"directory":"$ROOT","theme":"nord"}
 profile = {"name":"code","label":"Editor","command":["nvim","-n","$ROOT/src/kiwi/input/dropped_paths.lua"],"directory":"$ROOT","theme":"catppuccin-mocha"}
 EOF
@@ -87,7 +87,7 @@ first_window() { ctl list | python3 -c 'import json,sys; print(json.load(sys.std
 
 sleep 16                                   # the opening scene
 pane=$(first_pane)
-ctl split "$pane" right --profile monitor >/dev/null
+ctl split "$pane" right --profile plasma >/dev/null
 sleep 8
 ctl split "$pane" down --profile history >/dev/null
 sleep 8
