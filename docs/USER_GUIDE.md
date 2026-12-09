@@ -600,7 +600,9 @@ escape sequence. Once granted, Cocoa sends one replaceable local notification
 per window and removes it on teardown; system settings or Focus can still
 suppress or delay delivery. Requests arriving before permission resolves, or
 after it is denied, are rejected without retaining their terminal body. Kiwi
-never logs the terminal-supplied notification text.
+never logs the terminal-supplied notification text. Clicking a notification
+brings its window to the front and focuses the pane that sent it. While that
+window is in front, macOS lists the notification without showing a banner.
 
 `notify-on-command-finish` is separate from OSC 9. It consumes only Kiwi's
 observed OSC 133 `C` (command execution) and `D` (completion) lifecycle, never

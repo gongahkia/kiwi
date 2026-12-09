@@ -39,6 +39,8 @@ UX-audit skills target web interfaces, so they were not used.
 | Dropping a file did nothing. | Paths of dropped files are backslash-escaped and pasted into the active pane, using bracketed paste when the program has enabled it. | `test_dropped_paths`. |
 | The bell was ignored. | The bell plays `NSBeep`, and calls `requestUserAttention` when the window is not in front. Bells less than 0.25 s apart ring once. Set by `bell = system \| attention \| off`. | Config tests and the Cocoa smoke bell bridge. Live: five BEL characters ran without disturbing the session. |
 
+| Clicking a notification did nothing. | A `UNUserNotificationCenter` delegate brings the posting window forward, and the controller focuses the posting pane. Banners are hidden while that window is in front. | The Cocoa smoke simulates a click through the delegate's activation path and checks that the click reaches its window exactly once. |
+
 After the first round of changes:
 
 - `make test` passed 841 tests.
@@ -52,12 +54,17 @@ After the second round (context menu, file drop and bell):
 - `make check` passed.
 - The direct Cocoa smoke and the desktop qualification passed.
 
+After the notification change, `make test` passed 848 tests, and the direct
+Cocoa smoke and `make check` passed. The first desktop qualification run failed
+the command-tools, workspace, parity, desktop and graphics steps with
+timeouts. Every failing window reported `active: False`, because another
+application had focus at the time. A second run of the same code passed every
+step, so the failures are recorded as a focus flake, not a regression.
+
 ## Not yet done
 
 These items are open, highest value first:
 
-- **Notifications.** There is no notification delegate, so command-finished
-  notifications cannot be clicked to focus the pane.
 - **Option as Meta.** Not checked live. With international layouts, Option
   must still produce composed characters unless Option-as-Meta is enabled.
 - **Window lifecycle.**
@@ -91,6 +98,9 @@ These items are open, highest value first:
   background automation tools cannot send a right-click, a Control-click or a
   Finder drag, so the menu was tested through the smoke and drop through unit
   tests.
+- **A real notification click.** Not tried: it needs notification permission
+  for the dev bundle and a click in Notification Center, which the background
+  automation tools cannot reach.
 - **Whether the bell sound plays.** Not observed: screenshots cannot capture
   sound.
 

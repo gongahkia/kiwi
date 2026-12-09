@@ -126,6 +126,9 @@ Kiwi on macOS follows these AppKit conventions:
   not in front, the Dock icon also bounces once. Several bells within a
   quarter of a second ring once. Set `bell = attention` to bounce the Dock
   icon without a sound, or `bell = off` to ignore the bell.
+- **Notifications.** Clicking a Kiwi notification brings its window forward
+  and focuses the pane that posted it. While that window is in front, the
+  notification goes to Notification Center without a banner.
 - **Close and quit confirmation.** Kiwi asks before you close a pane or
   window, or quit, if that would end a running process. A process counts as
   running when a program other than the idle shell owns the terminal. Closing
