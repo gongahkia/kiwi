@@ -26,6 +26,17 @@ local function execute(command)
   return status == "0"
 end
 
+-- Like execute, but also returns a description of the exit status and
+-- combined output, so a CI-only failure explains itself.
+local function execute_explained(command)
+  local pipe = assert(io.popen("(" .. command .. ") 2>&1; kiwi_exit=$?; printf '\\n__KIWI_EXIT_STATUS:%s' \"$kiwi_exit\"", "r"))
+  local output = pipe:read("*a")
+  pipe:close()
+  local body, status = output:match("^(.-)\n__KIWI_EXIT_STATUS:(%d+)$")
+  assert(status ~= nil, "command did not report an exit status")
+  return status == "0", string.format("exit %s from %s\n%s", status, command, body)
+end
+
 return {
   kiwi_ssh_uploads_the_compiled_terminfo_then_starts_a_kiwi_remote_shell = function()
     local temporary = temporary_directory()
@@ -163,8 +174,8 @@ return {
     local command = "KIWI_SSH_BIN=" .. shell_quote(temporary .. "/ssh") .. " KIWI_SSH_TEST_LOG=" .. shell_quote(log)
       .. " " .. shell_quote(root .. "/script/kiwi-ssh") .. " --no-terminfo --attach-existing "
     local ok, message = xpcall(function()
-      Assert.truthy(execute(command .. "25:1700000000:2 -- user@example.test"))
-      Assert.truthy(execute(command .. "25:2 -- user@example.test"))
+      Assert.truthy(execute_explained(command .. "25:1700000000:2 -- user@example.test"))
+      Assert.truthy(execute_explained(command .. "25:2 -- user@example.test"))
       for _, invalid in ipairs({ "25::2", "25:1700000000:2:3", "25:1234567890123:2", "25:a:2" }) do
         Assert.truthy(not execute(command .. invalid .. " -- user@example.test >/dev/null 2>&1"))
       end
