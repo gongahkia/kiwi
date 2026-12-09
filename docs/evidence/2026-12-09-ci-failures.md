@@ -96,3 +96,39 @@ With the `kiwi-ssh` fix, Apple Silicon passed. Two failures remained:
 - **Linux `gtk-atspi-smoke`:** under sway, the child never redrew its multiline
   fixture after the `r` key. This check has not run since 22 Nov.
 
+## After the fourth push
+
+- **macOS CI is green on Intel and Apple Silicon** at `30feaa68`. That run
+  includes the autorelease fix and the 60 s soak, and the moved Intel scroll
+  smoke window was no longer occluded.
+- **Local `make cocoa-smoke` on this MacBook:** every smoke passed until
+  `script/cocoa-automation-smoke`. That script validates `Kiwi.sdef` with
+  `sdp`, which needs full Xcode, and this machine has only the Command Line
+  Tools. This is an unsupported local dependency, not a failure; hosted macOS
+  runners have Xcode. `script/release-check` needs `sdp` too.
+- **Linux `gtk-atspi-smoke` under sway:** after `r`, the exposed text was still
+  only `kiwi-atspi-ready`, the fixture's title. Either the key did not reach the
+  child or the redraw did not reach AT-SPI.
+
+### Reproduced in an Ubuntu 24.04 container (sway headless, wtype)
+
+Docker on this Mac ran the CI package set, built GLFW and the GTK host, and
+reproduced the timeout. There were three separate causes, all from GTK
+changes made on 5 to 7 Dec after this smoke last ran:
+
+1. **The smoke found the wrong node.** The native tab bar labels each tab with
+   the window title, so the first accessible node named `kiwi-atspi-ready` was
+   the tab label, not the terminal. The child did receive `r`; the smoke was
+   reading the label. The smoke now also requires the terminal's text role.
+2. **Tree walks hit their bound.** Native tab, palette and Find widgets add
+   hundreds of accessible nodes, so the walks now allow 4,096 nodes instead of
+   256.
+3. **A real bug: the command palette closed on the first keystroke under
+   Wayland.** Each `wtype` call adds a new virtual keyboard, and sway briefly
+   takes focus away from the palette while it does. The palette closed itself on
+   any focus loss. It now waits 200 ms and closes only if focus has not come
+   back. An input method switch can move focus the same way, so this could hit
+   real users too.
+
+With those fixes the wgpu and GL variants pass in the container. The two X11
+Orca variants were not run locally because Orca is not installed there.

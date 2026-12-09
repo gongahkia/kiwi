@@ -177,11 +177,15 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
                 return {key: node.get(key) for key in ("id", "name", "pid", "app_id", "visible")}
             pending.extend(node.get("nodes", []) + node.get("floating_nodes", []))
 
+    # Native GTK chrome (tab bar, palette rows, Find) adds hundreds of
+    # accessible nodes, so tree walks are bounded generously.
+    TREE_BOUND = 4096
+
     def terminal_tree():
         desktop = Atspi.get_desktop(0)
         pending = [desktop]
         report["last_tree"] = []
-        for _ in range(256):
+        for _ in range(TREE_BOUND):
             if not pending:
                 return None
             node = pending.pop()
@@ -194,7 +198,9 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
                 interface = node.get_text_iface()
                 text = Atspi.Text.get_text(interface, 0, -1)
                 report["last_tree"][-1]["text"] = text
-                if node.get_name() == "kiwi-atspi-ready":
+                # Native tab labels carry the same title, so require the
+                # terminal's text-box role rather than the first named match.
+                if node.get_name() == "kiwi-atspi-ready" and node.get_role() == Atspi.Role.TEXT:
                     return node
             pending.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(), 128)))
         raise AssertionError("accessibility tree exceeded fixture bound")
@@ -216,7 +222,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
 
     def focused_entry():
         pending = [Atspi.get_desktop(0)]
-        for _ in range(256):
+        for _ in range(TREE_BOUND):
             if not pending:
                 return None
             node = pending.pop()
@@ -231,7 +237,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
 
     def text_nodes():
         pending, found = [Atspi.get_desktop(0)], []
-        for _ in range(256):
+        for _ in range(TREE_BOUND):
             if not pending:
                 break
             node = pending.pop()
@@ -435,13 +441,23 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
             expect_speech("Command Palette", orca_palette_start, "palette focus")
         keys("copy")
         def palette_query():
-            interface = entry.get_text_iface()
-            # GTK 4.14's GtkEditable bridge clamps a negative end offset to zero.
-            # Use its reported character count for native entry queries.
-            report["palette_text"] = Atspi.Text.get_text(interface, 0, Atspi.Text.get_character_count(interface))
-            report["palette_entry_states"] = [state.value_nick for state in entry.get_state_set().get_states()]
-            return report["palette_text"] == "copy"
-        wait_for(palette_query, "palette query exposed to AT-SPI")
+            global entry
+            # The native palette can replace its entry's accessible object while
+            # filtering, so look up the focused entry again on each poll.
+            current = focused_entry() or entry
+            try:
+                interface = current.get_text_iface()
+                # GTK 4.14's GtkEditable bridge clamps a negative end offset to zero.
+                # Use its reported character count for native entry queries.
+                text = Atspi.Text.get_text(interface, 0, Atspi.Text.get_character_count(interface))
+                states = [state.value_nick for state in current.get_state_set().get_states()]
+            except GLib.Error:
+                return False
+            entry = current
+            report["palette_text"], report["palette_entry_states"] = text, states
+            return text == "copy"
+        wait_for(palette_query, "palette query exposed to AT-SPI",
+                 detail=lambda: "palette text " + repr(report.get("palette_text")) + "; text nodes " + repr(text_nodes()[:12]))
         report["palette"] = {"query": "copy", "role": entry.get_role_name()}
         keys("-k", "Escape")
         wait_for(lambda: terminal.get_state_set().contains(Atspi.StateType.FOCUSED), "terminal focus restored after palette")
