@@ -30,6 +30,9 @@ local ok, message = xpcall(function()
     repeat
       window:poll_events()
       compositor:update_models(entries)
+      -- A bare test window is not activated like Kiwi's own; on hosted Intel
+      -- runners Metal reports it occluded until it is ordered to the front.
+      if attempts % 50 == 0 and window.request_focus then window:request_focus() end
       local rendered, reason = compositor:render(entries, window:time())
       attempts, last_result = attempts + 1, rendered and "presented" or tostring(reason)
       window:wait_events(0.01)

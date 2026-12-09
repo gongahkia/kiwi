@@ -30,6 +30,15 @@ end
 local function retired_count()
   return gdk_primary and 0 or require("kiwi.platform.primary_read").retired_count()
 end
+-- Panes sit inside an inset (and any tab bar), so pointer positions are
+-- measured from the projected pane viewport rather than the window corner.
+local PaneLayout = require("kiwi.app.pane_layout")
+local project, viewport = PaneLayout.project, nil
+PaneLayout.project = function(...)
+  local projected = project(...)
+  viewport = projected.viewport
+  return projected
+end
 local terminal_new, primary_new, font_new, await = Terminal.new, Primary.new, Font.new, Host.await_events
 local live, primary, font, probe
 Terminal.new = function(...) live = terminal_new(...); return live end
@@ -52,7 +61,8 @@ local function shortcut(window, value, modifiers)
 end
 local function pointer(window, button, action, column, shift)
   local scale = font.content_scale or 1
-  local x, y = (column + 0.2) * font.cell_width / scale, 0.2 * font.cell_height / scale
+  local left, top = viewport and viewport.x or 0, viewport and viewport.y or 0
+  local x, y = (left + (column + 0.2) * font.cell_width) / scale, (top + 0.2 * font.cell_height) / scale
   if gtk then
     local native_button = button == 0 and 1 or button == 2 and 2 or 3
     window.callbacks.pointer(nil, 2, x, y, 0, 0, native_button, action == "press" and 1 or 0, shift and 1 or 0)

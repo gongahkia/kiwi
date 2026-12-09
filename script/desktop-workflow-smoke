@@ -53,7 +53,8 @@ class Kiwi:
             env["KIWI_DESKTOP_WORKFLOW_CONTROL"] = control
         if template is not None:
             env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
-        with (artifacts / f"{name}.log").open("w") as log:
+        self.log_path = artifacts / f"{name}.log"
+        with self.log_path.open("w") as log:
             self.process = subprocess.Popen(
                 [self.lua, "src/tests/fixtures/desktop_workflow.lua"],
                 cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -172,7 +173,9 @@ class Kiwi:
         self.send(window, "quit")
         status = self.process.wait(timeout=15)
         if status:
-            raise AssertionError(f"Kiwi quit with status {status}")
+            # CI does not upload the log, so show its end with the failure.
+            tail = "".join(self.log_path.read_text(errors="replace").splitlines(keepends=True)[-40:])
+            raise AssertionError(f"Kiwi quit with status {status}; end of {self.log_path.name}:\n{tail}")
 
 
 def pane_identity(tree):

@@ -60,3 +60,20 @@ With the `kiwi-ssh` fix, Apple Silicon passed. Two failures remained:
   last render result and the number of samples. It passes locally; the
   runner's cause is unconfirmed.
 
+## After the second push
+
+- **Linux `primary-selection-smoke` (GLFW/X11):** this step last ran on 22 Nov.
+  Since the pane-insets change (`9a6907cf`, 4 Dec), terminal content starts
+  inside an inset, but the smoke still clicked at pixels measured from the window
+  corner. Its drag began in the inset, so no selection was published. The smoke
+  now measures from the projected pane viewport. This is not verified locally,
+  because the smoke needs Linux and Xvfb.
+- **Intel `scroll-framebuffer-smoke`:** the new diagnostics showed 531 renders,
+  all "surface occluded", with no frame presented. The same smoke failed the
+  same way on 5 Dec. The bare test window is never activated, unlike Kiwi's own
+  windows, so the smoke now asks for focus while the surface stays occluded.
+- **Apple Silicon `desktop-workflow-smoke`:** Kiwi quit with status 1 while the
+  smoke restored the window. It passed on the previous push and twice locally.
+  CI does not upload Kiwi's log, so the smoke now prints the end of that log
+  whenever Kiwi quits with an error.
+
