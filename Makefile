@@ -340,6 +340,19 @@ test-pty: native terminfo
 test-applications: native terminfo
 	./script/test-applications
 
+.PHONY: test-popular-applications
+# Popular TUIs (htop, btop, fzf, git, man, modern Neovim, starship, emacs,
+# Helix, lazygit, yazi). Missing programs are skipped and reported, unless
+# KIWI_POPULAR_REQUIRE=1. Unknown escape sequences fail unless explained in
+# src/kiwi/compatibility/popular_known_gaps.lua.
+test-popular-applications: native terminfo
+	KIWI_INTERACTIVE_APPS=popular KIWI_INTERACTIVE_ARTIFACTS=$(CURDIR)/.build/popular-application-evidence ./script/test-applications
+
+.PHONY: readme-install-test
+# Follows README.md's install recipe on a disposable machine (KIWI_FRESH_INSTALL=1).
+readme-install-test:
+	./script/readme-install-test
+
 .PHONY: test-ssh-applications
 test-ssh-applications: native terminfo
 	./script/test-ssh-applications

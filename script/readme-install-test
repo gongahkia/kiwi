@@ -1,0 +1,94 @@
+#!/usr/bin/env sh
+# Follow README.md's install recipe for this platform, as written, on a clean
+# disposable machine, then launch Kiwi once and require its shell to run.
+#
+# The recipe is read from README.md at run time, so a README edit that breaks
+# installation fails this test. Only harness preparation that a person at a
+# desktop would not need is added here: answering package prompts and, on a
+# headless Linux runner, a virtual X display. That preparation is printed.
+set -eu
+
+if [ "${KIWI_FRESH_INSTALL:-}" != 1 ]; then
+  echo 'readme-install-test installs system packages. Run it only on a disposable' >&2
+  echo 'machine or container, with KIWI_FRESH_INSTALL=1.' >&2
+  exit 2
+fi
+
+cd "$(dirname "$0")/.."
+root=$(pwd)
+evidence=${KIWI_INSTALL_EVIDENCE:-"$root/.build/install-evidence"}
+mkdir -p "$evidence"
+rm -f "$evidence/recipe-status"
+
+case "$(uname -s)" in
+  Darwin) heading='### macOS' ;;
+  Linux) heading='### Linux (Fedora' ;;
+  *) echo "No README install recipe for $(uname -s)." >&2; exit 2 ;;
+esac
+
+# The first ```sh block after the platform heading is the recipe.
+recipe=$(awk -v heading="$heading" '
+  index($0, heading) == 1 { found = 1; next }
+  found && /^```sh/ { inside = 1; next }
+  inside && /^```/ { exit }
+  inside { print }' README.md)
+if [ -z "$recipe" ]; then
+  echo "README.md has no sh recipe under '$heading'." >&2
+  exit 1
+fi
+if [ "$(printf '%s\n' "$recipe" | tail -n 1)" != 'make run' ]; then
+  echo "The README recipe under '$heading' no longer ends with 'make run'; update this test." >&2
+  exit 1
+fi
+printf '%s\n' "$recipe" | sed '$d' > "$evidence/recipe.sh"
+echo "README recipe under '$heading':"
+sed 's/^/  | /' "$evidence/recipe.sh"
+
+if [ "$(uname -s)" = Linux ]; then
+  # A person answers dnf's confirmation prompt; a runner cannot.
+  if command -v dnf >/dev/null 2>&1; then
+    echo 'Harness preparation: dnf assumes yes; sudo is installed when absent.'
+    if [ "$(id -u)" = 0 ]; then
+      printf 'assumeyes=True\n' >> /etc/dnf/dnf.conf
+      command -v sudo >/dev/null 2>&1 || dnf install -q -y sudo
+    else
+      sudo sh -c "printf 'assumeyes=True\n' >> /etc/dnf/dnf.conf"
+    fi
+  fi
+fi
+
+started=$(date +%s)
+recipe_status=0
+{ sh -eux "$evidence/recipe.sh" 2>&1 || echo "$?" > "$evidence/recipe-status"; } | tee "$evidence/install.log"
+installed=$(date +%s)
+if [ -s "$evidence/recipe-status" ]; then
+  recipe_status=$(cat "$evidence/recipe-status")
+  echo "A README install step failed with status $recipe_status; see the last command above." >&2
+  exit 1
+fi
+echo "README install steps finished in $((installed - started)) s."
+
+# The recipe's final step is `make run`. Launch the same target with a shell
+# command that proves the PTY child started, and a bound on the session.
+marker="$evidence/shell-ran"
+rm -f "$marker"
+launch="make run ARGS=\"-- /bin/sh -c 'echo kiwi-install-ok > $marker; sleep 60'\""
+if [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  echo 'Harness preparation: no desktop session, so Kiwi runs under a virtual X display.'
+  if ! command -v xvfb-run >/dev/null 2>&1; then
+    sudo dnf install -q -y xorg-x11-server-Xvfb xorg-x11-xauth which
+  fi
+  launch="xvfb-run -a $launch"
+fi
+status=0
+KIWI_MAX_SECONDS=${KIWI_INSTALL_LAUNCH_SECONDS:-20} sh -c "$launch" > "$evidence/launch.log" 2>&1 || status=$?
+tail -n 20 "$evidence/launch.log"
+if [ "$status" -ne 0 ]; then
+  echo "Kiwi exited with status $status after a README install." >&2
+  exit 1
+fi
+if [ "$(cat "$marker" 2>/dev/null || true)" != kiwi-install-ok ]; then
+  echo 'Kiwi started but its shell command never ran.' >&2
+  exit 1
+fi
+echo "README install passed: $(uname -s) $(uname -m), install $((installed - started)) s, Kiwi launched and ran its shell."
