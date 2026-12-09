@@ -152,3 +152,11 @@ here as a flake in a short native-window recording, not a terminfo regression.
   Both are missing features, not bugs, and are now listed with these reasons in
   `popular_known_gaps.lua`. They are the first entries there.
 
+## Third CI run (`9e70660c`)
+
+Everything passed except lazygit. yazi passed with its two listed gaps.
+lazygit had passed in the second run but timed out here, behind its welcome
+popup. The panels sometimes draw before the popup appears, so the case saw the
+panels and never pressed Enter. The case now dismisses the popup whenever it is
+on screen.
+
