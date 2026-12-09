@@ -13,6 +13,8 @@ exercise internal models, native boundaries and user-visible behavior.
 | `./script/gtk-ime-wayland-smoke --report /tmp/ime.json` | Linux GTK, Sway, wtype, IBus/libpinyin and D-Bus | Real composition/commit/cancel, Kitty encoding, Find and focus-return checks with exact PTY bytes. Add `--presenter gl` for GL. Uses the unmodified system engine resource, owns its service process group and cleans up only its private portal mounts. |
 | `./script/gtk-atspi-smoke --backend x11 --orca --report /tmp/orca.json` | Above Python/native dependencies, Orca 46 or 51, Xvfb, xauth, Openbox and xdotool | Real Orca reading commands and generated speech for a Unicode terminal line, palette focus and exact vi selection, on a private X11 desktop. Detects the supported Orca CLI and configures a private profile. Add `--presenter gl` for GL. Excludes audio, braille, flat-review geometry and physical keyboard qualification. |
 | `make test-applications` | Native build, Python 3, Bash, Zsh, fish, Vim, Neovim, tmux, less, system top | Eleven real-program workflows, independent saved-file assertions, job control, resize, parser diagnostics and chunk-invariant replay. Optional explicit Nushell case; no display is needed. |
+| `make test-popular-applications` | Native build, Python 3, and any of htop, btop, fzf, git (delta optional), man, Neovim, starship, Emacs, Helix, lazygit and yazi | Eleven workflows with popular terminal applications, each used as a person would: open, act, resize where relevant, save or select, then quit. Every escape sequence Kiwi does not understand is named; any not explained in `src/kiwi/compatibility/popular_known_gaps.lua` fails the case. Missing programs are reported as skipped, or fail with `KIWI_POPULAR_REQUIRE=1`. No display is needed. |
+| `KIWI_FRESH_INSTALL=1 ./script/readme-install-test` | A disposable machine or container: clean Fedora 43, or macOS with Homebrew | Follows the README install recipe for the platform exactly as written, then launches Kiwi with `make run` and requires the shell inside it to run. Refuses to run without `KIWI_FRESH_INSTALL=1` because it installs system packages. |
 | `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup, replay, and reattachment to the same shell through `kiwi-ssh --no-terminfo --session`. |
 | `make test-pty` | Native build, terminfo, Python 3, Bash/Zsh/fish/Nushell and tmux/Zellij optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. Verifies shell state on reattach with installed multiplexers. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
 | `make test-cocoa-pasteboard` | macOS, Objective-C compiler and AppKit | Private pasteboard format mapping, binary bytes, change counts and transfer bounds. Opens no windows. |
@@ -221,6 +223,40 @@ same bounded recordings/replay reports as the local suite. CI runs both suites
 and uploads only evidence directories. This is loopback TCP/authentication and
 remote-PTY evidence; it does not qualify high-latency networks, remote OS
 differences or the `kiwi-ssh` terminfo-transfer helper.
+
+## Popular applications and README install gates
+
+`make test-popular-applications` reuses the interactive harness above with
+programs people commonly run in a terminal. Each case does a short real task:
+
+- htop and btop draw their meters and redraw after a resize;
+- fzf filters a Unicode list and returns the chosen line;
+- git shows a coloured log and a diff through a pager (delta when installed);
+- man opens a page and searches it;
+- Neovim runs a configuration in the style of popular distributions, without
+  network plugins: true colour, undercurl diagnostics with virtual text, a
+  bordered floating window, statusline glyphs, mouse and cursor shapes. It
+  then saves an edit;
+- a starship prompt renders and runs a command;
+- Emacs (`-nw -Q`), Helix and the git UI lazygit edit or browse and quit;
+- yazi lists a directory and quits.
+
+The harness records the name of each escape sequence Kiwi ignored, for example
+`CSI ?1034h`. The report lists them per case in
+`.build/popular-application-evidence/report.json`. A case fails on any ignored
+sequence that `src/kiwi/compatibility/popular_known_gaps.lua` does not list with
+a reason, so new gaps show up instead of passing unnoticed. Programs that are not
+installed are reported as skipped; CI sets `KIWI_POPULAR_REQUIRE=1` so a missing
+program fails there.
+
+`script/readme-install-test` reads the install recipe from `README.md` at run
+time and runs it verbatim on a disposable machine. The only additions are
+harness preparation a person at a desktop would not need, and the script prints
+them: answering dnf's confirmation prompt and, without a desktop session, a
+virtual X display. It then launches Kiwi through the recipe's own `make run`,
+bounded by `KIWI_MAX_SECONDS`, and requires a shell command inside Kiwi to run.
+Linux CI runs it in a clean `fedora:43` container and macOS CI on a fresh
+Apple Silicon runner.
 
 ## Evidence recorded during the 2026-10-25 application pass
 

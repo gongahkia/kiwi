@@ -32,6 +32,19 @@ end
 
 local function quote(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
 
+-- A stable, readable name for an escape sequence Kiwi did not understand.
+local function sequence_name(family, detail)
+  if type(detail) == "table" and family == "csi" then
+    local parameters = {}
+    for index, value in ipairs(detail.parameters or {}) do parameters[index] = tostring(value) end
+    return "CSI " .. (detail.private or "") .. table.concat(parameters, detail.colon and ":" or ";")
+      .. (detail.intermediates or "") .. (detail.final or "")
+  elseif type(detail) == "table" and detail.command then
+    return family:upper() .. " " .. tostring(detail.command)
+  end
+  return family:upper() .. " " .. tostring(detail)
+end
+
 local function first_line(command)
   local pipe = assert(io.popen("(" .. command .. ") 2>/dev/null", "r"))
   local line = pipe:read("*l")
@@ -52,6 +65,7 @@ function Session.new(name, command)
   terminal:resize(80, 24)
   terminal:set_cell_metrics(8, 16)
   local negative_probes = { dcs = 0, csi = 0 }
+  local unknown_sequences = { distinct = 0 }
   local active_application = { name = name }
   local state = Terminal.state(terminal)
   local record_unknown = state.record_unknown
@@ -68,6 +82,12 @@ function Session.new(name, command)
       and not detail.colon and #detail.parameters == 1 and detail.parameters[1] == 1034 then
       -- the system xterm entry requests 8-bit Meta mode once at startup.
       negative_probes.csi = negative_probes.csi + 1
+    end
+    local sequence = sequence_name(family, detail)
+    if unknown_sequences[sequence] then
+      unknown_sequences[sequence] = unknown_sequences[sequence] + 1
+    elseif unknown_sequences.distinct < 64 then
+      unknown_sequences[sequence], unknown_sequences.distinct = 1, unknown_sequences.distinct + 1
     end
     record_unknown(self, family, detail)
   end
@@ -86,7 +106,7 @@ function Session.new(name, command)
   if not ok then recorder:close(); error(pty) end
   return setmetatable({ name = name, terminal = terminal, state = Terminal.state(terminal),
     pty = pty, recorder = recorder, checkpoints = {}, output_bytes = 0, input_bytes = 0,
-    response_bytes = 0, resize_count = 0, negative_probes = negative_probes, active_application = active_application, started = Metrics.monotonic_seconds() }, Session)
+    response_bytes = 0, resize_count = 0, negative_probes = negative_probes, unknown_sequences = unknown_sequences, active_application = active_application, started = Metrics.monotonic_seconds() }, Session)
 end
 
 function Session:screen()
@@ -378,6 +398,19 @@ local report = { schema_version = 1, kind = "kiwi-interactive-applications", che
     ssh = os.getenv("KIWI_INTERACTIVE_SSH_VERSION") or "not exercised" } }
 report.versions.fish = first_line("fish --version")
 report.versions.nu = first_line("nu --version")
+local function has(program)
+  local result = os.execute("command -v " .. quote(program) .. " >/dev/null 2>&1")
+  return result == 0 or result == true
+end
+local popular_cases = require("kiwi.compatibility.popular")({ work = work, read = read, write = write,
+  quote = quote, glfw = glfw, has = has })
+local known_gaps = require("kiwi.compatibility.popular_known_gaps")
+local popular_names, popular_list = {}, {}
+for _, definition in ipairs(popular_cases) do
+  popular_names[definition.name] = definition
+  popular_list[#popular_list + 1] = definition.name
+end
+local require_popular = os.getenv("KIWI_POPULAR_REQUIRE") == "1"
 local failed = false
 local function run(name, command, body, cleanup)
   local session
@@ -387,10 +420,32 @@ local function run(name, command, body, cleanup)
     session = Session.new(name, command)
     body(session)
     local stats = Terminal.parser(session.terminal).stats
+    local sequences = {}
+    for sequence, count in pairs(session.unknown_sequences) do
+      if sequence ~= "distinct" then sequences[#sequences + 1] = { sequence = sequence, count = count } end
+    end
+    table.sort(sequences, function(a, b) return a.sequence < b.sequence end)
+    entry.unknown_sequences = sequences
+    if popular_names[name] then
+      -- Popular applications report every sequence Kiwi ignored; only listed,
+      -- explained gaps are tolerated.
+      local allowed, unexplained = {}, {}
+      for _, scope in ipairs({ "*", name }) do
+        for sequence, reason in pairs(known_gaps[scope] or {}) do allowed[sequence] = reason end
+      end
+      for _, item in ipairs(sequences) do
+        if not allowed[item.sequence] then unexplained[#unexplained + 1] = item.sequence .. " x" .. item.count end
+      end
+      entry.parser_ignored = stats.ignored
+      assert(stats.errors == 0, "parser rejected application controls: " .. stats.errors)
+      assert(stats.ignored == 0 or allowed["parser-ignored"], "parser ignored " .. stats.ignored .. " application strings")
+      assert(#unexplained == 0, "unsupported sequences not in popular_known_gaps.lua: " .. table.concat(unexplained, ", "))
+    else
     assert(session.negative_probes.dcs <= 1 and session.negative_probes.csi <= 1, "unexpected repeated negative probes")
     assert(stats.errors == 0 and stats.ignored == session.negative_probes.dcs, "parser rejected application controls")
     for kind, count in pairs(session.state.stats.unknown) do
       assert(count == (session.negative_probes[kind] or 0), "unsupported application " .. kind .. " controls: " .. count)
+    end
     end
     entry.negative_probes = session.negative_probes
     entry.parser = stats
@@ -403,7 +458,7 @@ local function run(name, command, body, cleanup)
       write(artifacts .. "/" .. name .. "-replay.json", replay_snapshot)
       error("live application and replay differ")
     end
-    assert(replay_stats.errors == 0 and replay_stats.ignored == session.negative_probes.dcs)
+    assert(replay_stats.errors == 0 and replay_stats.ignored == (popular_names[name] and stats.ignored or session.negative_probes.dcs))
     entry.output_bytes, entry.input_bytes, entry.response_bytes = session.output_bytes, session.input_bytes, session.response_bytes
     entry.resizes, entry.checkpoints = session.resize_count, #session.checkpoints
     entry.elapsed_ms = (Metrics.monotonic_seconds() - session.started) * 1000
@@ -424,9 +479,37 @@ assert(applications ~= "" and not applications:find("^,") and not applications:f
 local supported = { bash = true, zsh = true, vim = true, nvim = true, tmux = true, ["tmux-nvim"] = true, less = true, top = true,
   workflow = true, ["tmux-workflow"] = true, ["ssh-workflow"] = true, ["ssh-tmux-workflow"] = true,
   fish = true, nu = true, ["ssh-shell"] = true, ["ssh-nvim"] = true, ["ssh-tmux-nvim"] = true, ["ssh-hangup"] = true }
+if applications == "popular" then applications = table.concat(popular_list, ",") end
+for name in pairs(popular_names) do supported[name] = true end
 for name in applications:gmatch("[^,]+") do assert(supported[name], "unknown application: " .. name) end
 for name in applications:gmatch("[^,]+") do
-  if name == "bash" then run(name, { "bash", "--noprofile", "--norc", "-i" }, shell)
+  local popular = popular_names[name]
+  if popular then
+    local missing = {}
+    for _, program in ipairs(popular.requires) do
+      local found = has(program)
+      for _, alternative in ipairs((popular.alternatives or {})[program] or {}) do found = found or has(alternative) end
+      if not found then missing[#missing + 1] = program end
+    end
+    local unavailable = #missing > 0 and ("not installed: " .. table.concat(missing, ", "))
+      or (popular.available and not popular.available() and "required data is not installed") or nil
+    if unavailable then
+      local entry = { name = name, status = require_popular and "failed" or "skipped", detail = unavailable }
+      failed = failed or require_popular
+      report.checks[#report.checks + 1] = entry
+      io.stdout:write(entry.status:upper(), " ", name, " (", unavailable, ")\n"); io.stdout:flush()
+      write(artifacts .. "/report.json", Json.encode(report) .. "\n")
+    else
+      local command = popular.command
+      for program, alternatives in pairs(popular.alternatives or {}) do
+        if command[1] == program and not has(program) then
+          for _, alternative in ipairs(alternatives) do if has(alternative) then command[1] = alternative; break end end
+        end
+      end
+      if popular.prepare then popular.prepare() end
+      run(name, command, popular.body, popular.cleanup)
+    end
+  elseif name == "bash" then run(name, { "bash", "--noprofile", "--norc", "-i" }, shell)
   elseif name == "zsh" then run(name, { "zsh", "-d", "-f", "-i" }, shell)
   elseif name == "fish" then
     run(name, { "fish", "--no-config", "--interactive", "--init-command",

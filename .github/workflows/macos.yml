@@ -101,6 +101,36 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
 
+  install-and-popular-applications:
+    name: README install and popular applications (Apple Silicon)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: verify runner architecture
+        run: test "$(uname -m)" = arm64
+      - name: follow the README install recipe and launch Kiwi
+        timeout-minutes: 20
+        env:
+          KIWI_FRESH_INSTALL: "1"
+        run: ./script/readme-install-test
+      - name: install popular terminal applications
+        run: brew install htop btop fzf git-delta emacs helix lazygit yazi starship neovim
+      - name: drive popular terminal applications through Kiwi
+        timeout-minutes: 10
+        env:
+          KIWI_POPULAR_REQUIRE: "1"
+        run: make test-popular-applications
+      - name: upload install and popular application evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kiwi-macos-arm64-install-and-popular-applications
+          path: |
+            .build/install-evidence
+            .build/popular-application-evidence
+          include-hidden-files: true
+          if-no-files-found: warn
+
   artifact:
     name: release artifact (Apple Silicon)
     needs: check
