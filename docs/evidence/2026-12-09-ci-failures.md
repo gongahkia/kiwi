@@ -44,3 +44,19 @@ Earlier macOS runs failed on different checks:
 
 These look like timing flakes on hosted runners and have not been reproduced
 locally. `make test` (848 tests) passes on this machine.
+
+## After the first push
+
+With the `kiwi-ssh` fix, Apple Silicon passed. Two failures remained:
+
+- **Linux `integrated_zsh_inserts_runs_and_captures_multiline_output`:** this
+  check was reached for the first time. Ubuntu's `/etc/zsh/zshrc` runs
+  `compinit`, which stopped at "insecure directories" on the runner. The test
+  shell now sets `skip_global_compinit=1`, Debian's opt-out, since the test
+  needs no completion.
+- **Intel `scroll-framebuffer-smoke`:** this is the earlier flake again. No
+  frame was captured within 5 s, while the GUI smokes before it passed. The
+  readback deadline is now 20 s, and a timeout reports the render count, the
+  last render result and the number of samples. It passes locally; the
+  runner's cause is unconfirmed.
+

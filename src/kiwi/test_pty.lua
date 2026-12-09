@@ -560,6 +560,9 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       XDG_DATA_HOME = directory, XDG_STATE_HOME = directory, XDG_CACHE_HOME = directory,
       INPUTRC = directory .. "/inputrc", HISTFILE = "/dev/null", ENV = false, BASH_ENV = false, fish_features = false,
       PROMPT_COMMAND = false, PS0 = false, PS1 = "KIWI> ", RPROMPT = "", TMUX = false, TMUX_PANE = false,
+      -- Debian and Ubuntu's /etc/zsh/zshrc runs compinit, which stops at an
+      -- "insecure directories" question on some hosted runners.
+      skip_global_compinit = "1",
       BASH_SILENCE_DEPRECATION_WARNING = "1", LESS = false, LESSOPEN = false, LESSCLOSE = false, LESSHISTFILE = "-",
       LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }) do environment[name] = value end
     local command, additions, reason = Integration.prepare({ executable }, root .. "/integrations/v1", function(name) return environment[name] end)

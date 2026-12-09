@@ -23,11 +23,15 @@ local ok, message = xpcall(function()
 
   local function expect_red_pixels(expected)
     local first_frame = compositor.frame
-    local deadline = window:time() + 5
+    -- Hosted Intel runners have a slow virtual GPU; the first readback there
+    -- can take several seconds.
+    local deadline = window:time() + 20
+    local attempts, last_result = 0, nil
     repeat
       window:poll_events()
       compositor:update_models(entries)
-      compositor:render(entries, window:time())
+      local rendered, reason = compositor:render(entries, window:time())
+      attempts, last_result = attempts + 1, rendered and "presented" or tostring(reason)
       window:wait_events(0.01)
       context.native.lib.wgpuInstanceProcessEvents(context.instance)
       context:poll_framebuffer_capture()
@@ -38,7 +42,8 @@ local ok, message = xpcall(function()
         return
       end
     until window:time() >= deadline
-    error("scroll framebuffer readback timed out")
+    error(string.format("scroll framebuffer readback timed out after %d renders (last: %s, frame %d, %d samples)",
+      attempts, tostring(last_result), compositor.frame, #context.framebuffer_samples))
   end
 
   expect_red_pixels(0)
