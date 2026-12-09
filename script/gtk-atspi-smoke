@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
             context.iteration(False)
         assert not report.get("events_overflow"), "accessibility events exceeded the fixture bound"
 
-    def wait_for(predicate, description, timeout=10):
+    def wait_for(predicate, description, timeout=10, detail=None):
         deadline = time.monotonic() + timeout
         while True:
             pump()
@@ -143,7 +143,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
             result = predicate()
             if result:
                 return result
-            assert time.monotonic() < deadline, "timed out: " + description
+            assert time.monotonic() < deadline, "timed out: " + description + (
+                "; " + detail() if detail else "")
             time.sleep(.02)
 
     def keys(*values):
@@ -385,7 +386,8 @@ with tempfile.TemporaryDirectory(prefix="kiwi-atspi-") as directory:
         # Initial PTY output can precede the compositor's first allocation.
         # Ask the child to draw the multiline fixture after registration.
         keys("r")
-        wait_for(lambda: "alpha 界" in contents() and "beta é" in contents(), "multiline fixture after allocation")
+        wait_for(lambda: "alpha 界" in contents() and "beta é" in contents(), "multiline fixture after allocation",
+                 detail=lambda: "terminal text " + repr(contents()[-200:]))
         initial = snapshot("initial")
         assert "beta é" in initial["text"]
         assert initial["caret"] == initial["text"].index("beta é") + len("beta é"), initial
