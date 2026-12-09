@@ -22,6 +22,7 @@ Config.edit_template = [[# Kiwi configuration
 # theme = kiwi
 # import = "common.conf"
 # live-config-reload = true
+# diagnostics-report = false
 # clipboard-toast = true
 # confirm-close = true
 # bell = system
@@ -217,6 +218,7 @@ local function defaults()
     theme_light = "light",
     theme_file = nil,
     live_config_reload = true,
+    diagnostics_report = false,
     appearance = "system",
     resolved_appearance = "dark",
     font_family = FontDefaults.family,
@@ -455,6 +457,8 @@ local function apply_value(config, key, raw, line)
     config.font_path = parse_string(raw, line)
   elseif key == "live-config-reload" then
     config.live_config_reload = parse_boolean(raw, line)
+  elseif key == "diagnostics-report" then
+    config.diagnostics_report = parse_boolean(raw, line)
   elseif key == "clipboard-toast" then
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "confirm-close" then

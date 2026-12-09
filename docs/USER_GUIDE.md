@@ -703,6 +703,45 @@ terminal session. It cannot recover terminal content or prior diagnostics.
 [SUPPORT.md](SUPPORT.md) lists the report fields and the minimum useful issue
 context.
 
+### Opt-in diagnostics report
+
+`kiwi doctor` checks the machine. The diagnostics report covers everyday use
+over time instead: it records what Kiwi could not handle. It is off by default.
+To turn it on, add this line to your configuration:
+
+```
+diagnostics-report = true
+```
+
+You can also launch Kiwi once with `KIWI_DIAGNOSTICS=1`.
+
+While it is on, Kiwi records two things:
+
+- **Unknown escape sequences.** Each sequence Kiwi ignored is recorded by name
+  only, for example `CSI ?5522h` or `OSC 72`. A name keeps the sequence's
+  family, its number parameters and its final character. Any text the sequence
+  carried is dropped.
+- **Crashes.** Only the first line of the error is kept, with your home folder
+  shown as `~`.
+
+When Kiwi exits, it adds the session to a single local file:
+
+- macOS: `~/Library/Application Support/io.github.gongahkia.kiwi/diagnostics.json`
+- Linux: `$XDG_STATE_HOME/kiwi/diagnostics.json`, or `~/.local/state/kiwi/diagnostics.json`
+
+Nothing is sent anywhere. To see the totals, run:
+
+```sh
+make run ARGS='--report'
+./kiwi-<version>-<target>/bin/kiwi --report
+```
+
+This prints the platform, the number of sessions, the Kiwi versions used, each
+unknown sequence with how often it appeared, and any crashes. Read it, then
+paste it into an issue or message if you choose. The report never holds
+terminal contents, commands, window titles or clipboard data. Delete the file
+to start over.
+
 ## Maintained render-extension examples
 
 Kiwi discovers no extension by default, has no marketplace, and makes no

@@ -1,5 +1,6 @@
 -- Internal application terminal session. Owns parser, state and queued host effects.
 local Parser = require("kiwi.terminal.parser")
+local UsageReport = require("kiwi.diagnostics.usage_report")
 local State = require("kiwi.terminal.state")
 
 local Terminal = {}
@@ -49,6 +50,7 @@ function Terminal:assert_open()
 end
 
 function Terminal:emit_effect(kind, value)
+  if kind == "unknown_sequence" then UsageReport.record_unknown(value.family, value.detail) end
   if kind == "clipboard_paste_cancel" then
     self:cancel_paste_event()
     return

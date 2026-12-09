@@ -232,6 +232,7 @@ function Controller.run(window, host, options)
     error(configuration, 0)
   end
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
+  if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context

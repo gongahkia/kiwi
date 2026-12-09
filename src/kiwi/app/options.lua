@@ -11,6 +11,7 @@ Without a command, Kiwi starts your default shell.
 
   -h, --help                  Show this help without opening a window
   --version                   Show version and build information
+  --report                    Print the opt-in local diagnostics report
   --config PATH               Read a configuration file
   --working-directory PATH    Start in an absolute directory
   --theme NAME                Select a built-in theme
@@ -100,6 +101,8 @@ function Options.parse(arguments, environment, release_mode)
       options.command_table = true
     elseif value == "--version" then
       options.version = true
+    elseif value == "--report" then
+      options.report = true
     elseif value == "--help" or value == "-h" then
       options.help = true
     elseif value == "--working-directory" then

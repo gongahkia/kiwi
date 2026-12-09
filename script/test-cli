@@ -23,6 +23,13 @@ grep -q '^Usage: kiwi' "$log"
 if grep -q -- '--quick-terminal' "$log"; then cat "$log"; exit 1; fi
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua --version >"$log"
 grep -q '^Kiwi ' "$log"
+# --report works without a window and, before any opted-in session, explains
+# how to opt in. It reads from an empty home so a real report is never shown.
+report_home=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-report.XXXXXX")
+HOME="$report_home" XDG_STATE_HOME="$report_home/state" "${LUAJIT:-luajit}" src/kiwi/app/main.lua --report >"$log"
+rmdir "$report_home"
+grep -q '^Kiwi diagnostics report' "$log"
+grep -q 'diagnostics-report = true' "$log"
 status=0
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua --unknown >"$log" 2>&1 || status=$?
 test "$status" = 2

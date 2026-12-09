@@ -48,6 +48,10 @@ if options.help then
   io.stdout:write(Options.help)
 elseif options.version then
   io.stdout:write(Build.format(Build.info()), "\n")
+elseif options.report then
+  local UsageReport = require("kiwi.diagnostics.usage_report")
+  local path = UsageReport.path()
+  io.stdout:write(UsageReport.format(UsageReport.load(path), path))
 elseif options.command_table then
   require("kiwi.app.table_cli").run()
 elseif options.list_sessions and options.session_backend == "zellij" then
@@ -136,16 +140,17 @@ else
     if not transport then io.stderr:write("Kiwi control: ", reason, "\n"); os.exit(2) end
     manager.control = require("kiwi.app.workspace_control").new(manager, transport)
   end
-  if transport or options.performance_trace then
-    local ok, failure = xpcall(function() manager:run() end, debug.traceback)
-    if transport then transport:close() end
-    if options.performance_trace then
-      local written, reason = options.performance_trace:save()
-      if not written then io.stderr:write("Kiwi performance trace: ", reason, "\n") end
-    end
-    if not ok then error(failure, 0) end
-  else
-    manager:run()
+  local UsageReport = require("kiwi.diagnostics.usage_report")
+  UsageReport.from_environment(os.getenv)
+  local ok, failure = xpcall(function() manager:run() end, debug.traceback)
+  if transport then transport:close() end
+  if options.performance_trace then
+    local written, reason = options.performance_trace:save()
+    if not written then io.stderr:write("Kiwi performance trace: ", reason, "\n") end
   end
+  if not ok then UsageReport.record_crash(failure) end
+  local saved, reason = UsageReport.finish({ version = Build.info().version })
+  if saved == nil then io.stderr:write("Kiwi diagnostics: ", reason, "\n") end
+  if not ok then error(failure, 0) end
   if manager.exit_status then os.exit(manager.exit_status) end
 end
