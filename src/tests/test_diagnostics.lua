@@ -52,6 +52,18 @@ return {
     Assert.equal(report.events[1].elapsed_ms, 2)
     Assert.equal(report.events[2].window, 2)
   end,
+  performance_trace_omits_unbounded_waits_so_reports_stay_valid_json = function()
+    local now = 0
+    local trace = Trace.new(function() return now end, "test", 4)
+    trace:record("event-wait", 0, 0, math.huge, 1)
+    trace:record("event-wait", 0, 0, 0 / 0, 1)
+    trace:record("event-wait", 0, 0, 16, 1)
+    local report = trace:report()
+    Assert.equal(report.events[1].requested_ms, nil)
+    Assert.equal(report.events[2].requested_ms, nil)
+    Assert.equal(report.events[3].requested_ms, 16)
+    Assert.truthy(require("kiwi.json").encode(report))
+  end,
   diagnostics_expose_terminal_runtime_without_logging_payloads = function()
     local state = State.new(4, 2)
     state:write_codepoint(Utf8.encode(0x4e2d), 0x4e2d)

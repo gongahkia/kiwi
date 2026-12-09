@@ -36,7 +36,11 @@ function Trace:record(phase, window, start, ...)
   for index, name in ipairs(schema) do
     local value = select(index, ...)
     assert(type(value) == "number" or type(value) == "boolean")
-    event[name] = value
+    -- An unbounded wait has no deadline; JSON cannot represent infinity,
+    -- so such a field is omitted and the inspector reads it as "no limit".
+    if type(value) ~= "number" or (value == value and value > -math.huge and value < math.huge) then
+      event[name] = value
+    end
   end
   self.ring[self.total % self.capacity + 1] = event
   self.total = self.total + 1

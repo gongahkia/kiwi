@@ -15,7 +15,10 @@ def percentile(ordered, quantile):
 
 
 def excess_elapsed(event):
-    return max(0, event["elapsed_ms"] - event.get("requested_ms", 0))
+    requested = event.get("requested_ms")
+    if requested is None and event["phase"] == "event-wait":
+        return 0  # an unbounded wait was recorded without a deadline
+    return max(0, event["elapsed_ms"] - (requested or 0))
 
 
 def main():
