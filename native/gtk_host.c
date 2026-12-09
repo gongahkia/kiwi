@@ -632,6 +632,7 @@ struct KiwiGtkCommandPalette {
   GtkSearchEntry *search;
   GtkListBox *list;
   gboolean received_focus;
+  guint deactivation_source;
   KiwiGtkProductActionCallback callback;
   void *userdata;
 };
@@ -669,6 +670,7 @@ static void kiwi_gtk_command_palette_refresh(KiwiGtkCommandPalette *palette) {
 static void kiwi_gtk_command_palette_destroyed(GtkWidget *widget, gpointer userdata) {
   (void)widget;
   KiwiGtkCommandPalette *palette = userdata;
+  if (palette->deactivation_source != 0) g_source_remove(palette->deactivation_source);
   if (palette->host != NULL && palette->host->command_palette == palette) {
     palette->host->command_palette = NULL;
   }
@@ -716,14 +718,30 @@ static void kiwi_gtk_command_palette_row_activated(GtkListBox *list, GtkListBoxR
   kiwi_gtk_command_palette_invoke(userdata, row);
 }
 
+static gboolean kiwi_gtk_command_palette_deactivated(gpointer userdata) {
+  KiwiGtkCommandPalette *palette = userdata;
+  palette->deactivation_source = 0;
+  if (palette->dialog != NULL && !gtk_window_is_active(GTK_WINDOW(palette->dialog))) {
+    kiwi_gtk_host_command_palette_remove(palette->host);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+/* Dismiss the palette when focus moves elsewhere, but not for a momentary
+ * deactivation: Wayland compositors briefly move keyboard focus when a new
+ * keyboard or keymap appears (an input method switch or a virtual keyboard). */
 static void kiwi_gtk_command_palette_focus_changed(GtkWindow *window, GParamSpec *property,
                                                     gpointer userdata) {
   (void)property;
   KiwiGtkCommandPalette *palette = userdata;
   if (gtk_window_is_active(window)) {
     palette->received_focus = TRUE;
-  } else if (palette->received_focus && !gtk_window_get_modal(window)) {
-    kiwi_gtk_host_command_palette_remove(palette->host);
+    if (palette->deactivation_source != 0) {
+      g_source_remove(palette->deactivation_source);
+      palette->deactivation_source = 0;
+    }
+  } else if (palette->received_focus && !gtk_window_get_modal(window) && palette->deactivation_source == 0) {
+    palette->deactivation_source = g_timeout_add(200, kiwi_gtk_command_palette_deactivated, palette);
   }
 }
 
