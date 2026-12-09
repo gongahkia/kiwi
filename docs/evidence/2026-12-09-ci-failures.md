@@ -132,3 +132,24 @@ changes made on 5 to 7 Dec after this smoke last ran:
 
 With those fixes the wgpu and GL variants pass in the container. The two X11
 Orca variants were not run locally because Orca is not installed there.
+
+## After the fifth push
+
+- All four AT-SPI smokes passed in CI, including both X11 Orca variants.
+- **`gtk-ime-wayland-smoke` failed at "Find composition produced no
+  preedit".** Find became a native GTK search entry on 6 Dec (`04743771`). The
+  entry has its own input context, so an engine's preedit now stays inside the
+  entry and never reaches Kiwi's terminal preedit state, which is what the
+  fixture reported. The Find phase now asserts what crosses into Kiwi:
+  - the query never holds the raw pinyin letters;
+  - the commit gives `你好`;
+  - Escape during a later composition leaves Find open with its query intact;
+  - nothing reaches the PTY.
+
+  The Ubuntu 24.04 container passed all four CI variants of this smoke: wgpu,
+  GL, and GL with native tabs, all three with the fixed IBus 1.5.31 client and
+  `IBUS_ENABLE_SYNC_MODE=1`, plus the hybrid variant with the system client.
+- Without `IBUS_ENABLE_SYNC_MODE` and with Ubuntu's IBus 1.5.29 client, the
+  smoke stops at "Escape did not cancel preedit". That is the known upstream
+  bug `script/build-ci-ibus-client` works around (ibus/ibus#2596), and CI does
+  not run that combination.

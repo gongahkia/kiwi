@@ -165,16 +165,23 @@ with tempfile.TemporaryDirectory(prefix="kiwi-ime-wayland-") as temporary:
         run(["wtype", "-M", "ctrl", "-M", "shift", "-k", "F", "-m", "shift", "-m", "ctrl"])
         wait_for(lambda: snapshot().get("editing"), "Find shortcut did not open local search")
         run(["ibus", "engine", "libpinyin"])
+        # Find is a native GTK entry with its own input context: the engine's
+        # preedit stays inside that entry and Kiwi sees only committed text.
+        # Assert what crosses into Kiwi: no raw pinyin in the query, no PTY bytes.
+        def watch_find(keyboard, label):
+            queries = set()
+            while keyboard.poll() is None:
+                queries.add(snapshot().get("query") or "")
+                assert received() == expected, label + " reached PTY"
+                time.sleep(.01)
+            processes.remove(keyboard)
+            assert not any(c in query for query in queries for c in "nihao"), (label + " leaked raw pinyin into the query", queries)
         keyboard = start(["wtype", "-d", "60", "nihao", "-s", "1000", "-k", "space", "-s", "500"], "find", False)
-        wait_for(lambda: snapshot().get("preedit"), "Find composition produced no preedit")
-        assert received() == expected, "Find preedit reached PTY"
+        watch_find(keyboard, "Find composition")
         wait_for(lambda: snapshot().get("query") == "你好", "Find did not receive composed Unicode")
-        keyboard.wait(timeout=5); processes.remove(keyboard)
         assert received() == expected, "Find commit or shortcut reached PTY"
         keyboard = start(["wtype", "-d", "60", "ni", "-s", "1000", "-k", "Escape", "-s", "500"], "find-cancel", False)
-        wait_for(lambda: snapshot().get("preedit"), "Find cancellation produced no preedit")
-        keyboard.wait(timeout=5); processes.remove(keyboard)
-        wait_for(lambda: not snapshot().get("preedit"), "Find composition did not cancel")
+        watch_find(keyboard, "Find cancellation")
         assert snapshot().get("editing") and snapshot().get("query") == "你好", "IME Escape closed Find or changed its query"
         run(["wtype", "-k", "Escape"])
         wait_for(lambda: not snapshot().get("editing"), "Find did not close")
