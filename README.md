@@ -4,7 +4,7 @@
 # `Kiwi`
 
 <div align="center">
-  <img src="./asset/logo/kiwi.png" width="25%" alt="Kiwi logo: a kiwi fruit slice with a terminal prompt at its core">
+  <img src="./asset/logo/kiwi.png" width="25%" alt="Kiwi logo: a fresh green kiwi fruit cut in half">
   <p><strong>A fast, native-feeling terminal for Linux and macOS, built in LuaJIT on WebGPU.</strong></p>
 </div>
 
@@ -95,5 +95,7 @@ The full shortcut table, every configuration key and how they interact are in th
 - Ghostty's approach of a shared core with platform-native application chrome is the direction Kiwi's [native hosts](docs/NATIVE_HOSTS.md) are working towards.
 
 Any rough edges in Kiwi are entirely its own.
+
+The logo is a [photo by Kostiantyn Vierkieiev](https://unsplash.com/photos/a-kiwi-cut-in-half-on-a-white-surface-Zaj2mlKhtmA) on [Unsplash](https://unsplash.com), used under the [Unsplash License](https://unsplash.com/license).
 
 Kiwi also stands on [LuaJIT](https://luajit.org), [GLFW](https://www.glfw.org), [wgpu-native](https://github.com/gfx-rs/wgpu-native), [HarfBuzz](https://harfbuzz.github.io), [FreeType](https://freetype.org) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/).
