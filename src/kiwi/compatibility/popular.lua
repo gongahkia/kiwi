@@ -193,6 +193,10 @@ end })
     prepare = git_fixture,
     command = { "/bin/sh", "-c", "cd repo && exec lazygit" },
     body = function(s)
+      -- A first run shows a welcome popup over the panels until Enter.
+      s:wait("lazygit started", function() local screen = s:screen()
+        return screen:find("Press <enter> to get started", 1, true) or screen:find("Files", 1, true) end)
+      if s:screen():find("Press <enter> to get started", 1, true) then s:key(glfw.key_enter) end
       s:wait("lazygit panels", function() local screen = s:screen(); return screen:find("Files", 1, true) and screen:find("notes.txt", 1, true) end)
       s:resize(120, 34)
       s:wait("lazygit redraw after resize", function() return s.state.columns == 120 and s:screen():find("notes.txt", 1, true) end)

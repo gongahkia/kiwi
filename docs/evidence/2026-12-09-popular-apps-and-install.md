@@ -99,3 +99,36 @@ one-second tmux native recording without a message. The two following runs with
 the same entry passed, and so did a run with the previous entry. It is recorded
 here as a flake in a short native-window recording, not a terminfo regression.
 
+## First CI run of the new gates (`2dc1e0a1`)
+
+- **Linux CI passed:** the clean Fedora 43 README install, and the six popular
+  cases on Ubuntu 24.04.
+- **macOS README install passed on a clean Apple Silicon runner.**
+- **macOS popular applications:** htop, btop, fzf, git, man, modern Neovim,
+  starship, Emacs and Helix passed. Two failed:
+  - **lazygit** stopped at its first-run welcome popup. This was a test issue:
+    the case now presses Enter when the popup appears.
+  - **yazi** opened the repository instead of its test folder. This was a real
+    Kiwi bug. `Pty.spawn` changed into the requested working directory but left
+    the inherited `PWD`, so a program started directly, rather than through a
+    shell, saw Kiwi's own launch folder. That covers `--working-directory`, new
+    tabs inheriting a directory and restored layouts. bash and zsh repair `PWD`,
+    so shells hid it. `Pty.spawn` now sets `PWD` to the working directory unless
+    the caller gives one. A new PTY test reads `PWD` with `printenv` and fails
+    without the fix.
+- **Intel `cocoa-smoke`** failed once: "same-process multi-window smoke did not
+  retain two native windows". The previous three Intel runs passed it, and none
+  of these changes touch windows. It is recorded as unexplained, pending the
+  next run.
+
+## Other CI observations
+
+- The docs-only run `08b665aa`, same code as the green `1f021f3f`:
+  - **Apple Silicon `desktop-workflow-smoke`** timed out waiting for a 964×627
+    window, because the runner's display was 1024×684 and AppKit limited the
+    window to the visible frame. The grouped-resize steps now reserve room for the
+    largest of their eight sizes. This was a test fix and has not yet run on
+    a short display.
+  - **The Intel job** waited about 1.5 hours in the Homebrew install step. It
+    was cancelled as a runner stall.
+

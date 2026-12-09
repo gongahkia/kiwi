@@ -526,11 +526,16 @@ def exercise(kiwi):
     # Choose sizes within the current display and near the tab's actual allocation.
     # The equality assertion still checks that each requested size was presented.
     limit = base["appkit"]
-    width_base = max(280, min(base["geometry"]["width"] - 48, int(limit["display_width"]) - 160))
-    height_base = max(240, min(base["geometry"]["height"] - 38, int(limit["display_height"]) - 110))
-    for index in range(8):
+    # The sizes grow over eight steps; leave room for the largest step, since
+    # AppKit clamps a window to the visible frame (short runner displays).
+    steps, width_step, height_step = 8, 16, 9
+    width_base = max(280, min(base["geometry"]["width"] - 48,
+                              int(limit["display_width"]) - 160 - (steps - 1) * width_step))
+    height_base = max(240, min(base["geometry"]["height"] - 38,
+                               int(limit["display_height"]) - 110 - (steps - 1) * height_step))
+    for index in range(steps):
         before_frame = kiwi.send(0, "status")["2"]["frame"]
-        width, height = width_base + index * 16, height_base + index * 9
+        width, height = width_base + index * width_step, height_base + index * height_step
         kiwi.send(2, f"resize {width} {height}")
         rendered = kiwi.until(2, lambda v: v["frame"] > before_frame
                               and v["geometry"]["width"] == width
