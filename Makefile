@@ -117,6 +117,10 @@ command-tools-smoke: native terminfo
 desktop-workflow-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --report .build/desktop-workflow/report.json
 
+.PHONY: daily-use-soak
+daily-use-soak: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" --report .build/daily-soak/report.json
+
 .PHONY: cocoa-command-tools-e2e
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json

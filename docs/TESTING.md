@@ -258,6 +258,37 @@ bounded by `KIWI_MAX_SECONDS`, and requires a shell command inside Kiwi to run.
 Linux CI runs it in a clean `fedora:43` container and macOS CI on a fresh
 Apple Silicon runner.
 
+## Daily-use soak
+
+`make daily-use-soak` (`script/daily-use-soak`, macOS only) keeps one real Kiwi
+window busy for `SOAK_MINUTES` (30 by default). It drives the same Cocoa
+desktop fixture as `desktop-workflow-smoke`. In each cycle it:
+
+- opens a native tab;
+- saves a Unicode edit in Vim;
+- prints 20,000 lines and styled Unicode;
+- splits and closes a pane;
+- runs and quits `top`;
+- resizes the window and waits for a frame at the new size;
+- closes the tab.
+
+Kiwi's resident memory is sampled after every cycle. The run fails if:
+
+- Kiwi exits;
+- any step stops responding;
+- memory grows more than 64 MiB between the warm-up cycles and the end;
+- the late cycles take more than twice as long as the early ones.
+
+The cycle times, memory samples and summary are written to
+`.build/daily-soak/report.json`.
+
+`.github/workflows/soak.yml` runs it daily and on demand on an Apple Silicon
+runner, instead of on every push.
+
+Run it on a Mac only when Kiwi can stay in front. In one local trial, a
+background Kiwi window was resized by AppKit but drew no frame at the new size,
+so the resize step timed out.
+
 ## Evidence recorded during the 2026-10-25 application pass
 
 Host: Intel x86_64, macOS 15.7.7 (24G720), LuaJIT, GLFW/Cocoa/Metal.
