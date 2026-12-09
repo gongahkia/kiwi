@@ -88,7 +88,8 @@ return function(context)
 
   case("popular-man", {
     requires = { "man", "less" },
-    available = function() return sh("man -w ls >/dev/null 2>&1") end,
+    -- Minimized container images replace man with a stub that prints a notice.
+    available = function() return sh("page=$(man -w ls 2>/dev/null) && [ -f \"$page\" ]") end,
     command = { "/bin/sh", "-c", "MANPAGER='less -R' MANWIDTH=80 exec man ls" },
     body = function(s)
       s:wait("man page", function() return s:screen():find("NAME", 1, true) end)
@@ -157,12 +158,14 @@ end })
 
   case("popular-emacs", {
     requires = { "emacs" },
-    command = { "emacs", "-nw", "-Q", "emacs.txt" },
+    -- Make the file the only window: some builds also show *scratch*.
+    command = { "emacs", "-nw", "-Q", "--eval", '(progn (find-file "emacs.txt") (delete-other-windows))' },
     body = function(s)
-      s:wait("emacs buffer", function() return s:screen():find("emacs.txt", 1, true) end)
+      s:wait("emacs buffer", function() return s:screen():find("emacs.txt", 1, true) and not s:screen():find("*scratch*", 1, true) end)
       s:text("KIWI-EMACS 界 é")
       ctrl(s, "X"); ctrl(s, "S")
-      s:wait("emacs saved", function() return read(work .. "/emacs.txt") == "KIWI-EMACS 界 é" end)
+      -- Text mode adds the final newline when saving.
+      s:wait("emacs saved", function() return read(work .. "/emacs.txt") == "KIWI-EMACS 界 é\n" end)
       ctrl(s, "X"); ctrl(s, "C")
       s:exited()
     end,

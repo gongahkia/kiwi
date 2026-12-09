@@ -346,7 +346,7 @@ test-applications: native terminfo
 # KIWI_POPULAR_REQUIRE=1. Unknown escape sequences fail unless explained in
 # src/kiwi/compatibility/popular_known_gaps.lua.
 test-popular-applications: native terminfo
-	KIWI_INTERACTIVE_APPS=popular KIWI_INTERACTIVE_ARTIFACTS=$(CURDIR)/.build/popular-application-evidence ./script/test-applications
+	KIWI_INTERACTIVE_APPS=$(or $(KIWI_INTERACTIVE_APPS),popular) KIWI_INTERACTIVE_ARTIFACTS=$(CURDIR)/.build/popular-application-evidence ./script/test-applications
 
 .PHONY: readme-install-test
 # Follows README.md's install recipe on a disposable machine (KIWI_FRESH_INSTALL=1).

@@ -66,6 +66,15 @@ jobs:
           printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig\nLD_LIBRARY_PATH=%s/lib\n' "$RUNNER_TEMP/kiwi-glfw" "$RUNNER_TEMP/kiwi-glfw" >> "$GITHUB_ENV"
       - name: deterministic checks
         run: make check test-applications test-ssh-applications && make gtk-host-check
+      - name: drive popular terminal applications through Kiwi
+        timeout-minutes: 10
+        # Ubuntu 24.04 does not package Helix, lazygit, yazi or starship; macOS CI runs those.
+        env:
+          KIWI_POPULAR_REQUIRE: "1"
+          KIWI_INTERACTIVE_APPS: popular-htop,popular-btop,popular-fzf,popular-git,popular-nvim-modern,popular-emacs
+        run: |
+          sudo apt-get install --yes htop btop fzf git-delta emacs-nox
+          make test-popular-applications
       - name: build fixed IBus client for real engine qualification
         run: ./script/build-ci-ibus-client "$RUNNER_TEMP/kiwi-ibus"
       - name: bound X11 primary selection transfers
@@ -126,6 +135,7 @@ jobs:
           path: |
             .build/application-evidence
             .build/ssh-application-evidence
+            .build/popular-application-evidence
             .build/appearance-evidence
           include-hidden-files: true
           if-no-files-found: warn
