@@ -171,7 +171,9 @@ return {
     local log = temporary .. "/calls"
     local stub = root .. "/src/tests/fixtures/ssh-client-stub.sh"
     assert(execute("ln -s " .. shell_quote(stub) .. " " .. shell_quote(temporary .. "/ssh")))
+    -- --no-terminfo must work before `make terminfo` has built any entry.
     local command = "KIWI_SSH_BIN=" .. shell_quote(temporary .. "/ssh") .. " KIWI_SSH_TEST_LOG=" .. shell_quote(log)
+      .. " KIWI_TERMINFO=" .. shell_quote(temporary .. "/no-terminfo")
       .. " " .. shell_quote(root .. "/script/kiwi-ssh") .. " --no-terminfo --attach-existing "
     local ok, message = xpcall(function()
       Assert.truthy(execute_explained(command .. "25:1700000000:2 -- user@example.test"))

@@ -32,7 +32,8 @@ if [ -z "$terminfo_root" ]; then
     terminfo_root="$project_root/share/terminfo"
   fi
 fi
-terminfo_entry=$(find "$terminfo_root" -type f -name xterm-kiwi -print 2>/dev/null)
+# A missing directory is not fatal: --no-terminfo needs no entry, and setup reports it below.
+terminfo_entry=$(find "$terminfo_root" -type f -name xterm-kiwi -print 2>/dev/null || true)
 if [ "$(printf '%s\n' "$terminfo_entry" | sed '/^$/d' | wc -l | tr -d ' ')" -ne 1 ]; then
   terminfo_entry=''
 else

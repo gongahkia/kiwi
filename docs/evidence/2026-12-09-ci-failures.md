@@ -2,7 +2,7 @@
 
 This note investigates the failing GitHub Actions runs on `main` at `04736b74`
 (2026-12-07), checked from a MacBook Pro. Nothing was pushed, so no fix below
-has run on GitHub yet.
+has run on GitHub yet. Everything was pushed later the same day; see below.
 
 ## Linux CI: fixed locally
 
@@ -21,17 +21,20 @@ on `regex_path_hints_use_the_local_file_opener_with_the_pane_directory`.
   watchers and software Vulkan cannot run on macOS. They may have their own
   failures, hidden until now because the first step stopped the job.
 
-## macOS CI: diagnosed, not fixed
+## kiwi-ssh picker attachment: fixed
 
-Both macOS jobs (Intel and Apple Silicon) failed in **deterministic and PTY
-application checks** on `kiwi_ssh_checks_the_tmux_server_generation_for_picker_attachments`.
+After the Linux fix, Linux and both macOS jobs failed on
+`kiwi_ssh_checks_the_tmux_server_generation_for_picker_attachments`. The added
+diagnostics (`7d57dffb`) showed `--attach-existing` exiting 1 with no output.
 
-- **What happens:** the first `--attach-existing 25:1700000000:2` call exits
-  non-zero and prints nothing.
-- **Locally:** the identical code passes under macOS `/bin/sh` (bash 3.2),
-  Homebrew bash 5 (which CI puts first on `PATH`) and dash.
-- **Change made:** the test now reports the script's exit status and combined
-  output (`7d57dffb`), so the next CI run will show the cause.
+- **Cause:** under `set -e`, `kiwi-ssh` looked up the compiled terminfo with
+  `terminfo_entry=$(find ...)`. When the directory did not exist yet, `find`
+  failed and the script exited silently, even with `--no-terminfo`. CI runs
+  these checks before `make terminfo`; this MacBook already had
+  `.build/terminfo`, so the check passed locally.
+- **Fix:** a missing terminfo directory is no longer fatal. Setup still reports
+  "missing compiled terminfo" when it needs the entry. The test now points
+  `KIWI_TERMINFO` at a missing directory, and it fails without the fix.
 
 Earlier macOS runs failed on different checks:
 
