@@ -8,6 +8,8 @@ in the combining scenario. Match corpus versions when comparing text results.
 The [2026-12-05 laptop desktop baseline](evidence/2026-12-05-laptop-desktop.md)
 records the verified external display mode, fresh-process lifecycle, input
 and pacing distributions, and a matched full-history PTY reader comparison.
+The [2026-12-09 macOS benchmarks](evidence/2026-12-09-macos-benchmarks.md)
+record Intel Cocoa/Metal launch, scroll, resize and typing latency at 60 Hz.
 The [Linux performance follow-up](evidence/2026-12-05-linux-presentation.md)
 adds compositor timing and measures scrollback reflow and text-layout changes.
 
