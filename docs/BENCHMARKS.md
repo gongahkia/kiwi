@@ -10,6 +10,8 @@ records the verified external display mode, fresh-process lifecycle, input
 and pacing distributions, and a matched full-history PTY reader comparison.
 The [2026-12-09 macOS benchmarks](evidence/2026-12-09-macos-benchmarks.md)
 record Intel Cocoa/Metal launch, scroll, resize and typing latency at 60 Hz.
+The [output frame pacing note](evidence/2026-12-09-output-frame-pacing.md)
+explains the visible-pane output cap of about 60 KB/s and its fix.
 The [Linux performance follow-up](evidence/2026-12-05-linux-presentation.md)
 adds compositor timing and measures scrollback reflow and text-layout changes.
 
