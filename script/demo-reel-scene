@@ -1,0 +1,87 @@
+#!/usr/bin/env zsh
+# The opening scene of script/demo-reel: logo, colour, text shaping,
+# underline styles, a hyperlink and an output burst, then an interactive shell.
+set -uo pipefail
+zmodload zsh/mathfunc
+
+readonly ROOT=${0:A:h:h}
+cols=$(tput cols 2>/dev/null || echo 100)
+esc=$'\e'
+
+hsv() { # hue 0-360 -> "r;g;b" at full saturation and value
+  local h=$1 x f r g b
+  (( f = (h % 60) / 60.0 ))
+  (( x = int(255 * f) ))
+  case $(( (h / 60) % 6 )) in
+    0) r=255; g=$x; b=0 ;;
+    1) r=$((255 - x)); g=255; b=0 ;;
+    2) r=0; g=255; b=$x ;;
+    3) r=0; g=$((255 - x)); b=255 ;;
+    4) r=$x; g=0; b=255 ;;
+    *) r=255; g=0; b=$((255 - x)) ;;
+  esac
+  print -rn -- "$r;$g;$b"
+}
+
+type_out() { # gradient text typed one character at a time
+  local text=$1 start=$2 i
+  for (( i = 1; i <= ${#text}; i++ )); do
+    print -rn -- "${esc}[1;38;2;$(hsv $(( (start + i * 5) % 360 )))m${text[i]}"
+    sleep 0.025
+  done
+  print -r -- "${esc}[0m"
+}
+
+print -rn -- "${esc}[2J${esc}[H${esc}[?25l"
+KIWI_IMAGE_ID=7 KIWI_IMAGE_COLUMNS=16 KIWI_IMAGE_ROWS=8 \
+  "$ROOT/script/kiwi-image" --no-cursor-advance --file "$ROOT/asset/logo/kiwi.png"
+print -rn -- "${esc}[2;20H"; type_out "Kiwi" 90
+print -rn -- "${esc}[3;20H"; type_out "a GPU-accelerated terminal written in LuaJIT" 120
+print -rn -- "${esc}[5;20H${esc}[2m"; print -r -- "WGPU · Metal · Vulkan · GLFW · GTK · HarfBuzz${esc}[0m"
+print -rn -- "${esc}[6;20H${esc}[2m"; print -r -- "inspired by Ghostty and Mitchell Hashimoto${esc}[0m"
+print -rn -- "${esc}[10;1H"
+sleep 1
+
+# 24-bit colour: three rows of half blocks give six bands of hue and shade.
+for row in 0 1 2; do
+  line=''
+  for (( c = 0; c < cols; c++ )); do
+    hue=$(( c * 360 / cols ))
+    top=$(hsv $hue)
+    if (( row == 2 )); then bottom='20;20;30'; else bottom=$(hsv $(( (hue + 30) % 360 ))); fi
+    line+="${esc}[38;2;${top}m${esc}[48;2;${bottom}m▀"
+  done
+  print -r -- "$line${esc}[0m"
+  sleep 0.15
+done
+print
+sleep 0.4
+
+lines=(
+  "${esc}[1mText shaping${esc}[0m    ligatures -> != <= >= ===  accents é ạ̊́  Ελληνικά Привет"
+  "${esc}[1mWide glyphs${esc}[0m     漢字 日本語 カタカナ 한글  emoji 🥝 😀 👍🏽 👩‍💻 🇸🇬 ❤️"
+  "${esc}[1mUnderlines${esc}[0m      ${esc}[4:3;58;2;255;80;80mcurly${esc}[0m  ${esc}[4:2;58;2;80;200;255mdouble${esc}[0m  ${esc}[4:4;58;2;255;200;0mdotted${esc}[0m  ${esc}[4:5;58;2;160;255;120mdashed${esc}[0m"
+  "${esc}[1mStyles${esc}[0m          ${esc}[1mbold${esc}[0m ${esc}[3mitalic${esc}[0m ${esc}[9mstrike${esc}[0m ${esc}[7m reverse ${esc}[0m ${esc}[2mdim${esc}[0m"
+  "${esc}[1mHyperlinks${esc}[0m      ${esc}]8;;https://ghostty.org${esc}\\${esc}[4;38;2;120;200;255mghostty.org${esc}[0m${esc}]8;;${esc}\\  (OSC 8, Cmd-click to open)"
+)
+for line in $lines; do print -r -- "$line"; sleep 0.6; done
+print
+sleep 0.8
+
+print -r -- "${esc}[1mOutput burst${esc}[0m    5,000 lines of 24-bit colour:"
+sleep 0.5
+empty=""; palette=()
+for (( h = 0; h < 360; h += 4 )); do palette+=("$(hsv $h)"); done
+bar=${(pl:40::▪:)empty}
+burst=''
+for (( i = 1; i <= 5000; i++ )); do
+  burst+="${esc}[38;2;${palette[i % ${#palette} + 1]}m${i}  kiwi  ${bar}${esc}[0m"$'\n'
+done
+print -rn -- "$burst"
+print -rn -- "${esc}[2J${esc}[H"
+KIWI_IMAGE_ID=7 KIWI_IMAGE_COLUMNS=10 KIWI_IMAGE_ROWS=5 \
+  "$ROOT/script/kiwi-image" --no-cursor-advance --file "$ROOT/asset/logo/kiwi.png"
+print -rn -- "${esc}[2;14H"; type_out "5,000 lines later, still smooth." 200
+print -rn -- "${esc}[3;14H${esc}[2m"; print -r -- "Next: splits, themes and tabs over the control socket.${esc}[0m"
+print -rn -- "${esc}[7;1H${esc}[?25h"
+exec zsh -i

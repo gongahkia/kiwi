@@ -183,3 +183,14 @@ but that path has not been compiled or run on an Intel Mac. The macOS bundle
 launcher is ad-hoc signed only so LaunchServices can start it reproducibly; it
 has no Developer ID signature or notarization, and distribution readiness is
 outside the current support claim.
+
+## Demo video
+
+`script/demo-reel` records a short demo of a staged `dist/Kiwi-dev.app` to
+`.build/demo-reel/kiwi-demo.mov` (run `./script/build_and_run.sh --stage`
+first). It uses an isolated `HOME`. `script/demo-reel-scene` plays the opening
+scene: logo, 24-bit colour, text shaping, underline styles, a hyperlink and a
+5,000-line output burst. The driver then uses `kiwi ctl` to open themed profile
+splits (btop, a git history) and an editor tab. `screencapture` records only the
+Kiwi window. Pass `--no-record` to rehearse without recording. The btop pane
+shows the machine's real process list, so check the video before sharing it.

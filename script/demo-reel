@@ -1,0 +1,103 @@
+#!/usr/bin/env zsh
+# Record a short demo video of Kiwi on macOS.
+#
+# Opens a staged Kiwi.app with an isolated HOME, plays script/demo-reel-scene,
+# then drives splits, themed profiles and a tab over `kiwi ctl` while
+# screencapture records only the Kiwi window.
+#
+# usage: script/demo-reel [--output PATH] [--no-record]
+# Run ./script/build_and_run.sh --stage first.
+set -euo pipefail
+
+readonly ROOT=${0:A:h:h}
+readonly APP="$ROOT/dist/Kiwi-dev.app/Contents/MacOS/Kiwi"
+readonly WORK="$ROOT/.build/demo-reel"
+readonly NAME=reel
+output="$WORK/kiwi-demo.mov"
+record=true
+readonly DURATION=52
+
+while (( $# )); do
+  case $1 in
+    --output) output=${2:?--output needs a path}; shift ;;
+    --no-record) record=false ;;
+    *) print -u2 "usage: script/demo-reel [--output PATH] [--no-record]"; exit 2 ;;
+  esac
+  shift
+done
+
+[[ $(uname) == Darwin ]] || { print -u2 "demo-reel: macOS only"; exit 2; }
+[[ -x $APP ]] || { print -u2 "demo-reel: run ./script/build_and_run.sh --stage first"; exit 2; }
+
+rm -rf "$WORK/home"
+mkdir -p "$WORK/home" "${output:h}"
+cat > "$WORK/home/.zshrc" <<'EOF'
+PROMPT='%F{green}kiwi%f %F{blue}%1~%f %F{magenta}❯%f '
+EOF
+: > "$WORK/home/.zshenv"
+cat > "$WORK/kiwi.conf" <<EOF
+font-size = 14
+profile = {"name":"monitor","label":"System monitor","command":["btop"],"theme":"tokyo-night"}
+profile = {"name":"history","label":"Kiwi history","command":["zsh","-c","git -C '$ROOT' log --graph --oneline --color=always -40; exec zsh -i"],"directory":"$ROOT","theme":"nord"}
+profile = {"name":"code","label":"Editor","command":["nvim","-n","$ROOT/src/kiwi/input/dropped_paths.lua"],"directory":"$ROOT","theme":"catppuccin-mocha"}
+EOF
+
+ctl() { HOME="$WORK/home" "$APP" ctl "$NAME" "$@"; }
+kiwi_pid=''
+cleanup() {
+  if [[ -n $kiwi_pid ]] && kill -0 "$kiwi_pid" 2>/dev/null; then
+    kill "$kiwi_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+rm -f "/tmp/kiwi-control-$(id -u)/$NAME.sock"
+(
+  cd /
+  HOME="$WORK/home" ZDOTDIR="$WORK/home" XDG_CONFIG_HOME="$WORK/home" XDG_STATE_HOME="$WORK/home" \
+    SHELL=/bin/zsh KIWI_LAYOUT_RESTORE=0 KIWI_LAYOUT_PERSISTENCE=0 \
+    exec "$APP" --config "$WORK/kiwi.conf" --control "$NAME" --working-directory "$ROOT" \
+      -- zsh "$ROOT/script/demo-reel-scene"
+) > "$WORK/kiwi.log" 2>&1 &
+kiwi_pid=$!
+
+for _ in {1..100}; do ctl list >/dev/null 2>&1 && break; sleep 0.1; done
+ctl list >/dev/null || { print -u2 "demo-reel: Kiwi did not start; see $WORK/kiwi.log"; exit 1; }
+
+window_bounds() { osascript -l JavaScript -e '
+ObjC.import("CoreGraphics");
+const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)));
+const w = list.find(w => w.kCGWindowOwnerPID === '"$kiwi_pid"' && w.kCGWindowLayer === 0
+  && w.kCGWindowIsOnscreen && w.kCGWindowBounds.Height > 100);
+w ? [w.kCGWindowBounds.X, w.kCGWindowBounds.Y, w.kCGWindowBounds.Width, w.kCGWindowBounds.Height].map(Math.round).join(",") : "";'; }
+bounds=''
+for _ in {1..150}; do bounds=$(window_bounds); [[ -n $bounds ]] && break; sleep 0.2; done
+sleep 1; bounds=$(window_bounds)
+[[ -n $bounds ]] || { print -u2 "demo-reel: could not find the Kiwi window"; exit 1; }
+print "demo-reel: Kiwi window at $bounds"
+
+if $record; then
+  rm -f "$output"
+  screencapture -v -x -V "$DURATION" -R "$bounds" "$output" &
+  recorder=$!
+fi
+
+first_pane() { ctl list | python3 -c 'import json,sys; print(json.load(sys.stdin)["windows"][0]["tabs"][0]["panes"][0]["id"])'; }
+first_window() { ctl list | python3 -c 'import json,sys; print(json.load(sys.stdin)["windows"][0]["id"])'; }
+
+sleep 16                                   # the opening scene
+pane=$(first_pane)
+ctl split "$pane" right --profile monitor >/dev/null
+sleep 8
+ctl split "$pane" down --profile history >/dev/null
+sleep 8
+window=$(first_window)
+ctl new-tab "$window" --profile code >/dev/null
+sleep 10
+ctl focus "$pane" >/dev/null
+sleep 6
+
+if $record; then
+  wait "$recorder"
+  print "demo-reel: recorded $output"
+fi
