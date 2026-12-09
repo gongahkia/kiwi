@@ -54,7 +54,7 @@ trap cleanup EXIT INT TERM
 rm -f "/tmp/kiwi-control-$(id -u)/$NAME.sock"
 (
   cd /
-  HOME="$WORK/home" ZDOTDIR="$WORK/home" XDG_CONFIG_HOME="$WORK/home" XDG_STATE_HOME="$WORK/home" \
+  HOME="$WORK/home" ZDOTDIR="$WORK/home" HISTFILE="$WORK/home/.zsh_history" XDG_CONFIG_HOME="$WORK/home" XDG_STATE_HOME="$WORK/home" \
     SHELL=/bin/zsh KIWI_LAYOUT_RESTORE=0 KIWI_LAYOUT_PERSISTENCE=0 \
     exec "$APP" --config "$WORK/kiwi.conf" --control "$NAME" --working-directory "$ROOT" \
       -- zsh "$ROOT/script/demo-reel-scene"
