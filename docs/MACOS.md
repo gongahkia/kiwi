@@ -115,6 +115,17 @@ Kiwi on macOS follows these AppKit conventions:
   of the window. It shows "No Matching Commands" when nothing matches and
   closes when you click elsewhere.
 - **Tab bar.** The native tab bar's **+** button opens a new tab.
+- **Context menu.** Right-click or Control-click opens a menu with Copy, Paste,
+  Select All, Split Right, Split Down, Find and Clear Scrollback. Copy is
+  available only when text is selected. When a program in the terminal is
+  tracking the mouse, the click goes to the program instead.
+- **Dropped files.** Dropping files on a window pastes their paths into the
+  active pane. Each path is escaped for the shell and followed by a space.
+  Paths that contain control characters are skipped.
+- **Bell.** The terminal bell plays the system alert sound. If the window is
+  not in front, the Dock icon also bounces once. Several bells within a
+  quarter of a second ring once. Set `bell = attention` to bounce the Dock
+  icon without a sound, or `bell = off` to ignore the bell.
 - **Close and quit confirmation.** Kiwi asks before you close a pane or
   window, or quit, if that would end a running process. A process counts as
   running when a program other than the idle shell owns the terminal. Closing

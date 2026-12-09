@@ -35,23 +35,27 @@ UX-audit skills target web interfaces, so they were not used.
 | Info.plist was incomplete. | Added the display name, development region, category, high-resolution flag, and version keys taken from `VERSION`. | `plutil -lint`. |
 | Closing or quitting silently killed running jobs. | A sheet for pane and window close, and an alert for quit, both modelled on Terminal. There is a `confirm-close` setting. | Unit tests for the quit hook and the config key. Live: File > Close, the red close button and Quit Kiwi each asked; Cancel kept `sleep 300` running; Quit ended it. |
 
-After these changes:
+| There was no right-click menu. | Right-click and Control-click open a native menu: Copy (enabled only with a selection), Paste, Select All, Split Right, Split Down, Find… and Clear Scrollback. Programs that track the mouse still receive the click. | `test_context_menu`. The Cocoa smoke opens the real `NSMenu`, chooses Split Right during menu tracking and checks the returned action. |
+| Dropping a file did nothing. | Paths of dropped files are backslash-escaped and pasted into the active pane, using bracketed paste when the program has enabled it. | `test_dropped_paths`. |
+| The bell was ignored. | The bell plays `NSBeep`, and calls `requestUserAttention` when the window is not in front. Bells less than 0.25 s apart ring once. Set by `bell = system \| attention \| off`. | Config tests and the Cocoa smoke bell bridge. Live: five BEL characters ran without disturbing the session. |
+
+After the first round of changes:
 
 - `make test` passed 841 tests.
 - `make check` passed.
 - `./script/cocoa-qualification --desktop` passed the build, command-tools,
   workspace, parity, desktop, scroll-framebuffer and graphics stages.
 
+After the second round (context menu, file drop and bell):
+
+- `make test` passed 848 tests.
+- `make check` passed.
+- The direct Cocoa smoke and the desktop qualification passed.
+
 ## Not yet done
 
 These items are open, highest value first:
 
-- **Right-click.** There is no context menu (Copy, Paste, Split, Look Up,
-  Services).
-- **Drag and drop.** Files and text dropped on a pane do not paste shell-escaped
-  paths.
-- **Bell.** The bell has no Mac response: no `NSBeep`, no Dock bounce through
-  `requestUserAttention`, and no badge.
 - **Notifications.** There is no notification delegate, so command-finished
   notifications cannot be clicked to focus the pane.
 - **Option as Meta.** Not checked live. With international layouts, Option
@@ -82,6 +86,13 @@ These items are open, highest value first:
   next launch until it is deleted.
 
 ## Not verified
+
+- **Physical right-click and file drag.** Neither was tried live. The
+  background automation tools cannot send a right-click, a Control-click or a
+  Finder drag, so the menu was tested through the smoke and drop through unit
+  tests.
+- **Whether the bell sound plays.** Not observed: screenshots cannot capture
+  sound.
 
 - Apple Silicon.
 - Full-screen and Stage Manager.

@@ -237,7 +237,9 @@ programs through OSC 52 or OSC 5522 do not show the confirmation.
 On macOS, Kiwi asks before closing a pane or window, or quitting, would
 terminate a running program. A program counts as running when it owns the
 terminal instead of an idle shell. Set `confirm-close = false` to close
-without asking. See [macOS conventions](MACOS.md#mac-conventions).
+without asking. The bell plays the system alert sound, and bounces the Dock
+icon when the window is not in front. Set `bell = attention` for the Dock
+bounce alone, or `bell = off` to ignore it. See [macOS conventions](MACOS.md#mac-conventions).
 
 At launch, these documented command-line settings use the same validation as
 the file and take precedence over file and `KIWI_*` environment values:
