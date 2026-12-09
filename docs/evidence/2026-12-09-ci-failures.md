@@ -153,3 +153,10 @@ Orca variants were not run locally because Orca is not installed there.
   smoke stops at "Escape did not cancel preedit". That is the known upstream
   bug `script/build-ci-ibus-client` works around (ibus/ibus#2596), and CI does
   not run that combination.
+
+## Result
+
+At `1f021f3f`, Linux CI and macOS CI passed every job: Linux core, check and
+release artifact; macOS Apple Silicon check, Intel daily-driver compatibility
+and the Apple Silicon release artifact. The Ubuntu container also passed
+`make release-check` before that run.
