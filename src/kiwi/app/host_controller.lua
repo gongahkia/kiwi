@@ -2462,12 +2462,17 @@ function Controller.run(window, host, options)
       assert(panel.view and panel.view.result.rows[1][3]:find("PAGER-READY", 1, true))
       panel.smoke = "blocks"
     end
+    local display_timing = window.cocoa_display_timing and window:cocoa_display_timing() or nil
+    local frame_pacer = require("kiwi.app.frame_pacer").from_refresh(display_timing
+      and (display_timing.maximum_hz > 0 and display_timing.maximum_hz or display_timing.mode_hz) or nil)
     while not close_requested() do
       local now = window:time()
       if max_seconds > 0 and now - started_at >= max_seconds then break end
       local shown = panel.entries()
       local deadline = compositor:next_render_deadline(shown)
-      if compositor:can_present(shown) and compositor:needs_render(shown, now) then deadline = now end
+      if compositor:can_present(shown) and compositor:needs_render(shown, now) then
+        deadline = window.resized and now or frame_pacer:earliest(now)
+      end
       local budget_exhausted = output_service.pending
       local watched_ptys, pending_navigation = {}, {}
       local clipboard_wait = math.huge
@@ -2827,7 +2832,8 @@ function Controller.run(window, host, options)
           end
         end
         shown = panel.entries()
-        if compositor:needs_render(shown, now) and compositor:can_present(shown) then
+        local frame_paced = not window.resized and not frame_pacer:ready(now)
+        if not frame_paced and compositor:needs_render(shown, now) and compositor:can_present(shown) then
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil
           local prepare_start = window:time()
@@ -2913,12 +2919,13 @@ function Controller.run(window, host, options)
               end
             end
           end
+          if rendered then frame_pacer:presented(frame_completed) end
           if rendered and pacing then pacing:present(frame_start, frame_completed, invalidation.reasons) end
           if rendered and power then power:present(invalidation.reasons, renderer.extension_manager:snapshot()) end
           metrics:record(frame_completed - frame_start, prepare_elapsed, renderer)
           if window.debug_metrics then metrics:report(now) end
           if max_frames > 0 and metrics.frame_number >= max_frames then break end
-        elseif power and compositor:needs_render(pane_entries, now) then
+        elseif power and not frame_paced and compositor:needs_render(pane_entries, now) then
           power:defer(window.minimized and "minimized" or "synchronized-output")
         end
       end
