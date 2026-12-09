@@ -99,6 +99,7 @@ if [[ "$TARGET" == linux-x86_64 ]]; then
   cp "$ROOT/packaging/linux/kiwi.desktop" "$STAGE/share/applications/kiwi.desktop"
 fi
 cp "$ROOT/README.md" "$STAGE/share/doc/kiwi/README.md"
+cp "$ROOT/docs/REFERENCE.md" "$STAGE/share/doc/kiwi/REFERENCE.md"
 cp -R "$ROOT/docs" "$STAGE/share/doc/kiwi/docs"
 tic -x -o "$STAGE/share/terminfo" "$ROOT/terminfo/kiwi.ti"
 

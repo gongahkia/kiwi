@@ -763,7 +763,7 @@ Wayland primary-selection qualification, an OSC 52 prompt policy, full
 text indexing, command execution UI, or controlled-remote SSH qualification. The
 current, precise limits are maintained in the [conformance matrix](CONFORMANCE.md),
 [text contract](TEXT.md), [accessibility contract](ACCESSIBILITY.md), and the
-repository [README](../README.md#deliberate-limits).
+[technical reference](REFERENCE.md#deliberate-limits).
 
 ## Everyday pane and text controls
 
