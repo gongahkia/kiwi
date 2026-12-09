@@ -860,8 +860,8 @@ static NSString *kiwi_cocoa_toolbar_label(uint32_t action) {
 static NSString *kiwi_cocoa_toolbar_symbol(uint32_t action) {
   switch (action) {
     case KIWI_COCOA_MENU_NEW_TAB: return @"plus";
-    case KIWI_COCOA_MENU_SPLIT_RIGHT: return @"rectangle.split.2x1";
-    case KIWI_COCOA_MENU_SPLIT_DOWN: return @"rectangle.split.1x2";
+    case KIWI_COCOA_MENU_SPLIT_RIGHT: return @"square.split.2x1";
+    case KIWI_COCOA_MENU_SPLIT_DOWN: return @"square.split.1x2";
     case KIWI_COCOA_MENU_COMMAND_PALETTE: return @"command";
     case KIWI_COCOA_MENU_OPEN_CONFIGURATION: return @"gearshape";
     default: return nil;
@@ -1440,8 +1440,15 @@ willBeInsertedIntoToolbar:(BOOL)willBeInserted {
   item.paletteLabel = label;
   item.toolTip = label;
   if (@available(macOS 11.0, *)) {
-    item.image = [NSImage imageWithSystemSymbolName:kiwi_cocoa_toolbar_symbol(action)
-                          accessibilityDescription:label];
+    // Small, medium-weight symbols in a bordered item match the compact
+    // toolbars of Apple's own apps rather than the oversized default.
+    NSImageSymbolConfiguration *configuration =
+        [NSImageSymbolConfiguration configurationWithPointSize:13
+                                                        weight:NSFontWeightMedium
+                                                         scale:NSImageSymbolScaleSmall];
+    item.image = [[NSImage imageWithSystemSymbolName:kiwi_cocoa_toolbar_symbol(action)
+                           accessibilityDescription:label] imageWithSymbolConfiguration:configuration];
+    item.bordered = YES;
   }
   item.tag = (NSInteger)action;
   item.target = self;
@@ -1568,7 +1575,7 @@ static void kiwi_cocoa_install_window_toolbar(NSWindow *window) {
   else toolbar.displayMode = NSToolbarDisplayModeLabelOnly;
   window.toolbar = toolbar;
   if ([window respondsToSelector:@selector(setToolbarStyle:)]) {
-    window.toolbarStyle = NSWindowToolbarStyleUnified;
+    window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
   }
   [toolbar release];
 }

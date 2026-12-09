@@ -111,3 +111,18 @@ These items are open, highest value first:
 - Notarized release bundles. `sdp` needs full Xcode, which is not installed, so
   the aggregate `make cocoa-smoke` target cannot run. The individual Lua smokes
   were run directly instead.
+
+## Toolbar restyle and a context-menu smoke flake
+
+The titlebar toolbar now uses `NSWindowToolbarStyleUnifiedCompact` with
+13-point, medium-weight, small-scale SF Symbols in bordered items. The split
+buttons use the rounded `square.split.2x1` and `square.split.1x2` symbols. This
+was checked by a screenshot of a running window; `script/cocoa-toolbar-smoke`
+passes.
+
+The context-menu step of `src/kiwi/cocoa_smoke.lua` ("did not return the chosen
+Split Right action") failed twice that afternoon. It also failed on the
+previous native build without the toolbar change, and it had passed that
+morning. The timer that picks the menu item seems to depend on the desktop's
+state. This is recorded as a flake, not investigated further.
+

@@ -52,8 +52,8 @@ checks that the current Carbon keyboard layout resolves the layout, Shift, and
 PC-101 values used for Kitty keyboard flag 4,
 constructs the Cocoa global main menu and dispatches one logical action through
 its C-to-Lua callback bridge,
-installs a unified native titlebar toolbar with New Tab, Split Right, Split
-Down, Commands, and Settings actions,
+installs a compact unified titlebar toolbar of small SF Symbol buttons for
+New Tab, Split Right, Split Down, Commands, and Settings,
 routes active-session OSC 7 metadata to `NSWindow.representedURL` only for an
 empty, `localhost`, or current-host authority and clears it for a remote
 authority,
