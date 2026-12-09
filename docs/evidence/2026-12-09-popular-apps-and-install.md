@@ -160,3 +160,12 @@ popup. The panels sometimes draw before the popup appears, so the case saw the
 panels and never pressed Enter. The case now dismisses the popup whenever it is
 on screen.
 
+## Result
+
+At `8811a2e8`, every job in Linux CI and macOS CI passed:
+
+- the README install on a clean Fedora 43 container and on a clean Apple
+  Silicon runner;
+- all eleven popular cases on macOS, and the six available on Ubuntu 24.04;
+- every existing gate.
+
