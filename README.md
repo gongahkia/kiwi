@@ -39,13 +39,9 @@ Kiwi is experimental. It does not claim full xterm or Ghostty parity, and Window
 
 ## Video of `Kiwi` in action
 
-<!-- Upload .build/demo-reel/kiwi-demo.mp4 (made by script/demo-reel) to GitHub, then
-     replace the src below with its user-attachments link and remove this comment's
-     fences so the player shows:
 <div align="center">
-  <video width="85%" src="https://github.com/user-attachments/assets/REPLACE-ME" controls muted playsinline preload="metadata"></video>
+  <video width="85%" src="https://github.com/user-attachments/assets/8581ff2f-af81-44b4-83ab-26e5358dac4e" controls muted playsinline preload="metadata"></video>
 </div>
--->
 
 ## Using Kiwi
 
