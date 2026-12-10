@@ -1,0 +1,29 @@
+name: Window lifetime probe
+
+# Diagnostic: opens and closes native windows in five ways and reports which
+# native drawing objects stay behind. Run on demand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: window lifetime probe (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: install build dependencies
+        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
+      - name: open and close windows five ways
+        shell: bash
+        run: make window-lifetime-probe | tee window-lifetime.jsonl
+      - name: upload results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kiwi-macos-arm64-window-lifetime
+          path: window-lifetime.jsonl
+          if-no-files-found: warn

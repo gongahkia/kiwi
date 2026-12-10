@@ -117,6 +117,10 @@ command-tools-smoke: native terminfo
 desktop-workflow-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --report .build/desktop-workflow/report.json
 
+.PHONY: window-lifetime-probe
+window-lifetime-probe: native
+	for mode in window gpu gpu-drained tab tab-drained; do $(LUAJIT) src/kiwi/window_lifetime_probe.lua $$mode 40 || exit 1; done
+
 .PHONY: daily-use-soak
 daily-use-soak: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" --report .build/daily-soak/report.json
