@@ -48,6 +48,37 @@ like the native allocator holding and releasing pages, not retention.
   not been found yet. The 4-minute trial was too short to separate this from
   allocator noise.
 
+### 30-minute run with a memory breakdown: the growth is closed tabs' drawing surfaces
+
+This run (`48482512612`) failed the same way: 353 cycles, resident memory from
+308 to 496 MiB. Between cycle 5 and the end, 348 tabs were opened and closed.
+`vmmap --summary` at each point showed what grew:
+
+| Region | Change | Regions added | Per closed tab |
+| --- | --- | --- | --- |
+| IOSurface (GPU frame buffers) | +945 MiB | +736 | about 2 surfaces, 2.7 MiB |
+| CoreAnimation | +23.6 MiB | +1,391 | about 4 |
+| CG image | +3.3 MiB | +714 | about 2 |
+| shared memory | +5.3 MiB | +348 | exactly 1 |
+| malloc (nano, tiny, small, medium) | about +210 MiB | | about 0.6 MiB |
+
+- **Open files stayed at 15 to 16**, so PTYs and pipes are closed correctly.
+- **The Lua heap stayed flat.**
+- **Each closed tab leaves its native drawing objects behind:** frame-buffer
+  surfaces, Core Animation layers and one shared-memory region. These belong
+  to the tab's window and its Metal layer.
+- **Kiwi's teardown code does call the releases.** `Context:destroy`
+  unconfigures and releases the WGPU surface, device, adapter and instance, and
+  `Window:destroy` destroys the GLFW window. Something at the native level still
+  holds them.
+- **`ps` undercounts the cost.** Resident memory as `ps` reports it grew 189
+  MiB, but IOSurface memory is shared with the GPU and the window server, so it
+  is only partly counted there.
+- **Not yet found:** which native layer holds the objects. Candidates:
+  - an Objective-C autorelease pool that is not drained on the close path;
+  - WGPU's Metal backend keeping the layer;
+  - AppKit or the native tab group keeping the `NSWindow`.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
