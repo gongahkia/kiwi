@@ -79,6 +79,39 @@ This run (`48482512612`) failed the same way: 353 cycles, resident memory from
   - WGPU's Metal backend keeping the layer;
   - AppKit or the native tab group keeping the `NSWindow`.
 
+### Window lifetime probe: plain windows, WGPU and native tabs release cleanly
+
+`make window-lifetime-probe` (`src/kiwi/window_lifetime_probe.lua`) ran in
+`.github/workflows/window-lifetime.yml` (run `48492188053`). Each mode opened
+and closed 40 windows while a long-lived anchor window stayed open. These are
+the regions added after a 5-window warm-up:
+
+| Mode | IOSurface | CoreAnimation | CG image | shared memory |
+| --- | --- | --- | --- | --- |
+| GLFW window only | 0 | -2 | 0 | -1 |
+| + WGPU context presenting frames | 0 | +2 | 0 | +1 |
+| + drained autorelease pool | 0 | 0 | 0 | 0 |
+| as a native tab | +1 | -4 | 0 | -1 |
+| as a native tab, pool drained | 0 | +4 | 1 | +1 |
+
+All five modes stayed within noise. Over 40 windows the soak's rate would have
+added about 80 IOSurfaces, 160 Core Animation regions and 40 shared-memory
+regions. So the leak is none of the following:
+
+- the GLFW window;
+- WGPU's Metal surface, device or instance teardown;
+- native tab grouping;
+- an undrained autorelease pool around these.
+
+It must be in something else a full Kiwi tab adds. Candidates include:
+
+- the Cocoa text-input view;
+- the accessibility element;
+- native pane, find-bar and output-bar controls;
+- the toolbar and title items;
+- the renderer's glyph and image resources;
+- the desktop test fixture's own native helpers.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
