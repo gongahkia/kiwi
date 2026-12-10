@@ -149,6 +149,35 @@ Run `48492681107` added each piece a Kiwi tab owns to the native tab mode. Over
 - **The `CG image` growth in the combined mode** appears only with all pieces
   together. It has not been explained.
 
+### Fix: drain an autorelease pool around text-input teardown (`75c3af5a`)
+
+`kiwi_cocoa_text_input_destroy` now runs inside an `@autoreleasepool`, and it
+discards marked text and deactivates the view's input context before removing
+the view.
+
+- **Probe, run `48583109585`:** the text-input mode went from +53 IOSurface,
+  +118 CoreAnimation and +40 shared-memory regions to +3, +5 and +1. With all
+  pieces together it was +2, 0 and 0. Every mode is now within noise.
+- **Linux CI and macOS CI passed.**
+- **30-minute soak, run `48583669870`, passed:**
+  - 345 cycles completed.
+  - Resident memory went from 268 to 294 MiB, growth of 26 MiB against the
+    64 MiB limit. Before the fix it grew 189 MiB.
+  - The median cycle time went from 4.5 s to 5.6 s, a ratio of 1.24.
+  - Open files stayed at 16.
+  - IOSurface, CoreAnimation and shared-memory regions no longer appear among
+    the regions that grew.
+- **Still open:**
+  - In the same run, vmmap's "owned unmapped memory" grew 448 MiB dirty, about
+    1.3 MiB for each closed tab. That is memory charged to Kiwi but not mapped
+    into its address space, typically GPU and IOSurface backing. It counts
+    toward the footprint Activity Monitor shows, but not toward the resident
+    size the soak limits.
+  - The obvious candidate is the same closed-window surfaces: now unmapped,
+    but still owned. That is not confirmed.
+  - Before the fix, this region grew only 1.8 MiB.
+  - The soak should also track physical footprint, not only resident size.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
