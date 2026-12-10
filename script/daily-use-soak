@@ -11,6 +11,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import re
 import statistics
 import subprocess
 import sys
@@ -19,6 +20,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Memory is broken down by region type at this cycle and again at the end.
+WARM_CYCLE = 5
 
 
 def load_driver():
@@ -33,6 +36,49 @@ def load_driver():
 def rss_mib(pid):
     output = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     return round(int(output) / 1024, 1) if output else None
+
+
+def open_files(pid):
+    """Count Kiwi's open file descriptors, to catch leaked PTYs or pipes."""
+    listed = subprocess.run(["lsof", "-nP", "-p", str(pid)], capture_output=True, text=True, timeout=60).stdout
+    return sum(1 for line in listed.splitlines()[1:] if line.split()[3][:1].isdigit()) if listed else None
+
+
+SIZE = r"(\d[\d.]*[KMG]?)"
+REGION = re.compile(rf"^(\S.*?)\s+{SIZE}\s+{SIZE}\s+{SIZE}\s+{SIZE}\s+{SIZE}\s+{SIZE}\s+{SIZE}\s+(\d+)")
+
+
+def mebibytes(text):
+    scale = {"K": 1 / 1024, "M": 1, "G": 1024}.get(text[-1], 1 / 1048576)
+    return float(text.rstrip("KMG")) * scale
+
+
+def memory_by_region(pid, path):
+    """Save `vmmap --summary` and return resident and dirty MiB per region type."""
+    output = subprocess.run(["vmmap", "--summary", str(pid)], capture_output=True, text=True, timeout=120).stdout
+    path.write_text(output)
+    regions = {}
+    inside = False
+    for line in output.splitlines():
+        if line.startswith("REGION TYPE"):
+            inside = True
+        elif inside and line.startswith("TOTAL"):
+            break
+        elif inside and (match := REGION.match(line)):
+            name, sizes, count = match.group(1).strip(), match.groups()[1:8], int(match.group(9))
+            regions[name] = {"resident": mebibytes(sizes[1]), "dirty": mebibytes(sizes[2]), "count": count}
+    return regions
+
+
+def region_growth(before, after):
+    names = set(before) | set(after)
+    empty = {"resident": 0, "dirty": 0, "count": 0}
+    rows = [{"region": name,
+             "resident_mib": round(after.get(name, empty)["resident"] - before.get(name, empty)["resident"], 1),
+             "dirty_mib": round(after.get(name, empty)["dirty"] - before.get(name, empty)["dirty"], 1),
+             "regions": after.get(name, empty)["count"] - before.get(name, empty)["count"]} for name in names]
+    rows.sort(key=lambda row: -abs(row["dirty_mib"]))
+    return rows[:15]
 
 
 def cycle(kiwi, wait_for, index, sizes):
@@ -111,14 +157,22 @@ def main():
                 height = max(320, min(560, int(limit["display_height"]) - 200))
                 sizes = [(width, height), (width - 120, height - 80)]
                 deadline = time.monotonic() + args.minutes * 60
-                index = 0
+                index, warm_regions = 0, None
                 while time.monotonic() < deadline:
                     index += 1
                     seconds = cycle(kiwi, driver.wait_for, index, sizes)
                     kiwi.send(1, "collect")
-                    report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(kiwi.process.pid),
-                                             "lua_heap_mib": round(kiwi.last_reply["lua_heap_kib"] / 1024, 1)})
+                    pid = kiwi.process.pid
+                    report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(pid),
+                                             "lua_heap_mib": round(kiwi.last_reply["lua_heap_kib"] / 1024, 1),
+                                             "open_files": open_files(pid)})
+                    if index == WARM_CYCLE:
+                        warm_regions = memory_by_region(pid, report_path.parent / "vmmap-warm.txt")
                     save()
+                if warm_regions is not None:
+                    final_regions = memory_by_region(kiwi.process.pid, report_path.parent / "vmmap-final.txt")
+                    report["memory_growth_by_region"] = region_growth(warm_regions, final_regions)
+                    report["cycles_between_snapshots"] = index - WARM_CYCLE
                 kiwi.quit()
         except Exception as error:
             report["status"], report["error"] = "failed", str(error)
