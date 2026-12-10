@@ -112,6 +112,43 @@ It must be in something else a full Kiwi tab adds. Candidates include:
 - the renderer's glyph and image resources;
 - the desktop test fixture's own native helpers.
 
+### Extended probe: the Cocoa text-input view keeps closed windows alive
+
+Run `48492681107` added each piece a Kiwi tab owns to the native tab mode. Over
+40 windows, after warm-up, these were the regions added:
+
+| Mode | IOSurface | CoreAnimation | CG image | shared memory |
+| --- | --- | --- | --- | --- |
+| tab | +1 | +4 | 0 | +1 |
+| tab + text input | **+53** | **+118** | 0 | **+40** |
+| tab + accessibility | +1 | +5 | 0 | +1 |
+| tab + menu bridge | +1 | 0 | 0 | 0 |
+| tab + display timing | +1 | -4 | 0 | -1 |
+| tab + font, renderer, compositor | 0 | 0 | 0 | 0 |
+| tab + all of these | +67 | +120 | +65 | +40 |
+
+- **The text-input view is enough to reproduce the soak's per-tab pattern:**
+  exactly one shared-memory region, about three Core Animation regions and
+  about 1.3 IOSurfaces for each closed window. Each of the other pieces stays
+  within noise.
+- **What is left behind is the closed window's own drawing objects,** so the
+  `NSWindow` itself appears to stay alive once a text-input view has been
+  attached.
+- **The suspected cause:**
+  - `kiwi_cocoa_text_input_destroy` in `native/ime_macos.m` calls
+    `makeFirstResponder:`, `removeFromSuperview` and the `window` getter.
+  - It does so outside any `@autoreleasepool`, and this native code uses manual
+    reference counting.
+  - Kiwi's Lua main thread has no autorelease pool of its own, so objects
+    AppKit autoreleases there, possibly including the window, are never
+    released.
+  - The input view's `NSTextInputContext`, which is never deactivated, is a
+    second candidate.
+
+  Neither is confirmed.
+- **The `CG image` growth in the combined mode** appears only with all pieces
+  together. It has not been explained.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
