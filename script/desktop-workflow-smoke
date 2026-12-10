@@ -117,6 +117,7 @@ class Kiwi:
             raise
         if command != "status":
             self.record(window, command, "received", began, reply["windows"].get(str(window)))
+        self.last_reply = reply
         return reply["windows"]
 
     def until(self, window, predicate, description, seconds=8):

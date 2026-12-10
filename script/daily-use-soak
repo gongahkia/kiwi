@@ -115,7 +115,9 @@ def main():
                 while time.monotonic() < deadline:
                     index += 1
                     seconds = cycle(kiwi, driver.wait_for, index, sizes)
-                    report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(kiwi.process.pid)})
+                    kiwi.send(1, "collect")
+                    report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(kiwi.process.pid),
+                                             "lua_heap_mib": round(kiwi.last_reply["lua_heap_kib"] / 1024, 1)})
                     save()
                 kiwi.quit()
         except Exception as error:

@@ -11,6 +11,7 @@ local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
 local titles = {}
+local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
 
@@ -80,8 +81,21 @@ function Compositor:render(entries, now, dirty, boundaries, rectangles)
   return ok, reason
 end
 
+-- Drop a closed window from every table here, so the fixture does not keep a
+-- closed tab's last frame (and its terminal) alive. Long soaks depend on this.
+local function forget_closed()
+  for id, window in pairs(windows) do
+    if window.handle == nil then
+      windows[id] = nil
+      handlers[window], frames[window], resize_requests[window] = nil, nil, nil
+      bars[window], clipboard[window], tool_probe[window], titles[window] = nil, nil, nil, nil
+    end
+  end
+end
+
 local function status(manager)
-  local result = { windows = {} }
+  forget_closed()
+  local result = { windows = {}, lua_heap_kib = lua_heap_kib }
   for id, window in pairs(windows) do
     if window.handle ~= nil then
       local group, index, count, selected = window:cocoa_tab_membership()
@@ -174,6 +188,14 @@ end
 local function dispatch(line)
   local id, verb, value = line:match("^(%d+) (%S+) ?(.*)$")
   if verb == "status" then return end
+  if verb == "collect" then
+    -- Report the Lua heap after a full collection, to tell retained Lua
+    -- objects apart from native and GPU memory.
+    forget_closed()
+    collectgarbage("collect"); collectgarbage("collect")
+    lua_heap_kib = math.floor(collectgarbage("count"))
+    return
+  end
   local window = assert(windows[tonumber(id)])
   if verb == "shell" then
     key(window, string.byte("U"), keys.mod_control)
