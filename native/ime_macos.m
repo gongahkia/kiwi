@@ -250,12 +250,24 @@ KiwiCocoaTextInput *kiwi_cocoa_text_input_new(void *opaque_window, KiwiCocoaText
 
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput *adapter) {
   if (adapter == NULL) return;
-  if (adapter->input != nil) {
-    if (adapter->input.window.firstResponder == adapter->input) [adapter->input.window makeFirstResponder:adapter->view];
-    [adapter->input removeFromSuperview];
-    [adapter->input release];
+  // Kiwi's Lua main thread has no autorelease pool of its own. Without this
+  // pool, objects AppKit autoreleases while the responder is torn down are
+  // never released, and the closed window with its layers and surfaces
+  // stays alive (docs/evidence/2026-12-10-daily-use-soak.md).
+  @autoreleasepool {
+    if (adapter->input != nil) {
+      NSTextInputContext *context = adapter->input.inputContext;
+      [context discardMarkedText];
+      [context deactivate];
+      NSWindow *window = adapter->input.window;
+      if (window.firstResponder == adapter->input) [window makeFirstResponder:adapter->view];
+      [adapter->input removeFromSuperview];
+      [adapter->input release];
+      adapter->input = nil;
+    }
+    [adapter->view release];
+    adapter->view = nil;
   }
-  [adapter->view release];
   free(adapter);
 }
 
