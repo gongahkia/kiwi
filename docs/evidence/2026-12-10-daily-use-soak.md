@@ -178,6 +178,28 @@ the view.
   - Before the fix, this region grew only 1.8 MiB.
   - The soak should also track physical footprint, not only resident size.
 
+### Physical footprint confirms a second leak (run `48747283735`)
+
+The soak now samples `footprint` after each cycle, and this run failed on it.
+It completed 326 cycles.
+
+- **Physical footprint grew steadily,** from 303 MiB at warm-up to 672 MiB at
+  the end, a growth of 368.5 MiB against the 96 MiB limit.
+- **The rate is about 1.4 MiB per tab opened and closed.** Sampled every 30
+  cycles, the footprint read 223, 268, 309, 353, 395, 432, 473, 514, 558, 597
+  and 638 MiB.
+- **Resident size grew only 19.8 MiB, and cycles did not slow down,** a ratio
+  of 0.99.
+- **The vmmap breakdown points to GPU backing.** "Owned unmapped memory" grew
+  423 MiB dirty, while IOSurface, CoreAnimation and shared-memory regions stayed
+  flat (+5 IOSurface regions). That is memory charged to Kiwi but not mapped
+  into its address space, the usual place for Metal and GPU driver
+  allocations.
+- **The text-input fix stopped the windows themselves from leaking, but each
+  closed tab still leaves about 1.4 MiB of GPU-side memory.** It has not been
+  located yet. The window lifetime probe counted regions, not footprint, so it
+  could not see this.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
