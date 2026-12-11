@@ -38,6 +38,18 @@ def rss_mib(pid):
     return round(int(output) / 1024, 1) if output else None
 
 
+def footprint_mib(pid):
+    """Kiwi's physical footprint, the figure Activity Monitor shows as Memory.
+
+    Unlike resident size it includes memory charged to Kiwi but not mapped in
+    its address space, such as GPU and IOSurface backing."""
+    output = subprocess.run(["footprint", str(pid)], capture_output=True, text=True, timeout=60).stdout
+    match = re.search(r"Footprint:\s+([\d.]+)\s+([KMG]B)", output)
+    if not match:
+        return None
+    return round(float(match.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[match.group(2)], 1)
+
+
 def open_files(pid):
     """Count Kiwi's open file descriptors, to catch leaked PTYs or pipes."""
     listed = subprocess.run(["lsof", "-nP", "-p", str(pid)], capture_output=True, text=True, timeout=60).stdout
@@ -130,6 +142,8 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--rss-growth-mib", type=float, default=64,
                         help="largest allowed growth from the warm baseline to the end")
+    parser.add_argument("--footprint-growth-mib", type=float, default=96,
+                        help="largest allowed physical-footprint growth from the warm baseline to the end")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
@@ -165,7 +179,7 @@ def main():
                     pid = kiwi.process.pid
                     report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(pid),
                                              "lua_heap_mib": round(kiwi.last_reply["lua_heap_kib"] / 1024, 1),
-                                             "open_files": open_files(pid)})
+                                             "open_files": open_files(pid), "footprint_mib": footprint_mib(pid)})
                     if index == WARM_CYCLE:
                         warm_regions = memory_by_region(pid, report_path.parent / "vmmap-warm.txt")
                     save()
@@ -184,15 +198,23 @@ def main():
     third = max(2, len(cycles) // 3)
     warm = statistics.median(c["rss_mib"] for c in cycles[2:2 + third])
     final = statistics.median(c["rss_mib"] for c in cycles[-3:])
+    warm_footprint = statistics.median(c["footprint_mib"] for c in cycles[2:2 + third])
+    final_footprint = statistics.median(c["footprint_mib"] for c in cycles[-3:])
     early = statistics.median(c["seconds"] for c in cycles[:third])
     late = statistics.median(c["seconds"] for c in cycles[-third:])
     report["summary"] = {"cycles": len(cycles), "warm_rss_mib": warm, "final_rss_mib": final,
                          "rss_growth_mib": round(final - warm, 1), "early_cycle_seconds": early,
                          "late_cycle_seconds": late, "slowdown": round(late / early, 2),
-                         "rss_growth_limit_mib": args.rss_growth_mib, "slowdown_limit": args.slowdown}
+                         "rss_growth_limit_mib": args.rss_growth_mib, "slowdown_limit": args.slowdown,
+                         "warm_footprint_mib": warm_footprint, "final_footprint_mib": final_footprint,
+                         "footprint_growth_mib": round(final_footprint - warm_footprint, 1),
+                         "footprint_growth_limit_mib": args.footprint_growth_mib}
     problems = []
     if final - warm > args.rss_growth_mib:
         problems.append(f"memory grew {final - warm:.1f} MiB after warm-up (limit {args.rss_growth_mib})")
+    if final_footprint - warm_footprint > args.footprint_growth_mib:
+        problems.append(f"physical footprint grew {final_footprint - warm_footprint:.1f} MiB after warm-up"
+                        f" (limit {args.footprint_growth_mib})")
     if late / early > args.slowdown:
         problems.append(f"late cycles took {late / early:.2f}x as long as early ones (limit {args.slowdown})")
     report["status"] = "failed" if problems else "passed"

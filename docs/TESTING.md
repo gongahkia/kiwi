@@ -272,11 +272,21 @@ desktop fixture as `desktop-workflow-smoke`. In each cycle it:
 - resizes the window and waits for a frame at the new size;
 - closes the tab.
 
-Kiwi's resident memory is sampled after every cycle. The run fails if:
+After every cycle the soak samples:
+
+- Kiwi's resident memory;
+- its physical footprint;
+- its Lua heap after a full collection;
+- its count of open files.
+
+A `vmmap` breakdown by region type is saved after cycle 5 and at the end. The run fails if:
 
 - Kiwi exits;
 - any step stops responding;
-- memory grows more than 64 MiB between the warm-up cycles and the end;
+- resident memory grows more than 64 MiB between the warm-up cycles and the end;
+- physical footprint, the "Memory" figure in Activity Monitor, grows more than
+  96 MiB over the same span. The footprint also counts GPU and IOSurface backing
+  that resident size leaves out;
 - the late cycles take more than twice as long as the early ones.
 
 The cycle times, memory samples and summary are written to
