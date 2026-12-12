@@ -4,6 +4,10 @@ name: Window lifetime probe
 # native drawing objects stay behind. Run on demand.
 on:
   workflow_dispatch:
+    inputs:
+      modes:
+        description: Space-separated probe modes (empty runs them all)
+        default: ""
 
 permissions:
   contents: read
@@ -19,6 +23,8 @@ jobs:
         run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
       - name: open and close windows five ways
         shell: bash
+        env:
+          PROBE_MODES: ${{ github.event.inputs.modes }}
         run: make window-lifetime-probe | tee window-lifetime.jsonl
       - name: upload results
         if: always()

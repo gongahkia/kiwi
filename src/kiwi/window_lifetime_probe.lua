@@ -10,11 +10,13 @@
 --   tab-drained   as tab, inside a drained autorelease pool
 -- A tab mode can add the other pieces a Kiwi tab owns, joined with "+":
 --   tab+input  tab+accessibility  tab+menu  tab+timing  tab+render
---   tab+resize  tab+split  tab+all
+--   tab+resize  tab+split  tab+font  tab+renderer  tab+compositor  tab+all
 -- input is the Cocoa text-input view, accessibility the accessibility element,
 -- menu the product-action menu and toolbar bridge, timing the display-timing
 -- query, render a font, renderer and compositor drawing Unicode and colour text,
 -- resize a window resize that reconfigures the surface, split a second renderer.
+-- To narrow text drawing down: font creates and destroys a font only, renderer
+-- also a renderer that never draws, compositor a compositor that never draws.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
 -- The process counts its own IOSurface and Core Animation regions with
 -- `vmmap --summary` after a warm-up and again at the end, and prints one JSON line.
@@ -28,11 +30,13 @@ local mode = arg[1]
 local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, ["tab-drained"] = true }
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
-  resize = true, split = true }
+  resize = true, split = true, font = true, renderer = true, compositor = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
-      for name in pairs(piece_names) do pieces[name] = true end
+      for name in pairs(piece_names) do
+        if name ~= "font" and name ~= "renderer" and name ~= "compositor" then pieces[name] = true end
+      end
     else
       assert(piece_names[piece], "unknown tab piece: " .. piece)
       pieces[piece] = true
@@ -117,6 +121,22 @@ local function render_frames(window, context)
   terminal:close()
 end
 
+-- Create and destroy text-drawing objects without drawing anything.
+local function idle_text_objects(context)
+  local FontSystem = require("kiwi.font.system")
+  local font = FontSystem.new({ pixel_height = 28 })
+  if pieces.renderer then
+    local Renderer = require("kiwi.renderer.renderer")
+    local Terminal = require("kiwi.session.terminal")
+    local terminal = Terminal.new({ columns = 40, rows = 10 })
+    terminal:write("idle 界 é ✓ 🙂")
+    local renderer = Renderer.new(context, font, Terminal.state(terminal), { scrollbar_policy = "never" })
+    renderer:destroy()
+    terminal:close()
+  end
+  font:destroy()
+end
+
 local function one_window()
   local window = Window.new(480, 320, "Kiwi lifetime probe")
   local context, accessibility
@@ -128,6 +148,8 @@ local function one_window()
     if pieces.menu then assert(Host.set_product_action_handler(window, function() return true end)) end
     if pieces.timing then window:cocoa_display_timing() end
     if pieces.render or pieces.split then render_frames(window, context) else present_frames(window, context, 4) end
+    if pieces.font or pieces.renderer then idle_text_objects(context) end
+    if pieces.compositor then require("kiwi.renderer.compositor").new(context):destroy() end
     if pieces.resize then
       window:set_size(560, 380)
       present_frames(window, context, 4)
