@@ -19,6 +19,8 @@
 -- also a renderer that never draws, compositor a compositor that never draws.
 -- poll waits for the GPU device to finish (wgpuDevicePoll) before destroying it,
 -- so WGPU can free objects whose release it deferred.
+-- shared draws each window with the anchor window's WGPU device instead of a
+-- new instance, adapter and device per window; only the surface is per window.
 -- Every mode with a GPU context also reports, for the last window, how many WGPU
 -- objects of each kind were still allocated just before the context was destroyed.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
@@ -35,12 +37,12 @@ local mode = arg[1]
 local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, ["tab-drained"] = true }
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
-  resize = true, split = true, font = true, renderer = true, compositor = true, poll = true }
+  resize = true, split = true, font = true, renderer = true, compositor = true, poll = true, shared = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
       for name in pairs(piece_names) do
-        if name ~= "font" and name ~= "renderer" and name ~= "compositor" then pieces[name] = true end
+        if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true })[name] then pieces[name] = true end
       end
     else
       assert(piece_names[piece], "unknown tab piece: " .. piece)
@@ -172,7 +174,7 @@ local function one_window()
   local context, accessibility
   if mode ~= "window" then
     if mode:match("^tab") then assert(window:cocoa_present(anchor, true)) end
-    context = Context.new(Host, window, {})
+    context = Context.new(Host, window, { share = pieces.shared and anchor_context or nil })
     if pieces.input then assert(window:enable_cocoa_text_input(function() end, function() end)) end
     if pieces.accessibility then accessibility = assert(Host.accessibility_new(window)) end
     if pieces.menu then assert(Host.set_product_action_handler(window, function() return true end)) end

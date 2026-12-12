@@ -71,8 +71,28 @@ function Context.new(host, window, options)
     framebuffer_expected_rgb = Context.parse_framebuffer_expected_rgb(options.framebuffer_expected_rgb),
     framebuffer_samples = {},
   }, Context)
+  local shared = options.share
+  assert(shared == nil or (getmetatable(shared) == Context and shared.device ~= nil), "a shared GPU context must be live")
   local ok, result = xpcall(function()
     local api = wgpu.lib
+    if shared then
+      -- Draw this window with another context's instance, adapter, device and
+      -- queue; only the surface is this window's own. destroy() leaves the
+      -- borrowed objects to their owner.
+      self.borrowed = true
+      self.instance, self.adapter, self.device, self.queue = shared.instance, shared.adapter, shared.device, shared.queue
+      self.adapter_info = shared.adapter_info
+      self.timestamp_query_supported = shared.timestamp_query_supported
+      self.timestamp_query_requested = shared.timestamp_query_requested
+      self.timestamp_query_enabled = shared.timestamp_query_enabled
+      self.timestamp_query_reason = shared.timestamp_query_reason
+      local surface = host.create_surface(self.instance, window)
+      local surface_error = host.surface_error and host.surface_error() or ffi.string(wgpu.surface.kiwi_surface_last_error())
+      self.surface = assert_handle(surface, "host surface creation: " .. surface_error)
+      self:configure_surface()
+      self.effect = self:prepare_effects(options)
+      return
+    end
     local instance_descriptor = ffi.new("WGPUInstanceDescriptor")
     self.instance = assert_handle(api.wgpuCreateInstance(instance_descriptor), "wgpuCreateInstance")
     local surface = host.create_surface(self.instance, window)
@@ -440,6 +460,10 @@ function Context:destroy()
     api.wgpuSurfaceUnconfigure(self.surface)
     api.wgpuSurfaceRelease(self.surface)
     self.surface = nil
+  end
+  if self.borrowed then
+    self.queue, self.device, self.adapter, self.instance = nil, nil, nil, nil
+    return
   end
   if self.queue ~= nil then
     api.wgpuQueueRelease(self.queue)
