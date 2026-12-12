@@ -117,6 +117,7 @@ models.
 | Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript and a same-user control socket. AppKit tab actions and group metadata implemented. Live verification pending |
 | Kitty OSC 5522 | Native multi-format clipboard and one-use rich paste on Wayland and X11 | Bounded AppKit MIME transfers and one-use rich paste. Live verification pending |
+| Kitty OSC 72 drops | Not implemented | Programs receive drag position, drop and `text/uri-list` or `text/plain` data. Protocol tested headlessly; live drag pending. Starting drags and remote files not implemented |
 | Drop-down quick terminal | Disabled | Disabled |
 
 ## macOS parity pass

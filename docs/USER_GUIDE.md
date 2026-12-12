@@ -586,6 +586,14 @@ or resetting the mode invalidates the token. Programs that leave this
 mode off receive normal text paste, with brackets when requested.
 [Kitty clipboard protocol](https://sw.kovidgoyal.net/kitty/clipboard/)
 
+On macOS, programs that support kitty's drag-and-drop protocol (OSC 72), such
+as yazi, can accept drops. While such a program asks for drops, dragging files
+or text over its pane reports the drag's position to the program, and dropping
+gives it the dropped `text/uri-list` or `text/plain` data. Drops on other panes
+keep pasting the dropped file paths. Kiwi does not yet let programs start
+drags, and it does not transfer files from another machine.
+[Kitty drag-and-drop protocol](https://sw.kovidgoyal.net/kitty/dnd-protocol/)
+
 `osc9-notifications` and
 `osc9-progress` are also `off` by default. Setting either to `system` allows a
 validated typed request to reach a host that implements it. GTK currently

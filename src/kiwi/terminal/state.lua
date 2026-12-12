@@ -205,6 +205,7 @@ function State.new(columns, rows, options)
     keyboard_supported_flags = options.keyboard_supported_flags or State.keyboard_supported_flags,
     osc52_read = options.osc52_read == true,
     clipboard_paste_supported = options.clipboard_paste_supported == true,
+    drag_drop_supported = options.drag_drop_supported == true,
     osc52_write = options.osc52_write == true,
     osc52_maximum_bytes = options.osc52_maximum_bytes or State.osc52_maximum_bytes,
     history_offset = 0,
@@ -3855,6 +3856,10 @@ function State:apply_osc(action)
     if not self:apply_osc52(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 5522 then
     self:emit_effect("clipboard_mime_packet", action)
+  elseif action.command == 72 and self.drag_drop_supported then
+    -- kitty drag-and-drop (kiwi.terminal.kitty_dnd); unknown where the host
+    -- cannot deliver drops.
+    self:emit_effect("drag_drop_packet", action)
   elseif action.command == 9 then
     if not self:apply_osc9(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 104 then

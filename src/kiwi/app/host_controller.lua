@@ -294,6 +294,7 @@ function Controller.run(window, host, options)
         rows = child_rows,
         clipboard_mime_supported = window.clipboard_mime_read ~= nil,
         clipboard_paste_supported = window.clipboard_mime_revision ~= nil,
+        drag_drop_supported = window.enable_drop_events ~= nil and not recorder,
         state_options = {
           terminal_version = require("kiwi.build").info().version,
           scrollback_limit = configuration.scrollback_limit,
@@ -1966,6 +1967,46 @@ function Controller.run(window, host, options)
           end
         end
         return 1
+      end)
+    end
+
+    -- kitty drag-and-drop (OSC 72): a program that asked for drops gets drags
+    -- over its pane; any other drop keeps the file-path paste below.
+    if window.enable_drop_events and not recorder then
+      local drag_pane_id
+      local function send(pane, bytes)
+        if bytes and pane.session.pty then pane.session.pty:enqueue(bytes) end
+      end
+      local function leave_drag()
+        local previous = drag_pane_id and workspace.panes[drag_pane_id]
+        drag_pane_id = nil
+        if previous and previous.session.terminal then send(previous, previous.session.terminal:drag_drop():leave()) end
+      end
+      window:enable_drop_events(function(kind, x, y, operations, mimes)
+        if kind == "leave" then leave_drag(); return 0 end
+        local scale = font.content_scale or 1
+        local pixel_x, pixel_y = x * scale, y * scale
+        local pane = not panel.view and pane_at_pixels(pixel_x, pixel_y) or nil
+        local placement = pane and pane_layouts[pane.id] and pane_layouts[pane.id].viewport
+        local session_terminal = pane and pane.session.terminal
+        if drag_pane_id and (pane == nil or pane.id ~= drag_pane_id) then leave_drag() end
+        if not placement or not session_terminal or not session_terminal:accepts_drops() then return nil end
+        local local_x = math.max(0, math.floor(pixel_x - placement.x))
+        local local_y = math.max(0, math.floor(pixel_y - placement.y))
+        local cell_x, cell_y = math.floor(local_x / font.cell_width), math.floor(local_y / font.cell_height)
+        local dnd = session_terminal:drag_drop()
+        if kind == "move" then
+          local bytes, operation = dnd:move(cell_x, cell_y, local_x, local_y, operations, mimes)
+          drag_pane_id = pane.id
+          send(pane, bytes)
+          return operation or 0
+        end
+        drag_pane_id = nil
+        local bytes, operation = dnd:drop_at(cell_x, cell_y, local_x, local_y, operations, mimes,
+          function(mime, maximum) return window:drop_read(mime, maximum) end)
+        send(pane, bytes)
+        if workspace:active_pane().id ~= pane.id then activate_pane(pane.id) end
+        return operation or 0
       end)
     end
 

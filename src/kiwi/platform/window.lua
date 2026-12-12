@@ -964,6 +964,46 @@ if ffi.os == "OSX" then
     return (self.cocoa_test_pasteboard or pasteboard):write(items)
   end
 
+  pcall(ffi.cdef, [[
+typedef int (*KiwiCocoaDropCallback)(void* userdata, int kind, double x, double y, int operations, const char* mimes);
+int kiwi_cocoa_drop_install(void* window, KiwiCocoaDropCallback callback, void* userdata);
+void kiwi_cocoa_drop_remove(void* window);
+int kiwi_cocoa_drop_read(const char* mime, size_t maximum, KiwiCocoaPasteboardData* output);
+]])
+  local drop_kinds = { "move", "drop", "leave" }
+  local drop_errors = { [0] = "ENOENT", [-1] = "EPERM", [-2] = "EFBIG", [-3] = "EIO", [-4] = "EINVAL" }
+
+  -- Report drags over the window: handler(kind, x, y, operations, mimes), with
+  -- kind "move", "drop" or "leave" and x, y in window points from the top
+  -- left. It returns 0 to refuse, 1 copy, 2 move, or nil to leave the drag to
+  -- the ordinary file-drop handler.
+  function Window:enable_drop_events(handler)
+    assert(type(handler) == "function", "drop events need a handler")
+    if self.callbacks.cocoa_drop then return true end
+    self.callbacks.cocoa_drop = ffi.cast("KiwiCocoaDropCallback", function(_, kind, x, y, operations, mimes)
+      local ok, result = pcall(handler, drop_kinds[kind], x, y, operations, mimes ~= nil and ffi.string(mimes) or "")
+      if not ok then
+        io.stderr:write("Kiwi drag and drop failed: ", tostring(result), "\n")
+        return -1
+      end
+      return result == nil and -1 or result
+    end)
+    if native.kiwi_cocoa_drop_install(self.handle, self.callbacks.cocoa_drop, nil) == 1 then return true end
+    self.callbacks.cocoa_drop:free()
+    self.callbacks.cocoa_drop = nil
+    return false
+  end
+
+  -- The dropped data for a MIME type; valid only while a "drop" is handled.
+  function Window:drop_read(mime, maximum)
+    local data = ffi.new("KiwiCocoaPasteboardData[1]")
+    local status = native.kiwi_cocoa_drop_read(mime, maximum, data)
+    if status ~= 1 then return nil, drop_errors[status] or "EIO" end
+    local bytes = ffi.string(data[0].bytes, tonumber(data[0].length))
+    native.kiwi_cocoa_pasteboard_release(data)
+    return bytes
+  end
+
   function Window:cocoa_desktop_probe()
     local value = ffi.new("KiwiCocoaDesktopProbe[1]")
     if native.kiwi_cocoa_desktop_probe(self.handle, value) == 0 then return nil end
@@ -1155,6 +1195,11 @@ function Window:destroy()
     -- A LuaJIT callback slot is a limited, process-wide resource, and it keeps
     -- its Lua closure alive until freed.
     if self.callbacks.cocoa_menu ~= nil then self.callbacks.cocoa_menu:free(); self.callbacks.cocoa_menu = nil end
+    if self.callbacks.cocoa_drop ~= nil then
+      native.kiwi_cocoa_drop_remove(self.handle)
+      self.callbacks.cocoa_drop:free()
+      self.callbacks.cocoa_drop = nil
+    end
     if ffi.os == "OSX" then self:disable_cocoa_automation() end
     if self.cocoa_test_pasteboard then
       self.cocoa_test_pasteboard:close_private_test_board()

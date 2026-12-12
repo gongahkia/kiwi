@@ -113,6 +113,10 @@ function Parser:append_string_byte(byte)
   end
   self.string_chunks[#self.string_chunks + 1] = string.char(byte)
   self.string_size = self.string_size + 1
+  -- kitty drag-and-drop allows 4096 payload bytes after its metadata.
+  if self.string_size == 3 and self.string_kind == "osc" and table.concat(self.string_chunks) == "72;" then
+    self.string_maximum = 4096 + 256
+  end
   if self.string_size == 5 and self.string_kind == "osc" then
     self.kitty_clipboard = table.concat(self.string_chunks) == "5522;"
     if self.kitty_clipboard then self.string_maximum = 7168 end

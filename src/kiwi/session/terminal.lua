@@ -37,6 +37,7 @@ function Terminal.new(options)
   local state_options = copy_table(options.state_options)
   state_options.queue_responses = false
   state_options.clipboard_paste_supported = options.clipboard_paste_supported == true and self.clipboard_mime_supported
+  state_options.drag_drop_supported = options.drag_drop_supported == true
   state_options.effect_sink = function(kind, value)
     self:emit_effect(kind, value)
   end
@@ -56,6 +57,11 @@ function Terminal:emit_effect(kind, value)
     return
   end
   if kind == "shell_marker" and value.kind == "command_finished" then self:cancel_paste_event() end
+  if kind == "drag_drop_packet" then
+    local reply = self:drag_drop():receive(value.payload, true)
+    if reply then self.responses[#self.responses + 1] = reply end
+    return
+  end
   if kind == "clipboard_mime_packet" then
     self.kitty_clipboard = self.kitty_clipboard or require("kiwi.terminal.kitty_clipboard").new()
     local state = self._state
@@ -75,6 +81,16 @@ function Terminal:emit_effect(kind, value)
   if not ok and #self.effect_errors < self.effect_limit then
     self.effect_errors[#self.effect_errors + 1] = { kind = kind, message = tostring(message) }
   end
+end
+
+-- The kitty drag-and-drop state for this terminal's program.
+function Terminal:drag_drop()
+  self.kitty_dnd = self.kitty_dnd or require("kiwi.terminal.kitty_dnd").new()
+  return self.kitty_dnd
+end
+
+function Terminal:accepts_drops()
+  return self.kitty_dnd ~= nil and self.kitty_dnd.accepting
 end
 
 function Terminal:paste_event(window, pty, now, primary)
