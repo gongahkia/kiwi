@@ -45,6 +45,28 @@ compilation. All recorded sizes/modes pass the existing 4 MiB rejected-reload
 retention gate. GPU allocation, uploads, presentation and PTY resize remain
 outside this CPU staging benchmark; sampled RSS is not an OS high-water mark.
 
+## 2026-12-12 rerun
+
+`make bench-configuration-reload` at `bf0e0d76` on a 2.4 GHz Intel Core i5-8279U
+MacBook, five samples after one warmup. The raw report stays in the local
+`bench/results` directory.
+
+| History lines | Mode | Wall p95 | CPU p95 | Additional peak Lua heap | Sampled peak RSS |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | font resize | 26.2 ms | 23.2 ms | 7.6 MiB | 36.7 MiB |
+| 2,000 | font resize | 91.3 ms | 52.3 ms | 31.9 MiB | 89.3 MiB |
+| 10,000 | font resize | 166.7 ms | 165.4 ms | 129.2 MiB | 322.8 MiB |
+| 10,000 | palette | 10.1 ms | 9.5 ms | 3.8 MiB | 191.4 MiB |
+
+- **The font-change pause is about a sixth of the October figure** (922 ms),
+  and the peak Lua heap is down from 231 MiB. The October run used a different
+  Intel Mac, so the change is not attributed to one commit.
+- **The remaining cost is reflowing each pane's history,** in Lua, on the main
+  thread. A pane with 10,000 lines pauses for about a sixth of a second; several
+  such panes add up.
+- **No further change was made.** Reflowing history in the background or
+  incrementally would need a different resize design.
+
 ## Write-path check
 
 A detached, clean `c9cc11f` checkout and clean `4678c89` ran the same 25-sample,
