@@ -9,10 +9,12 @@
 --   tab           as gpu, presented as a native tab of a long-lived window
 --   tab-drained   as tab, inside a drained autorelease pool
 -- A tab mode can add the other pieces a Kiwi tab owns, joined with "+":
---   tab+input  tab+accessibility  tab+menu  tab+timing  tab+render  tab+all
+--   tab+input  tab+accessibility  tab+menu  tab+timing  tab+render
+--   tab+resize  tab+split  tab+all
 -- input is the Cocoa text-input view, accessibility the accessibility element,
 -- menu the product-action menu and toolbar bridge, timing the display-timing
--- query, render a font, renderer and compositor drawing Unicode and colour text.
+-- query, render a font, renderer and compositor drawing Unicode and colour text,
+-- resize a window resize that reconfigures the surface, split a second renderer.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
 -- The process counts its own IOSurface and Core Animation regions with
 -- `vmmap --summary` after a warm-up and again at the end, and prints one JSON line.
@@ -25,7 +27,8 @@ assert(ffi.os == "OSX", "the window lifetime probe uses Cocoa and vmmap")
 local mode = arg[1]
 local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, ["tab-drained"] = true }
 local pieces = {}
-local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true }
+local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
+  resize = true, split = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
@@ -59,6 +62,17 @@ local function regions()
   return counts
 end
 
+-- Physical footprint in MiB: what Activity Monitor shows as Memory, including
+-- GPU and IOSurface backing charged to this process but not mapped into it.
+local function footprint()
+  local pipe = assert(io.popen("footprint " .. ffi.C.getpid() .. " 2>/dev/null"))
+  local text = pipe:read("*a")
+  pipe:close()
+  local value, unit = text:match("Footprint:%s+([%d.]+)%s+([KMG]B)")
+  if not value then return 0 end
+  return tonumber(value) * ({ KB = 1 / 1024, MB = 1, GB = 1024 })[unit]
+end
+
 local function present_frames(window, context, count)
   for _ = 1, count do
     window:poll_events()
@@ -84,12 +98,19 @@ local function render_frames(window, context)
   end
   local state = Terminal.state(terminal)
   local renderer = Renderer.new(context, font, state, { scrollbar_policy = "never" })
+  local second = pieces.split and Renderer.new(context, font, state, { scrollbar_policy = "never" }) or nil
   local compositor = Compositor.new(context)
   for _ = 1, 4 do
     window:poll_events()
-    compositor:render({ { renderer = renderer, model = state,
-      viewport = { x = 0, y = 0, width = context.width, height = context.height } } }, window:time())
+    local entries = { { renderer = renderer, model = state,
+      viewport = { x = 0, y = 0, width = second and math.floor(context.width / 2) or context.width, height = context.height } } }
+    if second then
+      entries[2] = { renderer = second, model = state, viewport = { x = math.floor(context.width / 2), y = 0,
+        width = context.width - math.floor(context.width / 2), height = context.height } }
+    end
+    compositor:render(entries, window:time())
   end
+  if second then second:destroy() end
   renderer:destroy()
   font:destroy()
   compositor:destroy()
@@ -106,7 +127,11 @@ local function one_window()
     if pieces.accessibility then accessibility = assert(Host.accessibility_new(window)) end
     if pieces.menu then assert(Host.set_product_action_handler(window, function() return true end)) end
     if pieces.timing then window:cocoa_display_timing() end
-    if pieces.render then render_frames(window, context) else present_frames(window, context, 4) end
+    if pieces.render or pieces.split then render_frames(window, context) else present_frames(window, context, 4) end
+    if pieces.resize then
+      window:set_size(560, 380)
+      present_frames(window, context, 4)
+    end
   else
     window:poll_events()
   end
@@ -125,14 +150,15 @@ local function cycle()
 end
 
 for _ = 1, warm_up do cycle() end
-local before = regions()
+local before, footprint_before = regions(), footprint()
 for _ = 1, iterations do cycle() end
-local after = regions()
+local after, footprint_after = regions(), footprint()
 
 local growth = {}
 for name, count in pairs(after) do growth[name] = count - before[name] end
 anchor_context:destroy()
 anchor:destroy()
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d}\n',
-  mode, iterations, growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"]))
+  '{"mode":"%s","iterations":%d,"footprint_added_mib":%.1f,"footprint_per_window_mib":%.2f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d}\n',
+  mode, iterations, footprint_after - footprint_before, (footprint_after - footprint_before) / iterations,
+  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"]))
