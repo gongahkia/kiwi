@@ -32,6 +32,12 @@ jobs:
         env:
           KIWI_GPU_SHARED_DEVICE: ${{ github.event.inputs.shared_device }}
         run: make cocoa-workspace-e2e
+      - name: collect crash reports
+        if: failure()
+        run: |
+          mkdir -p .build/cocoa-workspace-e2e/crashes
+          cp ~/Library/Logs/DiagnosticReports/*luajit* .build/cocoa-workspace-e2e/crashes/ 2>/dev/null || true
+          ls .build/cocoa-workspace-e2e/crashes
       - name: upload results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
