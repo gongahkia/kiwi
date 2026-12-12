@@ -22,6 +22,7 @@ function Context.shared_device_count()
 end
 
 local function release_device_objects(api, holder)
+  if holder.cache then holder.cache:release_all(); holder.cache = nil end
   if holder.queue ~= nil then api.wgpuQueueRelease(holder.queue); holder.queue = nil end
   if holder.device ~= nil then
     api.wgpuDeviceDestroy(holder.device)

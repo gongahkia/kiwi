@@ -104,8 +104,12 @@ function Loader:load(definition)
 end
 
 function Loader.native(context, registry)
+  local cache = require("kiwi.gpu.device_cache").of(context)
   return Loader.new({
     compile = function(definition, source)
+      local cache_key = cache and ("shader:" .. definition.id .. ":" .. source_fingerprint(source))
+      local cached = cache_key and cache:find(cache_key)
+      if cached ~= nil then return { handle = cached, diagnostics = "", release = function() end } end
       local module = context.native.surface.kiwi_shader_from_wgsl(context.device, source)
       if module == nil then
         local native_error = ffi.string(context.native.surface.kiwi_surface_last_error())
@@ -116,15 +120,19 @@ function Loader.native(context, registry)
       local function release()
         if released then return end
         released = true
-        registry:release_native(module)
+        if cache_key then context.native.lib.wgpuShaderModuleRelease(module) else registry:release_native(module) end
       end
-      registry:own_native("shader:" .. definition.id, module, context.native.lib.wgpuShaderModuleRelease)
+      if not cache_key then registry:own_native("shader:" .. definition.id, module, context.native.lib.wgpuShaderModuleRelease) end
       context.native.lib.wgpuInstanceProcessEvents(context.instance)
       local native_error = ffi.string(context.native.surface.kiwi_surface_last_error())
       if #native_error > 0 then
         context.native.surface.kiwi_surface_clear_error()
         release()
         return nil, native_error
+      end
+      if cache_key then
+        cache:store(cache_key, module, context.native.lib.wgpuShaderModuleRelease)
+        return { handle = module, diagnostics = "", release = function() end }
       end
       return { handle = module, diagnostics = "", release = release }
     end,

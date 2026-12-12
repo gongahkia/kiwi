@@ -5,6 +5,15 @@ local function assert_handle(handle, label) assert(handle ~= nil, label .. " ret
 
 function Pipeline.create(self, label, vertex_entry, fragment_entry, shader, blend, pipeline_layout)
   local api = self.native.lib
+  local cache = require("kiwi.gpu.device_cache").of(self.context)
+  local layout_key = cache and cache:layout_key(pipeline_layout or self.pipeline_layout)
+  local cache_key
+  if layout_key and self.vertex_buffers == nil and shader.source_fingerprint then
+    cache_key = table.concat({ "pipeline", label, vertex_entry, fragment_entry, shader.id, shader.source_fingerprint,
+      tostring(self.context.surface_format), tostring(blend), layout_key }, ":")
+    local cached = cache:find(cache_key)
+    if cached ~= nil then return cached end
+  end
   local c = self.native.constants
   local target = ffi.new("WGPUColorTargetState[1]")
   target[0].format = self.context.surface_format
@@ -49,6 +58,7 @@ function Pipeline.create(self, label, vertex_entry, fragment_entry, shader, blen
     api.wgpuRenderPipelineRelease(pipeline)
     error("render pipeline creation for " .. label .. " with shader module " .. shader.id .. " for pass " .. shader.pass .. " failed: " .. native_error)
   end
+  if cache_key then return cache:store(cache_key, pipeline, api.wgpuRenderPipelineRelease) end
   return self.resource_registry:own_native(label, pipeline, api.wgpuRenderPipelineRelease)
 end
 

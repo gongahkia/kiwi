@@ -155,16 +155,24 @@ function KittyImages:initialize(owner)
   layout_descriptor.label = string_view("kitty-image-bindings")
   layout_descriptor.entryCount = 3
   layout_descriptor.entries = entries
-  self.bind_group_layout = assert_handle(api.wgpuDeviceCreateBindGroupLayout(owner.context.device, layout_descriptor), "kitty image bind-group layout creation")
-  owner.resource_registry:own_native("kitty-image-bindings", self.bind_group_layout, api.wgpuBindGroupLayoutRelease)
+  local cache = require("kiwi.gpu.device_cache").of(owner.context)
+  local function shared_object(key, label, create, release)
+    if cache then return assert_handle(cache:get(key, create, release), label) end
+    local handle = assert_handle(create(), label)
+    owner.resource_registry:own_native(key:match("^[^:]+:(.*)$"), handle, release)
+    return handle
+  end
+  self.bind_group_layout = shared_object("bind-group-layout:kitty-image-bindings", "kitty image bind-group layout creation",
+    function() return api.wgpuDeviceCreateBindGroupLayout(owner.context.device, layout_descriptor) end, api.wgpuBindGroupLayoutRelease)
 
   local layouts = ffi.new("WGPUBindGroupLayout[1]", self.bind_group_layout)
   local pipeline_layout_descriptor = ffi.new("WGPUPipelineLayoutDescriptor")
   pipeline_layout_descriptor.label = string_view("kitty-image-pipeline-layout")
   pipeline_layout_descriptor.bindGroupLayoutCount = 1
   pipeline_layout_descriptor.bindGroupLayouts = layouts
-  self.pipeline_layout = assert_handle(api.wgpuDeviceCreatePipelineLayout(owner.context.device, pipeline_layout_descriptor), "kitty image pipeline layout creation")
-  owner.resource_registry:own_native("kitty-image-pipeline-layout", self.pipeline_layout, api.wgpuPipelineLayoutRelease)
+  self.pipeline_layout = shared_object("pipeline-layout:kitty-image-pipeline-layout", "kitty image pipeline layout creation",
+    function() return api.wgpuDeviceCreatePipelineLayout(owner.context.device, pipeline_layout_descriptor) end, api.wgpuPipelineLayoutRelease)
+  if cache then cache:name_layout(self.pipeline_layout, "kitty-image-pipeline-layout") end
   self.initialized = true
 end
 

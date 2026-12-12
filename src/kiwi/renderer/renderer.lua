@@ -21,6 +21,7 @@ local Search = require("kiwi.renderer.search")
 local Selection = require("kiwi.renderer.selection")
 local Scrollbar = require("kiwi.renderer.scrollbar")
 local ShaderLoader = require("kiwi.renderer.shader_loader")
+local DeviceCache = require("kiwi.gpu.device_cache")
 local ShaderReloader = require("kiwi.renderer.shader_reloader")
 
 local ScrollView = require("kiwi.renderer.scroll_view")
@@ -200,8 +201,15 @@ function Renderer:create_resources(model)
   sampler_descriptor.mipmapFilter = c.mipmap_filter_nearest
   sampler_descriptor.lodMaxClamp = 32
   sampler_descriptor.maxAnisotropy = 1
-  self.sampler = assert_handle(api.wgpuDeviceCreateSampler(self.context.device, sampler_descriptor), "glyph atlas sampler creation")
-  self.resource_registry:own_native("glyph-atlas-sampler", self.sampler, api.wgpuSamplerRelease)
+  local cache = DeviceCache.of(self.context)
+  local function shared_object(key, label, create, release)
+    if cache then return assert_handle(cache:get(key, create, release), label) end
+    local handle = assert_handle(create(), label)
+    self.resource_registry:own_native(key:match("^[^:]+:(.*)$"), handle, release)
+    return handle
+  end
+  self.sampler = shared_object("sampler:glyph-atlas-sampler", "glyph atlas sampler creation",
+    function() return api.wgpuDeviceCreateSampler(self.context.device, sampler_descriptor) end, api.wgpuSamplerRelease)
 
   local entries = ffi.new("WGPUBindGroupLayoutEntry[5]")
   entries[0].binding = 0
@@ -225,16 +233,17 @@ function Renderer:create_resources(model)
   layout_descriptor.label = string_view("terminal-bindings")
   layout_descriptor.entryCount = 5
   layout_descriptor.entries = entries
-  self.bind_group_layout = assert_handle(api.wgpuDeviceCreateBindGroupLayout(self.context.device, layout_descriptor), "terminal bind-group layout creation")
-  self.resource_registry:own_native("terminal-bindings", self.bind_group_layout, api.wgpuBindGroupLayoutRelease)
+  self.bind_group_layout = shared_object("bind-group-layout:terminal-bindings", "terminal bind-group layout creation",
+    function() return api.wgpuDeviceCreateBindGroupLayout(self.context.device, layout_descriptor) end, api.wgpuBindGroupLayoutRelease)
 
   local layouts = ffi.new("WGPUBindGroupLayout[1]", self.bind_group_layout)
   local pipeline_layout_descriptor = ffi.new("WGPUPipelineLayoutDescriptor")
   pipeline_layout_descriptor.label = string_view("terminal-pipeline-layout")
   pipeline_layout_descriptor.bindGroupLayoutCount = 1
   pipeline_layout_descriptor.bindGroupLayouts = layouts
-  self.pipeline_layout = assert_handle(api.wgpuDeviceCreatePipelineLayout(self.context.device, pipeline_layout_descriptor), "terminal pipeline layout creation")
-  self.resource_registry:own_native("terminal-pipeline-layout", self.pipeline_layout, api.wgpuPipelineLayoutRelease)
+  self.pipeline_layout = shared_object("pipeline-layout:terminal-pipeline-layout", "terminal pipeline layout creation",
+    function() return api.wgpuDeviceCreatePipelineLayout(self.context.device, pipeline_layout_descriptor) end, api.wgpuPipelineLayoutRelease)
+  if cache then cache:name_layout(self.pipeline_layout, "terminal-pipeline-layout") end
 
   local bind_entries = ffi.new("WGPUBindGroupEntry[5]")
   bind_entries[0].binding = 0
@@ -296,6 +305,9 @@ function Renderer:create_pipeline(...)
 end
 
 function Renderer:release_native(handle)
+  -- Objects shared through the device cache are released with the device.
+  local cache = DeviceCache.of(self.context)
+  if cache and cache:holds(handle) then return end
   self.resource_registry:release_native(handle)
 end
 
