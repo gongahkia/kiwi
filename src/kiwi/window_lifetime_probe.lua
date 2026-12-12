@@ -19,7 +19,8 @@
 -- also a renderer that never draws, compositor a compositor that never draws.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
 -- The process counts its own IOSurface and Core Animation regions with
--- `vmmap --summary` after a warm-up and again at the end, and prints one JSON line.
+-- `vmmap --summary` after a warm-up and again at the end, samples its physical
+-- footprint every 20 windows, fits a growth rate, and prints one JSON line.
 local ffi = require("ffi")
 local Context = require("kiwi.gpu.context")
 local Host = require("kiwi.app.glfw_host")
@@ -45,8 +46,11 @@ if mode and mode:match("^tab%+") then
   modes[mode] = true
 end
 assert(modes[mode], "usage: window_lifetime_probe.lua window|gpu|gpu-drained|tab|tab-drained|tab+PIECE[+PIECE] [ITERATIONS]")
-local iterations = tonumber(arg[2] or "40")
-local warm_up = 5
+local iterations = tonumber(arg[2] or "200")
+local warm_up = 10
+-- Footprint is sampled every `sample_every` windows and a least-squares line is
+-- fitted, so one-off jumps (allocator high-water marks) do not read as a leak.
+local sample_every = 20
 
 ffi.cdef[[
 void *objc_autoreleasePoolPush(void);
@@ -172,15 +176,37 @@ local function cycle()
 end
 
 for _ = 1, warm_up do cycle() end
-local before, footprint_before = regions(), footprint()
-for _ = 1, iterations do cycle() end
-local after, footprint_after = regions(), footprint()
+local before = regions()
+local samples = { { 0, footprint() } }
+for index = 1, iterations do
+  cycle()
+  if index % sample_every == 0 then samples[#samples + 1] = { index, footprint() } end
+end
+local after = regions()
+local footprint_before, footprint_after = samples[1][2], samples[#samples][2]
+
+-- Least-squares slope (MiB per window) and how well a straight line fits (R²).
+local count, sum_x, sum_y, sum_xx, sum_xy = #samples, 0, 0, 0, 0
+for _, sample in ipairs(samples) do
+  sum_x, sum_y = sum_x + sample[1], sum_y + sample[2]
+  sum_xx, sum_xy = sum_xx + sample[1] * sample[1], sum_xy + sample[1] * sample[2]
+end
+local slope = (count * sum_xy - sum_x * sum_y) / (count * sum_xx - sum_x * sum_x)
+local intercept = (sum_y - slope * sum_x) / count
+local mean, total, residual = sum_y / count, 0, 0
+for _, sample in ipairs(samples) do
+  total = total + (sample[2] - mean) ^ 2
+  residual = residual + (sample[2] - (intercept + slope * sample[1])) ^ 2
+end
+local fit = total > 0 and 1 - residual / total or 0
+local series = {}
+for _, sample in ipairs(samples) do series[#series + 1] = string.format("%.0f", sample[2]) end
 
 local growth = {}
 for name, count in pairs(after) do growth[name] = count - before[name] end
 anchor_context:destroy()
 anchor:destroy()
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"footprint_added_mib":%.1f,"footprint_per_window_mib":%.2f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d}\n',
-  mode, iterations, footprint_after - footprint_before, (footprint_after - footprint_before) / iterations,
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d}\n',
+  mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
   growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"]))

@@ -119,7 +119,7 @@ desktop-workflow-smoke: native terminfo
 
 .PHONY: window-lifetime-probe
 window-lifetime-probe: native
-	for mode in $(or $(strip $(PROBE_MODES)),window gpu gpu-drained tab tab-drained tab+input tab+accessibility tab+menu tab+timing tab+render tab+resize tab+split tab+all); do $(LUAJIT) src/kiwi/window_lifetime_probe.lua $$mode 40 || exit 1; done
+	for mode in $(or $(strip $(PROBE_MODES)),window gpu gpu-drained tab tab-drained tab+input tab+accessibility tab+menu tab+timing tab+render tab+resize tab+split tab+all); do $(LUAJIT) src/kiwi/window_lifetime_probe.lua $$mode $(or $(PROBE_ITERATIONS),200) || exit 1; done
 
 .PHONY: daily-use-soak
 daily-use-soak: native terminfo
