@@ -796,7 +796,8 @@ Emoji keep their artwork colours and fit within their terminal cells.
 
 Font size changes work with bitmap-only strikes. Bold and italic do not distort
 colour artwork. A missing character displays `?` without changing the text you
-copy. COLRv1 paint graphs and OpenType SVG fonts are not implemented. Details
+copy. Newer COLRv1 colour fonts, with gradients, are drawn in colour too.
+OpenType SVG fonts are not implemented. Details
 and limits are in [TEXT.md](TEXT.md).
 
 ## Current limits

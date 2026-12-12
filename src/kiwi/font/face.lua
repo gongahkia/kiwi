@@ -3,6 +3,7 @@ local bit = require("bit")
 local HarfBuzz = require("kiwi.text.harfbuzz")
 local native = require("kiwi.ffi.freetype")
 local Coverage = require("kiwi.font.coverage")
+local Colr = require("kiwi.font.colr")
 
 local Face = {}
 Face.__index = Face
@@ -107,6 +108,22 @@ function Face:rasterize(glyph_id)
     if self.synthetic_bold then self.native.lib.FT_GlyphSlot_Embolden(slot) end
     require_success(self.native.lib.FT_Render_Glyph(slot, self.native.render_normal), "synthetic glyph rendering for " .. glyph_id)
   end
+  local advance = tonumber(slot.advance.x) / 64
+  -- FreeType draws bitmap emoji and COLRv0 layers itself; COLRv1 paint graphs
+  -- (gradients, transforms, composites) are drawn by kiwi.font.colr and are
+  -- preferred where a font has both. A graph that cannot be drawn keeps
+  -- FreeType's result.
+  if self.color and self.raster_scale == 1 then
+    local ok, colour = pcall(Colr.render, self.library, self.face, glyph_id)
+    if ok and colour then
+      colour.advance, colour.scale = advance, self.raster_scale
+      return colour
+    end
+    -- A failed drawing loaded outline glyphs into the slot; restore this glyph.
+    if not ok then
+      require_success(self.native.lib.FT_Load_Glyph(self.face, glyph_id, flags), "glyph loading for " .. glyph_id)
+    end
+  end
   local bitmap = slot.bitmap
   return {
     width = tonumber(bitmap.width),
@@ -116,7 +133,7 @@ function Face:rasterize(glyph_id)
     pixel_mode = tonumber(bitmap.pixel_mode),
     left = tonumber(slot.bitmap_left),
     top = tonumber(slot.bitmap_top),
-    advance = tonumber(slot.advance.x) / 64,
+    advance = advance,
     scale = self.raster_scale,
   }
 end

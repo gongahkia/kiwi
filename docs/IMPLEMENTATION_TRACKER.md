@@ -75,8 +75,10 @@ payloads. Native display and broader host qualification remain open.
       rows, other panes, or retained GPU frames; exercise repeated churn.
 - [x] Resolve real bold/italic faces, with an explicit synthesis policy.
 - [x] Render underline variants and colours, including blank cells.
-- [x] Improve fallback consistency and render bitmap colour emoji; COLRv1/SVG
-      remain outside the implemented font-format subset.
+- [x] Improve fallback consistency and render bitmap colour emoji; OpenType SVG
+      remains outside the implemented font-format subset.
+- [x] Draw COLRv1 paint graphs (`font/colr.lua`), tested against Google's
+      COLRv1 test font.
 - [x] Add deterministic layout/bitmap/readback regressions and stress evidence.
 
 ## Common applications

@@ -103,8 +103,18 @@ renderer-neutral model is version 3; GTK GL's bridge ABI is version 4. The
 historical semantic resource name `text.alpha_atlas` remains, with its descriptor
 now reporting `rgba8unorm`. No native pointers are exposed to extensions.
 
-This does not add a COLRv1 paint interpreter or OpenType SVG renderer; a font
-must produce a supported FreeType grayscale or BGRA bitmap. Private-use/Nerd
+COLRv1 colour glyphs, such as those in Noto Color Emoji's COLRv1 build, are
+drawn by `font/colr.lua` from FreeType's paint-graph API (FreeType 2.13 or
+later). It supports layers, solid fills, linear, radial and sweep gradients
+with pad, repeat and reflect, transforms, and Porter-Duff and separable blend
+composites. HSL blend modes fall back to source-over, the text-colour palette
+entry is white, and variable-font paint variations use their default
+instance. A graph deeper than 64 or larger than 4,096 paints keeps FreeType's
+own output. The result is a premultiplied BGRA bitmap of at most 512 pixels a
+side, the same form as bitmap emoji. Google's COLRv1 test font
+(`src/tests/fixtures/fonts`) covers every paint type. There is no OpenType SVG
+renderer; such a font must produce a supported FreeType grayscale or BGRA
+bitmap. Private-use/Nerd
 Font characters use ordinary Fontconfig fallback; the optional
 `MartianMono Nerd Font` test exercises U+E0B0 when installed. Ligatures remain
 opt-in and never change terminal widths. See [ADR 0044](adr/0044-color-glyph-atlas.md)
@@ -185,7 +195,7 @@ The native smoke target and a windowed `make text-demo` exercise shader compilat
 ## Current text boundaries
 
 - Logical LTR shaping only; no bidi, Arabic joining/reordering policy, or Unicode line-break algorithm.
-- No COLRv1 paint interpreter, OpenType SVG renderer, variable-font UI, or multipage atlas growth. Bitmap colour fonts and transactional font reload on WGPU are implemented.
+- No OpenType SVG renderer, variable-font UI, or multipage atlas growth. Bitmap colour fonts, COLRv1 paint graphs and transactional font reload on WGPU are implemented.
 - No runtime width-policy switch; choose the width convention at terminal startup. Primary-screen text does reflow on width changes.
 - No proof that a particular installed Nerd Font covers a private-use code point; missing coverage uses normal fallback behavior.
 - No visual equality claim against other terminal emulators. Deterministic state and HarfBuzz differential tests cover the bounded behavior implemented here.
