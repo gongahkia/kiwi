@@ -400,6 +400,28 @@ doing as a separate project.
 The soak now fails if the footprint grows faster than 1.2 MiB per cycle. That
 catches this limitation getting worse without failing on it every night.
 
+## Shared device and pipeline cache in Kiwi (`e2a7cde1`, run `48924461140`)
+
+Kiwi now draws every window and tab with one reference-counted WGPU device
+(`ff490bc6`). Renderers on that device reuse shader modules, layouts, pipelines
+and the glyph sampler from a per-device cache (`e2a7cde1`).
+`KIWI_GPU_SHARED_DEVICE=0` restores a device per window. In the probe, the
+`shared` piece uses Kiwi's default; the other modes keep a device per window.
+
+| Mode | MiB per window | R² |
+| --- | --- | --- |
+| everything a tab owns, own device | 1.073 | 0.98 |
+| everything a tab owns, shared device and cache | 0.970 | 0.99 |
+| tab + drawing text, shared device and cache | 0.471 | 0.97 |
+
+- **The shared device and cache together cut about 10%.** Drawing text on a
+  shared device fell from 0.575 to 0.471 MiB per window with the cache.
+- **Most of the growth is elsewhere.** The next candidates are the per-renderer
+  textures and buffers, the 4 MiB glyph atlas among them, and how Metal
+  recycles their memory. This is not tested.
+- **New tabs no longer recompile Kiwi's shaders,** which also makes them faster
+  to open. That speed-up is not measured.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
