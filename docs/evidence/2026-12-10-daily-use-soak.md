@@ -234,6 +234,31 @@ mode opened and closed 40 windows after warm-up:
   release call. Shader modules, owned through the resource registry, and the
   per-window font are the next things to check.
 
+### Narrowed probe: too noisy at 40 windows (run `48913778417`)
+
+| Mode | Footprint added | Per window |
+| --- | --- | --- |
+| WGPU context presenting frames | 1 MiB | 0.03 MiB |
+| native tab | 8 MiB | 0.20 MiB |
+| tab + font created and destroyed | 3 MiB | 0.07 MiB |
+| tab + font and renderer, never drawing | 23 MiB | 0.57 MiB |
+| tab + compositor, never drawing | 7 MiB | 0.17 MiB |
+| tab + drawing text | 43 MiB | 1.07 MiB |
+| tab + menu bridge | 34 MiB | 0.85 MiB |
+
+These numbers do not single out one object, because the noise is too large:
+
+- The menu-bridge mode, which draws no text, measured 0.55 MiB per window in
+  the previous run and 0.85 MiB in this one.
+- Text drawing measured 1.30 MiB per window and then 1.07 MiB.
+
+A single before-and-after footprint over 40 windows also captures allocator
+high-water marks and one-off growth, not only a steady leak. The soak's
+signal, by contrast, is a straight line of about 1.4 MiB per tab over 326 tabs.
+
+The probe needs to measure a slope instead: more windows, footprint sampled
+repeatedly, and the growth rate fitted after warm-up.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
