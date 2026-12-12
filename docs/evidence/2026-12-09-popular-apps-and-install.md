@@ -149,8 +149,14 @@ here as a flake in a short native-window recording, not a terminfo regression.
     drags and accepts `text/uri-list` drops, so dragging files into yazi does
     nothing in Kiwi.
 
-  Both are missing features, not bugs, and are now listed with these reasons in
-  `popular_known_gaps.lua`. They are the first entries there.
+  Both are listed with these reasons in `popular_known_gaps.lua`, the first
+  entries there.
+
+  **Correction (2026-12-12):** paste-events mode is not a Kiwi gap. The macOS
+  and GTK hosts support it (`clipboard_paste_supported` follows the window's
+  clipboard hooks in `host_controller.lua`). The popular-applications harness
+  runs a terminal with no clipboard attached, so it answers "not recognised"
+  there only. Drag-and-drop (`OSC 72`) is the one real yazi gap.
 
 ## Third CI run (`9e70660c`)
 

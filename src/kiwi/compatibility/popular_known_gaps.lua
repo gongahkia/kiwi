@@ -9,10 +9,11 @@ return {
   ["*"] = {},
   ["popular-yazi"] = {
     -- kitty's clipboard paste-events mode (https://sw.kovidgoyal.net/kitty/clipboard/).
-    -- yazi queries it first with DECRQM; Kiwi answers CSI ?5522;0$y (not
-    -- recognised), so yazi keeps using bracketed paste. Missing feature.
-    ["CSI ?5522h"] = "kitty paste-events mode is not implemented; DECRQM reports it unsupported",
-    ["CSI ?5522l"] = "kitty paste-events mode is not implemented; DECRQM reports it unsupported",
+    -- Not a Kiwi gap: the macOS and GTK hosts support it. This harness runs a
+    -- terminal with no clipboard attached, so DECRQM answers CSI ?5522;0$y and
+    -- yazi keeps to bracketed paste here.
+    ["CSI ?5522h"] = "harness terminal has no clipboard; Kiwi's macOS and GTK hosts support paste-events mode",
+    ["CSI ?5522l"] = "harness terminal has no clipboard; Kiwi's macOS and GTK hosts support paste-events mode",
     -- kitty's drag-and-drop protocol (https://sw.kovidgoyal.net/kitty/dnd-protocol/):
     -- yazi offers drags and accepts text/uri-list drops. Kiwi does not forward
     -- drag-and-drop to programs, so dragging files into yazi does nothing.
