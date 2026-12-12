@@ -439,6 +439,67 @@ matching the text-drawing growth below Kiwi's WGPU calls recorded above. It
 remains a known limitation, and the 1.2 MiB limit stays as it is, so the
 soak keeps reporting it.
 
+## Where the soak's growth is (2026-12-12)
+
+The rerun's `vmmap` snapshots put almost all of it in one region:
+"owned unmapped memory" grew from 6.5 MiB to 458 MiB of dirty memory, while
+the malloc zones grew by about 13 MiB. On Apple Silicon this region holds
+GPU-private Metal memory charged to the process, such as textures and
+drawables, so the growth is GPU memory.
+
+### Window probe with autorelease pools, frame counts and a settle wait (runs `48933929649`, `48934654499`)
+
+| Mode (shared device) | MiB per window | GPU-private growth |
+| --- | --- | --- |
+| native tab | 0.04 | 6.7 MiB |
+| tab + renderer, never drawing | 0.02 | 1.2 MiB |
+| tab + drawing text, 4 frames | 0.43, then 0.20 | 84, then 23 MiB |
+| + autorelease pool per frame | 0.27, then 0.22 | 52, then 34 MiB |
+| tab + drawing text, 40 frames | 0.63 | 114 MiB |
+| + autorelease pool and device wait | 0.56 to 0.59 | 101 to 103 MiB |
+
+- Nearly all of the growth is GPU-private memory, as in the soak.
+- It grows with the frames each window drew before closing. It stays after
+  the window closes, and it is not returned after 15 idle seconds with the
+  device waited on.
+- An autorelease pool per frame gave mixed results between runs, so Kiwi
+  does not add one.
+- The device's texture registry ends with 900 to 1,600 live textures: about
+  4 to 8 for every closed window, more when it drew more frames.
+
+### Frame probe: one window, 3,000 frames (run `48935306786`)
+
+`src/kiwi/frame_probe.lua` draws in one long-lived window and adds one kind
+of GPU work at a time (`make frame-probe`):
+
+| Mode | KiB per frame | GPU-private growth | Live textures at the end |
+| --- | --- | --- | --- |
+| present only | 0.14 (noise) | 0 | 0 |
+| + clear pass | 0.14 | 0 | 1 |
+| + 64 KiB buffer upload | 0.14 | 0 | 2 |
+| + 64 KiB texture upload | 0.25 | 0 | 2 |
+| Kiwi's pane rectangles | 0.14 | 0 | 1 |
+| Kiwi's text drawing | 17.6 | 0 | 2 |
+
+- **A long-lived window does not leak GPU memory.** Uploads, passes and
+  drawing add no GPU-private memory over 3,000 frames, and surface textures
+  are freed every frame.
+- The text mode's 17.6 KiB per frame is not GPU memory. That mode adds a line
+  of scrollback every frame, so it measures terminal history filling up, not
+  a leak.
+- An autorelease pool or a device wait per frame changed nothing.
+
+### What this narrows it to
+
+The GPU memory is lost when a window that drew frames is closed. Kiwi
+releases each surface texture after presenting it (`Context:present_presentation_frame`)
+and unconfigures and releases the surface on close (`Context:destroy`). In
+wgpu-native 29.0.1.1 a texture's registry entry is freed only when its last
+reference is released (`WGPUTextureImpl::drop`), so 4 to 8 textures per closed
+window still have a reference somewhere. Which object holds them, Kiwi or
+wgpu, is not yet identified. The next step is to count live textures before
+and after each piece of a window's teardown.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
