@@ -225,6 +225,14 @@ for index = 1, iterations do
 end
 local after = regions()
 local footprint_before, footprint_after = samples[1][2], samples[#samples][2]
+-- Memory that is only held for a while comes back once windows stop closing:
+-- keep the anchor drawing for 15 seconds, waiting for the GPU, and measure again.
+local settle_until = os.time() + 15
+while os.time() < settle_until do
+  present_frames(anchor, anchor_context, 1)
+  anchor_context.native.lib.wgpuDevicePoll(anchor_context.device, 1, nil)
+end
+local footprint_settled = footprint()
 
 -- Least-squares slope (MiB per window) and how well a straight line fits (R²).
 local count, sum_x, sum_y, sum_xx, sum_xy = #samples, 0, 0, 0, 0
@@ -251,6 +259,6 @@ local live = {}
 for name, count in pairs(last_report or {}) do live[#live + 1] = string.format('"%s":%d', name, count) end
 table.sort(live)
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"wgpu_live_before_destroy":{%s}}\n',
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"footprint_settled_added_mib":%.1f,"wgpu_live_before_destroy":{%s}}\n',
   mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
-  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, table.concat(live, ",")))
+  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, footprint_settled - footprint_before, table.concat(live, ",")))
