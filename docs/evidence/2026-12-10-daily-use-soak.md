@@ -293,6 +293,24 @@ There are three independent leaks:
 
 The font alone and the compositor alone add nothing.
 
+### Menu-bridge fix: toolbar detached, callback freed (`aadd0287`, run `48916242170`)
+
+`kiwi_cocoa_menu_remove` now clears the toolbar's delegate and detaches Kiwi's
+toolbar from the closing window, and `Window:destroy` frees the LuaJIT menu
+callback.
+
+| Mode | Before (MiB per window) | After (MiB per window) | R² after |
+| --- | --- | --- | --- |
+| native tab | 0.196 | 0.123 | 0.95 |
+| tab + menu bridge | 0.766 | 0.355 | 1.00 |
+
+- **Most of the menu bridge's leak is gone.** Its share over the tab baseline
+  dropped from about 0.57 to about 0.23 MiB per window.
+- **The rest is still a steady line.** A likely candidate is the unified
+  compact toolbar style applied to each window; this is not checked.
+- **The freed callback fixes a separate bug.** A long session would otherwise
+  run out of LuaJIT callback slots.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
