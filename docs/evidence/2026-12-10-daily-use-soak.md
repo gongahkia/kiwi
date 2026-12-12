@@ -366,6 +366,40 @@ On a developer Mac with other apps in front, the Kiwi window was not key. Its
 resize was applied by AppKit, but no frame was drawn at the new size. Run the
 soak locally only when Kiwi can stay in front.
 
+## Where the leak work stopped
+
+The fixed leaks:
+
+| Fix | Effect |
+| --- | --- |
+| Desktop test fixture no longer keeps closed windows | The soak no longer measures its own retention |
+| Autorelease pool around Cocoa text-input teardown (`75c3af5a`) | Each closed tab no longer keeps its whole window, layers and IOSurfaces, about 3 MiB |
+| Toolbar detached on close; LuaJIT menu callback freed (`aadd0287`) | Menu bridge leak cut from about 0.57 to 0.23 MiB per window; a long session no longer runs out of callback slots |
+
+**Known limitation:** each closed tab still leaves about 0.9 MiB of physical
+footprint, mostly GPU-side memory, which Kiwi frees when it quits:
+
+| Source | MiB per closed tab | Notes |
+| --- | --- | --- |
+| Text renderer | about 0.6 | Kiwi releases every WGPU object it creates. The growth is in WGPU's Metal backend or the driver, and it remains with a shared device. |
+| Menu bridge | about 0.23 | |
+| Per-window WGPU device | about 0.12 | Removed by a shared device |
+
+The work stopped here because:
+
+- the remaining cost is under 1 MiB per closed tab and is freed on quit;
+- the next fixes are a redesign:
+  - share one WGPU device per process (`Context.new` already accepts
+    `share = context`, but Kiwi does not use it);
+  - create shader modules and pipelines once per device, rather than once per
+    renderer.
+
+Those changes are also likely to make new tabs open faster, so they are worth
+doing as a separate project.
+
+The soak now fails if the footprint grows faster than 1.2 MiB per cycle. That
+catches this limitation getting worse without failing on it every night.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.

@@ -284,15 +284,25 @@ A `vmmap` breakdown by region type is saved after cycle 5 and at the end. The ru
 - Kiwi exits;
 - any step stops responding;
 - resident memory grows more than 64 MiB between the warm-up cycles and the end;
-- physical footprint, the "Memory" figure in Activity Monitor, grows more than
-  96 MiB over the same span. The footprint also counts GPU and IOSurface backing
-  that resident size leaves out;
+- physical footprint, the "Memory" figure in Activity Monitor, grows faster
+  than 1.2 MiB per cycle. The rate is fitted after warm-up. The footprint also
+  counts GPU and IOSurface backing that resident size leaves out. Each closed
+  tab still leaves about 0.9 MiB, a known limitation recorded in
+  `docs/evidence/2026-12-10-daily-use-soak.md`, so the limit catches that leak
+  getting worse;
 - the late cycles take more than twice as long as the early ones.
 
 The cycle times, memory samples and summary are written to
 `.build/daily-soak/report.json`.
 
-`.github/workflows/soak.yml` runs it daily and on demand on an Apple Silicon
+`make window-lifetime-probe` (`src/kiwi/window_lifetime_probe.lua`, macOS only)
+opens and closes 200 windows, adding one piece of what a Kiwi tab owns at a
+time. It fits the physical-footprint growth per window and reports the WGPU
+objects still alive before each window's context is destroyed.
+`.github/workflows/window-lifetime.yml` runs it on demand. Set `PROBE_MODES`
+to choose the pieces.
+
+`.github/workflows/soak.yml` runs the soak daily and on demand on an Apple Silicon
 runner, instead of on every push.
 
 Run it on a Mac only when Kiwi can stay in front. In one local trial, a

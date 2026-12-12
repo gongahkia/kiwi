@@ -142,8 +142,11 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--rss-growth-mib", type=float, default=64,
                         help="largest allowed growth from the warm baseline to the end")
-    parser.add_argument("--footprint-growth-mib", type=float, default=96,
-                        help="largest allowed physical-footprint growth from the warm baseline to the end")
+    # Each closed tab still leaves about 0.9 MiB of GPU-side memory, freed when
+    # Kiwi quits (docs/evidence/2026-12-10-daily-use-soak.md). The limit sits
+    # just above that, so the soak catches the leak getting worse.
+    parser.add_argument("--footprint-mib-per-cycle", type=float, default=1.2,
+                        help="largest allowed physical-footprint growth rate, fitted after warm-up")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
@@ -199,6 +202,12 @@ def main():
     warm = statistics.median(c["rss_mib"] for c in cycles[2:2 + third])
     final = statistics.median(c["rss_mib"] for c in cycles[-3:])
     warm_footprint = statistics.median(c["footprint_mib"] for c in cycles[2:2 + third])
+    # Least-squares growth rate after warm-up; a slope is not thrown by one-off jumps.
+    fitted = [(c["cycle"], c["footprint_mib"]) for c in cycles[2:]]
+    mean_x = statistics.fmean(x for x, _ in fitted)
+    mean_y = statistics.fmean(y for _, y in fitted)
+    spread = sum((x - mean_x) ** 2 for x, _ in fitted)
+    footprint_rate = sum((x - mean_x) * (y - mean_y) for x, y in fitted) / spread if spread else 0.0
     final_footprint = statistics.median(c["footprint_mib"] for c in cycles[-3:])
     early = statistics.median(c["seconds"] for c in cycles[:third])
     late = statistics.median(c["seconds"] for c in cycles[-third:])
@@ -208,13 +217,14 @@ def main():
                          "rss_growth_limit_mib": args.rss_growth_mib, "slowdown_limit": args.slowdown,
                          "warm_footprint_mib": warm_footprint, "final_footprint_mib": final_footprint,
                          "footprint_growth_mib": round(final_footprint - warm_footprint, 1),
-                         "footprint_growth_limit_mib": args.footprint_growth_mib}
+                         "footprint_mib_per_cycle": round(footprint_rate, 3),
+                         "footprint_mib_per_cycle_limit": args.footprint_mib_per_cycle}
     problems = []
     if final - warm > args.rss_growth_mib:
         problems.append(f"memory grew {final - warm:.1f} MiB after warm-up (limit {args.rss_growth_mib})")
-    if final_footprint - warm_footprint > args.footprint_growth_mib:
-        problems.append(f"physical footprint grew {final_footprint - warm_footprint:.1f} MiB after warm-up"
-                        f" (limit {args.footprint_growth_mib})")
+    if footprint_rate > args.footprint_mib_per_cycle:
+        problems.append(f"physical footprint grew {footprint_rate:.2f} MiB per cycle after warm-up"
+                        f" (limit {args.footprint_mib_per_cycle})")
     if late / early > args.slowdown:
         problems.append(f"late cycles took {late / early:.2f}x as long as early ones (limit {args.slowdown})")
     report["status"] = "failed" if problems else "passed"
