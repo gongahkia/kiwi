@@ -85,6 +85,14 @@ when deciding whether to adopt implementation changes by default.
   actions where real scripts require them. Compare event lifecycles with
   WezTerm and Rex and keep render extensions independent.
   [Linux live verification](evidence/2026-12-07-workspace-lua.md)
+- [x] Send text to and read text from a pane over the control socket
+  (`send-text`, `get-text`), matching `wezterm cli` and Rex's `send` and
+  `capture`. [Audit](evidence/2026-12-12-scripting-audit.md). The live macOS
+  round trip runs in the on-demand "Cocoa workspace automation" workflow;
+  GTK has not been run live.
+- [ ] Remaining scripting gaps from the audit: keys that send text or run
+  commands, a pushed event stream with title, focus and bell events, OSC 1337
+  user variables, and in-app Lua hooks, which need a product decision.
 - [x] Evaluate a first-class local and remote multiplexer after qualifying
   the tmux picker and recovery workflows. Compare WezTerm's domains and
   Rex's session server, including stable identity, reattachment, and

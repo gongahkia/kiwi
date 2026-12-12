@@ -38,6 +38,7 @@ local suites = {
   "tests.test_device_cache",
   "tests.test_kitty_dnd",
   "tests.test_colr",
+  "tests.test_pane_text",
   "tests.test_live_window_manager",
   "tests.test_workspace_control",
   "tests.test_host_controller",

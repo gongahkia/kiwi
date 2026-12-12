@@ -59,6 +59,17 @@ function Client:close(pane_id)
   return self:request("close", { pane_id = pane_id })
 end
 
+-- Text is sent like a paste unless options.paste is false.
+function Client:send_text(pane_id, text, options)
+  return self:request("send-text", { pane_id = pane_id, text = text, paste = options and options.paste })
+end
+
+-- Lines count from the top of the screen; negative lines are scrollback.
+function Client:get_text(pane_id, options)
+  return self:request("get-text", { pane_id = pane_id,
+    start_line = options and options.start_line, end_line = options and options.end_line })
+end
+
 function Client:focus_tab(window_id, tab_id)
   return self:request("focus-tab", { window_id = window_id, tab_id = tab_id })
 end

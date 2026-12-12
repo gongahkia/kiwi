@@ -1079,6 +1079,16 @@ function Controller.run(window, host, options)
         rename = function(id, title)
           workspace.panes[id].session.control_title = title
         end,
+        send_text = function(id, text, paste)
+          local session = workspace.panes[id].session
+          if not session.pty then return nil, "pane has no running process" end
+          local bytes = require("kiwi.app.pane_text").input(Terminal.state(session.terminal), text, paste)
+          session.pty:enqueue(bytes)
+          return #bytes
+        end,
+        get_text = function(id, start_line, end_line, maximum_bytes)
+          return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
+        end,
         request_focus = window.request_focus and function() window:request_focus() end or nil,
       } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,

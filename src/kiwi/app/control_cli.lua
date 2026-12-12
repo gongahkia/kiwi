@@ -14,6 +14,39 @@ local commands = {
   ["events"] = { method = "events", minimum = 0, maximum = 1, numeric = true },
 }
 
+local function pane_text(client, action, arguments)
+  local pane, positional, options = arguments[4], {}, {}
+  if not pane or not pane:match("^%d+$") then return nil, "expected a decimal pane ID" end
+  local index = 5
+  while index <= #arguments do
+    local argument = arguments[index]
+    if action == "send-text" and argument == "--no-paste" then
+      options.paste = false
+    elseif action == "get-text" and (argument == "--start-line" or argument == "--end-line") then
+      local value = arguments[index + 1]
+      if not value or not value:match("^%-?%d+$") then return nil, argument .. " needs an integer" end
+      options[argument == "--start-line" and "start_line" or "end_line"], index = tonumber(value), index + 1
+    else
+      positional[#positional + 1] = argument
+    end
+    index = index + 1
+  end
+  if action == "get-text" then
+    if #positional > 0 then return nil, "usage: kiwi ctl NAME get-text PANE [--start-line N] [--end-line N]" end
+    local result, reason = client:get_text(tonumber(pane), options)
+    if not result then return nil, reason end
+    io.stdout:write(result.text, result.text:sub(-1) == "\n" and "" or "\n")
+    return true
+  end
+  if #positional > 1 then return nil, "quote the text as one argument" end
+  local text = positional[1]
+  if text == nil then text = io.stdin:read("*a") end
+  local result, reason = client:send_text(tonumber(pane), text, options)
+  if not result then return nil, reason end
+  io.stdout:write(Json.encode(result), "\n")
+  return true
+end
+
 function Cli.run(arguments)
   local name, action = arguments[2], arguments[3]
   if not name or not action then return nil, "usage: kiwi ctl NAME ACTION [ARGUMENTS]" end
@@ -26,6 +59,7 @@ function Cli.run(arguments)
     if not ok then return nil, result end
     return true
   end
+  if action == "send-text" or action == "get-text" then return pane_text(client, action, arguments) end
   local command = commands[action]
   if not command then return nil, "unknown action; see kiwi --help" end
   local positional, options = {}, {}

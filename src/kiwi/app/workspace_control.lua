@@ -56,6 +56,15 @@ local function text(value, maximum)
   return type(value) == "string" and #value <= maximum and not value:find("%c")
 end
 
+local function line_number(value)
+  return value == nil or (type(value) == "number" and value % 1 == 0 and math.abs(value) <= 1000000)
+end
+
+-- Input fits the 4 KiB request; output stays below the 192 KiB reply limit
+-- after JSON escaping of ordinary text.
+Control.maximum_input_bytes = 3072
+Control.maximum_text_bytes = 128 * 1024
+
 function Control:events(after)
   if after == nil then return { cursor = self.sequence, events = Json.array({}), missed = 0 } end
   if not integer(after) or after > self.sequence then return nil, "invalid event cursor" end
@@ -242,12 +251,34 @@ function Control:handle(request)
     local pane = adapter.workspace():active_pane()
     return { tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
   end
-  if action ~= "focus" and action ~= "rename" and action ~= "split" and action ~= "close" then
+  if action ~= "focus" and action ~= "rename" and action ~= "split" and action ~= "close"
+    and action ~= "send-text" and action ~= "get-text" then
     return nil, "unknown control action"
   end
   local adapter, pane
   if integer(request.pane_id) then adapter, pane = self:find_pane(request.pane_id) end
   if not pane then return nil, "unknown pane" end
+  if action == "send-text" then
+    local input = request.text
+    if type(input) ~= "string" or input == "" or #input > Control.maximum_input_bytes then
+      return nil, "text must be 1 to " .. Control.maximum_input_bytes .. " bytes"
+    end
+    if request.paste ~= nil and type(request.paste) ~= "boolean" then return nil, "paste must be a boolean" end
+    if not adapter.send_text then return nil, "this window cannot receive text" end
+    local sent, reason = adapter.send_text(pane.id, input, request.paste ~= false)
+    if not sent then return nil, reason end
+    return { pane_id = request.pane_id, bytes = sent }
+  end
+  if action == "get-text" then
+    if not line_number(request.start_line) or not line_number(request.end_line) then
+      return nil, "line numbers must be integers within one million of the screen"
+    end
+    if not adapter.get_text then return nil, "this window cannot report text" end
+    local result, reason = adapter.get_text(pane.id, request.start_line, request.end_line, Control.maximum_text_bytes)
+    if not result then return nil, reason end
+    result.pane_id = request.pane_id
+    return result
+  end
   if action == "rename" then
     if not text(request.title, 160) then return nil, "invalid pane title" end
     adapter.rename(pane.id, request.title ~= "" and request.title or nil)

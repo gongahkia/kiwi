@@ -84,6 +84,13 @@ class Kiwi:
             return None
         raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}")
 
+    def ctl_text(self, *args):
+        completed = subprocess.run([self.lua, "src/kiwi/app/main.lua", "ctl", self.control, *map(str, args)],
+                                   cwd=self.root, capture_output=True, text=True, timeout=5)
+        if completed.returncode != 0:
+            raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}")
+        return completed.stdout
+
     def record(self, window, command, status, began, state=None):
         verb, *tail = command.split(maxsplit=2)
         operation = tail[0] if tail and verb in ("action", "menu", "native", "tools", "tools-probe") else None
@@ -844,6 +851,16 @@ def exercise_import_and_hints(kiwi, imported, policy, pid):
     kiwi.until(1, lambda v: v.get("clipboard") == "KIWI-42", "exact regex hint copy")
 
 
+def exercise_pane_text(kiwi):
+    # Text sent like a paste waits at the prompt; a raw carriage return runs it.
+    tab = next(tab for tab in kiwi.ctl("list", 1)["windows"][0]["tabs"] if tab["active"])
+    pane = next(pane for pane in tab["panes"] if pane["active"])["id"]
+    assert kiwi.ctl("send-text", pane, "print kiwi-sent-$((6*7))")["bytes"] > 0
+    assert kiwi.ctl("send-text", pane, "--no-paste", "\r")["bytes"] == 1
+    wait_for(lambda: "kiwi-sent-42" in kiwi.ctl_text("get-text", pane), "control text ran in the pane")
+    assert "kiwi-sent-42" in kiwi.ctl_text("get-text", pane, "--start-line", "-20")
+
+
 def run_native_workspace(root, work, report):
     imported = work / "workspace-settings.conf"
     policy = "restore-scrollback = true\nrestore-command-blocks = true\nhint-regex = copy | KIWI-[0-9]+\n"
@@ -861,6 +878,7 @@ def run_native_workspace(root, work, report):
         kiwi.send(1, "shell archive_fixture")
         wait_for(lambda: any(event.get("exit_status") == 7 for event in kiwi.ctl("events", cursor)["events"]),
                  "archived shell command completed")
+        exercise_pane_text(kiwi)
         kiwi.send(1, "shell for i in {1..100}; do print $i; done")
         kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 30, "archived output scrolled offscreen")
         kiwi.quit()

@@ -41,8 +41,8 @@ CLI.
 | Split, focus, close a pane | Yes | Yes | Yes |
 | Open a tab or window | Yes, with a profile or directory; no arbitrary command | Yes, any command | Yes |
 | Set a title | Per pane, for the session (`rename`) | Tab title | Not confirmed |
-| **Send text to a pane** | **No** | `cli send-text` | `rex send` |
-| **Read a pane's text or scrollback** | **No** | `cli get-text` | `rex capture` |
+| Send text to a pane | Yes, `send-text` (added after this audit) | `cli send-text` | `rex send` |
+| Read a pane's text or scrollback | Yes, `get-text` (added after this audit) | `cli get-text` | `rex capture` |
 | Run a script against the app | `kiwi ctl NAME lua FILE` (a client-side Lua script) | Lua | `rex do`, `rex run --wait` |
 | Self-describing API | No | No | `rex api list/describe/call` with JSON Schema |
 | Persistent session server | No; tmux or Zellij by design | Multiplexer domains | Rex server keeps sessions without a client |
@@ -75,6 +75,20 @@ Evidence for Kiwi:
 
 Not gaps by design: Kiwi keeps tmux and Zellij as its persistence layer rather
 than its own session server (`docs/evidence/2026-12-07-multiplexer-evaluation.md`).
+
+## Follow-up (2026-12-12)
+
+The first two gaps are closed. `kiwi ctl NAME send-text` and `get-text`
+(and the Lua client's `send_text` and `get_text`) follow `wezterm cli`:
+
+- text is sent like a paste unless `--no-paste` is given;
+- line 0 is the top of the screen and negative lines are scrollback.
+
+Limits are 3,072 bytes in and 128 KiB out per request. Unit tests cover them
+in `src/tests/test_pane_text.lua`. The live round trip runs in the
+`cocoa-workspace-e2e` check, which is started by hand from the "Cocoa
+workspace automation" workflow and is not part of every push. The live GTK
+path has not been run.
 
 ## Conclusion
 

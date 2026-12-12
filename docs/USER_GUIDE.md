@@ -424,6 +424,8 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `focus PANE` | Select a pane and its tab. GTK and AppKit also request native window activation |
 | `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
 | `close PANE` | Close a pane using the normal workspace lifecycle |
+| `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
+| `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
 | `events [CURSOR]` | Get an event cursor or read the events that followed a cursor |
 | `lua FILE [ARGUMENTS]` | Run a local Lua script with a connected client as its first argument |
 
@@ -449,6 +451,9 @@ group's lowest live window ID, position, tab count, and selection. Closing a
 window ID closes the addressed native tab and its panes.
 
 ```sh
+kiwi ctl dev send-text 4 'make test'
+kiwi ctl dev send-text 4 --no-paste $'\r'
+kiwi ctl dev get-text 4 --start-line -50
 kiwi ctl dev profiles
 kiwi ctl dev new-tab 1 --profile build
 kiwi ctl dev list --profile build
@@ -460,7 +465,11 @@ Lua scripts can call `client:list(window_id, { profile = name })`,
 `new_tab(window_id, { profile = name, cwd = dir })`, and
 `split(pane_id, direction, { profile = name, cwd = dir })`.
 The options tables are optional, and `new_window(cwd)` also accepts a
-directory string. Other actions include `focus(pane_id)`, `rename(pane_id, title)`,
+directory string. `send_text(pane_id, text, { paste = false })` and
+`get_text(pane_id, { start_line = -50, end_line = 0 })` send input to and read
+text from a pane; `get_text` returns `text`, `screen` (`primary` or
+`alternate`) and the line range actually read. Other actions include
+`focus(pane_id)`, `rename(pane_id, title)`,
 `close(pane_id)`, and `events(after)`. Each request returns a result or
 `nil, error`. Use `require("kiwi.control").connect("dev")` from another LuaJIT
 process with Kiwi's modules on its Lua path.
@@ -509,7 +518,9 @@ retain their IDs and report any tab selection change. A `pane-closed` event
 reports the session ending. A `command-finished` event comes from a paired
 OSC 133 shell-integration marker and may omit the exit status. Scripts
 execute in the CLI process and invoke only the published workspace actions
-through protocol version 1. If a crash leaves a socket behind, remove it after
+through protocol version 1. `send-text` and `get-text` give any process of
+your user account the same access to pane input and output that you have;
+only start `--control` when you want that. If a crash leaves a socket behind, remove it after
 checking that the named instance has exited.
 
 Kiwi persists bounded window geometry, split topology, AppKit tab order and
