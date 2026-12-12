@@ -19,8 +19,8 @@
 -- also a renderer that never draws, compositor a compositor that never draws.
 -- poll waits for the GPU device to finish (wgpuDevicePoll) before destroying it,
 -- so WGPU can free objects whose release it deferred.
--- shared draws each window with the anchor window's WGPU device instead of a
--- new instance, adapter and device per window; only the surface is per window.
+-- shared draws each window with the process's shared WGPU device, as Kiwi
+-- does; without it each window gets its own instance, adapter and device.
 -- Every mode with a GPU context also reports, for the last window, how many WGPU
 -- objects of each kind were still allocated just before the context was destroyed.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
@@ -174,7 +174,7 @@ local function one_window()
   local context, accessibility
   if mode ~= "window" then
     if mode:match("^tab") then assert(window:cocoa_present(anchor, true)) end
-    context = Context.new(Host, window, { share = pieces.shared and anchor_context or nil })
+    context = Context.new(Host, window, { share_device = pieces.shared == true })
     if pieces.input then assert(window:enable_cocoa_text_input(function() end, function() end)) end
     if pieces.accessibility then accessibility = assert(Host.accessibility_new(window)) end
     if pieces.menu then assert(Host.set_product_action_handler(window, function() return true end)) end

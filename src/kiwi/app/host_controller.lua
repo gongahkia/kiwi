@@ -1441,6 +1441,7 @@ function Controller.run(window, host, options)
       end
       if context then
         compositor:destroy()
+        context:retire_shared_device()
         context:destroy()
         context = nil
       end

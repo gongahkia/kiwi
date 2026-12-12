@@ -4,6 +4,34 @@ local wgpu = require("kiwi.ffi.wgpu")
 local Context = {}
 Context.__index = Context
 
+-- One WGPU instance, adapter, device and queue serve every window and tab in
+-- the process; each window owns only its surface. A device per window leaked
+-- driver memory each time one was torn down
+-- (docs/evidence/2026-12-10-daily-use-soak.md). Entries are keyed by whether
+-- timestamp queries were requested and counted by reference.
+local shared_devices = {}
+
+function Context.device_sharing_enabled()
+  return os.getenv("KIWI_GPU_SHARED_DEVICE") ~= "0"
+end
+
+function Context.shared_device_count()
+  local count = 0
+  for _ in pairs(shared_devices) do count = count + 1 end
+  return count
+end
+
+local function release_device_objects(api, holder)
+  if holder.queue ~= nil then api.wgpuQueueRelease(holder.queue); holder.queue = nil end
+  if holder.device ~= nil then
+    api.wgpuDeviceDestroy(holder.device)
+    api.wgpuDeviceRelease(holder.device)
+    holder.device = nil
+  end
+  if holder.adapter ~= nil then api.wgpuAdapterRelease(holder.adapter); holder.adapter = nil end
+  if holder.instance ~= nil then api.wgpuInstanceRelease(holder.instance); holder.instance = nil end
+end
+
 local function message_text(view)
   if view.data == nil then
     return "no message supplied"
@@ -73,12 +101,22 @@ function Context.new(host, window, options)
   }, Context)
   local shared = options.share
   assert(shared == nil or (getmetatable(shared) == Context and shared.device ~= nil), "a shared GPU context must be live")
+  local pool_key
+  if shared == nil and options.share_device ~= false and Context.device_sharing_enabled() then
+    pool_key = options.gpu_timestamps == true and "timestamps" or "plain"
+    local entry = shared_devices[pool_key]
+    if entry then
+      shared = entry
+      entry.references = entry.references + 1
+      self.shared_entry = entry
+    end
+  end
   local ok, result = xpcall(function()
     local api = wgpu.lib
     if shared then
-      -- Draw this window with another context's instance, adapter, device and
-      -- queue; only the surface is this window's own. destroy() leaves the
-      -- borrowed objects to their owner.
+      -- Draw this window with the shared (or another context's) instance,
+      -- adapter, device and queue; only the surface is this window's own.
+      -- destroy() leaves the borrowed objects to their owner.
       self.borrowed = true
       self.instance, self.adapter, self.device, self.queue = shared.instance, shared.adapter, shared.device, shared.queue
       self.adapter_info = shared.adapter_info
@@ -139,6 +177,19 @@ function Context.new(host, window, options)
       error("Unable to create a wgpu device: " .. ffi.string(wgpu.surface.kiwi_surface_last_error()))
     end
     self.queue = assert_handle(api.wgpuDeviceGetQueue(self.device), "wgpuDeviceGetQueue")
+    if pool_key then
+      local entry = {
+        key = pool_key, references = 1,
+        instance = self.instance, adapter = self.adapter, device = self.device, queue = self.queue,
+        adapter_info = self.adapter_info,
+        timestamp_query_supported = self.timestamp_query_supported,
+        timestamp_query_requested = self.timestamp_query_requested,
+        timestamp_query_enabled = self.timestamp_query_enabled,
+        timestamp_query_reason = self.timestamp_query_reason,
+      }
+      shared_devices[pool_key] = entry
+      self.shared_entry, self.borrowed = entry, true
+    end
     self:configure_surface()
     self.effect = self:prepare_effects(options)
   end, debug.traceback)
@@ -461,27 +512,28 @@ function Context:destroy()
     api.wgpuSurfaceRelease(self.surface)
     self.surface = nil
   end
+  local entry = self.shared_entry
+  self.shared_entry = nil
+  if entry then
+    entry.references = entry.references - 1
+    if entry.references <= 0 then
+      if shared_devices[entry.key] == entry then shared_devices[entry.key] = nil end
+      release_device_objects(api, entry)
+    end
+  end
   if self.borrowed then
     self.queue, self.device, self.adapter, self.instance = nil, nil, nil, nil
     return
   end
-  if self.queue ~= nil then
-    api.wgpuQueueRelease(self.queue)
-    self.queue = nil
-  end
-  if self.device ~= nil then
-    api.wgpuDeviceDestroy(self.device)
-    api.wgpuDeviceRelease(self.device)
-    self.device = nil
-  end
-  if self.adapter ~= nil then
-    api.wgpuAdapterRelease(self.adapter)
-    self.adapter = nil
-  end
-  if self.instance ~= nil then
-    api.wgpuInstanceRelease(self.instance)
-    self.instance = nil
-  end
+  release_device_objects(api, self)
+end
+
+-- Stop handing this context's shared device to new windows, for example after
+-- the device was lost. Windows already using it keep it until they recreate
+-- their own context; it is released when the last one is destroyed.
+function Context:retire_shared_device()
+  local entry = self.shared_entry
+  if entry and shared_devices[entry.key] == entry then shared_devices[entry.key] = nil end
 end
 
 return Context
