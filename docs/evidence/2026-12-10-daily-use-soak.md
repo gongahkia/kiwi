@@ -311,6 +311,31 @@ callback.
 - **The freed callback fixes a separate bug.** A long session would otherwise
   run out of LuaJIT callback slots.
 
+### Text drawing: no WGPU objects outlive the renderer, and polling does not help (run `48921414407`)
+
+Each mode reports the WGPU objects still allocated in the closing window's
+instance just before its context is destroyed:
+
+| Mode | MiB per window | R² | Live WGPU objects |
+| --- | --- | --- | --- |
+| WGPU window (not a tab) | 0.007 | 0.64 | adapter, device, queue, surface, 4 textures |
+| tab + renderer, no drawing | 0.290 | 0.99 | adapter, device, queue, surface, 4 textures |
+| tab + drawing text | 0.818 | 1.00 | adapter, device, queue, surface, 2 textures |
+| tab + drawing text + `wgpuDevicePoll(wait)` | 0.823 | 0.99 | same |
+
+- **Kiwi's renderer releases every WGPU object it creates.** Only the
+  context's own objects remain: adapter, device, queue, surface and its
+  swap-chain textures. `Context:destroy` releases those.
+- **Waiting for the device before destroying it changes nothing.** Deferred
+  WGPU releases are not the cause.
+- **The leak is therefore below Kiwi's WGPU calls,** in WGPU's Metal backend or
+  the Metal driver. It grows each time a device compiles Kiwi's shaders and
+  draws, and is then destroyed. Kiwi creates a separate WGPU instance, adapter
+  and device for every window and tab.
+- **The likely remedy is to share one device across windows,** so shaders and
+  driver state are created once rather than per tab. That is a design change
+  and has not been tested.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
