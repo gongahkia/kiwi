@@ -87,8 +87,12 @@ The first two gaps are closed. `kiwi ctl NAME send-text` and `get-text`
 Limits are 3,072 bytes in and 128 KiB out per request. Unit tests cover them
 in `src/tests/test_pane_text.lua`. The live round trip runs in the
 `cocoa-workspace-e2e` check, which is started by hand from the "Cocoa
-workspace automation" workflow and is not part of every push. The live GTK
-path has not been run.
+workspace automation" workflow and is not part of every push. It passed on
+`5f99e4ad` (run `48928126590`). The first runs of that check found a
+SIGSEGV when a second window opened. A bisect across this day's commits
+traced it to the drag-and-drop bridge (`9c73cc3f`), which freed its list of
+wrapped view classes too early; it is fixed. The live GTK path has not been
+run.
 
 ## Conclusion
 

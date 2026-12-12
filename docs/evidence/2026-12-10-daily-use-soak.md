@@ -422,6 +422,18 @@ and the glyph sampler from a per-device cache (`e2a7cde1`).
 - **New tabs no longer recompile Kiwi's shaders,** which also makes them faster
   to open. That speed-up is not measured.
 
+## 30-minute soak at `b9b72d1b` (run `48923396014`, 2026-12-12)
+
+This run predates the shared device and pipeline cache. It failed the
+footprint growth-rate limit:
+
+- 333 cycles; footprint grew 1.39 MiB per cycle against a 1.2 MiB limit,
+  from 303 MiB to 683 MiB;
+- RSS grew 25 MiB (limit 64), and cycles did not slow down (0.94).
+
+A rerun on `5f99e4ad`, which shares one device and caches pipelines, is
+`48928304323`.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
