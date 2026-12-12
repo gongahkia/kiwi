@@ -82,7 +82,14 @@ class Kiwi:
             return json.loads(completed.stdout)
         if pending and "could not connect to the named Kiwi instance" in completed.stderr:
             return None
-        raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}")
+        raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}{self.exit_context()}")
+
+    def exit_context(self):
+        # Say whether Kiwi is still running, and show the end of its log.
+        time.sleep(0.5)
+        status = self.process.poll()
+        tail = "".join(self.log_path.read_text(errors="replace").splitlines(keepends=True)[-40:])
+        return f"\nKiwi {'is running' if status is None else f'exited with status {status}'}; end of {self.log_path.name}:\n{tail}"
 
     def ctl_text(self, *args):
         completed = subprocess.run([self.lua, "src/kiwi/app/main.lua", "ctl", self.control, *map(str, args)],
