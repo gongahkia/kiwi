@@ -431,8 +431,13 @@ footprint growth-rate limit:
   from 303 MiB to 683 MiB;
 - RSS grew 25 MiB (limit 64), and cycles did not slow down (0.94).
 
-A rerun on `5f99e4ad`, which shares one device and caches pipelines, is
-`48928304323`.
+A rerun on `5f99e4ad`, which shares one device and caches pipelines (run
+`48928304323`), also failed: 347 cycles, 1.35 MiB per cycle, footprint from
+300 MiB to 688 MiB, RSS +19 MiB, slowdown 0.98. The soak uses one window, so
+a shared device changes little there. The growth is outside Lua and RSS,
+matching the text-drawing growth below Kiwi's WGPU calls recorded above. It
+remains a known limitation, and the 1.2 MiB limit stays as it is, so the
+soak keeps reporting it.
 
 ## Opt-in diagnostics report
 
