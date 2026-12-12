@@ -259,6 +259,40 @@ signal, by contrast, is a straight line of about 1.4 MiB per tab over 326 tabs.
 The probe needs to measure a slope instead: more windows, footprint sampled
 repeatedly, and the growth rate fitted after warm-up.
 
+### Growth-rate probe: three separate per-window leaks (run `48915456028`)
+
+The probe now opens 200 windows per mode, samples the physical footprint every
+20 windows, and fits a straight line. The lines are straight (R² 0.96 to 1.00),
+so these are steady leaks, not one-off jumps:
+
+| Mode | MiB per window | R² | Added over the tab mode |
+| --- | --- | --- | --- |
+| WGPU window (not a tab) | 0.015 | 0.88 | |
+| native tab | 0.196 | 0.98 | baseline |
+| tab + font only | 0.145 | 0.97 | none |
+| tab + compositor, no drawing | 0.177 | 0.96 | none |
+| tab + renderer, no drawing | 0.441 | 0.98 | about 0.25 |
+| tab + drawing text | 0.777 | 1.00 | about 0.58 |
+| tab + menu bridge | 0.766 | 0.99 | about 0.57 |
+
+These add up to the soak's rate. A native tab (0.2), plus the menu bridge
+(0.57), plus text drawing (0.58) comes to about 1.35 MiB per tab, against the
+soak's 1.4 MiB.
+
+There are three independent leaks:
+
+1. **Native tab grouping, about 0.2 MiB per window.** A WGPU window that is not
+   presented as a tab leaks nothing measurable.
+2. **The menu and toolbar bridge, about 0.57 MiB per window.**
+   `Window:enable_cocoa_menu` installs it, and `kiwi_cocoa_menu_remove` removes
+   it on destroy.
+3. **Text drawing, about 0.58 MiB per window.** About 0.25 of that comes from
+   creating and destroying a renderer without drawing. The rest appears only
+   once frames are drawn, which points at resources created while drawing,
+   such as glyph uploads.
+
+The font alone and the compositor alone add nothing.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
