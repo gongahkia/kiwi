@@ -10,6 +10,9 @@
 --   rect     Kiwi's pane-rectangle drawing: a small write, a pass and a draw
 --   text     Kiwi's renderer and compositor drawing a terminal whose text
 --            changes every frame
+--   churn-texture  each frame creates a 1 MiB texture, writes it, then
+--            destroys and releases it, as a closing tab does with its atlas
+--   churn-buffer   the same with a 1 MiB storage buffer
 -- Append "+drained" to drain an Objective-C autorelease pool each frame, and
 -- "+poll" to wait for the GPU (wgpuDevicePoll) after each frame.
 -- The probe samples physical footprint every 250 frames after a warm-up, fits
@@ -22,9 +25,10 @@ local Window = require("kiwi.platform.window")
 
 assert(ffi.os == "OSX", "the frame probe uses Cocoa and vmmap")
 local mode = arg[1] or ""
-local base, flags = mode:match("^([a-z]+)(.*)$")
-local kinds = { present = true, pass = true, write = true, texture = true, rect = true, text = true }
-assert(base and kinds[base], "usage: frame_probe.lua present|pass|write|texture|rect|text[+drained][+poll] [FRAMES]")
+local base, flags = mode:match("^([a-z%-]+)(.*)$")
+local kinds = { present = true, pass = true, write = true, texture = true, rect = true, text = true,
+  ["churn-texture"] = true, ["churn-buffer"] = true }
+assert(base and kinds[base], "usage: frame_probe.lua present|pass|write|texture|rect|text|churn-texture|churn-buffer[+drained][+poll] [FRAMES]")
 local drained, polled = flags:find("+drained", 1, true) ~= nil, flags:find("+poll", 1, true) ~= nil
 local frames = tonumber(arg[2] or "3000")
 local warm_up, sample_every = 200, 250
@@ -64,6 +68,35 @@ local api, c = context.native.lib, context.native.constants
 
 local upload_bytes = 64 * 1024
 local upload = ffi.new("uint8_t[?]", upload_bytes)
+local churn_bytes = 1024 * 1024
+local churn_data = ffi.new("uint8_t[?]", churn_bytes)
+
+local function texture_descriptor(side)
+  local descriptor = ffi.new("WGPUTextureDescriptor")
+  descriptor.usage = c.texture_usage_copy_dst + c.texture_usage_texture_binding
+  descriptor.dimension = c.texture_dimension_2d
+  descriptor.size.width, descriptor.size.height, descriptor.size.depthOrArrayLayers = side, side, 1
+  descriptor.format = c.texture_format_rgba8_unorm
+  descriptor.mipLevelCount, descriptor.sampleCount = 1, 1
+  return descriptor
+end
+
+-- Create, fill, and free one resource, the way a closing tab frees its own.
+local function churn(kind)
+  if kind == "churn-texture" then
+    local made = api.wgpuDeviceCreateTexture(context.device, texture_descriptor(512))
+    local destination = ffi.new("WGPUTexelCopyTextureInfo")
+    destination.texture, destination.aspect = made, c.texture_aspect_all
+    local layout = ffi.new("WGPUTexelCopyBufferLayout", { bytesPerRow = 512 * 4, rowsPerImage = 512 })
+    api.wgpuQueueWriteTexture(context.queue, destination, churn_data, churn_bytes, layout,
+      ffi.new("WGPUExtent3D", { width = 512, height = 512, depthOrArrayLayers = 1 }))
+    return function() api.wgpuTextureDestroy(made); api.wgpuTextureRelease(made) end
+  end
+  local made = api.wgpuDeviceCreateBuffer(context.device, ffi.new("WGPUBufferDescriptor",
+    { size = churn_bytes, usage = c.buffer_usage_storage + c.buffer_usage_copy_dst }))
+  api.wgpuQueueWriteBuffer(context.queue, made, 0, churn_data, churn_bytes)
+  return function() api.wgpuBufferDestroy(made); api.wgpuBufferRelease(made) end
+end
 local storage, texture, rectangles, text
 if base == "write" then
   storage = api.wgpuDeviceCreateBuffer(context.device, ffi.new("WGPUBufferDescriptor",
@@ -110,6 +143,14 @@ local function draw(index)
   end
   local frame = context:begin_presentation_frame()
   if not frame then return end
+  if base:match("^churn") then
+    churn_data[0] = index % 256
+    local free = churn(base)
+    clear_pass(frame)
+    context:present_presentation_frame(frame)
+    free()
+    return
+  end
   upload[0] = index % 256
   if base == "write" then api.wgpuQueueWriteBuffer(context.queue, storage, 0, upload, upload_bytes) end
   if base == "texture" then
