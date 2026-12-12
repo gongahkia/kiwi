@@ -57,4 +57,21 @@ return {
     Assert.equal(cache.count, 0)
     Assert.truthy(not cache:holds(handle(0x13)))
   end,
+
+  device_cache_keeps_a_bounded_number_of_spare_resources = function()
+    local cache = Cache.of({ shared_entry = {} })
+    local released = {}
+    local function release(spare) released[#released + 1] = tonumber(require("ffi").cast("uintptr_t", spare)) end
+    Assert.equal(cache:take_spare("buffer:64:136"), nil)
+    for index = 1, Cache.spare_limit + 2 do cache:return_spare("buffer:64:136", handle(0x100 + index), release) end
+    -- Beyond the limit, returned resources are released at once.
+    Assert.equal(#released, 2)
+    Assert.equal(cache:spare_count(), Cache.spare_limit)
+    Assert.truthy(cache:take_spare("buffer:64:136") ~= nil)
+    Assert.equal(cache:take_spare("atlas:1024x1024"), nil)
+    Assert.equal(cache:spare_count(), Cache.spare_limit - 1)
+    cache:release_all()
+    Assert.equal(#released, 2 + Cache.spare_limit - 1)
+    Assert.equal(cache:spare_count(), 0)
+  end,
 }

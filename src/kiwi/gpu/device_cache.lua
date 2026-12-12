@@ -18,7 +18,9 @@ end
 function Cache.of(context)
   local entry = context and context.shared_entry
   if not entry then return nil end
-  if not entry.cache then entry.cache = setmetatable({ items = {}, held = {}, layout_keys = {}, count = 0 }, Cache) end
+  if not entry.cache then
+    entry.cache = setmetatable({ items = {}, held = {}, layout_keys = {}, count = 0, spare = {} }, Cache)
+  end
   return entry.cache
 end
 
@@ -58,7 +60,43 @@ function Cache:layout_key(handle)
   return handle ~= nil and self.layout_keys[address(handle)] or nil
 end
 
+-- Spare per-renderer buffers and textures. A closing tab hands its resources
+-- back here and the next tab with the same sizes takes them, instead of
+-- freeing GPU memory and allocating it again. KIWI_GPU_RESOURCE_POOL=0 turns
+-- this off; "buffers" or "atlas" limits it to one kind.
+Cache.spare_limit = 4
+
+function Cache.pools(kind)
+  local setting = os.getenv("KIWI_GPU_RESOURCE_POOL") or "all"
+  return setting == "all" or setting == kind
+end
+
+function Cache:take_spare(key)
+  local list = self.spare[key]
+  if not list or #list == 0 then return nil end
+  return table.remove(list).handle
+end
+
+-- Keeps the handle for reuse, or releases it with release() when enough
+-- spares of that key are already kept.
+function Cache:return_spare(key, handle, release)
+  local list = self.spare[key] or {}
+  self.spare[key] = list
+  if #list >= Cache.spare_limit then return release(handle) end
+  list[#list + 1] = { handle = handle, release = release }
+end
+
+function Cache:spare_count()
+  local count = 0
+  for _, list in pairs(self.spare) do count = count + #list end
+  return count
+end
+
 function Cache:release_all()
+  for _, list in pairs(self.spare) do
+    for _, item in ipairs(list) do item.release(item.handle) end
+  end
+  self.spare = {}
   -- Pipelines first, then layouts and modules they reference.
   local order = { pipeline = 1, ["pipeline-layout"] = 2, ["bind-group-layout"] = 3, shader = 4, sampler = 5 }
   local keys = {}

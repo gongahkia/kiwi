@@ -21,6 +21,9 @@
 -- so WGPU can free objects whose release it deferred.
 -- shared draws each window with the process's shared WGPU device, as Kiwi
 -- does; without it each window gets its own instance, adapter and device.
+-- nopool frees each renderer's buffers and atlas when it closes instead of
+-- keeping them for the next one (KIWI_GPU_RESOURCE_POOL=0); poolbuffers and
+-- poolatlas keep only that kind.
 -- clear writes each presented frame with a clear render pass, so the window's
 -- drawables get memory, without a text renderer.
 -- drained wraps each window, and each drawn frame, in an Objective-C
@@ -45,12 +48,13 @@ local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, [
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
   resize = true, split = true, font = true, renderer = true, compositor = true, poll = true, shared = true,
-  drained = true, frames = true, clear = true }
+  drained = true, frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
       for name in pairs(piece_names) do
-        if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true, drained = true, frames = true, clear = true })[name] then pieces[name] = true end
+        if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true, drained = true,
+          frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true })[name] then pieces[name] = true end
       end
     else
       assert(piece_names[piece], "unknown tab piece: " .. piece)
@@ -58,6 +62,10 @@ if mode and mode:match("^tab%+") then
     end
   end
   modes[mode] = true
+end
+if pieces.nopool or pieces.poolbuffers or pieces.poolatlas then
+  pcall(ffi.cdef, "int setenv(const char *name, const char *value, int overwrite);")
+  ffi.C.setenv("KIWI_GPU_RESOURCE_POOL", pieces.nopool and "0" or pieces.poolbuffers and "buffers" or "atlas", 1)
 end
 assert(modes[mode], "usage: window_lifetime_probe.lua window|gpu|gpu-drained|tab|tab-drained|tab+PIECE[+PIECE] [ITERATIONS]")
 local iterations = tonumber(arg[2] or "200")

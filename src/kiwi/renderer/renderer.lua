@@ -163,8 +163,19 @@ function Renderer:create_buffer(label, size, usage)
   descriptor.label = string_view(label)
   descriptor.size = size
   descriptor.usage = usage
-  local buffer = assert_handle(self.native.lib.wgpuDeviceCreateBuffer(self.context.device, descriptor), "buffer creation for " .. label)
-  return self.resource_registry:own_native(label, buffer, self.native.lib.wgpuBufferRelease, self.native.lib.wgpuBufferDestroy)
+  local api = self.native.lib
+  local cache = DeviceCache.pools("buffers") and DeviceCache.of(self.context) or nil
+  if cache then
+    -- Reuse a closed tab's buffer of the same size and usage; see DeviceCache.
+    local key = "buffer:" .. tostring(size) .. ":" .. tostring(usage)
+    local buffer = cache:take_spare(key)
+      or assert_handle(api.wgpuDeviceCreateBuffer(self.context.device, descriptor), "buffer creation for " .. label)
+    return self.resource_registry:own_native(label, buffer, function(handle)
+      cache:return_spare(key, handle, function(spare) api.wgpuBufferDestroy(spare); api.wgpuBufferRelease(spare) end)
+    end)
+  end
+  local buffer = assert_handle(api.wgpuDeviceCreateBuffer(self.context.device, descriptor), "buffer creation for " .. label)
+  return self.resource_registry:own_native(label, buffer, api.wgpuBufferRelease, api.wgpuBufferDestroy)
 end
 
 function Renderer:create_resources(model)
@@ -186,8 +197,20 @@ function Renderer:create_resources(model)
   texture_descriptor.format = c.texture_format_rgba8_unorm
   texture_descriptor.mipLevelCount = 1
   texture_descriptor.sampleCount = 1
-  self.atlas_texture = assert_handle(api.wgpuDeviceCreateTexture(self.context.device, texture_descriptor), "glyph atlas texture creation")
-  self.resource_registry:own_native("dynamic-glyph-atlas", self.atlas_texture, api.wgpuTextureRelease, api.wgpuTextureDestroy)
+  local cache = DeviceCache.pools("atlas") and DeviceCache.of(self.context) or nil
+  if cache then
+    -- Every atlas upload writes the whole texture from the origin, so a reused
+    -- atlas never shows a closed tab's glyphs.
+    local key = "atlas:" .. atlas.width .. "x" .. atlas.height
+    self.atlas_texture = cache:take_spare(key)
+      or assert_handle(api.wgpuDeviceCreateTexture(self.context.device, texture_descriptor), "glyph atlas texture creation")
+    self.resource_registry:own_native("dynamic-glyph-atlas", self.atlas_texture, function(handle)
+      cache:return_spare(key, handle, function(spare) api.wgpuTextureDestroy(spare); api.wgpuTextureRelease(spare) end)
+    end)
+  else
+    self.atlas_texture = assert_handle(api.wgpuDeviceCreateTexture(self.context.device, texture_descriptor), "glyph atlas texture creation")
+    self.resource_registry:own_native("dynamic-glyph-atlas", self.atlas_texture, api.wgpuTextureRelease, api.wgpuTextureDestroy)
+  end
 
   self.atlas_view = assert_handle(api.wgpuTextureCreateView(self.atlas_texture, nil), "glyph atlas view creation")
   self.resource_registry:own_native("glyph-atlas-view", self.atlas_view, api.wgpuTextureViewRelease)
