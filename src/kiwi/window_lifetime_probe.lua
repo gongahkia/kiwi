@@ -17,6 +17,10 @@
 -- resize a window resize that reconfigures the surface, split a second renderer.
 -- To narrow text drawing down: font creates and destroys a font only, renderer
 -- also a renderer that never draws, compositor a compositor that never draws.
+-- poll waits for the GPU device to finish (wgpuDevicePoll) before destroying it,
+-- so WGPU can free objects whose release it deferred.
+-- Every mode with a GPU context also reports, for the last window, how many WGPU
+-- objects of each kind were still allocated just before the context was destroyed.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
 -- The process counts its own IOSurface and Core Animation regions with
 -- `vmmap --summary` after a warm-up and again at the end, samples its physical
@@ -31,7 +35,7 @@ local mode = arg[1]
 local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, ["tab-drained"] = true }
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
-  resize = true, split = true, font = true, renderer = true, compositor = true }
+  resize = true, split = true, font = true, renderer = true, compositor = true, poll = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
@@ -51,6 +55,28 @@ local warm_up = 10
 -- Footprint is sampled every `sample_every` windows and a least-squares line is
 -- fitted, so one-off jumps (allocator high-water marks) do not read as a leak.
 local sample_every = 20
+
+pcall(ffi.cdef, [[
+typedef struct KiwiProbeRegistryReport { size_t allocated, kept, released, element_size; } KiwiProbeRegistryReport;
+typedef struct KiwiProbeGlobalReport { KiwiProbeRegistryReport surfaces; KiwiProbeRegistryReport hub[17]; } KiwiProbeGlobalReport;
+void wgpuGenerateReport(void *instance, KiwiProbeGlobalReport *report);
+uint32_t wgpuDevicePoll(void *device, uint32_t wait, const uint64_t *submission_index);
+]])
+local hub_names = { "adapters", "devices", "queues", "pipeline_layouts", "shader_modules", "bind_group_layouts",
+  "bind_groups", "command_buffers", "render_bundles", "render_pipelines", "compute_pipelines", "pipeline_caches",
+  "query_sets", "buffers", "textures", "texture_views", "samplers" }
+local last_report
+
+local function wgpu_report(context)
+  local report = ffi.new("KiwiProbeGlobalReport")
+  context.native.lib.wgpuGenerateReport(context.instance, report)
+  local live = { surfaces = tonumber(report.surfaces.allocated) }
+  for index, name in ipairs(hub_names) do
+    local count = tonumber(report.hub[index - 1].allocated)
+    if count > 0 then live[name] = count end
+  end
+  return live
+end
 
 ffi.cdef[[
 void *objc_autoreleasePoolPush(void);
@@ -162,6 +188,8 @@ local function one_window()
     window:poll_events()
   end
   if accessibility then accessibility:destroy() end
+  if context and pieces.poll then context.native.lib.wgpuDevicePoll(context.device, 1, nil) end
+  if context then last_report = wgpu_report(context) end
   if context then context:destroy() end
   window:destroy()
   anchor:poll_events()
@@ -206,7 +234,10 @@ local growth = {}
 for name, count in pairs(after) do growth[name] = count - before[name] end
 anchor_context:destroy()
 anchor:destroy()
+local live = {}
+for name, count in pairs(last_report or {}) do live[#live + 1] = string.format('"%s":%d', name, count) end
+table.sort(live)
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d}\n',
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"wgpu_live_before_destroy":{%s}}\n',
   mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
-  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"]))
+  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], table.concat(live, ",")))
