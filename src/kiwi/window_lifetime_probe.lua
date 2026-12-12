@@ -21,6 +21,11 @@
 -- so WGPU can free objects whose release it deferred.
 -- shared draws each window with the process's shared WGPU device, as Kiwi
 -- does; without it each window gets its own instance, adapter and device.
+-- drained wraps each window, and each drawn frame, in an Objective-C
+-- autorelease pool. frames draws 40 frames of text instead of 4, to tell a
+-- cost per frame from a cost per window.
+-- The JSON also reports growth in vmmap's "owned unmapped memory", where
+-- GPU-private Metal memory charged to the process appears.
 -- Every mode with a GPU context also reports, for the last window, how many WGPU
 -- objects of each kind were still allocated just before the context was destroyed.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
@@ -37,12 +42,13 @@ local mode = arg[1]
 local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, ["tab-drained"] = true }
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
-  resize = true, split = true, font = true, renderer = true, compositor = true, poll = true, shared = true }
+  resize = true, split = true, font = true, renderer = true, compositor = true, poll = true, shared = true,
+  drained = true, frames = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
       for name in pairs(piece_names) do
-        if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true })[name] then pieces[name] = true end
+        if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true, drained = true, frames = true })[name] then pieces[name] = true end
       end
     else
       assert(piece_names[piece], "unknown tab piece: " .. piece)
@@ -95,6 +101,9 @@ local function regions()
     local pattern = "\n" .. name:gsub("%p", "%%%0") .. "%s+[^\n]-(%d+)%s*\n"
     counts[name] = tonumber(text:match(pattern)) or 0
   end
+  -- The dirty size column of the "owned unmapped memory" line, in MiB.
+  local value, unit = text:match("\nowned unmapped memory%s+%S+%s+%S+%s+([%d.]+)([KMG])")
+  counts.unmapped_mib = value and tonumber(value) * ({ K = 1 / 1024, M = 1, G = 1024 })[unit] or 0
   return counts
 end
 
@@ -136,7 +145,8 @@ local function render_frames(window, context)
   local renderer = Renderer.new(context, font, state, { scrollbar_policy = "never" })
   local second = pieces.split and Renderer.new(context, font, state, { scrollbar_policy = "never" }) or nil
   local compositor = Compositor.new(context)
-  for _ = 1, 4 do
+  for _ = 1, pieces.frames and 40 or 4 do
+    local frame_pool = pieces.drained and ffi.C.objc_autoreleasePoolPush() or nil
     window:poll_events()
     local entries = { { renderer = renderer, model = state,
       viewport = { x = 0, y = 0, width = second and math.floor(context.width / 2) or context.width, height = context.height } } }
@@ -145,6 +155,7 @@ local function render_frames(window, context)
         width = context.width - math.floor(context.width / 2), height = context.height } }
     end
     compositor:render(entries, window:time())
+    if frame_pool then ffi.C.objc_autoreleasePoolPop(frame_pool) end
   end
   if second then second:destroy() end
   renderer:destroy()
@@ -197,7 +208,7 @@ local function one_window()
   anchor:poll_events()
 end
 
-local drained = mode:match("%-drained$") ~= nil
+local drained = mode:match("%-drained$") ~= nil or pieces.drained == true
 local function cycle()
   local pool = drained and ffi.C.objc_autoreleasePoolPush() or nil
   one_window()
@@ -240,6 +251,6 @@ local live = {}
 for name, count in pairs(last_report or {}) do live[#live + 1] = string.format('"%s":%d', name, count) end
 table.sort(live)
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"wgpu_live_before_destroy":{%s}}\n',
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"wgpu_live_before_destroy":{%s}}\n',
   mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
-  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], table.concat(live, ",")))
+  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, table.concat(live, ",")))
