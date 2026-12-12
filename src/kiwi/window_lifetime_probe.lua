@@ -180,7 +180,18 @@ local function idle_text_objects(context)
   font:destroy()
 end
 
+-- Live textures on the anchor's instance, which shared-device windows also use.
+-- Each stage of a window's life adds its count over the count before the
+-- window opened, so the report can say which step leaves textures behind.
+local stages = { drawn = 0, context_destroyed = 0, window_destroyed = 0, anchor_presented = 0 }
+local stage_windows = 0
+local function live_textures()
+  return wgpu_report(anchor_context).textures or 0
+end
+
+local textures_before
 local function one_window()
+  textures_before = live_textures()
   local window = Window.new(480, 320, "Kiwi lifetime probe")
   local context, accessibility
   if mode ~= "window" then
@@ -203,9 +214,12 @@ local function one_window()
   if accessibility then accessibility:destroy() end
   if context and pieces.poll then context.native.lib.wgpuDevicePoll(context.device, 1, nil) end
   if context then last_report = wgpu_report(context) end
+  stages.drawn = stages.drawn + live_textures() - textures_before
   if context then context:destroy() end
+  stages.context_destroyed = stages.context_destroyed + live_textures() - textures_before
   window:destroy()
   anchor:poll_events()
+  stages.window_destroyed = stages.window_destroyed + live_textures() - textures_before
 end
 
 local drained = mode:match("%-drained$") ~= nil or pieces.drained == true
@@ -214,6 +228,8 @@ local function cycle()
   one_window()
   if pool then ffi.C.objc_autoreleasePoolPop(pool) end
   present_frames(anchor, anchor_context, 2)
+  stages.anchor_presented = stages.anchor_presented + live_textures() - textures_before
+  stage_windows = stage_windows + 1
 end
 
 for _ = 1, warm_up do cycle() end
@@ -259,6 +275,8 @@ local live = {}
 for name, count in pairs(last_report or {}) do live[#live + 1] = string.format('"%s":%d', name, count) end
 table.sort(live)
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"footprint_settled_added_mib":%.1f,"wgpu_live_before_destroy":{%s}}\n',
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"footprint_settled_added_mib":%.1f,"textures_left_per_window":{"drawn":%.2f,"context_destroyed":%.2f,"window_destroyed":%.2f,"anchor_presented":%.2f},"wgpu_live_before_destroy":{%s}}\n',
   mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
-  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, footprint_settled - footprint_before, table.concat(live, ",")))
+  growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, footprint_settled - footprint_before,
+  stages.drawn / stage_windows, stages.context_destroyed / stage_windows, stages.window_destroyed / stage_windows,
+  stages.anchor_presented / stage_windows, table.concat(live, ",")))
