@@ -140,8 +140,10 @@ static IMP wrap(Class class, SEL selector, IMP replacement, const char *types) {
 }
 
 static void wrap_view_class(Class class) {
+  // This file uses manual reference counting: the set must be owned, not
+  // autoreleased, or the next window's install reads freed memory.
   static NSMutableSet<NSString *> *wrapped;
-  if (wrapped == nil) wrapped = [NSMutableSet set];
+  if (wrapped == nil) wrapped = [[NSMutableSet alloc] init];
   NSString *name = NSStringFromClass(class);
   if ([wrapped containsObject:name]) return;
   [wrapped addObject:name];
