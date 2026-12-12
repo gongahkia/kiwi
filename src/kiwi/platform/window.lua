@@ -1152,6 +1152,9 @@ function Window:destroy()
       native.kiwi_cocoa_command_palette_remove(self.handle)
     end
     if ffi.os == "OSX" then native.kiwi_cocoa_menu_remove(self.handle) end
+    -- A LuaJIT callback slot is a limited, process-wide resource, and it keeps
+    -- its Lua closure alive until freed.
+    if self.callbacks.cocoa_menu ~= nil then self.callbacks.cocoa_menu:free(); self.callbacks.cocoa_menu = nil end
     if ffi.os == "OSX" then self:disable_cocoa_automation() end
     if self.cocoa_test_pasteboard then
       self.cocoa_test_pasteboard:close_private_test_board()

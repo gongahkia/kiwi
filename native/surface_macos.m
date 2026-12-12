@@ -2048,6 +2048,15 @@ void kiwi_cocoa_menu_remove(GLFWwindow *window) {
     KiwiCocoaMenuRegistration *registration = key == nil ? nil : [kiwi_cocoa_menu_registrations objectForKey:key];
     if (registration == kiwi_cocoa_active_menu_registration) kiwi_cocoa_active_menu_registration = nil;
     if (key != nil && kiwi_cocoa_menu_registrations != nil) [kiwi_cocoa_menu_registrations removeObjectForKey:key];
+    // Detach Kiwi's toolbar before the window closes. A closed tab otherwise
+    // kept its toolbar, items and images: about 0.57 MiB per closed tab
+    // (docs/evidence/2026-12-10-daily-use-soak.md).
+    NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
+    NSToolbar *toolbar = native_window.toolbar;
+    if ([toolbar.identifier isEqualToString:KIWI_COCOA_TOOLBAR_IDENTIFIER]) {
+      toolbar.delegate = nil;
+      native_window.toolbar = nil;
+    }
   }
 }
 
