@@ -336,6 +336,30 @@ instance just before its context is destroyed:
   driver state are created once rather than per tab. That is a design change
   and has not been tested.
 
+### Shared-device experiment (run `48922377880`)
+
+`Context.new(host, window, { share = other })` borrows another context's
+instance, adapter, device and queue, so only the surface is per window. Kiwi
+itself does not use this yet. The probe results:
+
+| Mode | MiB per window | R² |
+| --- | --- | --- |
+| tab + drawing text, own device (today) | 0.810 | 1.00 |
+| tab + drawing text, shared device | 0.575 | 0.99 |
+| tab + renderer, no drawing, shared device | 0.321 | 0.46 (one jump; noisy) |
+| native tab, shared device | 0.018 | 0.84 |
+
+- **Sharing removes the per-device cost.** A native tab on a shared device
+  leaks nothing measurable, against 0.12 to 0.20 MiB per window with its own
+  device. The leak previously attributed to native tab grouping is really the
+  per-window device.
+- **Sharing does not remove the text-drawing leak.** It drops from 0.81 to
+  0.58 MiB per window and still follows a straight line.
+- **What remains comes from each renderer,** even on one device. Every
+  `Renderer.new` compiles its shader modules and creates its render pipelines
+  afresh. The next candidate is creating those once per device and reusing
+  them across renderers. That is not tested.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
