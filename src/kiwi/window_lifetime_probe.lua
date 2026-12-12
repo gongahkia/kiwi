@@ -31,6 +31,10 @@
 -- cost per frame from a cost per window.
 -- The JSON also reports growth in vmmap's "owned unmapped memory", where
 -- GPU-private Metal memory charged to the process appears.
+-- With a wgpu-native built by script/build-wgpu-counters, the JSON also gives
+-- wgpu-hal's live Metal objects per closed window ("hal_left_per_window").
+-- It always gives the growth of Metal's own currentAllocatedSize for the
+-- system device ("metal_allocated_added_mib").
 -- Every mode with a GPU context also reports, for the last window, how many WGPU
 -- objects of each kind were still allocated just before the context was destroyed.
 -- A long-lived anchor window stays open throughout, as Kiwi's first window does.
@@ -84,6 +88,37 @@ local hub_names = { "adapters", "devices", "queues", "pipeline_layouts", "shader
   "bind_groups", "command_buffers", "render_bundles", "render_pipelines", "compute_pipelines", "pipeline_caches",
   "query_sets", "buffers", "textures", "texture_views", "samplers" }
 local last_report
+
+-- wgpu-hal's live object counts, when the counters build is installed.
+local hal_names = { "buffers", "textures", "texture_views", "bind_groups", "bind_group_layouts", "render_pipelines",
+  "compute_pipelines", "pipeline_layouts", "samplers", "command_encoders", "shader_modules", "query_sets", "fences" }
+pcall(ffi.cdef, "void kiwiDeviceHalCounters(void *device, intptr_t *out);")
+local function hal_counters(context)
+  local out = ffi.new("intptr_t[13]")
+  if not pcall(function() return context.native.lib.kiwiDeviceHalCounters end) then return nil end
+  context.native.lib.kiwiDeviceHalCounters(context.device, out)
+  local counts = {}
+  for index, name in ipairs(hal_names) do counts[name] = tonumber(out[index - 1]) end
+  return counts
+end
+
+-- Metal's currentAllocatedSize for the system default device, which is the
+-- device WGPU uses on a single-GPU Mac, in MiB.
+pcall(ffi.cdef, [[
+void *MTLCreateSystemDefaultDevice(void);
+void *sel_registerName(const char *name);
+uint64_t objc_msgSend(void *self, void *selector);
+]])
+local metal_allocated = (function()
+  local ok, metal = pcall(ffi.load, "/System/Library/Frameworks/Metal.framework/Metal")
+  if not ok then return function() return 0 end end
+  local device = metal.MTLCreateSystemDefaultDevice()
+  local selector = ffi.C.sel_registerName("currentAllocatedSize")
+  return function()
+    if device == nil then return 0 end
+    return tonumber(ffi.C.objc_msgSend(device, selector)) / 1048576
+  end
+end)()
 
 local function wgpu_report(context)
   local report = ffi.new("KiwiProbeGlobalReport")
@@ -255,6 +290,8 @@ local function cycle()
 end
 
 for _ = 1, warm_up do cycle() end
+local hal_before = hal_counters(anchor_context)
+local metal_before = metal_allocated()
 local before = regions()
 local samples = { { 0, footprint() } }
 for index = 1, iterations do
@@ -262,7 +299,16 @@ for index = 1, iterations do
   if index % sample_every == 0 then samples[#samples + 1] = { index, footprint() } end
 end
 local after = regions()
+local hal_after = hal_counters(anchor_context)
+local metal_after = metal_allocated()
 local footprint_before, footprint_after = samples[1][2], samples[#samples][2]
+local hal_left = {}
+if hal_before and hal_after then
+  for _, name in ipairs(hal_names) do
+    local added = hal_after[name] - hal_before[name]
+    if added ~= 0 then hal_left[#hal_left + 1] = string.format('"%s":%.2f', name, added / iterations) end
+  end
+end
 -- Memory that is only held for a while comes back once windows stop closing:
 -- keep the anchor drawing for 15 seconds, waiting for the GPU, and measure again.
 local settle_until = os.time() + 15
@@ -297,8 +343,9 @@ local live = {}
 for name, count in pairs(last_report or {}) do live[#live + 1] = string.format('"%s":%d', name, count) end
 table.sort(live)
 io.stdout:write(string.format(
-  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"footprint_settled_added_mib":%.1f,"textures_left_per_window":{"drawn":%.2f,"context_destroyed":%.2f,"window_destroyed":%.2f,"anchor_presented":%.2f},"wgpu_live_before_destroy":{%s}}\n',
+  '{"mode":"%s","iterations":%d,"slope_mib_per_window":%.3f,"line_fit_r2":%.2f,"footprint_series_mib":[%s],"footprint_added_mib":%.1f,"iosurface_added":%d,"coreanimation_added":%d,"cg_image_added":%d,"shared_memory_added":%d,"unmapped_added_mib":%.1f,"footprint_settled_added_mib":%.1f,"textures_left_per_window":{"drawn":%.2f,"context_destroyed":%.2f,"window_destroyed":%.2f,"anchor_presented":%.2f},"hal_counters":%s,"hal_left_per_window":{%s},"metal_allocated_added_mib":%.1f,"wgpu_live_before_destroy":{%s}}\n',
   mode, iterations, slope, fit, table.concat(series, ","), footprint_after - footprint_before,
   growth.IOSurface, growth.CoreAnimation, growth["CG image"], growth["shared memory"], growth.unmapped_mib, footprint_settled - footprint_before,
   stages.drawn / stage_windows, stages.context_destroyed / stage_windows, stages.window_destroyed / stage_windows,
-  stages.anchor_presented / stage_windows, table.concat(live, ",")))
+  stages.anchor_presented / stage_windows, hal_before and "true" or "false", table.concat(hal_left, ","),
+  metal_after - metal_before, table.concat(live, ",")))

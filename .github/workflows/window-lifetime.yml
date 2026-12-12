@@ -11,6 +11,9 @@ on:
       probe:
         description: window-lifetime-probe, or frame-probe for one window drawing many frames
         default: window-lifetime-probe
+      counters:
+        description: Build wgpu-native with internal counters first (true or false)
+        default: "false"
 
 permissions:
   contents: read
@@ -19,11 +22,14 @@ jobs:
   probe:
     name: window lifetime probe (Apple Silicon)
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: install build dependencies
         run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
+      - name: build wgpu-native with internal counters
+        if: github.event.inputs.counters == 'true'
+        run: ./script/build-wgpu-counters
       - name: open and close windows five ways
         shell: bash
         env:

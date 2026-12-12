@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build Kiwi's pinned wgpu-native from source with wgpu's internal counters
+# enabled, and install it in place of the downloaded release.
+#
+# The build adds one export, kiwiDeviceHalCounters(device, out), which writes
+# 13 live-object counts from wgpu-hal: buffers, textures, texture views, bind
+# groups, bind-group layouts, render pipelines, compute pipelines, pipeline
+# layouts, samplers, command encoders, shader modules, query sets and fences.
+# It is a diagnostic for the window lifetime probe; Kiwi does not ship it.
+# Needs git and a Rust toolchain.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="v29.0.1.1"
+WORK="$ROOT/.build/wgpu-counters"
+TARGET="$ROOT/.deps/wgpu-native-$VERSION/lib"
+
+[ -d "$TARGET" ] || "$ROOT/script/bootstrap"
+rm -rf "$WORK"
+git clone --quiet --depth 1 --branch "$VERSION" https://github.com/gfx-rs/wgpu-native.git "$WORK"
+git -C "$WORK" submodule update --quiet --init --depth 1 ffi/webgpu-headers
+
+# Turn on wgpu-core's counters, which also turns them on in wgpu-types.
+python3 - "$WORK/Cargo.toml" <<'EOF'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+anchor = "[dependencies.wgc]\nworkspace = true\n"
+assert text.count(anchor) == 1, "unexpected wgpu-native Cargo.toml"
+open(path, "w").write(text.replace(anchor, anchor + 'features = ["counters"]\n'))
+EOF
+
+cat >> "$WORK/src/lib.rs" <<'EOF'
+
+#[no_mangle]
+pub unsafe extern "C" fn kiwiDeviceHalCounters(device: native::WGPUDevice, out: *mut isize) {
+    let device = device.as_ref().expect("invalid device");
+    let c = device.context.device_get_internal_counters(device.id).hal;
+    let values = [
+        c.buffers.read(), c.textures.read(), c.texture_views.read(), c.bind_groups.read(),
+        c.bind_group_layouts.read(), c.render_pipelines.read(), c.compute_pipelines.read(),
+        c.pipeline_layouts.read(), c.samplers.read(), c.command_encoders.read(),
+        c.shader_modules.read(), c.query_sets.read(), c.fences.read(),
+    ];
+    std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len());
+}
+EOF
+
+(cd "$WORK" && cargo build --release --quiet)
+cp "$WORK/target/release/libwgpu_native.dylib" "$TARGET/libwgpu_native.dylib"
+install_name_tool -id @rpath/libwgpu_native.dylib "$TARGET/libwgpu_native.dylib"
+echo "Installed wgpu-native $VERSION with internal counters at $TARGET"
