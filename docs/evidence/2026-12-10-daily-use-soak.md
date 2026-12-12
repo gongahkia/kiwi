@@ -537,6 +537,31 @@ next tools for it are a Metal capture or Instruments on a Mac, or a debug
 build of wgpu-native with resource logging. A minimal reproduction is
 `src/kiwi/window_lifetime_probe.lua tab+render+shared+frames`.
 
+### wgpu's own counters (`d27cbcea`, run `48939998620`)
+
+`script/build-wgpu-counters` builds the pinned wgpu-native from source with
+wgpu-core's internal counters, and the probe reads wgpu-hal's live Metal
+objects and Metal's `currentAllocatedSize` around 200 closed windows (pool
+off):
+
+| Mode | MiB per window | GPU-private growth | wgpu-hal objects left per window | Metal allocated growth |
+| --- | --- | --- | --- | --- |
+| drawing text, 4 frames | 0.493 | 88 MiB | 0.06 buffers, 0.01 textures, views, encoders | 17 MiB |
+| drawing text, 40 frames | 0.665 | 115 MiB | 0.02 encoders | 1.7 MiB |
+| clearing only, 40 frames | 0.160 | 28 MiB | 0.01 encoders | 0 MiB |
+
+wgpu frees every Metal buffer, texture, pipeline and bind group a closed
+window used, and Metal's count of the device's allocations stays flat, yet
+the process's GPU-private memory grows by over 100 MiB. The lost memory is
+not in any Metal resource wgpu created. It is held below wgpu, by the Metal
+driver or by Core Animation for each closed window's layer, such as its
+drawables' IOSurfaces. This build loses more per window than the release
+binary in every mode, the clearing-only control included, so absolute
+numbers differ between the two builds; the per-layer conclusion holds in
+both. Kiwi cannot free this memory through wgpu. The remaining options are
+fewer window and layer teardowns (reusing a closed tab's layer) or a report
+to Apple with the probe as reproduction.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
