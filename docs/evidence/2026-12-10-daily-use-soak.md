@@ -495,10 +495,47 @@ The GPU memory is lost when a window that drew frames is closed. Kiwi
 releases each surface texture after presenting it (`Context:present_presentation_frame`)
 and unconfigures and releases the surface on close (`Context:destroy`). In
 wgpu-native 29.0.1.1 a texture's registry entry is freed only when its last
-reference is released (`WGPUTextureImpl::drop`), so 4 to 8 textures per closed
-window still have a reference somewhere. Which object holds them, Kiwi or
-wgpu, is not yet identified. The next step is to count live textures before
-and after each piece of a window's teardown.
+reference is released (`WGPUTextureImpl::drop`).
+
+### Narrowing it further (runs `48936435379`, `48936836995`, `48937461779`, `48938057891`)
+
+- **The leftover texture handles hold no memory.** Present-only windows leave
+  as many (about one per presented frame, the anchor's included) yet add
+  0.1 MiB of GPU memory over 200 windows. Counting them before and after each
+  teardown step shows no step frees them. This is a small bookkeeping leak in
+  wgpu, separate from the memory growth.
+- **Freeing written resources returns their memory.** One long-lived window
+  that creates, fills and frees a 1 MiB texture or buffer every frame for
+  3,000 frames stays flat.
+- **Closing a window whose drawables were drawn into does not lose memory.**
+  Windows that only clear their surface each frame add 0.02 MiB per window at
+  4 or 40 frames.
+- **The loss needs a text renderer that has drawn and is then freed.** A
+  renderer freed without drawing loses nothing.
+
+### Reusing renderer resources (`742dab27`, run `48938057891`)
+
+The shared device now keeps up to four spare buffers and glyph atlases of
+each size, and a new renderer takes them instead of allocating
+(`KIWI_GPU_RESOURCE_POOL`):
+
+| Mode | MiB per window | GPU-private growth |
+| --- | --- | --- |
+| drawing text, 4 frames, no pool | 0.225 | 40 MiB |
+| drawing text, 4 frames, pool | 0.133 | 15 MiB |
+| buffers pooled only | 0.149 | 16 MiB |
+| atlas pooled only | 0.127 | 16 MiB |
+| drawing text, 40 frames, no pool | 0.615 | 95 MiB |
+| drawing text, 40 frames, pool | 0.477 | 90 MiB |
+
+The pool removes about 40% of the loss for a briefly used tab and about 20%
+for one that drew 40 frames. Most of the remaining loss still grows with the
+frames a closed tab drew. It is not the resources Kiwi creates, its
+drawables, or uploads, each tested on its own above. What is left is
+something wgpu or the Metal driver keeps per renderer that has drawn. The
+next tools for it are a Metal capture or Instruments on a Mac, or a debug
+build of wgpu-native with resource logging. A minimal reproduction is
+`src/kiwi/window_lifetime_probe.lua tab+render+shared+frames`.
 
 ## Opt-in diagnostics report
 
