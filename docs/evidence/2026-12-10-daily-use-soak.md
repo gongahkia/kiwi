@@ -200,6 +200,40 @@ It completed 326 cycles.
   located yet. The window lifetime probe counted regions, not footprint, so it
   could not see this.
 
+### Probe with physical footprint: the rendering path keeps GPU memory (run `48913176742`)
+
+The window probe now reports the physical footprint added per window. Each
+mode opened and closed 40 windows after warm-up:
+
+| Mode | Footprint added | Per window |
+| --- | --- | --- |
+| GLFW window only | 0 MiB | 0.00 MiB |
+| + WGPU context presenting frames | 1 MiB | 0.03 MiB |
+| as a native tab | 10 MiB | 0.25 MiB |
+| tab + text input | 7 MiB | 0.17 MiB |
+| tab + accessibility | 3 MiB | 0.07 MiB |
+| tab + menu bridge | 22 MiB | 0.55 MiB |
+| tab + display timing | 3 MiB | 0.07 MiB |
+| **tab + font, renderer and compositor drawing text** | **52 MiB** | **1.30 MiB** |
+| tab + resize | 10 MiB | 0.25 MiB |
+| **tab + split (two renderers drawing text)** | **51 MiB** | **1.27 MiB** |
+| tab + all of these | 32 MiB | 0.80 MiB |
+
+- **Drawing text leaks.** Both modes that draw text with Kiwi's font, renderer
+  and compositor leave about 1.3 MiB per window, which matches the soak's
+  1.4 MiB per tab.
+- **A bare WGPU context does not leak.** Presenting empty frames left
+  0.03 MiB.
+- **The leak is not per renderer.** Two renderers leaked no more than one, so
+  it is per window or per font, not per pane.
+- **Noise:** modes without text drawing varied between 0.07 and 0.55 MiB per
+  window. The combined mode's lower 0.80 MiB suggests this measure is noisy at
+  40 windows.
+- **A count of create and release calls in the renderer files balanced.**
+  The leak is therefore a call path that skips a release, not a missing
+  release call. Shader modules, owned through the resource registry, and the
+  per-window font are the next things to check.
+
 ### A local trial
 
 On a developer Mac with other apps in front, the Kiwi window was not key. Its
