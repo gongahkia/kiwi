@@ -24,6 +24,8 @@
 -- nopool frees each renderer's buffers and atlas when it closes instead of
 -- keeping them for the next one (KIWI_GPU_RESOURCE_POOL=0); poolbuffers and
 -- poolatlas keep only that kind.
+-- nolayer frees each closed window's Metal layer and surface instead of
+-- keeping them for the next window (KIWI_GPU_LAYER_POOL=0).
 -- clear writes each presented frame with a clear render pass, so the window's
 -- drawables get memory, without a text renderer.
 -- drained wraps each window, and each drawn frame, in an Objective-C
@@ -52,13 +54,13 @@ local modes = { window = true, gpu = true, ["gpu-drained"] = true, tab = true, [
 local pieces = {}
 local piece_names = { input = true, accessibility = true, menu = true, timing = true, render = true,
   resize = true, split = true, font = true, renderer = true, compositor = true, poll = true, shared = true,
-  drained = true, frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true }
+  drained = true, frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true, nolayer = true }
 if mode and mode:match("^tab%+") then
   for piece in mode:sub(5):gmatch("[^+]+") do
     if piece == "all" then
       for name in pairs(piece_names) do
         if not ({ font = true, renderer = true, compositor = true, poll = true, shared = true, drained = true,
-          frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true })[name] then pieces[name] = true end
+          frames = true, clear = true, nopool = true, poolbuffers = true, poolatlas = true, nolayer = true })[name] then pieces[name] = true end
       end
     else
       assert(piece_names[piece], "unknown tab piece: " .. piece)
@@ -66,6 +68,10 @@ if mode and mode:match("^tab%+") then
     end
   end
   modes[mode] = true
+end
+if pieces.nolayer then
+  pcall(ffi.cdef, "int setenv(const char *name, const char *value, int overwrite);")
+  ffi.C.setenv("KIWI_GPU_LAYER_POOL", "0", 1)
 end
 if pieces.nopool or pieces.poolbuffers or pieces.poolatlas then
   pcall(ffi.cdef, "int setenv(const char *name, const char *value, int overwrite);")

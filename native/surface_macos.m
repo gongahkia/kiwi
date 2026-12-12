@@ -2490,6 +2490,51 @@ WGPUSurface kiwi_surface_from_glfw(WGPUInstance instance, GLFWwindow *window) {
   }
 }
 
+// A closed window's Metal layer can be kept and given to the next window,
+// with the wgpu surface made from it. Closing a window that had drawn and
+// freeing its layer loses GPU-private memory that neither wgpu nor Metal's
+// allocation count reports (docs/evidence/2026-12-10-daily-use-soak.md).
+// take returns the layer with a +1 retain and detaches it from the view.
+void *kiwi_surface_take_layer(GLFWwindow *window) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || window == NULL) return NULL;
+    NSView *view = glfwGetCocoaView(window);
+    if (view == nil || ![view.layer isKindOfClass:[CAMetalLayer class]]) return NULL;
+    CAMetalLayer *layer = [(CAMetalLayer *)view.layer retain];
+    view.layer = nil;
+    [layer removeFromSuperlayer];
+    // AppKit makes the view the layer's delegate; the view is about to go.
+    layer.delegate = nil;
+    return layer;
+  }
+}
+
+// Gives a layer from kiwi_surface_take_layer to this window's view, and
+// consumes the retain take returned.
+int kiwi_surface_adopt_layer(GLFWwindow *window, void *handle) {
+  @autoreleasepool {
+    CAMetalLayer *layer = (CAMetalLayer *)handle;
+    if (![NSThread isMainThread] || window == NULL || layer == nil) return 0;
+    NSView *view = glfwGetCocoaView(window);
+    if (view == nil) return 0;
+    view.wantsLayer = YES;
+    layer.contentsScale = view.window.backingScaleFactor > 0.0 ? view.window.backingScaleFactor : 1.0;
+    layer.drawableSize = CGSizeMake(view.bounds.size.width * layer.contentsScale, view.bounds.size.height * layer.contentsScale);
+    layer.opaque = NO;
+    view.layer = layer;
+    view.window.opaque = NO;
+    view.window.backgroundColor = [NSColor clearColor];
+    [layer release];
+    return 1;
+  }
+}
+
+void kiwi_surface_release_layer(void *handle) {
+  @autoreleasepool {
+    [(CAMetalLayer *)handle release];
+  }
+}
+
 int kiwi_surface_set_drawable_size(GLFWwindow *window, uint32_t width, uint32_t height) {
   @autoreleasepool {
     if (![NSThread isMainThread]) {

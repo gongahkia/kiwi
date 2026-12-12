@@ -15,6 +15,23 @@ function Context.device_sharing_enabled()
   return os.getenv("KIWI_GPU_SHARED_DEVICE") ~= "0"
 end
 
+-- Closed windows' Metal layers and their surfaces kept for new windows on a
+-- shared device, when the host can move a layer between windows.
+-- KIWI_GPU_LAYER_POOL=0 turns this off.
+Context.spare_surface_limit = 4
+
+function Context.layer_pooling_enabled()
+  return os.getenv("KIWI_GPU_LAYER_POOL") ~= "0"
+end
+
+local function release_spare_surfaces(api, entry)
+  for _, spare in ipairs(entry.spare_surfaces or {}) do
+    api.wgpuSurfaceRelease(spare.surface)
+    spare.release_layer(spare.layer)
+  end
+  entry.spare_surfaces = nil
+end
+
 function Context.shared_device_count()
   local count = 0
   for _ in pairs(shared_devices) do count = count + 1 end
@@ -22,6 +39,7 @@ function Context.shared_device_count()
 end
 
 local function release_device_objects(api, holder)
+  release_spare_surfaces(api, holder)
   if holder.cache then holder.cache:release_all(); holder.cache = nil end
   if holder.queue ~= nil then api.wgpuQueueRelease(holder.queue); holder.queue = nil end
   if holder.device ~= nil then
@@ -125,9 +143,20 @@ function Context.new(host, window, options)
       self.timestamp_query_requested = shared.timestamp_query_requested
       self.timestamp_query_enabled = shared.timestamp_query_enabled
       self.timestamp_query_reason = shared.timestamp_query_reason
-      local surface = host.create_surface(self.instance, window)
-      local surface_error = host.surface_error and host.surface_error() or ffi.string(wgpu.surface.kiwi_surface_last_error())
-      self.surface = assert_handle(surface, "host surface creation: " .. surface_error)
+      local spares = self.shared_entry and self.shared_entry.spare_surfaces
+      local spare = spares and Context.layer_pooling_enabled() and host.adopt_layer and table.remove(spares)
+      if spare and host.adopt_layer(window, spare.layer) then
+        self.surface = spare.surface
+        self.reused_surface = true
+      else
+        if spare then
+          api.wgpuSurfaceRelease(spare.surface)
+          spare.release_layer(spare.layer)
+        end
+        local surface = host.create_surface(self.instance, window)
+        local surface_error = host.surface_error and host.surface_error() or ffi.string(wgpu.surface.kiwi_surface_last_error())
+        self.surface = assert_handle(surface, "host surface creation: " .. surface_error)
+      end
       self:configure_surface()
       self.effect = self:prepare_effects(options)
       return
@@ -508,12 +537,21 @@ function Context:destroy()
     self.native.surface.kiwi_framebuffer_capture_destroy(self.framebuffer_capture)
     self.framebuffer_capture = nil
   end
+  local entry = self.shared_entry
   if self.surface ~= nil then
     api.wgpuSurfaceUnconfigure(self.surface)
-    api.wgpuSurfaceRelease(self.surface)
+    local host = self.host
+    local spares = entry and (entry.spare_surfaces or {})
+    local layer = spares and #spares < Context.spare_surface_limit and Context.layer_pooling_enabled()
+      and host.take_layer and host.adopt_layer and host.release_layer and host.take_layer(self.window)
+    if layer then
+      entry.spare_surfaces = spares
+      spares[#spares + 1] = { surface = self.surface, layer = layer, release_layer = host.release_layer }
+    else
+      api.wgpuSurfaceRelease(self.surface)
+    end
     self.surface = nil
   end
-  local entry = self.shared_entry
   self.shared_entry = nil
   if entry then
     entry.references = entry.references - 1

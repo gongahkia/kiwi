@@ -34,6 +34,24 @@ function Host.create_surface(instance, window)
   return require("kiwi.ffi.wgpu").surface.kiwi_surface_from_glfw(instance, window.handle)
 end
 
+if ffi.os == "OSX" then
+  -- Keep a closed window's Metal layer for the next window; see
+  -- kiwi_surface_take_layer and Context's spare surfaces.
+  function Host.take_layer(window)
+    local layer = require("kiwi.ffi.wgpu").surface.kiwi_surface_take_layer(window.handle)
+    if layer == nil then return nil end
+    return layer
+  end
+
+  function Host.adopt_layer(window, layer)
+    return require("kiwi.ffi.wgpu").surface.kiwi_surface_adopt_layer(window.handle, layer) ~= 0
+  end
+
+  function Host.release_layer(layer)
+    require("kiwi.ffi.wgpu").surface.kiwi_surface_release_layer(layer)
+  end
+end
+
 function Host.set_drawable_size(window, width, height)
   return require("kiwi.ffi.wgpu").surface.kiwi_surface_set_drawable_size(window.handle, width, height) ~= 0
 end
