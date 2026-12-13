@@ -2054,8 +2054,13 @@ void kiwi_cocoa_menu_remove(GLFWwindow *window) {
     NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
     NSToolbar *toolbar = native_window.toolbar;
     if ([toolbar.identifier isEqualToString:KIWI_COCOA_TOOLBAR_IDENTIFIER]) {
+      // Without a toolbar AppKit keeps the content size and shrinks the frame,
+      // and every window in the tab group follows it: each closed tab took
+      // the toolbar's height off the window it was grouped with.
+      NSRect frame = native_window.frame;
       toolbar.delegate = nil;
       native_window.toolbar = nil;
+      if (!NSEqualRects(native_window.frame, frame)) [native_window setFrame:frame display:NO];
     }
   }
 }
