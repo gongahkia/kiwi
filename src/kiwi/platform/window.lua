@@ -92,6 +92,7 @@ int kiwi_cocoa_pane_drag_test(void* window, int phase, double x, double y);
 typedef struct {
   double content_width, content_height, backing_width, backing_height, display_width, display_height;
   int window_number, key, active, visible, terminal_responder;
+  int app_windows, hidden_windows;
 } KiwiCocoaDesktopProbe;
 int kiwi_cocoa_desktop_probe(void* window, KiwiCocoaDesktopProbe* probe);
 typedef struct {
@@ -1011,7 +1012,8 @@ int kiwi_cocoa_drop_read(const char* mime, size_t maximum, KiwiCocoaPasteboardDa
     return { window_number = view.window_number, key = view.key ~= 0, active = view.active ~= 0,
       visible = view.visible ~= 0, terminal_responder = view.terminal_responder ~= 0,
       width = view.content_width, height = view.content_height, backing_width = view.backing_width,
-      backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height }
+      backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height,
+      app_windows = view.app_windows, hidden_windows = view.hidden_windows }
   end
 
   function Window:cocoa_display_timing()

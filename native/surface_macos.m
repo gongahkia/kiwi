@@ -2157,6 +2157,9 @@ typedef struct {
   double content_width, content_height, backing_width, backing_height;
   double display_width, display_height;
   int window_number, key, active, visible, terminal_responder;
+  // Every window AppKit still holds, and those of them not on screen; a
+  // closed window that stays here was never freed.
+  int app_windows, hidden_windows;
 } KiwiCocoaDesktopProbe;
 
 int kiwi_cocoa_desktop_probe(GLFWwindow *window, KiwiCocoaDesktopProbe *probe) {
@@ -2172,8 +2175,12 @@ int kiwi_cocoa_desktop_probe(GLFWwindow *window, KiwiCocoaDesktopProbe *probe) {
       NSWidth(bounds), NSHeight(bounds), NSWidth(backing), NSHeight(backing),
       NSWidth(display), NSHeight(display), (int)owner.windowNumber,
       owner.isKeyWindow, NSApp.isActive, owner.visible,
-      [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view]
+      [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view],
+      (int)NSApp.windows.count, 0
     };
+    for (NSWindow *candidate in NSApp.windows) {
+      if (!candidate.visible) probe->hidden_windows += 1;
+    }
     return 1;
   }
 }
