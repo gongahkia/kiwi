@@ -143,6 +143,12 @@ return {
     Assert.truthy(compositor:can_present(entries))
     entries[2].model.modes.synchronized_output = true
     Assert.truthy(not compositor:can_present(entries))
+    entries[2].model.modes.synchronized_output = false
+    -- A surface too small for one cell skips frames instead of failing.
+    entries[1].viewport = { x = 0, y = 0, width = 96, height = 18 }
+    Assert.truthy(compositor:can_present(entries))
+    entries[1].viewport.height = 81
+    Assert.truthy(not compositor:can_present(entries))
   end,
   compositor_uses_an_opaque_presentation_frame_lifecycle = function()
     local events = {}

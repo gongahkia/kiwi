@@ -47,8 +47,16 @@ end
 
 function Compositor:can_present(entries)
   if self.context.window.minimized then return false end
+  local width, height = self.context.width, self.context.height
   for _, entry in ipairs(entries) do
     if entry.model.modes and entry.model.modes.synchronized_output == true then return false end
+    -- A window shorter or narrower than one cell has nothing to draw until
+    -- it grows again.
+    local viewport = entry.viewport
+    if viewport and type(width) == "number" and type(height) == "number"
+      and (viewport.x + viewport.width > width or viewport.y + viewport.height > height) then
+      return false
+    end
   end
   return true
 end
