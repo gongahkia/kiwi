@@ -6,6 +6,9 @@ styled Unicode output, splits and closes a pane, runs top and quits it, resizes
 the window and closes the tab. Kiwi's resident memory is sampled after every
 cycle. The run fails if Kiwi exits, if any step stops responding, if memory keeps
 growing after warm-up, or if late cycles are much slower than early ones.
+
+--steps runs only some of a cycle's steps, to find which one grows memory.
+Without "tab", every cycle runs in the first window and closes nothing.
 """
 import argparse
 import importlib.machinery
@@ -93,22 +96,46 @@ def region_growth(before, after):
     return rows[:15]
 
 
-def cycle(kiwi, wait_for, index, sizes):
-    started = time.monotonic()
-    before = set(kiwi.send(0, "status"))
-    kiwi.send(1, "action new-tab")
-    tab = wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), f"cycle {index} new tab")
-    tab = int(tab)
+STEPS = ("tab", "vim", "burst", "split", "top", "resize")
 
+
+def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
+    started = time.monotonic()
+    tab = 1
+    if "tab" in steps:
+        before = set(kiwi.send(0, "status"))
+        kiwi.send(1, "action new-tab")
+        tab = int(wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), f"cycle {index} new tab"))
+    if "vim" in steps:
+        vim(kiwi, tab, index)
+    if "burst" in steps:
+        burst(kiwi, tab, index)
+    if "split" in steps:
+        split(kiwi, tab, index)
+    if "top" in steps:
+        top(kiwi, tab, index)
+    if "resize" in steps:
+        resize(kiwi, tab, index, sizes)
+    if "tab" in steps:
+        kiwi.send(tab, "action close-pane")
+        wait_for(lambda: str(tab) not in kiwi.send(0, "status"), f"cycle {index} tab closed")
+    return round(time.monotonic() - started, 2)
+
+
+def vim(kiwi, tab, index):
     # Edit and save Unicode text in Vim, then return to the shell.
     kiwi.send(tab, f"shell vim -N -u NONE -i NONE -n -c 'normal! iKIWI-SOAK-{index} 界 é' -c 'wq! ~/soak-{index}.txt'")
     kiwi.file(f"soak-{index}.txt", f"KIWI-SOAK-{index} 界 é\n")
 
+
+def burst(kiwi, tab, index):
     # A burst of plain and styled Unicode output.
     kiwi.send(tab, "shell seq 1 20000; for i in 1 2 3 4 5 6; do printf '\\033[1;3%sm界 é ✓ %s\\033[0m\\n' $i $i; done;"
                    f" printf done > ~/burst-{index}")
     kiwi.file(f"burst-{index}", "done")
 
+
+def split(kiwi, tab, index):
     # Split, use the new pane, close it.
     kiwi.send(tab, "action split-right")
     kiwi.until(tab, lambda view: view["tree"]["kind"] == "split", f"cycle {index} split")
@@ -117,6 +144,8 @@ def cycle(kiwi, wait_for, index, sizes):
     kiwi.send(tab, "action close-pane")
     kiwi.until(tab, lambda view: view["tree"]["kind"] != "split", f"cycle {index} split closed")
 
+
+def top(kiwi, tab, index):
     # A full-screen system TUI, quit with its own key.
     kiwi.send(tab, "shell top -s 1")
     time.sleep(1.5)
@@ -124,16 +153,14 @@ def cycle(kiwi, wait_for, index, sizes):
     kiwi.send(tab, f"shell printf yes > ~/top-{index}")
     kiwi.file(f"top-{index}", "yes")
 
+
+def resize(kiwi, tab, index, sizes):
     # Resize, and require a frame at the new size.
     width, height = sizes[index % len(sizes)]
     frame = kiwi.send(0, "status")[str(tab)]["frame"]
     kiwi.send(tab, f"resize {width} {height}")
     kiwi.until(tab, lambda view: view["frame"] > frame and view["geometry"]["width"] == width
                and view["geometry"]["height"] == height, f"cycle {index} resize to {width}x{height}")
-
-    kiwi.send(tab, "action close-pane")
-    wait_for(lambda: str(tab) not in kiwi.send(0, "status"), f"cycle {index} tab closed")
-    return round(time.monotonic() - started, 2)
 
 
 def main():
@@ -147,15 +174,22 @@ def main():
     # just above that, so the soak catches the leak getting worse.
     parser.add_argument("--footprint-mib-per-cycle", type=float, default=1.2,
                         help="largest allowed physical-footprint growth rate, fitted after warm-up")
+    parser.add_argument("--steps", default=",".join(STEPS),
+                        help="comma-separated cycle steps to run, from " + ", ".join(STEPS))
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
+    steps = tuple(step for step in args.steps.split(",") if step)
+    unknown = set(steps) - set(STEPS)
+    if unknown or not steps:
+        parser.error("unknown or empty --steps: " + ", ".join(sorted(unknown)))
     if sys.platform != "darwin":
         parser.error("the daily-use soak drives the Cocoa desktop fixture and requires macOS")
     driver = load_driver()
     report_path = args.report.resolve()
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report = {"kind": "kiwi-daily-use-soak", "status": "running", "minutes": args.minutes, "cycles": []}
+    report = {"kind": "kiwi-daily-use-soak", "status": "running", "minutes": args.minutes, "steps": list(steps),
+              "cycles": []}
 
     def save():
         report_path.write_text(json.dumps(report, indent=2) + "\n")
@@ -177,7 +211,7 @@ def main():
                 index, warm_regions = 0, None
                 while time.monotonic() < deadline:
                     index += 1
-                    seconds = cycle(kiwi, driver.wait_for, index, sizes)
+                    seconds = cycle(kiwi, driver.wait_for, index, sizes, steps)
                     kiwi.send(1, "collect")
                     pid = kiwi.process.pid
                     report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(pid),

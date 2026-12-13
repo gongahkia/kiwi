@@ -127,7 +127,7 @@ frame-probe: native terminfo
 
 .PHONY: daily-use-soak
 daily-use-soak: native terminfo
-	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" --report .build/daily-soak/report.json
+	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" $(if $(SOAK_STEPS),--steps "$(SOAK_STEPS)") --report .build/daily-soak/report.json
 
 .PHONY: cocoa-command-tools-e2e
 cocoa-command-tools-e2e: native terminfo
