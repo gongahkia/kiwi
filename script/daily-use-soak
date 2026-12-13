@@ -102,7 +102,16 @@ STEPS = ("tab", "vim", "burst", "split", "top", "resize")
 def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
     started = time.monotonic()
     tab = 1
+    sizes_seen = {}
+
+    def note(label):
+        status = kiwi.send(0, "status")
+        sizes_seen[label] = {key: {name: (view.get("appkit") or {}).get(name)
+                                   for name in ("height", "frame_height", "tab_bar_visible")}
+                             for key, view in status.items()}
+
     if "tab" in steps:
+        note("before")
         before = set(kiwi.send(0, "status"))
         kiwi.send(1, "action new-tab")
         tab = int(wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), f"cycle {index} new tab"))
@@ -110,6 +119,7 @@ def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
         gpu = wait_for(lambda: kiwi.send(0, "status").get(str(tab), {}).get("gpu"), f"cycle {index} first frame")
         kiwi.reused_surfaces = getattr(kiwi, "reused_surfaces", 0) + (1 if gpu.get("reused_surface") else 0)
         kiwi.shared_device = gpu.get("shared")
+        note("open")
     if "vim" in steps:
         vim(kiwi, tab, index)
     if "burst" in steps:
@@ -123,6 +133,9 @@ def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
     if "tab" in steps:
         kiwi.send(tab, "action close-pane")
         wait_for(lambda: str(tab) not in kiwi.send(0, "status"), f"cycle {index} tab closed")
+        time.sleep(0.3)
+        note("closed")
+    kiwi.sizes_seen = sizes_seen
     return round(time.monotonic() - started, 2)
 
 
@@ -226,7 +239,8 @@ def main():
                                              "open_files": open_files(pid), "footprint_mib": footprint_mib(pid), "hal": hal,
                                              "app_windows": appkit.get("app_windows"),
                                              "hidden_windows": appkit.get("hidden_windows"),
-                                             "first_window_height": appkit.get("height")})
+                                             "first_window_height": appkit.get("height"),
+                                             "sizes": getattr(kiwi, "sizes_seen", None)})
                     if index == WARM_CYCLE:
                         warm_regions = memory_by_region(pid, report_path.parent / "vmmap-warm.txt")
                     save()
