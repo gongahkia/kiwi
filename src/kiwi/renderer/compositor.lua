@@ -7,7 +7,10 @@ local function assert_viewport(viewport, width, height)
     assert(type(viewport[name]) == "number" and viewport[name] % 1 == 0 and viewport[name] >= 0, "compositor viewport " .. name .. " must be a non-negative integer")
   end
   assert(viewport.width >= 1 and viewport.height >= 1, "compositor viewport dimensions must be positive")
-  assert(viewport.x + viewport.width <= width and viewport.y + viewport.height <= height, "compositor viewport must fit inside the surface")
+  if viewport.x + viewport.width > width or viewport.y + viewport.height > height then
+    error(string.format("compositor viewport must fit inside the surface (viewport %dx%d at %d,%d; surface %dx%d)",
+      viewport.width, viewport.height, viewport.x, viewport.y, width, height), 3)
+  end
 end
 
 function Compositor.viewport(layout, cell_width, cell_height)

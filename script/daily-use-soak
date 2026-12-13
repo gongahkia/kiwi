@@ -218,9 +218,10 @@ def main():
                     seconds = cycle(kiwi, driver.wait_for, index, sizes, steps)
                     kiwi.send(1, "collect")
                     pid = kiwi.process.pid
+                    hal = (kiwi.send(0, "status").get("1", {}).get("gpu") or {}).get("hal")
                     report["cycles"].append({"cycle": index, "seconds": seconds, "rss_mib": rss_mib(pid),
                                              "lua_heap_mib": round(kiwi.last_reply["lua_heap_kib"] / 1024, 1),
-                                             "open_files": open_files(pid), "footprint_mib": footprint_mib(pid)})
+                                             "open_files": open_files(pid), "footprint_mib": footprint_mib(pid), "hal": hal})
                     if index == WARM_CYCLE:
                         warm_regions = memory_by_region(pid, report_path.parent / "vmmap-warm.txt")
                     save()

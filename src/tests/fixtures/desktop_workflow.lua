@@ -70,6 +70,20 @@ function Host.set_product_action_handler(window, callback)
   return handler(window, callback)
 end
 
+-- wgpu-hal's live Metal objects, with a wgpu-native from script/build-wgpu-counters.
+local hal_names = { "buffers", "textures", "texture_views", "bind_groups", "bind_group_layouts", "render_pipelines",
+  "compute_pipelines", "pipeline_layouts", "samplers", "command_encoders", "shader_modules", "query_sets", "fences" }
+local function hal_counters(context)
+  local ffi = require("ffi")
+  pcall(ffi.cdef, "void kiwiDeviceHalCounters(void *device, intptr_t *out);")
+  if not pcall(function() return context.native.lib.kiwiDeviceHalCounters end) then return nil end
+  local out = ffi.new("intptr_t[13]")
+  context.native.lib.kiwiDeviceHalCounters(context.device, out)
+  local counts = {}
+  for index, name in ipairs(hal_names) do counts[name] = tonumber(out[index - 1]) end
+  return counts
+end
+
 function Compositor:render(entries, now, dirty, boundaries, rectangles)
   local ok, reason = render(self, entries, now, dirty, boundaries, rectangles)
   if ok then
@@ -79,7 +93,8 @@ function Compositor:render(entries, now, dirty, boundaries, rectangles)
     local spares = context.shared_entry and context.shared_entry.spare_surfaces
     frames[window] = { entries = entries, count = previous and previous.count + 1 or 1, time = window:time(),
       geometry = window:geometry(), gpu = { shared = context.shared_entry ~= nil,
-        reused_surface = context.reused_surface == true, spare_surfaces = spares and #spares or 0 } }
+        reused_surface = context.reused_surface == true, spare_surfaces = spares and #spares or 0,
+        hal = hal_counters(context) } }
   end
   return ok, reason
 end

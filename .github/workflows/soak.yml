@@ -13,6 +13,9 @@ on:
       variants:
         description: JSON list of comma-separated cycle steps, one soak each (see script/daily-use-soak --steps)
         default: '["tab,vim,burst,split,top,resize"]'
+      counters:
+        description: Build wgpu-native with internal counters first (true or false)
+        default: "false"
       layer_pool:
         description: Keep closed tabs' Metal layers for new tabs (KIWI_GPU_LAYER_POOL, 1 or 0)
         default: "1"
@@ -35,6 +38,9 @@ jobs:
         run: test "$(uname -m)" = arm64
       - name: install build dependencies
         run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
+      - name: build wgpu-native with internal counters
+        if: github.event.inputs.counters == 'true'
+        run: ./script/bootstrap && ./script/build-wgpu-counters
       - name: repeat ordinary terminal use in one Kiwi window
         env:
           SOAK_MINUTES: ${{ github.event.inputs.minutes || '30' }}
