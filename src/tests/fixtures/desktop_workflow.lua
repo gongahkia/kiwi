@@ -75,8 +75,11 @@ function Compositor:render(entries, now, dirty, boundaries, rectangles)
   if ok then
     local window = self.context.window
     local previous = frames[window]
+    local context = self.context
+    local spares = context.shared_entry and context.shared_entry.spare_surfaces
     frames[window] = { entries = entries, count = previous and previous.count + 1 or 1, time = window:time(),
-      geometry = window:geometry() }
+      geometry = window:geometry(), gpu = { shared = context.shared_entry ~= nil,
+        reused_surface = context.reused_surface == true, spare_surfaces = spares and #spares or 0 } }
   end
   return ok, reason
 end
@@ -132,7 +135,7 @@ local function status(manager)
         end
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
-          geometry = frame and frame.geometry, resize_requested = resize_requests[window],
+          geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
           cell_heights = cell_heights, title = titles[window],
           labels = labels, details = details, previews = previews, renderers = renderers,

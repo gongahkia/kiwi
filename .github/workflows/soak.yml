@@ -13,6 +13,9 @@ on:
       variants:
         description: JSON list of comma-separated cycle steps, one soak each (see script/daily-use-soak --steps)
         default: '["tab,vim,burst,split,top,resize"]'
+      layer_pool:
+        description: Keep closed tabs' Metal layers for new tabs (KIWI_GPU_LAYER_POOL, 1 or 0)
+        default: "1"
 
 permissions:
   contents: read
@@ -36,6 +39,7 @@ jobs:
         env:
           SOAK_MINUTES: ${{ github.event.inputs.minutes || '30' }}
           SOAK_STEPS: ${{ matrix.steps }}
+          KIWI_GPU_LAYER_POOL: ${{ github.event.inputs.layer_pool || '1' }}
         run: make daily-use-soak
       - name: upload soak report
         if: always()

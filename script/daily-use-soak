@@ -106,6 +106,10 @@ def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
         before = set(kiwi.send(0, "status"))
         kiwi.send(1, "action new-tab")
         tab = int(wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), f"cycle {index} new tab"))
+        # Whether the new tab drew with a closed tab's Metal layer.
+        gpu = wait_for(lambda: kiwi.send(0, "status").get(str(tab), {}).get("gpu"), f"cycle {index} first frame")
+        kiwi.reused_surfaces = getattr(kiwi, "reused_surfaces", 0) + (1 if gpu.get("reused_surface") else 0)
+        kiwi.shared_device = gpu.get("shared")
     if "vim" in steps:
         vim(kiwi, tab, index)
     if "burst" in steps:
@@ -252,7 +256,9 @@ def main():
                          "warm_footprint_mib": warm_footprint, "final_footprint_mib": final_footprint,
                          "footprint_growth_mib": round(final_footprint - warm_footprint, 1),
                          "footprint_mib_per_cycle": round(footprint_rate, 3),
-                         "footprint_mib_per_cycle_limit": args.footprint_mib_per_cycle}
+                         "footprint_mib_per_cycle_limit": args.footprint_mib_per_cycle,
+                         "tabs_with_reused_layer": getattr(kiwi, "reused_surfaces", None),
+                         "shared_device": getattr(kiwi, "shared_device", None)}
     problems = []
     if final - warm > args.rss_growth_mib:
         problems.append(f"memory grew {final - warm:.1f} MiB after warm-up (limit {args.rss_growth_mib})")
