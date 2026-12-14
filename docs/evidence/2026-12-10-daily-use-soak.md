@@ -652,6 +652,56 @@ check, README install and popular applications, and release artifact. The
 Intel job waited six hours for a `macos-15-intel` runner and was cancelled
 without running.
 
+### Window size and undrawn tabs (`a959280e`, run `49200265438`, 10 minutes per variant)
+
+The soak can now start at another window size (`size=WxH`) and can leave every
+tab after the first undrawn (`undrawn`).
+
+| Variant | Cycles | MiB per tab | Result |
+|---|---|---|---|
+| tab, 900×560 window (602 pt content) | 296 | 2.053 | failed |
+| tab, 900×280 window (322 pt content) | 299 | 1.022 | passed |
+| tab, new tabs never draw | 308 | 0.020 | passed |
+
+The loss scales with window area, and it needs the tab to have drawn. A 900 by
+602 buffer of 32-bit pixels is 2.07 MiB, and a 900 by 322 one is 1.11 MiB.
+This assumes the runner's display is at 1x scale, which the run did not
+record. Each closed tab kept roughly the last image its window showed.
+Neither wgpu's counts nor Metal's `currentAllocatedSize` include drawables,
+so both stayed flat.
+
+### Fix: drop the closing layer's last image (`88bfc165`, run `49213202344`)
+
+Just before a window's surface is torn down, Kiwi can now set the Metal
+layer's `contents` to nil and commit the Core Animation transaction
+(`kiwi_surface_flush_layer`). The alternative, `tiny`, presents one 1 by 1
+frame first. Both were tested behind `KIWI_GPU_CLOSE_FLUSH`.
+
+| Variant (10 minutes) | Cycles | MiB per tab | Footprint (MiB) | Result |
+|---|---|---|---|---|
+| tab, no flush | 311 | 2.054 | 197 to 724 | failed |
+| tab, `flush=contents` | 306 | 0.005 | 93 to 93 | passed |
+| tab, `flush=tiny` | 302 | 0.031 | 84 to 93 | passed |
+
+Clearing the contents is now the default (`KIWI_GPU_CLOSE_FLUSH=0` turns it
+off for comparison). The layer pool stays on: almost every tab reused a
+pooled layer in all three variants (310 of 311, 305 of 306, 301 of 302).
+
+Not checked: whether clearing the contents shows a blank frame in a closing
+tab on a real screen. CI has no one watching, and no GUI run was done on a
+local Mac.
+
+### Confirming soak with the fix on by default (`4a25d681`, run `49216724114`, 10 minutes per variant)
+
+| Variant | Cycles | MiB per cycle | Footprint (MiB) | Slowdown | Result |
+|---|---|---|---|---|---|
+| tab | 304 | 0.016 | 89 to 92 | 1.25 | passed |
+| full cycle | 95 | -0.062 | 226 to 227 | 1.23 | passed |
+
+The full cycle grew 1.25 MiB per cycle before the fix. The soak's footprint
+limit is now 0.3 MiB per cycle, down from 1.2, so the leak coming back would
+fail the soak. A 30-minute run at the new limit has not happened yet.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
