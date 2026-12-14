@@ -531,13 +531,16 @@ function Context:probe_timestamp_queries()
   return ok, ffi.string(self.native.surface.kiwi_surface_last_error())
 end
 
--- Experiment for the closed-tab leak (docs/evidence/2026-12-10-daily-use-soak.md):
--- KIWI_GPU_CLOSE_FLUSH=contents drops the layer's last image before the window
--- goes; tiny presents one 1x1 frame first, so the image left behind is tiny.
+-- A closed window's Metal layer otherwise keeps the last image it showed,
+-- about one window-sized buffer per closed tab, until Kiwi quits
+-- (docs/evidence/2026-12-10-daily-use-soak.md). Closing drops that image.
+-- KIWI_GPU_CLOSE_FLUSH=0 keeps it, for comparison; tiny presents a 1x1 frame
+-- instead.
 function Context.close_flush_mode()
   local mode = os.getenv("KIWI_GPU_CLOSE_FLUSH")
-  if mode == "contents" or mode == "tiny" then return mode end
-  return nil
+  if mode == "0" then return nil end
+  if mode == "tiny" then return mode end
+  return "contents"
 end
 
 function Context:present_tiny_frame()

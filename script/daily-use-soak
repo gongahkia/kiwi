@@ -199,7 +199,7 @@ def main():
     parser.add_argument("--steps", default=",".join(STEPS),
                         help="comma-separated cycle steps to run, from " + ", ".join(STEPS)
                         + "; also 'undrawn' (tabs after the first never draw), 'size=WxH' (starting window size)"
-                        + " and 'flush=contents' or 'flush=tiny' (KIWI_GPU_CLOSE_FLUSH)")
+                        + " and 'flush=0', 'flush=contents' or 'flush=tiny' (KIWI_GPU_CLOSE_FLUSH)")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
@@ -209,12 +209,12 @@ def main():
     for option in options:
         if option == "undrawn":
             os.environ["KIWI_DESKTOP_WORKFLOW_UNDRAWN"] = "1"
-        elif option in ("flush=contents", "flush=tiny"):
+        elif option in ("flush=0", "flush=contents", "flush=tiny"):
             os.environ["KIWI_GPU_CLOSE_FLUSH"] = option[6:]
         elif re.fullmatch(r"size=\d+x\d+", option):
             os.environ["KIWI_DESKTOP_WORKFLOW_SIZE"] = option[5:]
         else:
-            parser.error("--steps takes size=WxH, flush=contents or flush=tiny; got " + option)
+            parser.error("--steps takes size=WxH and flush=0, contents or tiny; got " + option)
     unknown = set(steps) - set(STEPS)
     if unknown or not steps:
         parser.error("unknown or empty --steps: " + ", ".join(sorted(unknown)))

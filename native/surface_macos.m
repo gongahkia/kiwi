@@ -2545,8 +2545,9 @@ int kiwi_surface_adopt_layer(GLFWwindow *window, void *handle) {
   }
 }
 
-// Experiment for the closed-tab leak: drops the image a closing window's layer
-// last showed, when clear is set, and commits Core Animation's transaction.
+// Drops the image a closing window's layer last showed, when clear is set, and
+// commits Core Animation's transaction. Without this each closed tab keeps one
+// window-sized buffer until the process exits.
 int kiwi_surface_flush_layer(GLFWwindow *window, int clear) {
   @autoreleasepool {
     if (![NSThread isMainThread] || window == NULL) return 0;
