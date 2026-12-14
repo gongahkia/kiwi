@@ -51,8 +51,24 @@ end
 local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
   Manager.await_events, Compositor.render, Host.run
 
+-- The soak can start with another window size, to see whether a leak scales
+-- with the window, and can leave every window after the first undrawn.
+local start_width, start_height = (os.getenv("KIWI_DESKTOP_WORKFLOW_SIZE") or ""):match("^(%d+)x(%d+)$")
+local undrawn = os.getenv("KIWI_DESKTOP_WORKFLOW_UNDRAWN") == "1"
+local first_drawn
+local can_present = Compositor.can_present
+
+function Compositor:can_present(entries)
+  if undrawn then
+    first_drawn = first_drawn or self.context.window
+    if self.context.window ~= first_drawn then return false end
+  end
+  return can_present(self, entries)
+end
+
 function Host.run(options, title, controller)
-  options.geometry = options.geometry or { x = 100, y = 100, width = 900, height = 560 }
+  options.geometry = options.geometry or { x = 100, y = 100, width = tonumber(start_width) or 900,
+    height = tonumber(start_height) or 560 }
   return run(options, title, controller)
 end
 

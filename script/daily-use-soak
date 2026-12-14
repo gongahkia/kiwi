@@ -14,6 +14,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import os
 import re
 import statistics
 import subprocess
@@ -116,9 +117,13 @@ def cycle(kiwi, wait_for, index, sizes, steps=STEPS):
         kiwi.send(1, "action new-tab")
         tab = int(wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), f"cycle {index} new tab"))
         # Whether the new tab drew with a closed tab's Metal layer.
-        gpu = wait_for(lambda: kiwi.send(0, "status").get(str(tab), {}).get("gpu"), f"cycle {index} first frame")
-        kiwi.reused_surfaces = getattr(kiwi, "reused_surfaces", 0) + (1 if gpu.get("reused_surface") else 0)
-        kiwi.shared_device = gpu.get("shared")
+        if os.environ.get("KIWI_DESKTOP_WORKFLOW_UNDRAWN") == "1":
+            # The tab never draws, so give it the time a first frame would take.
+            time.sleep(0.3)
+        else:
+            gpu = wait_for(lambda: kiwi.send(0, "status").get(str(tab), {}).get("gpu"), f"cycle {index} first frame")
+            kiwi.reused_surfaces = getattr(kiwi, "reused_surfaces", 0) + (1 if gpu.get("reused_surface") else 0)
+            kiwi.shared_device = gpu.get("shared")
         note("open")
     if "vim" in steps:
         vim(kiwi, tab, index)
@@ -192,11 +197,21 @@ def main():
     parser.add_argument("--footprint-mib-per-cycle", type=float, default=1.2,
                         help="largest allowed physical-footprint growth rate, fitted after warm-up")
     parser.add_argument("--steps", default=",".join(STEPS),
-                        help="comma-separated cycle steps to run, from " + ", ".join(STEPS))
+                        help="comma-separated cycle steps to run, from " + ", ".join(STEPS)
+                        + "; also 'undrawn' (tabs after the first never draw) and 'size=WxH' (starting window size)")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
-    steps = tuple(step for step in args.steps.split(",") if step)
+    tokens = [token for token in args.steps.split(",") if token]
+    options = [token for token in tokens if token == "undrawn" or token.startswith("size=")]
+    steps = tuple(token for token in tokens if token not in options)
+    for option in options:
+        if option == "undrawn":
+            os.environ["KIWI_DESKTOP_WORKFLOW_UNDRAWN"] = "1"
+        elif re.fullmatch(r"size=\d+x\d+", option):
+            os.environ["KIWI_DESKTOP_WORKFLOW_SIZE"] = option[5:]
+        else:
+            parser.error("--steps size needs WxH, as in size=640x320")
     unknown = set(steps) - set(STEPS)
     if unknown or not steps:
         parser.error("unknown or empty --steps: " + ", ".join(sorted(unknown)))
@@ -205,7 +220,7 @@ def main():
     driver = load_driver()
     report_path = args.report.resolve()
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report = {"kind": "kiwi-daily-use-soak", "status": "running", "minutes": args.minutes, "steps": list(steps),
+    report = {"kind": "kiwi-daily-use-soak", "status": "running", "minutes": args.minutes, "steps": list(steps), "options": options,
               "cycles": []}
 
     def save():
