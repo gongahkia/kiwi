@@ -562,6 +562,96 @@ both. Kiwi cannot free this memory through wgpu. The remaining options are
 fewer window and layer teardowns (reusing a closed tab's layer) or a report
 to Apple with the probe as reproduction.
 
+### Reusing a closed tab's layer (`fcd23829`, run `48941454007`)
+
+A closing window now hands its CAMetalLayer and surface to a pool of up to
+four on the shared device, and the next window adopts one
+(`KIWI_GPU_LAYER_POOL=0` turns this off). In the window probe this cut the
+loss per window from 0.198 to 0.062 MiB at 4 frames, and from 0.640 to
+0.018 MiB at 40 frames, with GPU-private growth falling from 112 MiB to 0.
+
+The real-app soak did not follow: runs `48942877877`, `49009150341` and the
+scheduled run still grew 1.33 to 1.35 MiB per cycle.
+
+## Which soak step grows (2026-12-13)
+
+`script/daily-use-soak --steps` runs any subset of the cycle: `tab`, `vim`,
+`burst`, `split`, `top` and `resize`. Without `tab`, every step runs in the
+first window.
+
+Run `49116690428`, 15 minutes per variant:
+
+| Steps | MiB per cycle | Result |
+|---|---|---|
+| full cycle | 1.352 | failed |
+| tab, resize | 1.334 | failed |
+| everything except tab | 0.022 | passed |
+| split | 0.002 | passed |
+| resize | 0.001 | passed |
+| tab | n/a | crashed at cycle 15 to 16 |
+
+The growth comes from opening and closing tabs. Further runs, each 10 to
+15 minutes:
+
+- **Pool on and off** (runs `49120306542`, `49120315949`): tab-only crashed
+  either way, so the crash predates the pool. With tab and resize, 372 of 373
+  tabs reused a pooled layer, and growth was 1.343 MiB per cycle with the pool
+  against 1.358 without it.
+- **wgpu counters in the real app** (run `49122614068`, counters build): live
+  wgpu-hal object counts are exactly flat from tab to tab.
+- **AppKit windows** (run `49125243540`): AppKit holds 2 windows after every
+  cycle, one of them hidden. No NSWindow leaks.
+
+### The shrinking window and the crash (run `49129104452`, fixed in `f96f89ba` and `2321bee1`)
+
+Run `49125243540` also showed the first window losing 38 points of height
+every tab-only cycle, from 564 to 32 points. Its footprint looked flat only
+because the window kept getting smaller.
+
+The frame sizes in run `49129104452`:
+
+| Point | Frame height | Content height |
+|---|---|---|
+| Before the tab | 640 | 602 |
+| Tab open (tab bar shown) | 640 | 574 |
+| Tab closed | 602 | 564 |
+
+The cause is the toolbar detach added in `aadd0287`. Removing a closing tab's
+toolbar shrinks that window by the toolbar's height. The tab is still in the
+group at that point, so the group, and with it the first window, shrinks too.
+A user would see the window get 38 points shorter with every closed tab.
+`kiwi_cocoa_menu_remove` now saves the frame before the detach and restores
+it afterwards.
+
+Once the window was shorter than one cell, the compositor failed with
+"compositor viewport must fit inside the surface (viewport 896x18 at 0,0;
+surface 900x4)". It now skips frames until a viewport fits again. A unit test
+covers this.
+
+### Soak after the fixes (run `49130227639`, 10 minutes per variant)
+
+| Steps | Cycles | MiB per cycle | Footprint (MiB) | First window height | Result |
+|---|---|---|---|---|---|
+| tab | 305 | 1.991 | 92 to 698 | 602 throughout | failed |
+| tab, resize | 261 | 1.348 | 90 to 433 | 429 to 509 | failed |
+| full cycle | 92 | 1.245 | 268 to 368 | 429 to 509 | failed |
+
+The window height now holds, and tab-only runs without crashing. Each tab
+open and close still leaks memory, and the loss seems to grow with the
+window. At a 640 by 602 point window it is 1.99 MiB per tab. Resizing makes
+the window smaller (429 to 509 points high), and the loss drops to 1.35 MiB.
+One window-sized buffer of 32-bit pixels at 1x is 1.47 MiB at 602 points and
+1.24 MiB at 509. Together with flat wgpu counts, a reused layer that does not
+help, and no leaked NSWindow, this points to an AppKit or Core Animation
+buffer the size of the window, kept for each closed tab. Possible holders are
+the window's backing store and a snapshot the tab group keeps. This is not
+yet confirmed.
+
+macOS CI on `2321bee1` (run `49130218578`): the Apple Silicon jobs passed:
+check, README install and popular applications, and release artifact. The
+Intel job waited six hours for a `macos-15-intel` runner and was cancelled
+without running.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.
