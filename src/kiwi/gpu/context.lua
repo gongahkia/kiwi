@@ -276,6 +276,7 @@ function Context:configure_surface()
   self.surface_alpha_mode = tonumber(config.alphaMode)
   config.presentMode = Context.select_present_mode(capabilities.presentModes,
     tonumber(capabilities.presentModeCount), self.preferred_present_mode)
+  self.surface_present_mode = config.presentMode
   self.native.lib.wgpuSurfaceConfigure(self.surface, config)
   self.native.lib.wgpuSurfaceCapabilitiesFreeMembers(capabilities)
   if self.framebuffer_capture ~= nil then
@@ -530,8 +531,43 @@ function Context:probe_timestamp_queries()
   return ok, ffi.string(self.native.surface.kiwi_surface_last_error())
 end
 
+-- Experiment for the closed-tab leak (docs/evidence/2026-12-10-daily-use-soak.md):
+-- KIWI_GPU_CLOSE_FLUSH=contents drops the layer's last image before the window
+-- goes; tiny presents one 1x1 frame first, so the image left behind is tiny.
+function Context.close_flush_mode()
+  local mode = os.getenv("KIWI_GPU_CLOSE_FLUSH")
+  if mode == "contents" or mode == "tiny" then return mode end
+  return nil
+end
+
+function Context:present_tiny_frame()
+  local api = self.native.lib
+  if not self.surface_format or not self.host.set_drawable_size(self.window, 1, 1) then return false end
+  local config = ffi.new("WGPUSurfaceConfiguration")
+  config.device = self.device
+  config.format = self.surface_format
+  config.usage = self.native.constants.texture_usage_render_attachment
+  config.width, config.height = 1, 1
+  config.alphaMode = self.surface_alpha_mode or 0
+  config.presentMode = self.surface_present_mode or 0
+  api.wgpuSurfaceConfigure(self.surface, config)
+  local surface_texture = ffi.new("WGPUSurfaceTexture")
+  api.wgpuSurfaceGetCurrentTexture(self.surface, surface_texture)
+  local constants = self.native.constants
+  local ok = surface_texture.status == constants.surface_success_optimal
+    or surface_texture.status == constants.surface_success_suboptimal
+  if ok then api.wgpuSurfacePresent(self.surface) end
+  if surface_texture.texture ~= nil then api.wgpuTextureRelease(surface_texture.texture) end
+  return ok
+end
+
 function Context:destroy()
   local api = self.native.lib
+  local flush = self.surface ~= nil and Context.close_flush_mode()
+  if flush then
+    if flush == "tiny" then pcall(self.present_tiny_frame, self) end
+    if self.host.flush_layer then self.host.flush_layer(self.window, flush == "contents") end
+  end
   if self.effect then self.effect:destroy(); self.effect = nil end
   if self.framebuffer_capture ~= nil then
     self.native.surface.kiwi_framebuffer_capture_destroy(self.framebuffer_capture)

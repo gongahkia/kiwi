@@ -198,20 +198,23 @@ def main():
                         help="largest allowed physical-footprint growth rate, fitted after warm-up")
     parser.add_argument("--steps", default=",".join(STEPS),
                         help="comma-separated cycle steps to run, from " + ", ".join(STEPS)
-                        + "; also 'undrawn' (tabs after the first never draw) and 'size=WxH' (starting window size)")
+                        + "; also 'undrawn' (tabs after the first never draw), 'size=WxH' (starting window size)"
+                        + " and 'flush=contents' or 'flush=tiny' (KIWI_GPU_CLOSE_FLUSH)")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
     args = parser.parse_args()
     tokens = [token for token in args.steps.split(",") if token]
-    options = [token for token in tokens if token == "undrawn" or token.startswith("size=")]
+    options = [token for token in tokens if token == "undrawn" or token.startswith(("size=", "flush="))]
     steps = tuple(token for token in tokens if token not in options)
     for option in options:
         if option == "undrawn":
             os.environ["KIWI_DESKTOP_WORKFLOW_UNDRAWN"] = "1"
+        elif option in ("flush=contents", "flush=tiny"):
+            os.environ["KIWI_GPU_CLOSE_FLUSH"] = option[6:]
         elif re.fullmatch(r"size=\d+x\d+", option):
             os.environ["KIWI_DESKTOP_WORKFLOW_SIZE"] = option[5:]
         else:
-            parser.error("--steps size needs WxH, as in size=640x320")
+            parser.error("--steps takes size=WxH, flush=contents or flush=tiny; got " + option)
     unknown = set(steps) - set(STEPS)
     if unknown or not steps:
         parser.error("unknown or empty --steps: " + ", ".join(sorted(unknown)))

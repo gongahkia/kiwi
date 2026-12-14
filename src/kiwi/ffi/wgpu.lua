@@ -148,6 +148,7 @@ int kiwi_surface_set_drawable_size(GLFWwindow* window, uint32_t width, uint32_t 
 void *kiwi_surface_take_layer(GLFWwindow* window);
 int kiwi_surface_adopt_layer(GLFWwindow* window, void *layer);
 void kiwi_surface_release_layer(void *layer);
+int kiwi_surface_flush_layer(GLFWwindow* window, int clear);
 WGPUAdapter kiwi_request_adapter_sync(WGPUInstance instance, WGPUSurface surface);
 WGPUDevice kiwi_request_device_sync(WGPUInstance instance, WGPUAdapter adapter);
 WGPUDevice kiwi_request_timestamp_device_sync(WGPUInstance instance, WGPUAdapter adapter);

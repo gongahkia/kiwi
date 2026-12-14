@@ -3,6 +3,7 @@
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 #import <UserNotifications/UserNotifications.h>
 #import <objc/runtime.h>
 
@@ -2540,6 +2541,19 @@ int kiwi_surface_adopt_layer(GLFWwindow *window, void *handle) {
     view.window.opaque = NO;
     view.window.backgroundColor = [NSColor clearColor];
     [layer release];
+    return 1;
+  }
+}
+
+// Experiment for the closed-tab leak: drops the image a closing window's layer
+// last showed, when clear is set, and commits Core Animation's transaction.
+int kiwi_surface_flush_layer(GLFWwindow *window, int clear) {
+  @autoreleasepool {
+    if (![NSThread isMainThread] || window == NULL) return 0;
+    NSView *view = glfwGetCocoaView(window);
+    if (view == nil || ![view.layer isKindOfClass:[CAMetalLayer class]]) return 0;
+    if (clear) view.layer.contents = nil;
+    [CATransaction flush];
     return 1;
   }
 }

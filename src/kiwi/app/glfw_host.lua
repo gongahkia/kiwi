@@ -47,6 +47,10 @@ if ffi.os == "OSX" then
     return require("kiwi.ffi.wgpu").surface.kiwi_surface_adopt_layer(window.handle, layer) ~= 0
   end
 
+  function Host.flush_layer(window, clear)
+    return require("kiwi.ffi.wgpu").surface.kiwi_surface_flush_layer(window.handle, clear and 1 or 0) ~= 0
+  end
+
   function Host.release_layer(layer)
     require("kiwi.ffi.wgpu").surface.kiwi_surface_release_layer(layer)
   end
