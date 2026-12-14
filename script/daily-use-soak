@@ -191,10 +191,10 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--rss-growth-mib", type=float, default=64,
                         help="largest allowed growth from the warm baseline to the end")
-    # Each closed tab still leaves about 0.9 MiB of GPU-side memory, freed when
-    # Kiwi quits (docs/evidence/2026-12-10-daily-use-soak.md). The limit sits
-    # just above that, so the soak catches the leak getting worse.
-    parser.add_argument("--footprint-mib-per-cycle", type=float, default=1.2,
+    # Closed tabs used to keep one window-sized image each, about 2 MiB per
+    # cycle (docs/evidence/2026-12-10-daily-use-soak.md). With that fixed,
+    # cycles grow by about 0.02 MiB, so this limit catches the leak returning.
+    parser.add_argument("--footprint-mib-per-cycle", type=float, default=0.3,
                         help="largest allowed physical-footprint growth rate, fitted after warm-up")
     parser.add_argument("--steps", default=",".join(STEPS),
                         help="comma-separated cycle steps to run, from " + ", ".join(STEPS)
