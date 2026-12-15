@@ -7,6 +7,12 @@
 -- reason. Remove an entry when Kiwi implements the sequence.
 return {
   ["*"] = {},
+  ["popular-nvim-modern"] = {
+    -- Neovim 0.13 asks once whether the terminal supports kitty's multiple
+    -- cursors (CSI > SP q, runtime/lua/vim/_core/mcursor.lua) and carries on
+    -- without a reply. Kiwi has no multiple cursors.
+    ["CSI > q"] = "Neovim 0.13's multiple-cursor support query; Kiwi has no multiple cursors and stays silent",
+  },
   ["popular-yazi"] = {
     -- kitty's clipboard paste-events mode (https://sw.kovidgoyal.net/kitty/clipboard/).
     -- Not a Kiwi gap: the macOS and GTK hosts support it. This harness runs a

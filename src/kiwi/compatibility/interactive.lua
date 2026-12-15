@@ -77,6 +77,13 @@ function Session.new(name, command)
       and detail.private == "" and detail.intermediates == "%" and detail.final == "m"
       and not detail.colon and #detail.parameters == 1 and detail.parameters[1] == 0 then
       negative_probes.csi = negative_probes.csi + 1
+    elseif active_application.name == "nvim" and family == "csi" and type(detail) == "table"
+      and detail.private == ">" and detail.intermediates == " " and detail.final == "q"
+      and not detail.colon and #detail.parameters == 0 then
+      -- Neovim 0.13 asks once whether the terminal supports Kitty's multiple
+      -- cursors (runtime/lua/vim/_core/mcursor.lua) and carries on without a
+      -- reply. Kiwi has no multiple cursors, so it stays silent.
+      negative_probes.csi = negative_probes.csi + 1
     elseif ffi.os == "OSX" and active_application.name == "top" and family == "csi"
       and type(detail) == "table" and detail.private == "?" and detail.intermediates == "" and detail.final == "h"
       and not detail.colon and #detail.parameters == 1 and detail.parameters[1] == 1034 then
@@ -441,7 +448,8 @@ local function run(name, command, body, cleanup)
       assert(stats.ignored == 0 or allowed["parser-ignored"], "parser ignored " .. stats.ignored .. " application strings")
       assert(#unexplained == 0, "unsupported sequences not in popular_known_gaps.lua: " .. table.concat(unexplained, ", "))
     else
-    assert(session.negative_probes.dcs <= 1 and session.negative_probes.csi <= 1, "unexpected repeated negative probes")
+    -- The workflow case runs both editors: vim's and Neovim's CSI probes.
+    assert(session.negative_probes.dcs <= 1 and session.negative_probes.csi <= 2, "unexpected repeated negative probes")
     assert(stats.errors == 0 and stats.ignored == session.negative_probes.dcs, "parser rejected application controls")
     for kind, count in pairs(session.state.stats.unknown) do
       assert(count == (session.negative_probes[kind] or 0), "unsupported application " .. kind .. " controls: " .. count)
