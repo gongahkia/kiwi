@@ -131,12 +131,16 @@ Tests:
 - `make test-control-events` (in `make check` on both platforms) drives the
   real socket and CLI without a window: waiting reads, expiry, `subscribe`,
   the waiting-client cap and a client disconnecting while it waits. It
-  passed locally on macOS. Linux runs it in CI with GLib pumping the
-  listener; that first Linux run was still pending when this was written.
+  passed locally on macOS and in Linux CI with GLib pumping the listener
+  (run `49496079325`).
 - The live macOS check in the "Cocoa workspace automation" workflow drives
   the API description, a waiting read answered by a bell, a subscription,
   user variables and hooks in a running window. It passed on `5ebfbd81`
-  (run `49494780424`). Its first run failed because the schema rejected
+  (run `49494780424`) and on `19bd6a0c` (run `49496118542`, second attempt).
+  The first attempt on `19bd6a0c` failed because Kiwi did not answer the
+  harness's first `list` within 2.5 seconds of starting; Kiwi was still
+  running and the rerun of the same commit passed, so it is recorded as a
+  start-up flake on the runner. Its first run failed because the schema rejected
   valid profile names; that was fixed in the same commit range.
 - Checking the sandbox while documenting it found that `getmetatable`
   reached the string metatable shared with Kiwi's own code. That is fixed
