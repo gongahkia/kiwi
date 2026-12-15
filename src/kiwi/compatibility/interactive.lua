@@ -77,7 +77,8 @@ function Session.new(name, command)
       and detail.private == "" and detail.intermediates == "%" and detail.final == "m"
       and not detail.colon and #detail.parameters == 1 and detail.parameters[1] == 0 then
       negative_probes.csi = negative_probes.csi + 1
-    elseif active_application.name == "nvim" and family == "csi" and type(detail) == "table"
+    elseif (active_application.name == "nvim" or active_application.name == "ssh-nvim")
+      and family == "csi" and type(detail) == "table"
       and detail.private == ">" and detail.intermediates == " " and detail.final == "q"
       and not detail.colon and #detail.parameters == 0 then
       -- Neovim 0.13 asks once whether the terminal supports Kitty's multiple
