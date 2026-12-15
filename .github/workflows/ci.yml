@@ -50,6 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       KIWI_REQUIRE_SHELLS: bash,zsh,fish
+      KIWI_REQUIRE_MULTIPLEXERS: tmux,zellij
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: install build dependencies
@@ -64,6 +65,10 @@ jobs:
         run: |
           ./script/build-ci-glfw "$RUNNER_TEMP/kiwi-glfw"
           printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig\nLD_LIBRARY_PATH=%s/lib\n' "$RUNNER_TEMP/kiwi-glfw" "$RUNNER_TEMP/kiwi-glfw" >> "$GITHUB_ENV"
+      - name: install pinned Zellij for session tests
+        run: |
+          ./script/install-ci-zellij "$RUNNER_TEMP/kiwi-zellij"
+          echo "$RUNNER_TEMP/kiwi-zellij" >> "$GITHUB_PATH"
       - name: deterministic checks
         run: make check test-applications test-ssh-applications && make gtk-host-check
       - name: drive popular terminal applications through Kiwi
