@@ -302,12 +302,12 @@ with ExitStack() as cleanup:
         screen("probe>")
         pid = wait(current_pid, "first history shell did not start")
         rows, columns = size()
-        imported.write_text(policy + "tab-bar-position = left\n")
-        wait(lambda: (grid := size())[0] > rows and grid[1] < columns and grid, "import edit did not resize the live shell")
-        side = size()
-        imported.write_text("tab-bar-position = diagonal\n")
+        imported.write_text(policy + "font-size = 26\n")
+        wait(lambda: (grid := size())[0] < rows and grid[1] < columns and grid, "import edit did not resize the live shell")
+        larger = size()
+        imported.write_text("tab-bar-position = left\n")
         wait(lambda: "Configuration error" in kiwi_title(), "invalid import did not report a configuration error")
-        assert size() == side and current_pid() == pid
+        assert size() == larger and current_pid() == pid
         imported.write_text(policy + "tab-bar-position = top\n")
         wait(lambda: size() == (rows, columns) and "Configuration error" not in kiwi_title(), "valid import did not recover")
         print("PASS imported file reloads transactionally and retains the same shell", flush=True)

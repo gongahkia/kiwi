@@ -44,15 +44,10 @@ local function dimensions(window, font, configuration)
   end
   local x, y = 0, 0
   if window.sync_workspace_tabs then
-    local edge, scale = configuration.tab_bar_position, font.content_scale or 1
-    local reservation = math.floor(PaneLayout.tab_bar_extent(width, height, scale, edge) * scale + 0.5)
-    if edge == "left" or edge == "right" then
-      width = width - reservation
-      if edge == "left" then x = reservation end
-    else
-      height = height - reservation
-      if edge == "top" then y = reservation end
-    end
+    local scale = font.content_scale or 1
+    local reservation = math.floor(PaneLayout.tab_bar_extent(height, scale) * scale + 0.5)
+    height = height - reservation
+    y = reservation
   end
   local inset = PaneLayout.inset(width, height, font)
   return math.max(1, math.floor((width - 2 * inset) / font.cell_width)),
@@ -1791,7 +1786,7 @@ function Controller.run(window, host, options)
         if action == "select" then return panel.select_tab(id) end
         if action == "close" then return panel.close_tab(id) end
       end)
-      function panel.sync_tabs() tabs:sync(workspace, configuration.tab_bar_position) end
+      function panel.sync_tabs() tabs:sync(workspace) end
     end
 
     local product_action_handler_enabled = false

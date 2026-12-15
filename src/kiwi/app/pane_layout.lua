@@ -5,9 +5,9 @@ function Layout.inset(width, height, font)
     math.floor((width - font.cell_width) / 2), math.floor((height - font.cell_height) / 2)))
 end
 
-function Layout.tab_bar_extent(width, height, scale, edge)
-  local vertical = edge == "left" or edge == "right"
-  return math.max(1, math.min(vertical and 168 or 44, math.floor((vertical and width or height) / scale / 3)))
+-- Height of the tab strip along the top edge, in logical pixels.
+function Layout.tab_bar_extent(height, scale)
+  return math.max(1, math.min(44, math.floor(height / scale / 3)))
 end
 
 function Layout.project(grid, font, columns, rows, inset_x, inset_y)

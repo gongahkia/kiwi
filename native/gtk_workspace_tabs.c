@@ -12,8 +12,6 @@ struct KiwiGtkWorkspaceTabs {
   GtkScrolledWindow *scroll;
   GHashTable *items;
   KiwiGtkTabAction action;
-  GtkOrientation orientation;
-  GtkPositionType edge;
   GdkRectangle anchor;
   int width, height;
   uint32_t selected, window, dragged, drop_id;
@@ -198,7 +196,7 @@ static void start_native_drag(GtkDragSource *source, GdkDrag *drag, gpointer dat
   bar->dragged = tab->id;
   bar->drag_source = source;
   g_object_set_data(G_OBJECT(drag), "kiwi-workspace-tab-source", bar);
-  GtkWidget *icon = gtk_box_new(bar->orientation, 4);
+  GtkWidget *icon = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_widget_add_css_class(icon, "kiwi-tab-drag");
   for (GtkWidget *widget = gtk_widget_get_first_child(GTK_WIDGET(bar->tabs)); widget;
        widget = gtk_widget_get_next_sibling(widget)) {
@@ -282,8 +280,7 @@ static GdkDragAction preview_drop(GtkDropTargetAsync *target, GdkDrop *drop, dou
       WorkspaceTab *tab = value;
       if ((source == bar && in_drag(tab, origin)) || !gtk_widget_compute_point(widget, tab->row, &point, &local)
           || !gtk_widget_contains(tab->row, local.x, local.y)) continue;
-      gboolean before = bar->orientation == GTK_ORIENTATION_HORIZONTAL
-          ? local.x < gtk_widget_get_width(tab->row) / 2.0 : local.y < gtk_widget_get_height(tab->row) / 2.0;
+      gboolean before = local.x < gtk_widget_get_width(tab->row) / 2.0;
       if (tab->id != bar->drop_id || before != bar->drop_before) {
         set_drop(bar, tab, before);
         if (bar == source) preview_order(bar, origin, tab, before);
@@ -360,12 +357,6 @@ static void remove_hidden(GObject *object, GParamSpec *spec, gpointer data) {
     gtk_box_remove(GTK_BOX(parent), widget);
 }
 
-static void set_direction(WorkspaceTab *tab, GtkOrientation orientation) {
-  gtk_widget_set_hexpand(GTK_WIDGET(tab->button), orientation == GTK_ORIENTATION_VERTICAL);
-  gtk_revealer_set_transition_type(tab->revealer, orientation == GTK_ORIENTATION_HORIZONTAL
-      ? GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT : GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
-}
-
 static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
   WorkspaceTab *tab = g_new0(WorkspaceTab, 1);
   tab->bar = bar;
@@ -373,6 +364,7 @@ static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
   tab->revealer = GTK_REVEALER(gtk_revealer_new());
   g_object_set_data_full(G_OBJECT(tab->revealer), "kiwi-workspace-tab", tab, g_free);
   gtk_revealer_set_transition_duration(tab->revealer, 170);
+  gtk_revealer_set_transition_type(tab->revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
   tab->row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_add_css_class(tab->row, "kiwi-tab");
   tab->button = GTK_BUTTON(gtk_button_new());
@@ -402,7 +394,6 @@ static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
   g_signal_connect(drag, "drag-cancel", G_CALLBACK(cancel_native_drag), tab);
   gtk_widget_add_controller(GTK_WIDGET(tab->button), GTK_EVENT_CONTROLLER(drag));
   gtk_revealer_set_child(tab->revealer, tab->row);
-  set_direction(tab, bar->orientation);
   gtk_box_append(bar->tabs, GTK_WIDGET(tab->revealer));
   return tab;
 }
@@ -410,7 +401,7 @@ static WorkspaceTab *create_tab(KiwiGtkWorkspaceTabs *bar, uint32_t id) {
 static gboolean scroll_tabs(GtkEventControllerScroll *controller, double dx, double dy, gpointer data) {
   (void)controller;
   KiwiGtkWorkspaceTabs *bar = data;
-  if (bar->orientation != GTK_ORIENTATION_HORIZONTAL || dy == 0 || dx != 0) return FALSE;
+  if (dy == 0 || dx != 0) return FALSE;
   GtkAdjustment *position = gtk_scrolled_window_get_hadjustment(bar->scroll);
   gtk_adjustment_set_value(position, gtk_adjustment_get_value(position)
                                      + dy * gtk_adjustment_get_step_increment(position));
@@ -424,14 +415,9 @@ static gboolean scroll_to_selected(GtkWidget *widget, GdkFrameClock *clock, gpoi
   WorkspaceTab *tab = g_hash_table_lookup(bar->items, GUINT_TO_POINTER(bar->selected));
   if (tab) {
     graphene_rect_t bounds;
-    if (gtk_widget_compute_bounds(GTK_WIDGET(tab->revealer), GTK_WIDGET(bar->tabs), &bounds)) {
-      if (bar->orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_adjustment_clamp_page(gtk_scrolled_window_get_hadjustment(bar->scroll),
-                                  bounds.origin.x, bounds.origin.x + bounds.size.width);
-      else
-        gtk_adjustment_clamp_page(gtk_scrolled_window_get_vadjustment(bar->scroll),
-                                  bounds.origin.y, bounds.origin.y + bounds.size.height);
-    }
+    if (gtk_widget_compute_bounds(GTK_WIDGET(tab->revealer), GTK_WIDGET(bar->tabs), &bounds))
+      gtk_adjustment_clamp_page(gtk_scrolled_window_get_hadjustment(bar->scroll),
+                                bounds.origin.x, bounds.origin.x + bounds.size.width);
     if (!gtk_revealer_get_child_revealed(tab->revealer)) return G_SOURCE_CONTINUE;
   }
   bar->scroll_tick = 0;
@@ -460,9 +446,7 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
         ".kiwi-tab-drag label { background: #47566b; color: #d8dee9; border-radius: 6px;"
         " padding: 7px 12px; font-weight: bold; }"
         ".kiwi-tab-strip.horizontal .drop-before { box-shadow: inset 3px 0 #93bbfc; }"
-        ".kiwi-tab-strip.horizontal .drop-after { box-shadow: inset -3px 0 #93bbfc; }"
-        ".kiwi-tab-strip.vertical .drop-before { box-shadow: inset 0 3px #93bbfc; }"
-        ".kiwi-tab-strip.vertical .drop-after { box-shadow: inset 0 -3px #93bbfc; }");
+        ".kiwi-tab-strip.horizontal .drop-after { box-shadow: inset -3px 0 #93bbfc; }");
     gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(style);
     g_object_set_data(G_OBJECT(display), "kiwi-workspace-tabs-css", GINT_TO_POINTER(1));
@@ -483,6 +467,7 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
   gtk_widget_set_hexpand(GTK_WIDGET(bar->scroll), TRUE);
   gtk_widget_set_vexpand(GTK_WIDGET(bar->scroll), TRUE);
   gtk_scrolled_window_set_child(bar->scroll, GTK_WIDGET(bar->tabs));
+  gtk_scrolled_window_set_policy(bar->scroll, GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
   GtkEventController *wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
   gtk_event_controller_set_propagation_phase(wheel, GTK_PHASE_CAPTURE);
   g_signal_connect(wheel, "scroll", G_CALLBACK(scroll_tabs), bar);
@@ -500,22 +485,17 @@ KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent) {
   return bar;
 }
 
-static void place_bar(KiwiGtkWorkspaceTabs *bar, GtkPositionType edge, int thickness) {
-  int width = gtk_widget_get_width(bar->parent), height = gtk_widget_get_height(bar->parent);
-  gboolean horizontal = edge == GTK_POS_TOP || edge == GTK_POS_BOTTOM;
-  GdkRectangle anchor = { edge == GTK_POS_RIGHT ? width - 1 : 0, edge == GTK_POS_BOTTOM ? height - 1 : 0,
-                           horizontal ? width : 1, horizontal ? 1 : height };
-  int bar_width = horizontal ? width : thickness;
-  int bar_height = horizontal ? thickness : height;
-  if (bar->width == bar_width && bar->height == bar_height && bar->edge == edge &&
+// The strip always spans the top edge, opening downward from it.
+static void place_bar(KiwiGtkWorkspaceTabs *bar, int thickness) {
+  int width = gtk_widget_get_width(bar->parent);
+  GdkRectangle anchor = { 0, 0, width, 1 };
+  int bar_width = width, bar_height = thickness;
+  if (bar->width == bar_width && bar->height == bar_height &&
       gdk_rectangle_equal(&bar->anchor, &anchor) && gtk_widget_get_visible(GTK_WIDGET(bar->popup))) return;
   bar->width = bar_width;
   bar->height = bar_height;
-  bar->edge = edge;
   bar->anchor = anchor;
-  GtkPositionType facing = edge == GTK_POS_TOP ? GTK_POS_BOTTOM : edge == GTK_POS_BOTTOM ? GTK_POS_TOP
-      : edge == GTK_POS_LEFT ? GTK_POS_RIGHT : GTK_POS_LEFT;
-  gtk_popover_set_position(bar->popup, facing);
+  gtk_popover_set_position(bar->popup, GTK_POS_BOTTOM);
   gtk_widget_set_size_request(GTK_WIDGET(bar->box), MAX(1, bar_width - 2), MAX(1, bar_height - 1));
   gtk_popover_set_pointing_to(bar->popup, &anchor);
   if (!gtk_widget_get_visible(GTK_WIDGET(bar->popup))) gtk_popover_popup(bar->popup);
@@ -523,18 +503,10 @@ static void place_bar(KiwiGtkWorkspaceTabs *bar, GtkPositionType edge, int thick
 }
 
 void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorkspaceTab *entries,
-                                   unsigned count, uint32_t selected, GtkPositionType edge,
-                                   int thickness, uint32_t window, KiwiGtkTabAction action) {
+                                   unsigned count, uint32_t selected, int thickness,
+                                   uint32_t window, KiwiGtkTabAction action) {
   bar->action = action;
   bar->window = window;
-  GtkOrientation orientation = edge == GTK_POS_TOP || edge == GTK_POS_BOTTOM
-      ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
-  bar->orientation = orientation;
-  gtk_orientable_set_orientation(GTK_ORIENTABLE(bar->box), orientation);
-  gtk_orientable_set_orientation(GTK_ORIENTABLE(bar->tabs), orientation);
-  gtk_scrolled_window_set_policy(bar->scroll,
-      orientation == GTK_ORIENTATION_HORIZONTAL ? GTK_POLICY_EXTERNAL : GTK_POLICY_NEVER,
-      orientation == GTK_ORIENTATION_VERTICAL ? GTK_POLICY_EXTERNAL : GTK_POLICY_NEVER);
   GHashTableIter iter;
   gpointer value;
   g_hash_table_iter_init(&iter, bar->items);
@@ -554,7 +526,6 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
     }
     tab->seen = TRUE;
     tab->order = index;
-    set_direction(tab, orientation);
     char *title = g_utf8_make_valid(entry->title, -1);
     gtk_label_set_text(tab->label, title);
     gtk_widget_set_tooltip_text(GTK_WIDGET(tab->button), title);
@@ -590,12 +561,12 @@ void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorksp
     remove_hidden(G_OBJECT(revealer), NULL, NULL);
     g_object_unref(revealer);
   }
-  if (bar->selected != selected || bar->edge != edge) {
+  if (bar->selected != selected) {
     bar->selected = selected;
     if (!bar->scroll_tick)
       bar->scroll_tick = gtk_widget_add_tick_callback(GTK_WIDGET(bar->tabs), scroll_to_selected, bar, NULL);
   }
-  place_bar(bar, edge, thickness);
+  place_bar(bar, thickness);
 }
 
 void kiwi_gtk_workspace_tabs_destroy(KiwiGtkWorkspaceTabs *bar) {

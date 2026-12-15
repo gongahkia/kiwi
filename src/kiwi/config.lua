@@ -27,7 +27,6 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-toast = true
 # confirm-close = true
 # bell = system
-# tab-bar-position = top
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
 # font-family = "JetBrains Mono"
@@ -231,7 +230,6 @@ local function defaults()
     restore_scrollback = false,
     restore_command_blocks = false,
     scrollbar = "always",
-    tab_bar_position = "top",
     ambiguous_width = 1,
     foreground = nil,
     background = nil,
@@ -485,11 +483,10 @@ local function apply_value(config, key, raw, line)
     end
     config.bell = bell
   elseif key == "tab-bar-position" then
-    local edge = parse_string(raw, line):lower()
-    if edge ~= "top" and edge ~= "bottom" and edge ~= "left" and edge ~= "right" then
-      error("configuration line " .. line .. " tab-bar-position must be top, bottom, left, or right")
+    -- Tabs are always at the top. The key stays so existing "top" lines load.
+    if parse_string(raw, line):lower() ~= "top" then
+      error("configuration line " .. line .. " tab-bar-position was removed: tabs are always at the top")
     end
-    config.tab_bar_position = edge
   elseif key == "ambiguous-width" then
     config.ambiguous_width = parse_integer(raw, line, 1, 2)
   elseif key == "foreground" then

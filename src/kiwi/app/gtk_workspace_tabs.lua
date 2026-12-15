@@ -39,7 +39,7 @@ function Tabs:anchor_for(workspace)
   return workspace.active_tab_id
 end
 
-function Tabs:sync(workspace, edge)
+function Tabs:sync(workspace)
   local width, height = self.window.width, self.window.height
   local selected = workspace.active_tab_id
   if self.active ~= selected then
@@ -49,7 +49,7 @@ function Tabs:sync(workspace, edge)
       if not workspace:tab(id) then self.marks[id] = nil end
     end
   end
-  local changed = self.width ~= width or self.height ~= height or self.edge ~= edge
+  local changed = self.width ~= width or self.height ~= height
     or self.selected ~= selected or #self.entries ~= #workspace.tabs
   for index, tab in ipairs(workspace.tabs) do
     local session = workspace.panes[tab.active_pane_id].session
@@ -70,8 +70,8 @@ function Tabs:sync(workspace, edge)
   end
   if not changed or #workspace.tabs == 0 then return end
   for index = #self.entries, #workspace.tabs + 1, -1 do self.entries[index] = nil end
-  self.width, self.height, self.edge, self.selected = width, height, edge, selected
-  self.window:sync_workspace_tabs(self.entries, selected, edge, Layout.tab_bar_extent(width, height, 1, edge), self.window_id, self.handler)
+  self.width, self.height, self.selected = width, height, selected
+  self.window:sync_workspace_tabs(self.entries, selected, Layout.tab_bar_extent(height, 1), self.window_id, self.handler)
 end
 
 return Tabs

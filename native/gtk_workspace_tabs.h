@@ -14,8 +14,8 @@ typedef int (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int b
 
 KiwiGtkWorkspaceTabs *kiwi_gtk_workspace_tabs_new(GtkWidget *parent);
 void kiwi_gtk_workspace_tabs_sync(KiwiGtkWorkspaceTabs *bar, const KiwiGtkWorkspaceTab *entries,
-                                   unsigned count, uint32_t selected, GtkPositionType edge,
-                                   int thickness, uint32_t window, KiwiGtkTabAction action);
+                                   unsigned count, uint32_t selected, int thickness,
+                                   uint32_t window, KiwiGtkTabAction action);
 gboolean kiwi_gtk_workspace_tabs_cancel(KiwiGtkWorkspaceTabs *bar);
 void kiwi_gtk_workspace_tabs_destroy(KiwiGtkWorkspaceTabs *bar);
 

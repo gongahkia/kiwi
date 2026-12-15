@@ -27,12 +27,12 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
       write(root, "font-size = 17\nimport = " .. local_name(first) .. "\nimport = " .. local_name(second))
       write(first, "import = " .. local_name(shared) .. "\nfont-size = 22\nscrollbar = never")
       write(second, "import = " .. local_name(shared) .. "\nscrollbar = always")
-      write(shared, "tab-bar-position = bottom\nfont-size = 20")
+      write(shared, "bell = off\nfont-size = 20")
       local dependencies = {}
       local config, path = Config.load(root, function() end, { on_dependency = function(file) dependencies[file] = true end })
       Assert.equal(path, root)
       Assert.equal(config.font_size, 17)
-      Assert.equal(config.tab_bar_position, "bottom")
+      Assert.equal(config.bell, "off")
       Assert.equal(config.scrollbar, "always")
       for _, dependency in ipairs({ root, first, second, shared }) do Assert.truthy(dependencies[dependency]) end
       write(shared, "import = ./" .. local_name(root))
@@ -47,17 +47,20 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     for _, path in ipairs({ root, first, second, shared }) do os.remove(path) end
     assert(ok, reason)
   end,
-  tab_bar_position_defaults_to_top_and_accepts_each_edge = function()
+  tabs_stay_at_the_top_and_other_placements_are_refused = function()
     Assert.equal(Config.parse("", "test").confirm_close, true)
     Assert.equal(Config.parse("confirm-close = false", "test").confirm_close, false)
     Assert.equal(Config.parse("", "test").bell, "system")
     Assert.equal(Config.parse("bell = Attention", "test").bell, "attention")
     Assert.equal(pcall(Config.parse, "bell = loud", "test"), false)
-    Assert.equal(Config.parse("", "test").tab_bar_position, "top")
-    for _, edge in ipairs({ "top", "bottom", "left", "right" }) do
-      Assert.equal(Config.parse("tab-bar-position = " .. edge, "test").tab_bar_position, edge)
+    -- Existing configurations that name the top edge still load.
+    Assert.equal(Config.parse("tab-bar-position = top", "test").tab_bar_position, nil)
+    Assert.equal(Config.parse("tab-bar-position = Top", "test").bell, "system")
+    for _, edge in ipairs({ "bottom", "left", "right", "middle" }) do
+      local ok, reason = pcall(Config.parse, "tab-bar-position = " .. edge, "test")
+      Assert.equal(ok, false)
+      Assert.truthy(reason:find("tab-bar-position was removed: tabs are always at the top", 1, true), reason)
     end
-    Assert.equal(pcall(Config.parse, "tab-bar-position = middle", "test"), false)
   end,
   custom_shader_files_are_relative_watched_bounded_and_compared_by_contents = function()
     local path = os.tmpname()

@@ -126,7 +126,7 @@ models.
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | Native AppKit confirmation with live configuration toggle |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Native AppKit pane review and save, plus CLI launch |
-| Tabs and live pane moves | Native GTK tab bar with four placements, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Cross-window split drag implemented, live verification pending. Configurable tab bar placement pending |
+| Tabs and live pane moves | Native GTK tab bar at the top, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Cross-window split drag implemented, live verification pending. Configurable tab bar placement pending |
 | Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Searchable AppKit picker wired to local tmux and Zellij and configured SSH tmux. Zellij reattach and explicit saved-layout restore verified through real PTYs ([evidence](evidence/2026-12-08-zellij-restore-macos.md)). Live picker verification pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript and a same-user control socket. AppKit tab actions and group metadata implemented. Live verification pending |
@@ -149,7 +149,10 @@ macOS at that point, including features added after this table was written.
   [Native command tools, clipboard feedback and template evidence](evidence/2026-12-07-cocoa-command-tools.md)
 - [x] Verify native tab reordering, detach, and close with split tabs
   ([desktop qualification](evidence/2026-12-09-cocoa-takeover-desktop.md)).
-- [ ] Review adjustable tab bar placement for AppKit.
+- [x] Review adjustable tab bar placement for AppKit. AppKit tabs are
+  Apple's native window tabs, which only appear at the top, so tabs stay
+  at the top on both platforms and GTK's left, right and bottom
+  placements were removed (2026-12-15).
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
 - [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
 - [x] Port the session and profile pickers to the AppKit palette.

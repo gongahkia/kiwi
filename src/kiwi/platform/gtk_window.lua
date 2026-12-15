@@ -133,7 +133,7 @@ void kiwi_gtk_terminal_clipboard_toast(KiwiGtkTerminalPresentation* presentation
 typedef struct { uint32_t id; const char* title; int marked; } KiwiGtkWorkspaceTab;
 typedef int (*KiwiGtkTabAction)(int action, uint32_t tab, uint32_t target, int before, uint32_t source);
 void kiwi_gtk_terminal_workspace_tabs(KiwiGtkTerminalPresentation* presentation,
-    const KiwiGtkWorkspaceTab* tabs, uint32_t count, uint32_t selected, int edge, int thickness, uint32_t window, KiwiGtkTabAction action);
+    const KiwiGtkWorkspaceTab* tabs, uint32_t count, uint32_t selected, int thickness, uint32_t window, KiwiGtkTabAction action);
 typedef struct KiwiGtkChromeItem {
   int kind, id, x, y, width, height;
   double value, upper, page;
@@ -649,10 +649,9 @@ function Window:clipboard_toast(kind)
   native.kiwi_gtk_terminal_clipboard_toast(native_presentation(self), kind == "copy" and 1 or kind == "paste" and 2 or 0)
 end
 
-local tab_edges = { left = 0, right = 1, top = 2, bottom = 3 }
 local tab_actions = { "select", "close", "new", "reorder", "transfer", "detach" }
 
-function Window:sync_workspace_tabs(entries, selected, edge, thickness, window_id, handler)
+function Window:sync_workspace_tabs(entries, selected, thickness, window_id, handler)
   if not self.callbacks.workspace_tabs then
     self.callbacks.workspace_tabs = ffi.cast("KiwiGtkTabAction", function(action, id, target, before, source)
       local ok, result = pcall(handler, tab_actions[tonumber(action)], tonumber(id), tonumber(target), before ~= 0, tonumber(source))
@@ -666,7 +665,7 @@ function Window:sync_workspace_tabs(entries, selected, edge, thickness, window_i
     values[index - 1].marked = entry.marked and 1 or 0
   end
   native.kiwi_gtk_terminal_workspace_tabs(native_presentation(self), values, #entries, selected,
-    tab_edges[edge], thickness, window_id, self.callbacks.workspace_tabs)
+    thickness, window_id, self.callbacks.workspace_tabs)
 end
 
 function Window:sync_workspace_chrome(items, handler)

@@ -297,7 +297,7 @@ hidden. The tab keeps its split layout, running shells, and scrollback. Use
 window movement and transitions, and Kiwi follows the system Reduce Motion
 setting when presenting a window.
 
-On Linux with GTK/WGPU, the tab bar is always visible and starts at the top.
+On Linux with GTK/WGPU, the tab bar is always visible at the top.
 Click a tab to focus it, click **+** to open one, or click its **×** to close
 the tab and all its panes. Drag a tab label to either side of another tab to
 reorder the live tabs in that window. Tabs animate when they open or close,
@@ -308,9 +308,11 @@ clear the range. The dragged labels follow the pointer and the bar
 previews the order before you release. Drag a single tab from the strip
 onto its own terminal area and release to open a new window. To move it into an existing window,
 drop it on that Kiwi window in the same running instance. Live tabs keep
-their splits and running processes during a move. For a different edge, set
-`tab-bar-position = left`, `right`, or `bottom` in the Kiwi config and
-press **F6** to reload. Set `tab-bar-position = top` to return to the default.
+their splits and running processes during a move.
+
+Tabs are at the top on both platforms. The `tab-bar-position` setting was
+removed: `tab-bar-position = top` still loads, and any other edge is a
+configuration error.
 
 The experimental `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` mode has its
 own libadwaita tab strip for independent sessions. See the
