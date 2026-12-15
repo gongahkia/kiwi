@@ -868,12 +868,81 @@ def exercise_pane_text(kiwi):
     assert "kiwi-sent-42" in kiwi.ctl_text("get-text", pane, "--start-line", "-20")
 
 
+HOOKS = """
+kiwi.on("title-changed", function(event)
+  if event.title == "kiwi-hook-probe" then
+    kiwi.rename({ pane_id = event.pane_id, title = "hooked " .. event.title })
+  end
+end)
+kiwi.on("user-var-changed", function(event)
+  if event.name == "kiwi_probe" then
+    kiwi.send_text({ pane_id = event.pane_id, text = "printf %s " .. event.value .. " > ~/hook-user-var\\r", paste = false })
+  end
+end)
+kiwi.action("probe", function(context)
+  kiwi.send_text({ pane_id = context.pane_id, text = "printf %s " .. context.window_id .. " > ~/hook-action\\r", paste = false })
+end)
+"""
+
+
+def exercise_events_and_hooks(kiwi):
+    """The self-describing API, waiting event reads, subscriptions and Lua hooks in a live window."""
+    described = kiwi.ctl("api", "list")
+    assert {"describe", "events", "user-vars", "send-text"} <= {action["name"] for action in described["actions"]}
+    assert {"title-changed", "bell", "user-var-changed", "pane-focused"} <= {event["name"] for event in described["events"]}
+    split = kiwi.ctl("api", "describe", "split")
+    assert split["params"]["additionalProperties"] is False and "direction" in split["params"]["required"]
+    assert kiwi.ctl("api", "call", "describe", '{"name":"bell"}')["kind"] == "event"
+
+    tab = next(tab for tab in kiwi.ctl("list", 1)["windows"][0]["tabs"] if tab["active"])
+    pane = next(pane for pane in tab["panes"] if pane["active"])["id"]
+    command = [kiwi.lua, "src/kiwi/app/main.lua", "ctl", kiwi.control]
+
+    # A waiting read answers as soon as the bell rings, not at its deadline.
+    cursor = kiwi.ctl("events")["cursor"]
+    began = time.monotonic()
+    waiting = subprocess.Popen(command + ["events", str(cursor), "--wait", "20", "--kind", "bell"], cwd=kiwi.root,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    kiwi.send(1, r"shell printf '\a'")
+    stdout, stderr = waiting.communicate(timeout=15)
+    bell_latency = round((time.monotonic() - began) * 1000, 1)
+    assert waiting.returncode == 0, stderr
+    rung = json.loads(stdout)["events"]
+    assert rung and rung[0]["kind"] == "bell" and rung[0]["pane_id"] == pane, stdout
+    assert bell_latency < 10000, bell_latency
+
+    # A subscription prints each event as a JSON line; the title triggers the Lua hook.
+    subscribed = subprocess.Popen(command + ["subscribe", "--kind", "title-changed", "--kind", "user-var-changed",
+                                             "--count", "2"], cwd=kiwi.root, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    kiwi.send(1, r"shell printf '\033]2;kiwi-hook-probe\007\033]1337;SetUserVar=kiwi_probe=%s\007' "
+                 "$(printf hook-ok | base64)")
+    stdout, stderr = subscribed.communicate(timeout=15)
+    assert subscribed.returncode == 0, stderr
+    lines = [json.loads(line) for line in stdout.splitlines()]
+    assert [event["kind"] for event in lines] == ["title-changed", "user-var-changed"], lines
+    assert lines[0]["title"] == "kiwi-hook-probe" and lines[1]["value"] == "hook-ok", lines
+    assert lines[1]["sequence"] > lines[0]["sequence"]
+
+    assert kiwi.ctl("user-vars", pane)["vars"]["kiwi_probe"] == "hook-ok"
+    kiwi.file("hook-user-var", "hook-ok")
+    wait_for(lambda: next(p for t in kiwi.ctl("list", 1)["windows"][0]["tabs"] for p in t["panes"]
+                          if p["id"] == pane)["title"] == "hooked kiwi-hook-probe", "Lua hook renamed the pane")
+    kiwi.send(1, "action lua:probe")
+    kiwi.file("hook-action", "1")
+    return {"bell_wait_reply_ms": bell_latency}
+
+
 def run_native_workspace(root, work, report):
     imported = work / "workspace-settings.conf"
     policy = "restore-scrollback = true\nrestore-command-blocks = true\nhint-regex = copy | KIWI-[0-9]+\n"
     imported.write_text(policy + "font-size = 14\n")
     profile = {"name": "automation", "label": "Automation Fixture", "directory": str(work)}
-    (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nprofile = ' + json.dumps(profile) + "\n")
+    (work / "hooks.lua").write_text(HOOKS)
+    (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nscript = "hooks.lua"\nprofile = '
+                                    + json.dumps(profile) + "\n")
     with (work / ".zshrc").open("a") as rc:
         rc.write("archive_fixture() { printf '%s\\n' cocoa-archived-output; return 7; }\n")
     control = "desktop-" + uuid.uuid4().hex[:20]
@@ -886,6 +955,7 @@ def run_native_workspace(root, work, report):
         wait_for(lambda: any(event.get("exit_status") == 7 for event in kiwi.ctl("events", cursor)["events"]),
                  "archived shell command completed")
         exercise_pane_text(kiwi)
+        lifecycle.update(exercise_events_and_hooks(kiwi))
         kiwi.send(1, "shell for i in {1..100}; do print $i; done")
         kiwi.until(1, lambda v: v["history_depth"] and v["history_depth"][0] > 30, "archived output scrolled offscreen")
         kiwi.quit()
@@ -917,7 +987,7 @@ def run_native_workspace(root, work, report):
     assert "history" not in json.loads(snapshot.read_text())["windows"][0]
     report.write_text(json.dumps({"status": "passed", "automation": "passed", "font_zoom": "passed",
                                   "configuration_imports": "passed", "regex_hints": "passed", "history_restore": "passed",
-                                  "split_tab_lifecycle": "passed", **lifecycle}) + "\n")
+                                  "split_tab_lifecycle": "passed", "events_and_hooks": "passed", **lifecycle}) + "\n")
 
 
 def run_workflow(root, report, args):

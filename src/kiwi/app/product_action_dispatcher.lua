@@ -78,6 +78,12 @@ end
 
 function Dispatcher:handle(action)
   local context = self.context
+  local script_action = Actions.lua_action(action)
+  if script_action then
+    local callback = function_capability(context, action, "run_script_action")
+    if callback then callback(script_action) end
+    return true, false
+  end
   if action == "quit-application" then
     local application, quit = application_capability(context, "quit", "quit")
     if quit then quit(application) end

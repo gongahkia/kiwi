@@ -10,6 +10,7 @@ local Config = {}
 Config.maximum_bytes = 64 * 1024
 Config.maximum_lines = 512
 Config.maximum_shader_bytes = 64 * 1024
+Config.maximum_script_bytes = 256 * 1024
 Config.maximum_theme_bytes = 32 * 1024
 Config.maximum_theme_lines = 256
 
@@ -501,6 +502,13 @@ local function apply_value(config, key, raw, line)
     end
     config.custom_shader = path ~= "" and path or nil
     config.custom_shader_source = nil
+  elseif key == "script" then
+    local path = parse_string(raw, line)
+    if #path > 4096 or path:find("%z") or path:find("[\r\n]") then
+      error("configuration line " .. line .. " script needs a bounded file path")
+    end
+    config.script = path ~= "" and path or nil
+    config.script_source = nil
   elseif key == "custom-shader-animation" then
     config.custom_shader_animation = parse_boolean(raw, line)
   elseif key == "background-opacity" then
@@ -686,6 +694,9 @@ function Config.parse(text, source, base, options)
       if assignment.key == "custom-shader" and config.custom_shader and config.custom_shader:sub(1, 1) ~= "/" then
         config.custom_shader = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.custom_shader
       end
+      if assignment.key == "script" and config.script and config.script:sub(1, 1) ~= "/" then
+        config.script = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.script
+      end
     end
   end
   Actions.palette_entries(config.command_palette_entries)
@@ -848,6 +859,18 @@ function Config.load(path, environment, options)
       error("custom shader must contain 1 through " .. Config.maximum_shader_bytes .. " bytes of NUL-free WGSL")
     end
     config.custom_shader_source = source
+  end
+  if config.script then
+    -- Watched like an import, so editing the script reloads it.
+    dependency(config.script)
+    local file, reason = io.open(config.script, "rb")
+    if not file then error("could not open script " .. config.script .. ": " .. tostring(reason)) end
+    local source = file:read(Config.maximum_script_bytes + 1) or ""
+    file:close()
+    if #source > Config.maximum_script_bytes or source:find("%z") then
+      error("script must contain at most " .. Config.maximum_script_bytes .. " bytes of NUL-free Lua")
+    end
+    config.script_source = source
   end
   return config, loaded_path
 end

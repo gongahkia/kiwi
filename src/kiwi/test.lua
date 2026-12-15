@@ -42,6 +42,7 @@ local suites = {
   "tests.test_live_window_manager",
   "tests.test_workspace_control",
   "tests.test_control_api",
+  "tests.test_scripting",
   "tests.test_host_controller",
   "tests.test_terminal",
   "tests.test_synthetic",

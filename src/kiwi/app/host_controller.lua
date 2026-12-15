@@ -233,6 +233,9 @@ function Controller.run(window, host, options)
   end
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
   if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
+  if options.application.configure_script then
+    options.application:configure_script(configuration.script, configuration.script_source)
+  end
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
@@ -1689,6 +1692,15 @@ function Controller.run(window, host, options)
     action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
       active_session = function() return active_session end,
       application = options.application,
+      run_script_action = options.application.run_script_action and function(name)
+        local control = options.application.control
+        local pane = workspace:active_pane()
+        return options.application:run_script_action(name, {
+          window_id = options.controller_id,
+          tab_id = pane and pane.tab_id,
+          pane_id = control and pane and control:pane_id(pane.session) or nil,
+        })
+      end or nil,
       close_active_pane = close_active_pane,
       configuration = function() return configuration end,
       configuration_path = function() return configuration_path end,
@@ -2621,6 +2633,10 @@ function Controller.run(window, host, options)
             io.stderr:write("Kiwi configuration reload rejected: ", tostring(applied_ok and reason or applied), "\n")
           else
             configuration_status:set_error(nil)
+            if options.application.configure_script then
+              local scripted, script_reason = options.application:configure_script(configuration.script, configuration.script_source)
+              if not scripted then configuration_status:set_error("script: " .. tostring(script_reason)) end
+            end
             configured_font_size = configuration.font_size
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
           end

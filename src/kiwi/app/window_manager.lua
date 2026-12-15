@@ -152,6 +152,30 @@ function Manager:quit()
   end
 end
 
+-- The configuration's Lua script. Hooks need the event stream, so this
+-- creates the workspace control layer even without a control socket.
+function Manager:configure_script(path, source)
+  if source == nil and not self.scripting then return true end
+  if not self.control then
+    self.control = require("kiwi.app.workspace_control").new(self, nil)
+  end
+  self.scripting = self.scripting or require("kiwi.app.scripting").new(self.control)
+  local loaded, reason = self.scripting:configure(path, source)
+  -- Every window applies the configuration; report each broken script once.
+  if not loaded and self.script_failure ~= source then
+    self.script_failure = source
+    io.stderr:write("Kiwi script rejected: ", tostring(reason), "\n")
+  elseif loaded then
+    self.script_failure = nil
+  end
+  return loaded, reason
+end
+
+function Manager:run_script_action(name, context)
+  if not self.scripting then return false end
+  return self.scripting:queue_action(name, context)
+end
+
 function Manager:mark_layout_dirty()
   self.layout_dirty = true
   if self.control then self.control.workspace_dirty = true end
@@ -496,6 +520,7 @@ function Manager:_wait_for_controllers()
     timeout = math.min(timeout, child_timeout)
   end
   if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
+  if self.scripting then timeout = self.scripting:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -581,6 +606,7 @@ local function run(self)
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     if self.control then self.control:flush() end
+    if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
   end

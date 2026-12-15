@@ -161,6 +161,13 @@ local function valid_palette_text(value, maximum, required)
   return true
 end
 
+-- `lua:NAME` runs the configuration script's `kiwi.action(NAME, ...)`.
+function Actions.lua_action(action)
+  if type(action) ~= "string" then return nil end
+  local name = action:match("^lua:([A-Za-z_][A-Za-z0-9_%-]*)$")
+  if name and #name <= 64 then return name end
+end
+
 function Actions.session_target_index(action)
   if type(action) ~= "string" then return nil end
   local index = action:match("^session%-target%-(%d+)$")
@@ -248,7 +255,9 @@ function Actions.parse_palette_entry(value, line)
   if not valid_palette_text(fields.title, Actions.maximum_palette_title_bytes, true) then palette_parse_error(line, "has an invalid title") end
   local description = fields.description or ""
   if not valid_palette_text(description, Actions.maximum_palette_description_bytes, false) then palette_parse_error(line, "has an invalid description") end
-  if known_actions[fields.action] ~= true or fields.action == "command-palette" then palette_parse_error(line, "names an unavailable action") end
+  if (known_actions[fields.action] ~= true and not Actions.lua_action(fields.action)) or fields.action == "command-palette" then
+    palette_parse_error(line, "names an unavailable action")
+  end
   return { action = fields.action, description = description, title = fields.title }
 end
 
@@ -303,6 +312,7 @@ function Actions.parse(value, line)
   end
   if value == "clear" then return { clear = true } end
   local chord, action = value:match("^([^=]+)%s*=%s*([a-z][a-z0-9%-]*)$")
+  if chord == nil then chord, action = value:match("^([^=]+)%s*=%s*(lua:[A-Za-z_][A-Za-z0-9_%-]*)$") end
   if chord == nil then error("configuration line " .. line .. " keybind must use chord = action") end
   local steps = {}
   local index = 1
@@ -320,7 +330,7 @@ function Actions.parse(value, line)
     index = separator + 1
     if index > #chord then error("configuration line " .. line .. " has an empty keybinding sequence step") end
   end
-  if action ~= "none" and known_actions[action] ~= true then
+  if action ~= "none" and known_actions[action] ~= true and not Actions.lua_action(action) then
     error("configuration line " .. line .. " names an unknown keybinding action: " .. action)
   end
   local chords = {}
@@ -591,7 +601,7 @@ function Actions.palette_entries(configured, shortcuts, reconnect, save_template
       add_template = false
       add_profiles = false
     else
-      assert(type(entry.action) == "string" and known_actions[entry.action] == true and entry.action ~= "command-palette", "configured command-palette entry names an unavailable action")
+      assert(type(entry.action) == "string" and (known_actions[entry.action] == true or Actions.lua_action(entry.action) ~= nil) and entry.action ~= "command-palette", "configured command-palette entry names an unavailable action")
       assert(valid_palette_text(entry.title, Actions.maximum_palette_title_bytes, true), "configured command-palette title is invalid")
       assert(valid_palette_text(entry.description, Actions.maximum_palette_description_bytes, false), "configured command-palette description is invalid")
       if #entries >= Actions.maximum_palette_entries then error("configured command-palette entries exceed " .. Actions.maximum_palette_entries) end
