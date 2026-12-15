@@ -109,7 +109,7 @@ case "$SSH_ORIGINAL_COMMAND" in
   tmux-nvim) exec {q(executables['tmux'])} -S {q(str(work / 'ssh-tmux.sock'))} -f {q(str(work / 'tmux.conf'))} new-session -s kiwi-ssh {editor} ;;
   hangup) exec {q(binary('python3'))} {q(str(work / 'hangup.py'))} ;;
   {q(reattach_command)}) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
-  'exec tmux -L kiwi list-sessions -F "#{{session_name}}"') exec {q(executables['tmux'])} -L kiwi list-sessions -F '#{{session_name}}' ;;
+  'exec tmux -u -L kiwi list-sessions -F "#{{session_name}}"') exec {q(executables['tmux'])} -u -L kiwi list-sessions -F '#{{session_name}}' ;;
   *) exit 64 ;;
 esac
 """)

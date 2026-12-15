@@ -15,14 +15,17 @@ local function label_allowed(label)
 end
 
 function Sessions.list_command(host)
-  if host == nil then return { "tmux", "-L", "kiwi", "list-sessions", "-F", list_format } end
+  -- -u: report names as UTF-8 even though discovery runs with LC_ALL=C.
+  if host == nil then return { "tmux", "-u", "-L", "kiwi", "list-sessions", "-F", list_format } end
   return { "ssh", "-nT", "-oBatchMode=yes", "-oConnectTimeout=3", "-oConnectionAttempts=1", "-oClearAllForwardings=yes", "--", host,
-    "LC_ALL=C exec tmux -L kiwi list-sessions -F '" .. list_format .. "'" }
+    "LC_ALL=C exec tmux -u -L kiwi list-sessions -F '" .. list_format .. "'" }
 end
 
 function Sessions.parse_list(output, exit, host)
+  -- No server, or a socket left behind by one that exited: no sessions.
   if exit.kind == "exit" and exit.code == 1 and (output:find("no server running on", 1, true)
-      or (output:find("error connecting to", 1, true) and output:find("No such file or directory", 1, true))) then
+      or (output:find("error connecting to", 1, true) and (output:find("No such file or directory", 1, true)
+        or output:find("Connection refused", 1, true)))) then
     return {}
   end
   if exit.kind ~= "exit" or exit.code ~= 0 then

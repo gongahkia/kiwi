@@ -23,11 +23,12 @@ for index, name in ipairs(fields) do list_format[index] = "#{" .. name .. "}" en
 list_format = table.concat(list_format, "|")
 
 local function tmux(...)
-  local arguments = { "tmux", "-L", "kiwi", ... }
+  -- -u keeps non-ASCII session and window names intact whatever the locale.
+  local arguments = { "tmux", "-u", "-L", "kiwi", ... }
   local output, status = Command.run(arguments, { TMUX = false }, maximum_bytes)
   assert(output, status)
   assert(status.kind == "exit" and status.code == 0,
-    arguments[4] .. " failed" .. (output ~= "" and (": " .. output:gsub("%s+$", "")) or ""))
+    arguments[5] .. " failed" .. (output ~= "" and (": " .. output:gsub("%s+$", "")) or ""))
   return (output:gsub("[\r\n]+$", ""))
 end
 
@@ -120,6 +121,7 @@ local function capture(name)
   for line in output:gmatch("[^\r\n]+") do
     local row = {}
     for field in (line .. "|"):gmatch("(.-)|") do row[#row + 1] = field end
+    assert(#row <= #fields, "tmux window names and directories containing | cannot be saved")
     assert(#row == #fields, "tmux pane metadata contains an unsupported control character")
     for index = 1, 12 do
       assert(row[index]:match("^%d+$"), "invalid tmux pane metadata")
@@ -193,7 +195,7 @@ local function rebuild(name, snapshot, trees)
     -- process do not control what the new shell runs.
     local shell = require("kiwi.process.pty").default_command()[1]
     assert(safe_text(shell, Filesystem.maximum_path_bytes), "unsupported default shell path")
-    local first_pane = tmux("new-session", "-d", "-P", "-F", "#{pane_id}:#{window_index}", "-s", staging, "-n", first.name,
+    local first_pane = tmux("new-session", "-d", "-P", "-F", "#{pane_id}:#{window_index}", "-s", staging, "-n", tmux_format(first.name),
       "-x", tostring(staging_size), "-y", tostring(staging_size), "-c", tmux_format(first_panes[1].cwd), shell, "-l")
     created = true
     local pane_id, index_text = first_pane:match("^(%%%d+):(%d+)$")
@@ -206,7 +208,7 @@ local function rebuild(name, snapshot, trees)
       local target = staging .. ":" .. window.index
       local panes = index == 1 and first_panes or layout_panes(trees[index], {})
       if index > 1 then
-        pane_id = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", target, "-n", window.name,
+        pane_id = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", target, "-n", tmux_format(window.name),
           "-c", tmux_format(panes[1].cwd), shell, "-l")
         assert(pane_id:match("^%%%d+$"), "could not identify the new tmux pane")
       end
@@ -253,6 +255,11 @@ local function rebuild(name, snapshot, trees)
   if not ok and created then pcall(tmux, "kill-session", "-t", "=" .. staging) end
   assert(ok, reason)
 end
+
+-- Exposed for tests: rebuilding a layout string from rectangles is the part
+-- most likely to drift from tmux's own format.
+Checkpoint.split_tree, Checkpoint.validate, Checkpoint.tmux_layout = split_tree, validate, tmux_layout
+Checkpoint.tmux_format = tmux_format
 
 function Checkpoint.run(operation, name, path)
   assert(operation == "save" or operation == "restore", "usage: kiwi sessions save|restore NAME /absolute/checkpoint.json")

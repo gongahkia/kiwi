@@ -112,6 +112,11 @@ function Picker:step(now)
     local request = self.next
     self.next = nil
     if request.kind == "sources" then self:show_sources(); return end
+    -- A choice made while a listing runs replaces it; stop the old child.
+    if self.job then
+      if self.options.stop_child then self.options.stop_child(self.job.pty) else self.job.pty:shutdown() end
+      self.job = nil
+    end
     local backend = request.backend or Tmux
     local ok, pty = pcall(Pty.spawn, backend.list_command(request.host), 80, 24,
       { LC_ALL = "C", TMUX = false, ZELLIJ = false, ZELLIJ_SESSION_NAME = false, ZELLIJ_PANE_ID = false })

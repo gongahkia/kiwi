@@ -292,7 +292,11 @@ function Store.write(path, snapshot)
   local directories, directory_reason = make_directories(path)
   if not directories then return nil, directory_reason end
   local temporary = path .. ".tmp-" .. tostring(ffi.C.getpid())
-  if snapshot.schema_version == Store.history_schema_version then
+  -- A process that crashed with this PID may have left its temporary file.
+  os.remove(temporary)
+  -- Absolute paths are written exclusively, fsynced and private (0600)
+  -- before the rename, so a crash cannot leave a partial layout behind.
+  if snapshot.schema_version == Store.history_schema_version or path:sub(1, 1) == "/" then
     local written, reason = Filesystem.write_new_file(temporary, Store.encode(snapshot))
     if not written then return nil, reason end
     if os.rename(temporary, path) then return true end

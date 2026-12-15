@@ -867,7 +867,81 @@ if tmux_path then
     os.remove(directory)
     assert(ok, message)
   end)
+
+  test("tmux_checkpoint_round_trips_splits_names_and_directories_through_real_tmux", function()
+    local run = require("kiwi.process.session_command").run
+    local temporary = assert(io.popen("mktemp -d /tmp/kiwi-checkpoint.XXXXXX"))
+    local work = assert(temporary:read("*l"))
+    temporary:close()
+    local spaced = work .. "/dir with spaces"
+    local environment = { HOME = work, TMUX_TMPDIR = work, TMPDIR = work, SHELL = "/bin/sh", ENV = false,
+      -- The C locale is where tmux replaces non-ASCII names unless given -u.
+      TMUX = "/tmp/elsewhere,1,0", TERM = "xterm-256color", XDG_CONFIG_HOME = work, LC_ALL = "C" }
+    local luajit = arg[-1] or "luajit"
+    local function kiwi(...)
+      local output, status = run({ luajit, "src/kiwi/app/main.lua", ... }, environment)
+      assert(output, status)
+      return (output:gsub("\r\n", "\n")), status.code
+    end
+    local function tmux(...)
+      local output, status = run({ tmux_path, "-u", "-f", "/dev/null", "-L", "kiwi", ... }, environment)
+      assert(output, status)
+      Assert.equal(status.code, 0, table.concat({ ... }, " ") .. ": " .. output)
+      return (output:gsub("[\r\n]+$", ""))
+    end
+    local function layout(name)
+      local rows = {}
+      for line in tmux("list-panes", "-s", "-t", "=" .. name, "-F",
+          "#{window_index}|#{window_name}|#{window_active}|#{pane_left},#{pane_top},#{pane_width}x#{pane_height}|#{pane_active}|#{pane_current_path}"):gmatch("[^\r\n]+") do
+        rows[#rows + 1] = line
+      end
+      table.sort(rows)
+      return table.concat(rows, "\n")
+    end
+    local ok, message = xpcall(function()
+      local made = os.execute("mkdir '" .. spaced .. "'")
+      Assert.truthy(made == 0 or made == true)
+      -- No server yet: listing succeeds with nothing, despite an inherited $TMUX.
+      local listed, code = kiwi("--list-sessions")
+      Assert.equal(code, 0, listed)
+      Assert.equal(listed, "")
+      tmux("new-session", "-d", "-x", "80", "-y", "24", "-s", "work", "-n", "edit ##{pane_id} ####1 café", "-c", work, "/bin/sh")
+      tmux("split-window", "-h", "-t", "work:0", "-c", spaced, "/bin/sh")
+      tmux("split-window", "-v", "-t", "work:0.1", "-c", work, "/bin/sh")
+      tmux("new-window", "-d", "-t", "work:4", "-n", "logs ☕", "-c", spaced, "/bin/sh")
+      tmux("select-pane", "-t", "work:0.1")
+      local real = assert(require("kiwi.platform.filesystem").realpath(work))
+      local before = layout("work"):gsub(real:gsub("%p", "%%%0"), "WORK")
+      listed, code = kiwi("--list-sessions")
+      Assert.equal(code, 0, listed)
+      Assert.equal(listed, "work\n")
+      local saved = work .. "/work.json"
+      local output, saved_code = kiwi("sessions", "save", "work", saved)
+      Assert.equal(saved_code, 0, output)
+      output, saved_code = kiwi("sessions", "save", "work", saved)
+      Assert.truthy(saved_code ~= 0 and output:find("already exists", 1, true), output)
+      output, saved_code = kiwi("sessions", "restore", "work", saved)
+      Assert.truthy(saved_code ~= 0 and output:find("already has this name", 1, true), output)
+      tmux("kill-session", "-t", "=work")
+      output, saved_code = kiwi("sessions", "restore", "work", saved)
+      Assert.equal(saved_code, 0, output)
+      local after = layout("work"):gsub(real:gsub("%p", "%%%0"), "WORK")
+      Assert.equal(after, before)
+      Assert.truthy(after:find("edit #{pane_id} ##1 café", 1, true), after)
+      Assert.truthy(after:find("WORK/dir with spaces", 1, true), after)
+      -- Names tmux cannot frame are refused with a clear reason.
+      tmux("rename-window", "-t", "work:4", "a|b")
+      output, saved_code = kiwi("sessions", "save", "work", work .. "/pipe.json")
+      Assert.truthy(saved_code ~= 0 and output:find("containing | cannot be saved", 1, true), output)
+      Assert.equal(io.open(work .. "/pipe.json"), nil)
+    end, debug.traceback)
+    run({ tmux_path, "-L", "kiwi", "kill-server" }, environment)
+    os.execute("rm -rf '" .. work .. "'")
+    assert(ok, message)
+  end)
 else
+  -- CI installs both multiplexers and sets this, so a skip there is a failure.
+  assert(not (os.getenv("KIWI_REQUIRE_MULTIPLEXERS") or ""):find("tmux", 1, true), "tmux is required but unavailable")
   io.stdout:write("SKIP named tmux session PTY test (tmux unavailable).\n")
 end
 
@@ -1084,6 +1158,8 @@ time.sleep(45)
     assert(ok, message)
   end)
 else
+  -- CI installs both multiplexers and sets this, so a skip there is a failure.
+  assert(not (os.getenv("KIWI_REQUIRE_MULTIPLEXERS") or ""):find("zellij", 1, true), "zellij is required but unavailable")
   io.stdout:write("SKIP named Zellij session PTY test (zellij unavailable).\n")
 end
 

@@ -194,7 +194,7 @@ ssh_with_options() {
 }
 
 if [ "$list_sessions" = true ]; then
-  ssh_with_options 'exec tmux -L kiwi list-sessions -F "#{session_name}"'
+  ssh_with_options 'exec tmux -u -L kiwi list-sessions -F "#{session_name}"'
   exit 0
 fi
 

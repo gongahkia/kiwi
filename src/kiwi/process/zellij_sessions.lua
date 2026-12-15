@@ -5,7 +5,11 @@ function Sessions.list_command()
 end
 
 function Sessions.parse_list(output, exit)
-  if exit.kind == "exit" and exit.code == 1 and output:match("^No active zellij sessions found%.%s*$") then
+  -- --no-formatting should leave no colour codes; strip any that remain.
+  output = output:gsub("\27%[[%d;?]*[ -/]*[@-~]", "")
+  -- Warnings may precede the message, so look for it on any line.
+  if exit.kind == "exit" and exit.code == 1 and output:find("No active zellij sessions found", 1, true)
+    and not output:find("%[%s*Created ") then
     return {}
   end
   if exit.kind ~= "exit" or exit.code ~= 0 then

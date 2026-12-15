@@ -64,11 +64,17 @@ elseif options.list_sessions and options.session_backend == "zellij" then
     io.stdout:write(session.name, session.exited and "\tresurrectable\n" or "\trunning\n")
   end
 elseif options.list_sessions then
-  local ffi = require("ffi")
-  ffi.cdef[[int execvp(const char *file, const char *const argv[]);]]
-  ffi.C.execvp("tmux", ffi.new("const char *[7]", { "tmux", "-L", "kiwi", "list-sessions", "-F", "#{session_name}" }))
-  io.stderr:write("Kiwi could not launch tmux for session discovery\n")
-  os.exit(127)
+  -- Same discovery as the picker: no server means no sessions, and an
+  -- inherited $TMUX cannot point the listing at another server.
+  local Tmux = require("kiwi.process.tmux_sessions")
+  local output, status = require("kiwi.process.session_command").run(Tmux.list_command(), { LC_ALL = "C", TMUX = false })
+  local sessions, reason
+  if output then sessions, reason = Tmux.parse_list(output, status) else reason = status end
+  if not sessions then
+    io.stderr:write("Kiwi: ", reason, "\n")
+    os.exit(2)
+  end
+  for _, session in ipairs(sessions) do io.stdout:write(session.name, "\n") end
 elseif options.release_mode and options.demo then
   error("--demo is unavailable in release mode")
 elseif options.replay then
