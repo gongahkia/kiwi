@@ -90,9 +90,15 @@ when deciding whether to adopt implementation changes by default.
   `capture`. [Audit](evidence/2026-12-12-scripting-audit.md). The live macOS
   round trip runs in the on-demand "Cocoa workspace automation" workflow;
   GTK has not been run live.
-- [ ] Remaining scripting gaps from the audit: keys that send text or run
-  commands, a pushed event stream with title, focus and bell events, OSC 1337
-  user variables, and in-app Lua hooks, which need a product decision.
+- [x] Remaining scripting gaps from the audit: a pushed event stream
+  (waiting `events` reads and `kiwi ctl NAME subscribe`) with focus, pane,
+  title, directory, bell, process and command events; OSC 1337 user
+  variables; a self-describing API (`api list|describe|call`, JSON Schema);
+  and in-app Lua hooks (`script = PATH`) whose actions keys and palette
+  entries reach as `lua:NAME`, which covers keys that send text or run
+  commands. [Follow-up](evidence/2026-12-12-scripting-audit.md#follow-up-2026-12-15).
+  The live macOS check passed in the "Cocoa workspace automation" workflow;
+  GTK has not been run live.
 - [x] Evaluate a first-class local and remote multiplexer after qualifying
   the tmux picker and recovery workflows. Compare WezTerm's domains and
   Rex's session server, including stable identity, reattachment, and

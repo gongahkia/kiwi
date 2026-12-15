@@ -42,3 +42,43 @@ and numeric ID. Configured remote picker entries still use tmux.
 
 The Cocoa accessibility contract and the equivalent native macOS
 desktop workflow remain on the MacBook resume checklist.
+
+## Hardening follow-up (2026-12-15)
+
+An audit of the tmux and Zellij paths found that Zellij was never
+installed in CI, so its test skipped everywhere, and that the picker and
+checkpoint had no unit tests. Fixed and tested:
+
+- tmux replaced non-ASCII session and window names with `_` because
+  discovery runs under `LC_ALL=C`. Kiwi now passes `-u`.
+- Restore passed window names to `-n`, where tmux expands `#{...}`. Names
+  are now escaped.
+- `kiwi --list-sessions` for tmux exited 1 with no server, and followed an
+  inherited `$TMUX`. It now shares the picker's discovery.
+- A choice made while the picker's listing ran leaked the old child.
+- Zellij's listing could fail on leftover colour codes or warnings.
+- Layout files of the current schema were renamed without an fsync, and a
+  stale temporary file from a crashed process blocked saving.
+
+Tests:
+
+- `src/tests/test_tmux_checkpoint.lua` checks split inference and the layout
+  string against one tmux 3.8 accepted, plus validation.
+- `src/tests/test_session_picker.lua` runs the picker against a fake PTY.
+- A new PTY test saves a real split tmux session with `#{...}`, `##` and
+  non-ASCII names and a directory with spaces under `LC_ALL=C`, kills it and
+  restores it. It passes locally with tmux 3.8 and fails if either tmux fix
+  is reverted.
+- Linux and macOS CI install Zellij 0.45.1 (checksum pinned) and set
+  `KIWI_REQUIRE_MULTIPLEXERS=tmux,zellij`, so a skip fails the run.
+
+Still not covered automatically:
+
+- The GTK picker e2e (`script/gtk-session-picker-e2e`) and the AppKit
+  picker live path.
+- Remote `--attach-existing` over SSH (listing is covered).
+- A session killed between the picker's check and attach closes the new
+  tab with tmux's own message rather than returning to the picker.
+- SSH errors are reported generically rather than with SSH's own message.
+- `-N` on remote attach needs tmux 3.2 or later; Kiwi does not check the
+  version. Ubuntu 24.04 and Homebrew ship newer releases.

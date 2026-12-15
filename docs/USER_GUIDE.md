@@ -426,7 +426,12 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `close PANE` | Close a pane using the normal workspace lifecycle |
 | `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
-| `events [CURSOR]` | Get an event cursor or read the events that followed a cursor |
+| `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
+| `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
+| `user-vars PANE` | Print the user variables programs in a pane set with OSC 1337 SetUserVar |
+| `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
+| `api describe NAME` | Describe one action or event |
+| `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |
 | `lua FILE [ARGUMENTS]` | Run a local Lua script with a connected client as its first argument |
 
 Window and pane IDs are scoped to a running Kiwi instance. A pane ID follows
@@ -505,23 +510,109 @@ assert(client:poll(0))
 The example polls from cursor zero to dispatch retained events. A first
 `poll()` without a cursor starts at the current position. Later polls dispatch
 handlers in event order and return `cursor`, `events`, and `missed`, the number of events
-that aged out of the 256-event history. If events were missed, use `list()`
+that aged out of the 1,024-event history. If events were missed, use `list()`
 to resync to the current workspace.
 
-Window events `window-opened` and `window-closed` carry `window_id`.
+Window events `window-opened`, `window-closed`, `window-focused` and
+`window-blurred` carry `window_id`.
 Tab events `tab-opened`, `tab-closed`, and `tab-activated` also carry
 `tab_id` and the last observed selected `pane_id`. Activation refers to the
 selected tab within its window. Kiwi reports changes when the workspace
 settles after desktop input or a control request. A cross-window move reports
 the source tab closing and the destination tab opening on GTK. AppKit moves
 retain their IDs and report any tab selection change. A `pane-closed` event
-reports the session ending. A `command-finished` event comes from a paired
-OSC 133 shell-integration marker and may omit the exit status. Scripts
-execute in the CLI process and invoke only the published workspace actions
-through protocol version 1. `send-text` and `get-text` give any process of
+reports the session ending, and `process-exited` reports the program's
+`exit_status` when it exited normally. `pane-opened`, `pane-focused` and
+`pane-moved` (with `from_window_id` and `from_tab_id`) follow panes across
+splits, focus changes and moves between tabs and windows. A `command-finished`
+event comes from a paired OSC 133 shell-integration marker and may omit the
+exit status; `command-started` marks the command's start.
+
+Pane content events carry `window_id` and `pane_id`:
+
+| Event | Extra fields | Source |
+| --- | --- | --- |
+| `title-changed` | `title` (at most 256 bytes) | OSC 0 and OSC 2 |
+| `cwd-changed` | `cwd` (at most 4,096 bytes), `host` when reported | OSC 7 |
+| `bell` | | BEL, at most one per pane every 250 ms |
+| `user-var-changed` | `name`, `value` (at most 1,024 bytes) | OSC 1337 SetUserVar, only when the value changes |
+
+Text in events is valid UTF-8: Kiwi replaces invalid bytes and cuts long
+values at a character boundary. Programs set user variables with
+`printf '\033]1337;SetUserVar=%s=%s\007' NAME "$(printf %s VALUE | base64)"`.
+Names use letters, digits, `_`, `.` and `-` up to 64 bytes; a pane keeps at
+most 64, and a terminal reset clears them.
+
+A waiting `events` read lets a script react without polling:
+
+```sh
+cursor=$(kiwi ctl dev events | jq .cursor)
+kiwi ctl dev events "$cursor" --wait 30 --kind bell --kind process-exited
+kiwi ctl dev subscribe --kind title-changed --kind cwd-changed
+```
+
+Up to eight clients can wait at once; another gets an error until one
+finishes. In Lua, `client:events(after, { wait = 30, kinds = { "bell" } })`
+waits the same way, `client:run(30)` dispatches `client:on` handlers until a
+handler returns `false`, and `client:on("*", fn)` receives every kind.
+
+Every request is checked against the description that `api list` prints:
+unknown fields, wrong types, values out of range and missing parameters are
+refused with a message naming the field. The same description drives the CLI
+and the Lua API, so `client:call(action, params)` and `client:describe(name)`
+reach every action, including any added later. Scripts run
+with `kiwi ctl NAME lua` execute in the CLI process and invoke only the
+published workspace actions through protocol version 1. `send-text` and `get-text` give any process of
 your user account the same access to pane input and output that you have;
 only start `--control` when you want that. If a crash leaves a socket behind, remove it after
 checking that the named instance has exited.
+
+### Lua hooks
+
+`script = hooks.lua` in the configuration loads a Lua file into the running
+Kiwi. A relative path is resolved beside the configuration file. Editing the
+script reloads it with the configuration; a script that fails to load is
+reported in the configuration status and the previous one keeps running.
+`script = ""` turns hooks off. Hooks do not need `--control`: they receive
+the same events and call the same actions without opening a socket.
+
+```lua
+-- Rename a pane after its working directory.
+kiwi.on("cwd-changed", function(event)
+  kiwi.rename({ pane_id = event.pane_id, title = event.cwd:match("[^/]*$") })
+end)
+
+-- Run when a key binding or palette entry names lua:deploy.
+kiwi.action("deploy", function(context)
+  kiwi.send_text({ pane_id = context.pane_id, text = "make deploy\r", paste = false })
+end)
+
+kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
+```
+
+| Lua | Effect |
+| --- | --- |
+| `kiwi.on(KIND, fn)` | Call `fn(event)` for each event of that kind, or of every kind with `"*"`. The event is a copy with the fields listed above plus `kind` and `sequence` |
+| `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
+| `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
+| `kiwi.call(ACTION, params)` | The same, by action name |
+| `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
+| `kiwi.version`, `kiwi.platform`, `kiwi.events`, `kiwi.actions` | The protocol version, `Linux` or `OSX` (LuaJIT's `jit.os`), and the known event and action names |
+
+Hooks run on Kiwi's main thread between frames, so the script runs in a
+restricted environment: `string`, `table`, `math`, `bit` and `os.time`,
+`os.clock`, `os.date` and `os.difftime`, without files, processes, module
+loading, `load`, `debug` or the FFI. Library tables are read-only. Each
+callback has 50 ms and at most 256 calls into Kiwi, and loading the script
+has 250 ms; `pcall` cannot catch the budget error. A handler or action that
+fails five times in a row is disabled until the script reloads. Kiwi queues
+at most 1,024 events for hooks and reports any it had to drop. An `events`
+call cannot wait inside a hook; use `kiwi.on`.
+
+The time budget is checked between Lua instructions. A single library call,
+such as building a very large string with `string.rep`, is not interrupted
+and can use as much memory as it asks for. The script is your own
+configuration, so this guards against mistakes, not against a hostile script.
 
 Kiwi persists bounded window geometry, split topology, AppKit tab order and
 selection, and the active pane on normal live-session changes. Quit Kiwi saves

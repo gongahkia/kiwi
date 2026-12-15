@@ -19,6 +19,7 @@ exercise internal models, native boundaries and user-visible behavior.
 | `make test-pty` | Native build, terminfo, Python 3, Bash/Zsh/fish/Nushell and tmux/Zellij optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. Verifies shell state on reattach with installed multiplexers. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
 | `make test-cocoa-pasteboard` | macOS, Objective-C compiler and AppKit | Private pasteboard format mapping, binary bytes, change counts and transfer bounds. Opens no windows. |
 | `make test-cocoa-control` | macOS, native build, Python 3 | Real CLI and local control listener, packet bounds, incomplete-client timeout, duplicate names and socket cleanup. Opens no windows. |
+| `make test-control-events` | Linux or macOS, native build, Python 3 | Real control socket and CLI: API description, schema rejection, waiting event reads, deadline expiry, `subscribe`, the waiting-client cap and a client leaving while it waits. Opens no windows. |
 | `make test-cocoa-pane-gesture` | C17 compiler | Drag threshold, reversal, cancellation and release. Opens no windows. |
 | `./script/cocoa-qualification --output DIR` | macOS, prerequisites for `make check` | Runs the headless gate and writes its log, source revision, architecture, and macOS version. Add `--compatibility` for headless application and loopback SSH workflows, or `--desktop` for the live workflows. Use `--plan` to print the commands. |
 | `make command-tools-smoke` | Native WGPU host and desktop | Presents the inline block browser, result table and editor through the GPU renderer. Also exercises command-output search and return to the original pane. Reports first presentation and teardown timing. |
@@ -52,7 +53,10 @@ is a fast subset; image decoding, font shaping and native hosts still require
 the complete suite.
 
 Shell-script and PTY tests report explicit skips for missing optional shells.
-Linux CI requires Bash, Zsh and fish through `KIWI_REQUIRE_SHELLS`. Both macOS
+Linux CI requires Bash, Zsh and fish through `KIWI_REQUIRE_SHELLS`, and both
+Linux and Apple Silicon CI require tmux and Zellij through
+`KIWI_REQUIRE_MULTIPLEXERS`; `script/install-ci-zellij` installs the pinned
+Zellij release. Both macOS
 jobs also require Nushell, run the bracketed-paste test with Homebrew Bash, and
 exercise the guard with the system's older Bash. A required missing shell fails.
 Test subprocesses record and validate exit status independently of LuaJIT's

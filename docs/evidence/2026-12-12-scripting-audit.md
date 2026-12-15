@@ -103,3 +103,47 @@ The first two gaps, sending text to a pane and reading it back, are small
 additions to the existing socket protocol. They would bring Kiwi's external
 control close to `wezterm cli` and the core of `rex send` and `rex capture`.
 In-app Lua hooks are the only large item, and they need a product decision.
+
+## Follow-up (2026-12-15)
+
+The remaining gaps are closed:
+
+- **Pushed events.** An `events` read can wait up to 60 seconds and filter
+  by kind; Kiwi answers when a matching event arrives. `kiwi ctl NAME
+  subscribe` streams events as JSON lines. New kinds cover window focus,
+  panes opening, moving and gaining focus, titles, directories, the bell,
+  user variables, commands starting and programs exiting. The history
+  holds 1,024 events and up to eight clients can wait at once.
+- **OSC 1337 user variables**, readable with `user-vars` and reported as
+  `user-var-changed`.
+- **A self-describing API.** One schema validates every request and is
+  printed by `api list` and `api describe` as JSON Schema. The CLI's
+  `api call` and the Lua client's `call` and `describe` use it.
+- **In-app Lua hooks.** `script = PATH` loads a sandboxed script with
+  `kiwi.on`, `kiwi.action` (bound as `lua:NAME`) and one function per
+  action. Keys that send text or run commands are `lua:` actions.
+
+Tests:
+
+- `src/tests/test_control_api.lua` and `src/tests/test_scripting.lua` are
+  deterministic and cover validation, description, waiting reads, the
+  sandbox, time budgets, reloads, and key and palette actions.
+- `make test-control-events` (in `make check` on both platforms) drives the
+  real socket and CLI without a window: waiting reads, expiry, `subscribe`,
+  the waiting-client cap and a client disconnecting while it waits. It
+  passed locally on macOS. Linux runs it in CI with GLib pumping the
+  listener; that first Linux run was still pending when this was written.
+- The live macOS check in the "Cocoa workspace automation" workflow drives
+  the API description, a waiting read answered by a bell, a subscription,
+  user variables and hooks in a running window. It passed on `5ebfbd81`
+  (run `49494780424`). Its first run failed because the schema rejected
+  valid profile names; that was fixed in the same commit range.
+- Checking the sandbox while documenting it found that `getmetatable`
+  reached the string metatable shared with Kiwi's own code. That is fixed
+  and tested.
+
+Not verified:
+
+- GTK has not been run live with events or hooks.
+- The hook time budget does not interrupt a single library call, so a
+  script can still allocate a very large string in one call.
