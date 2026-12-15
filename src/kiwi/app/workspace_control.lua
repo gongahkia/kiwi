@@ -2,11 +2,15 @@ local Json = require("kiwi.json")
 local Dispatcher = require("kiwi.app.product_action_dispatcher")
 local Launch = require("kiwi.session.launch")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
+local Schema = require("kiwi.app.control_schema")
+local Metrics = require("kiwi.bench.process_metrics")
 
 local Control = {}
 Control.__index = Control
 Control.version = 1
-local event_capacity = 256
+local event_capacity = 1024
+Control.event_capacity = event_capacity
+Control.maximum_waiting = 8
 
 function Control.new(manager, transport)
   return setmetatable({
@@ -15,6 +19,7 @@ function Control.new(manager, transport)
       application = manager, configuration_path = function() return manager.options and manager.options.config end,
     }),
     next_pane_id = 0, sequence = 0, history = {}, workspace_dirty = true,
+    clock = Metrics.monotonic_seconds, waiting = 0, flushed_sequence = 0, listeners = {},
   }, Control)
 end
 
@@ -27,23 +32,47 @@ function Control:pane_id(session)
 end
 
 function Control:record_event(event)
+  assert(WorkspaceEvents.kinds[event.kind], "unknown Kiwi event kind")
   self.sequence = self.sequence + 1
   event.sequence = self.sequence
   self.history[(self.sequence - 1) % event_capacity + 1] = event
+  for _, listener in ipairs(self.listeners) do listener(event) end
 end
 
-function Control:publish(kind, window_id, session, exit_status)
+-- Called for every recorded event, in order, after it is in the history.
+function Control:add_listener(listener)
+  self.listeners[#self.listeners + 1] = listener
+end
+
+local text_limits = { title = 256, cwd = 4096, host = 256, name = 64, value = 1024 }
+
+-- Terminal events for one pane. `fields` holds the event's own fields;
+-- strings are cut to their documented limits and made valid UTF-8.
+function Control:publish(kind, window_id, session, fields)
   local pane_id = self.pane_ids[session]
   if not pane_id then return end
-  self:record_event({ kind = kind, window_id = window_id, pane_id = pane_id, exit_status = exit_status })
+  local event = { kind = kind, window_id = window_id, pane_id = pane_id }
+  if type(fields) == "number" then fields = { exit_status = fields } end
+  for key, value in pairs(fields or {}) do
+    if type(value) == "string" then value = Schema.clean_text(value, text_limits[key] or 256) end
+    event[key] = value
+  end
+  self:record_event(event)
+end
+
+-- Window events that carry no pane.
+function Control:publish_window(kind, window_id)
+  self:record_event({ kind = kind, window_id = window_id })
 end
 
 function Control:sync_workspace()
   if not self.workspace_dirty then return end
   self.workspace_dirty = false
   local current = WorkspaceEvents.capture(self.manager.controllers, function(session) return self:pane_id(session) end)
-  WorkspaceEvents.publish_changes(self.workspace_state, current, function(kind, window_id, tab_id, pane_id)
-    self:record_event({ kind = kind, window_id = window_id, tab_id = tab_id, pane_id = pane_id })
+  WorkspaceEvents.publish_changes(self.workspace_state, current, function(kind, window_id, tab_id, pane_id, extra)
+    local event = { kind = kind, window_id = window_id, tab_id = tab_id, pane_id = pane_id }
+    for key, value in pairs(extra or {}) do event[key] = value end
+    self:record_event(event)
   end)
   self.workspace_state = current
 end
@@ -65,13 +94,22 @@ end
 Control.maximum_input_bytes = 3072
 Control.maximum_text_bytes = 128 * 1024
 
-function Control:events(after)
+function Control:events(after, kinds)
   if after == nil then return { cursor = self.sequence, events = Json.array({}), missed = 0 } end
   if not integer(after) or after > self.sequence then return nil, "invalid event cursor" end
+  local wanted
+  if kinds then
+    wanted = {}
+    for _, kind in ipairs(kinds) do
+      if not WorkspaceEvents.kinds[kind] then return nil, "unknown event kind: " .. tostring(kind) end
+      wanted[kind] = true
+    end
+  end
   local oldest = math.max(1, self.sequence - event_capacity + 1)
   local events = Json.array({})
   for sequence = math.max(oldest, after + 1), self.sequence do
-    events[#events + 1] = self.history[(sequence - 1) % event_capacity + 1]
+    local event = self.history[(sequence - 1) % event_capacity + 1]
+    if not wanted or wanted[event.kind] then events[#events + 1] = event end
   end
   return { cursor = self.sequence, events = events, missed = math.max(0, oldest - after - 1) }
 end
@@ -206,8 +244,10 @@ function Control:tab_action(request)
 end
 
 function Control:handle(request)
-  if type(request) ~= "table" or request.version ~= Control.version then return nil, "unsupported control protocol version" end
+  local spec, invalid = Schema.validate(request)
+  if not spec then return nil, invalid end
   local action = request.action
+  if action == "describe" then return Schema.describe(request.name, Json.array) end
   if action == "list" or action == "profiles" then
     if request.window_id ~= nil and not integer(request.window_id) then return nil, "invalid window ID" end
     if action == "list" then
@@ -222,7 +262,10 @@ function Control:handle(request)
     end
     return { profiles = profiles, window_id = window_id }
   end
-  if action == "events" then return self:events(request.after) end
+  if action == "events" then
+    if request.wait ~= nil and request.after == nil then return nil, "wait needs after" end
+    return self:events(request.after, request.kinds)
+  end
   if tab_actions[action] then return self:tab_action(request) end
   if action == "close-window" then
     local adapter = integer(request.window_id) and controls(self.manager:controller(request.window_id))
@@ -252,7 +295,7 @@ function Control:handle(request)
     return { tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
   end
   if action ~= "focus" and action ~= "rename" and action ~= "split" and action ~= "close"
-    and action ~= "send-text" and action ~= "get-text" then
+    and action ~= "send-text" and action ~= "get-text" and action ~= "user-vars" then
     return nil, "unknown control action"
   end
   local adapter, pane
@@ -278,6 +321,12 @@ function Control:handle(request)
     if not result then return nil, reason end
     result.pane_id = request.pane_id
     return result
+  end
+  if action == "user-vars" then
+    if not adapter.user_vars then return nil, "this window cannot report user variables" end
+    local vars = {}
+    for name, value in pairs(adapter.user_vars(pane.id) or {}) do vars[name] = Schema.clean_text(value, 1024) end
+    return { pane_id = request.pane_id, vars = vars }
   end
   if action == "rename" then
     if not text(request.title, 160) then return nil, "invalid pane title" end
@@ -308,34 +357,90 @@ function Control:handle(request)
   return { pane_id = request.pane_id }
 end
 
+local function encode_reply(self, response)
+  local encoded = Json.encode(response)
+  local maximum = self.transport and self.transport.maximum_reply or math.huge
+  if #encoded > maximum and response.result and response.result.windows then
+    for _, window in ipairs(response.result.windows) do
+      for _, tab in ipairs(window.tabs) do
+        for _, pane in ipairs(tab.panes) do pane.cwd, pane.title = nil, nil end
+      end
+    end
+    response.result.metadata_omitted = true
+    encoded = Json.encode(response)
+  end
+  if #encoded > maximum then
+    return Json.encode({ version = Control.version, error = "workspace result exceeds the packet limit" })
+  end
+  return encoded
+end
+
+-- One socket request. `client` is the transport's per-connection table and
+-- holds the decoded request while an `events` read waits. Returns the reply,
+-- or nil and the time to give up when the request should wait for events.
+function Control:respond(packet, client)
+  client = client or {}
+  local decoded, request = true, client.request
+  if request == nil then decoded, request = pcall(Json.decode, packet, true) end
+  if decoded and request.action == "events" and request.wait and request.wait > 0
+    and Schema.validate(request) and integer(request.after) and request.after <= self.sequence then
+    local now = self.clock()
+    if not client.request then
+      if self.waiting >= Control.maximum_waiting then
+        return Json.encode({ version = Control.version, error = "too many clients are waiting for events" })
+      end
+      client.request, client.wait_until = request, now + request.wait
+      self.waiting = self.waiting + 1
+    end
+    local batch = self:events(request.after, request.kinds)
+    if batch and #batch.events == 0 and batch.missed == 0 and now < client.wait_until then
+      -- Nothing matching yet; advance the cursor so later checks skip what was seen.
+      request.after = batch.cursor
+      return nil, client.wait_until
+    end
+    self.waiting = self.waiting - 1
+    client.request = nil
+    return encode_reply(self, { version = Control.version, result = batch })
+  end
+  local ok, result, reason
+  if decoded then ok, result, reason = pcall(self.handle, self, request) end
+  self:sync_workspace()
+  if decoded and not ok then
+    io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
+  end
+  local response = { version = Control.version }
+  if ok and result ~= nil then response.result = result
+  else response.error = decoded and (ok and reason or "workspace action failed") or "invalid control request" end
+  return encode_reply(self, response)
+end
+
+-- The transport dropped a waiting client (it disconnected or timed out).
+function Control:forget_waiting(client)
+  if client and client.request then
+    client.request = nil
+    self.waiting = self.waiting - 1
+  end
+end
+
 function Control:drain()
   self:sync_workspace()
-  self.transport:drain(function(packet)
-    local decoded, request = pcall(Json.decode, packet, true)
-    local ok, result, reason
-    if decoded then ok, result, reason = pcall(self.handle, self, request) end
-    self:sync_workspace()
-    if decoded and not ok then
-      io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
-    end
-    local response = { version = Control.version }
-    if ok and result ~= nil then response.result = result
-    else response.error = decoded and (ok and reason or "workspace action failed") or "invalid control request" end
-    local encoded = Json.encode(response)
-    if #encoded > self.transport.maximum_reply and response.result and response.result.windows then
-      for _, window in ipairs(response.result.windows) do
-        for _, tab in ipairs(window.tabs) do
-          for _, pane in ipairs(tab.panes) do pane.cwd, pane.title = nil, nil end
-        end
-      end
-      response.result.metadata_omitted = true
-      encoded = Json.encode(response)
-    end
-    if #encoded > self.transport.maximum_reply then
-      return Json.encode({ version = Control.version, error = "workspace result exceeds the packet limit" })
-    end
-    return encoded
-  end)
+  if self.transport then
+    self.transport:drain(function(packet, client) return self:respond(packet, client) end,
+      function(client) self:forget_waiting(client) end)
+  end
+  self:flush()
+end
+
+-- After the loop's controllers ran: answer waiting event reads and run Lua
+-- hooks for anything new. Cheap when nothing happened.
+function Control:flush()
+  self:sync_workspace()
+  if self.sequence == self.flushed_sequence then return end
+  self.flushed_sequence = self.sequence
+  if self.transport and self.waiting > 0 and self.transport.retry then
+    self.transport:retry(function(packet, client) return self:respond(packet, client) end,
+      function(client) self:forget_waiting(client) end)
+  end
 end
 
 return Control

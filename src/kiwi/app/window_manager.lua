@@ -495,7 +495,7 @@ function Manager:_wait_for_controllers()
     local child_timeout = self.child_shutdown:poll()
     timeout = math.min(timeout, child_timeout)
   end
-  if self.control then timeout = self.control.transport:timeout(timeout) end
+  if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -580,7 +580,7 @@ local function run(self)
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
-    if self.control then self.control:sync_workspace() end
+    if self.control then self.control:flush() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
   end

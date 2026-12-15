@@ -1086,6 +1086,9 @@ function Controller.run(window, host, options)
           session.pty:enqueue(bytes)
           return #bytes
         end,
+        user_vars = function(id)
+          return Terminal.state(workspace.panes[id].session.terminal).user_vars
+        end,
         get_text = function(id, start_line, end_line, maximum_bytes)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
         end,
@@ -2407,6 +2410,9 @@ function Controller.run(window, host, options)
       if encoded then enqueue_input(encoded) end
       if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
     end, function(focused)
+      if focused ~= window_focused and options.application.control then
+        options.application.control:publish_window(focused and "window-focused" or "window-blurred", options.controller_id)
+      end
       window_focused = focused
       if focused then primary_selection:focus(state) end
       if not focused then
@@ -2744,8 +2750,27 @@ function Controller.run(window, host, options)
         local responses = session.terminal:pop_responses()
         if #responses > 0 then session.pty:enqueue(table.concat(responses)) end
         for _, effect in ipairs(session.terminal:pop_effects()) do
+          local control = options.application.control
+          if control then
+            local id = options.controller_id
+            if effect.kind == "title_changed" then
+              control:publish("title-changed", id, session, { title = effect.value.title or "" })
+            elseif effect.kind == "pwd_changed" then
+              local host_name = effect.value.host
+              control:publish("cwd-changed", id, session, { cwd = effect.value.path,
+                host = host_name ~= nil and host_name ~= "" and host_name or nil })
+            elseif effect.kind == "user_var_changed" then
+              control:publish("user-var-changed", id, session, { name = effect.value.name, value = effect.value.value })
+            elseif effect.kind == "bell" and now - (session.control_bell_at or -math.huge) >= 0.25 then
+              session.control_bell_at = now
+              control:publish("bell", id, session)
+            end
+          end
           if options.application.control and effect.kind == "shell_marker" then
             if effect.value.kind == "command_executed" then
+              if not session.control_command_running then
+                options.application.control:publish("command-started", options.controller_id, session)
+              end
               session.control_command_running = true
             elseif effect.value.kind == "command_finished" and session.control_command_running then
               session.control_command_running = nil
@@ -2791,6 +2816,12 @@ function Controller.run(window, host, options)
         session.terminal:poll_clipboard(window, session.pty, now)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()
+        if session.child_status and not session.control_exit_reported and options.application.control then
+          session.control_exit_reported = true
+          local status = session.child_status
+          options.application.control:publish("process-exited", options.controller_id, session,
+            { exit_status = status.kind == "exit" and status.code or nil })
+        end
       end
       if cwd_smoke_stage == "local" then
         local matched, reason = host.represented_directory_matches(window, "/private/tmp/kiwi-controller-smoke")

@@ -68,8 +68,8 @@ local function wait(fd, events, deadline)
   until false
 end
 
-local function exchange(fd, packet)
-  local deadline = Metrics.monotonic_seconds() + timeout_seconds
+local function exchange(fd, packet, timeout)
+  local deadline = Metrics.monotonic_seconds() + (timeout or timeout_seconds)
   local sent = 0
   while sent < #packet do
     if not wait(fd, 4, deadline) then return nil, "could not submit the control request" end
@@ -84,14 +84,16 @@ local function exchange(fd, packet)
     if status == "done" and used > 0 then return ffi.string(buffer, used) end
     if status == "invalid" or status == "done" then return nil, "invalid control reply" end
   end
-  return nil, "Kiwi closed the connection or did not reply within 2.5 seconds"
+  return nil, string.format("Kiwi closed the connection or did not reply within %g seconds", timeout or timeout_seconds)
 end
 
-function Socket.request(name, packet)
+-- `timeout` defaults to 2.5 seconds; event reads that wait pass their wait
+-- plus a margin.
+function Socket.request(name, packet, timeout)
   if #packet == 0 or #packet > Socket.maximum_request then return nil, "control request exceeds the packet limit" end
   local fd, reason = open(name, false)
   if not fd then return nil, reason end
-  local reply, failure = exchange(fd, packet)
+  local reply, failure = exchange(fd, packet, timeout)
   C.close(fd)
   return reply, failure
 end
@@ -114,9 +116,15 @@ function Server:timeout(timeout)
   local count, now = 1, Metrics.monotonic_seconds()
   self.fds[0], self.interests[0] = self.fd, 1
   for fd, client in pairs(self.clients) do
-    self.fds[count], self.interests[count] = fd, client.reply and 2 or 1
-    timeout = math.min(timeout, math.max(0, client.deadline - now))
-    count = count + 1
+    if client.parked then
+      -- A waiting client has sent its whole request and its read side is
+      -- at end-of-stream, so it is not watched; only its wake time matters.
+      timeout = math.min(timeout, math.max(0, client.wake - now))
+    else
+      self.fds[count], self.interests[count] = fd, client.reply and 2 or 1
+      timeout = math.min(timeout, math.max(0, client.deadline - now))
+      count = count + 1
+    end
   end
   if not self.watch or self.native.kiwi_pty_watch_update_events(self.watch, self.fds, self.interests, count) == 0 then
     return math.min(timeout, 0.05)
@@ -125,12 +133,42 @@ function Server:timeout(timeout)
 end
 
 local function forget(self, fd)
+  local client = self.clients[fd]
   self.clients[fd] = nil
   self.count = self.count - 1
   C.close(fd)
+  if client and client.parked and self.on_forget then self.on_forget(client) end
 end
 
-function Server:drain(handle)
+local function answer(self, fd, client, handle, now)
+  local reply, wake = handle(client.packet, client)
+  if reply == nil then
+    -- The request waits for events: keep the connection until `wake`.
+    client.parked, client.wake, client.deadline = true, wake, wake + timeout_seconds
+    return
+  end
+  client.parked, client.reply = nil, reply
+  client.deadline = math.max(client.deadline, now + timeout_seconds)
+  if #reply == 0 or #reply > Socket.maximum_reply then forget(self, fd) end
+end
+
+-- Re-run waiting requests, for example after new events arrived.
+function Server:retry(handle, on_forget)
+  self.on_forget = on_forget
+  local now = Metrics.monotonic_seconds()
+  for fd, client in pairs(self.clients) do
+    if client.parked then
+      answer(self, fd, client, handle, now)
+      if self.clients[fd] and client.reply then
+        client.sent = send(fd, client.reply, client.sent)
+        if client.sent == nil or client.sent == #client.reply then forget(self, fd) end
+      end
+    end
+  end
+end
+
+function Server:drain(handle, on_forget)
+  self.on_forget = on_forget
   local now = Metrics.monotonic_seconds()
   for _ = 1, maximum_clients do
     local fd = self.native.kiwi_darwin_control_accept(self.fd)
@@ -147,14 +185,16 @@ function Server:drain(handle)
     if client.deadline <= now then
       forget(self, fd)
     else
-      if not client.reply then
+      if client.parked then
+        if now >= client.wake then answer(self, fd, client, handle, now) end
+      elseif not client.reply then
         local status
         repeat
           client.used, status = receive(fd, client.buffer, client.used, Socket.maximum_request)
         until status ~= "more"
         if status == "done" and client.used > 0 then
-          client.reply = handle(ffi.string(client.buffer, client.used))
-          if #client.reply == 0 or #client.reply > Socket.maximum_reply then forget(self, fd) end
+          client.packet = ffi.string(client.buffer, client.used)
+          answer(self, fd, client, handle, now)
         elseif status ~= "wait" then
           forget(self, fd)
         end

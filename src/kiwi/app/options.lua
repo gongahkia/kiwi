@@ -3,8 +3,12 @@ local Options = {}
 Options.help = [=[Usage: kiwi [options] [-- command [args...]]
        kiwi ctl NAME ACTION [ARGUMENTS]
 
-Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, events, lua.
+Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, send-text,
+get-text, user-vars, events, subscribe, api, lua.
 Use --profile NAME with list, new-window, new-tab, or split. Launch actions also accept --cwd DIR.
+`events [CURSOR] --wait SECONDS` waits for the next event; `subscribe [--kind KIND]...` prints
+events as JSON lines as they happen. `api list`, `api describe NAME` and `api call ACTION JSON`
+describe and call every action.
 
 Kiwi is an experimental GPU-accelerated terminal for Linux and macOS.
 Without a command, Kiwi starts your default shell.
@@ -32,7 +36,7 @@ Without a command, Kiwi starts your default shell.
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
   --profile NAME              Launch a profile defined in the Kiwi configuration
-  --control NAME              Enable a named local workspace control socket (Linux)
+  --control NAME              Enable a named local workspace control socket
   --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
   --no-extensions             Disable trusted local renderer extensions

@@ -11,12 +11,13 @@ function Client.connect(name)
   return setmetatable({ name = name, handlers = {} }, Client)
 end
 
-function Client:request(action, fields)
+-- `timeout` is how long to wait for the reply, in seconds (default 2.5).
+function Client:request(action, fields, timeout)
   local request = { version = Client.version, action = action }
   for key, value in pairs(fields or {}) do
     if key ~= "version" and key ~= "action" then request[key] = value end
   end
-  local packet, reason = Socket.request(self.name, Json.encode(request))
+  local packet, reason = Socket.request(self.name, Json.encode(request), timeout)
   if not packet then return nil, reason end
   local ok, response = pcall(Json.decode, packet, true)
   if not ok or type(response) ~= "table" or response.version ~= Client.version then
@@ -87,12 +88,37 @@ function Client:move_tab(window_id, tab_id, target_window_id, options)
     target_tab_id = options and options.tab_id, before = options and options.before })
 end
 
-function Client:events(after)
-  return self:request("events", { after = after })
+-- Any action by name, with a table of parameters. See `describe`.
+function Client:call(action, params)
+  local wait = action == "events" and type(params) == "table" and params.wait
+  return self:request(action, params, type(wait) == "number" and wait + 2.5 or nil)
+end
+
+-- The API description, or one action's or event's JSON Schema.
+function Client:describe(name)
+  return self:request("describe", { name = name })
+end
+
+function Client:user_vars(pane_id)
+  return self:request("user-vars", { pane_id = pane_id })
+end
+
+-- options.wait: seconds to wait for an event when none is ready.
+-- options.kinds: only these event kinds.
+function Client:events(after, options)
+  local wait = options and options.wait
+  if wait ~= nil and wait > 0 and after == nil then
+    local current, reason = self:request("events")
+    if not current then return nil, reason end
+    after = current.cursor
+  end
+  local kinds = options and options.kinds
+  if kinds then kinds = Json.array(kinds) end
+  return self:request("events", { after = after, wait = wait, kinds = kinds }, wait and wait + 2.5 or nil)
 end
 
 function Client:on(kind, callback)
-  assert(WorkspaceEvents.kinds[kind], "unknown Kiwi workspace event")
+  assert(kind == "*" or WorkspaceEvents.kinds[kind], "unknown Kiwi workspace event")
   assert(type(callback) == "function", "a Lua event callback is required")
   local callbacks = self.handlers[kind] or {}
   callbacks[#callbacks + 1] = callback
@@ -100,14 +126,37 @@ function Client:on(kind, callback)
   return self
 end
 
-function Client:poll(after)
-  local batch, reason = self:events(after or self.cursor)
+-- Delivers new events to the `on` callbacks. With `wait`, blocks up to that
+-- many seconds for the next event. A callback returning false stops `run`.
+function Client:poll(after, wait)
+  local cursor = after or self.cursor
+  if cursor == nil then
+    local current, reason = self:events()
+    if not current then return nil, reason end
+    cursor = current.cursor
+  end
+  local batch, reason = self:events(cursor, { wait = wait })
   if not batch then return nil, reason end
   self.cursor = batch.cursor
+  local continue = true
   for _, event in ipairs(batch.events) do
-    for _, callback in ipairs(self.handlers[event.kind] or {}) do callback(event, self) end
+    for _, kind in ipairs({ event.kind, "*" }) do
+      for _, callback in ipairs(self.handlers[kind] or {}) do
+        if callback(event, self) == false then continue = false end
+      end
+    end
   end
-  return batch
+  return batch, nil, continue
+end
+
+-- Waits for events and calls the `on` callbacks until one returns false or
+-- Kiwi exits. Returns true when a callback stopped it.
+function Client:run(wait)
+  repeat
+    local batch, reason, continue = self:poll(nil, wait or 30)
+    if not batch then return nil, reason end
+    if not continue then return true end
+  until false
 end
 
 return Client

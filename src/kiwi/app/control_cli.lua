@@ -11,8 +11,113 @@ local commands = {
   ["rename"] = { method = "rename", minimum = 2, maximum = 2, numeric = true },
   ["split"] = { method = "split", minimum = 2, maximum = 2, numeric = true, profile = true, cwd = true },
   ["close"] = { method = "close", minimum = 1, maximum = 1, numeric = true },
-  ["events"] = { method = "events", minimum = 0, maximum = 1, numeric = true },
+  ["user-vars"] = { method = "user_vars", minimum = 1, maximum = 1, numeric = true },
 }
+
+local function write_json(value)
+  io.stdout:write(Json.encode(value), "\n")
+  io.stdout:flush()
+end
+
+-- Shared option parsing for `events` and `subscribe`.
+local function event_options(arguments, first, allowed)
+  local options, positional, kinds = {}, {}, {}
+  local index = first
+  while index <= #arguments do
+    local argument = arguments[index]
+    if argument:sub(1, 2) == "--" then
+      local name = argument:sub(3)
+      if not allowed[name] then return nil, "unknown option: " .. argument end
+      local value = arguments[index + 1]
+      if value == nil then return nil, argument .. " needs a value" end
+      if name == "kind" then
+        kinds[#kinds + 1] = value
+      else
+        if options[name] ~= nil then return nil, "option repeated: " .. argument end
+        local number = tonumber(value)
+        if number == nil or number < 0 or (name ~= "wait" and number % 1 ~= 0) then
+          return nil, argument .. " needs a " .. (name == "wait" and "non-negative number" or "non-negative integer")
+        end
+        options[name] = number
+      end
+      index = index + 2
+    else
+      positional[#positional + 1] = argument
+      index = index + 1
+    end
+  end
+  if #kinds > 0 then options.kinds = kinds end
+  return options, positional
+end
+
+local function events_command(client, arguments)
+  local options, positional = event_options(arguments, 4, { wait = true, kind = true })
+  if not options then return nil, positional end
+  if #positional > 1 or (positional[1] and not positional[1]:match("^%d+$")) then
+    return nil, "usage: kiwi ctl NAME events [CURSOR] [--wait SECONDS] [--kind KIND]..."
+  end
+  local result, reason = client:events(positional[1] and tonumber(positional[1]), options)
+  if not result then return nil, reason end
+  write_json(result)
+  return true
+end
+
+-- Prints each event as one JSON line as it happens.
+local function subscribe_command(client, arguments)
+  local options, positional = event_options(arguments, 4, { kind = true, count = true, from = true })
+  if not options then return nil, positional end
+  if #positional > 0 then return nil, "usage: kiwi ctl NAME subscribe [--kind KIND]... [--from CURSOR] [--count N]" end
+  local cursor = options.from
+  if cursor == nil then
+    local current, reason = client:events()
+    if not current then return nil, reason end
+    cursor = current.cursor
+  end
+  local remaining = options.count
+  if remaining == 0 then return true end
+  repeat
+    local batch, reason = client:events(cursor, { wait = 30, kinds = options.kinds })
+    if not batch then return nil, reason end
+    if batch.missed > 0 then io.stderr:write("Kiwi control: ", batch.missed, " events were missed\n") end
+    cursor = batch.cursor
+    for _, event in ipairs(batch.events) do
+      write_json(event)
+      if remaining then
+        remaining = remaining - 1
+        if remaining == 0 then return true end
+      end
+    end
+  until false
+end
+
+local function api_command(client, arguments)
+  local verb = arguments[4]
+  if verb == "list" and #arguments == 4 then
+    local result, reason = client:describe()
+    if not result then return nil, reason end
+    write_json(result)
+    return true
+  end
+  if verb == "describe" and #arguments == 5 then
+    local result, reason = client:describe(arguments[5])
+    if not result then return nil, reason end
+    write_json(result)
+    return true
+  end
+  if verb == "call" and (#arguments == 5 or #arguments == 6) then
+    local params = {}
+    if arguments[6] then
+      local ok, decoded = pcall(Json.decode, arguments[6], true)
+      if not ok or type(decoded) ~= "table" then return nil, "parameters must be a JSON object" end
+      params = decoded
+    end
+    local result, reason = client:call(arguments[5], params)
+    if not result then return nil, reason end
+    write_json(result)
+    return true
+  end
+  return nil, "usage: kiwi ctl NAME api list | api describe ACTION_OR_EVENT | api call ACTION [JSON]"
+end
 
 local function pane_text(client, action, arguments)
   local pane, positional, options = arguments[4], {}, {}
@@ -60,6 +165,9 @@ function Cli.run(arguments)
     return true
   end
   if action == "send-text" or action == "get-text" then return pane_text(client, action, arguments) end
+  if action == "events" then return events_command(client, arguments) end
+  if action == "subscribe" then return subscribe_command(client, arguments) end
+  if action == "api" then return api_command(client, arguments) end
   local command = commands[action]
   if not command then return nil, "unknown action; see kiwi --help" end
   local positional, options = {}, {}

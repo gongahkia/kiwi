@@ -68,16 +68,17 @@ return {
     local initial = assert(control:events())
     Assert.equal(initial.cursor, 0)
     Assert.equal(Json.encode(initial.events), "[]")
-    for _ = 1, 259 do control:publish("command-finished", 2, original.session, 7) end
+    local capacity = Control.event_capacity
+    for _ = 1, capacity + 3 do control:publish("command-finished", 2, original.session, 7) end
     control:publish("pane-closed", 2, original.session)
     local batch = assert(control:events(initial.cursor))
-    Assert.equal(batch.cursor, 260)
+    Assert.equal(batch.cursor, capacity + 4)
     Assert.equal(batch.missed, 4)
-    Assert.equal(#batch.events, 256)
+    Assert.equal(#batch.events, capacity)
     Assert.equal(batch.events[1].sequence, 5)
     Assert.equal(batch.events[1].exit_status, 7)
-    Assert.equal(batch.events[256].kind, "pane-closed")
-    Assert.equal(batch.events[256].pane_id, id)
+    Assert.equal(batch.events[capacity].kind, "pane-closed")
+    Assert.equal(batch.events[capacity].pane_id, id)
     Assert.equal(control:events(batch.cursor + 1), nil)
   end,
 
@@ -88,7 +89,10 @@ return {
     Assert.equal(first.events[1].kind, "window-opened")
     Assert.equal(first.events[2].kind, "tab-opened")
     Assert.equal(first.events[2].pane_id, control:pane_id(original.session))
-    Assert.equal(first.events[3].kind, "tab-activated")
+    Assert.equal(first.events[3].kind, "pane-opened")
+    Assert.equal(first.events[3].pane_id, control:pane_id(original.session))
+    Assert.equal(first.events[4].kind, "tab-activated")
+    Assert.equal(first.events[5].kind, "pane-focused")
 
     local placeholder = assert(left:new_tab({}))
     assert(left:close_tab(placeholder.tab_id))

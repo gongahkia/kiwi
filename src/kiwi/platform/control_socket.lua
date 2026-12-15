@@ -29,6 +29,7 @@ int g_file_info_get_file_type(void *info);
 void g_object_unref(void *object);
 ]]
 
+local Metrics = require("kiwi.bench.process_metrics")
 local Socket = { maximum_request = 4096, maximum_reply = 192 * 1024 }
 local Server = {}
 Server.__index = Server
@@ -82,13 +83,15 @@ local function receive(fd, buffer, limit)
   return ffi.string(buffer, bytes)
 end
 
-local function wait(fd, events)
+local function wait(fd, events, timeout)
   local descriptor = ffi.new("struct kiwi_control_poll[1]")
   descriptor[0].fd, descriptor[0].events = fd, events
-  return C.poll(descriptor, 1, 2500) > 0 and bit.band(descriptor[0].revents, events) ~= 0
+  return C.poll(descriptor, 1, math.floor((timeout or 2.5) * 1000)) > 0 and bit.band(descriptor[0].revents, events) ~= 0
 end
 
-function Socket.request(name, packet)
+-- `timeout` defaults to 2.5 seconds; event reads that wait pass their wait
+-- plus a margin.
+function Socket.request(name, packet, timeout)
   if #packet == 0 or #packet > Socket.maximum_request then return nil, "control request exceeds the packet limit" end
   local target, path = address(name)
   if not target then return nil, path end
@@ -99,19 +102,37 @@ function Socket.request(name, packet)
     reason = "could not connect to the named Kiwi instance"
   elseif C.send(fd, packet, #packet, msg_nosignal) ~= #packet then
     reason = "could not submit the control request"
-  elseif wait(fd, io_in) then
+  elseif wait(fd, io_in, timeout) then
     reply, reason = receive(fd, ffi.new("char[?]", Socket.maximum_reply), Socket.maximum_reply)
   else
-    reason = "Kiwi closed the connection or did not reply within 2.5 seconds"
+    reason = string.format("Kiwi closed the connection or did not reply within %g seconds", timeout or 2.5)
   end
   C.close(fd)
   return reply, reason
 end
 
 local function forget(self, fd)
+  local client = self.clients[fd]
   self.clients[fd] = nil
   self.count = self.count - 1
   C.close(fd)
+  if client and client.parked and self.on_forget then self.on_forget(client) end
+end
+
+-- Wake times come from the control layer's clock, not GLib's.
+local now_seconds = Metrics.monotonic_seconds
+
+-- Answers one request, or parks it when it waits for events.
+local function answer(self, fd, client, packet, handle)
+  local reply, wake = handle(packet, client)
+  if reply == nil then
+    client.parked, client.packet, client.wake = true, packet, wake
+    client.deadline = tonumber(glib.g_get_monotonic_time()) + math.floor((wake - now_seconds() + 2.5) * 1000000)
+    return
+  end
+  client.parked = nil
+  if #reply <= Socket.maximum_reply then C.send(fd, reply, #reply, msg_nosignal) end
+  forget(self, fd)
 end
 
 function Socket.listen(name)
@@ -165,23 +186,37 @@ function Socket.listen(name)
 end
 
 function Server:timeout(timeout)
-  return self.count > 0 and math.min(timeout, 0.25) or timeout
+  local now = self.count > 0 and now_seconds()
+  for _, client in pairs(self.clients) do
+    -- Clients still sending a request are polled; waiting ones wake on time.
+    if client.parked then timeout = math.min(timeout, math.max(0, client.wake - now))
+    else timeout = math.min(timeout, 0.25) end
+  end
+  return timeout
 end
 
-function Server:drain(handle)
+-- Re-run waiting requests, for example after new events arrived.
+function Server:retry(handle, on_forget)
+  self.on_forget = on_forget
+  for fd, client in pairs(self.clients) do
+    if client.parked then answer(self, fd, client, client.packet, handle) end
+  end
+end
+
+function Server:drain(handle, on_forget)
+  self.on_forget = on_forget
   for _, request in ipairs(self.requests) do
-    local packet = handle(request.packet)
-    if #packet <= Socket.maximum_reply then
-      C.send(request.fd, packet, #packet, msg_nosignal)
-    end
-    forget(self, request.fd)
+    local client = self.clients[request.fd]
+    if client then answer(self, request.fd, client, request.packet, handle) end
   end
   self.requests = {}
   if self.count == 0 then return end
-  local now = tonumber(glib.g_get_monotonic_time())
+  local now, seconds = tonumber(glib.g_get_monotonic_time()), now_seconds()
   for fd, client in pairs(self.clients) do
-    if now >= client.deadline then
-      glib.g_source_remove(client.source)
+    if client.parked and seconds >= client.wake then
+      answer(self, fd, client, client.packet, handle)
+    elseif now >= client.deadline then
+      if client.source then glib.g_source_remove(client.source) end
       forget(self, fd)
     end
   end
