@@ -900,10 +900,12 @@ def exercise_events_and_hooks(kiwi):
 
     # A waiting read answers as soon as the bell rings, not at its deadline.
     cursor = kiwi.ctl("events")["cursor"]
-    began = time.monotonic()
     waiting = subprocess.Popen(command + ["events", str(cursor), "--wait", "20", "--kind", "bell"], cwd=kiwi.root,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     time.sleep(0.5)
+    # Measured from sending the command: includes one kiwi ctl start-up and
+    # the shell running printf, not only the reply.
+    began = time.monotonic()
     kiwi.send(1, r"shell printf '\a'")
     stdout, stderr = waiting.communicate(timeout=15)
     bell_latency = round((time.monotonic() - began) * 1000, 1)
@@ -932,7 +934,7 @@ def exercise_events_and_hooks(kiwi):
                           if p["id"] == pane)["title"] == "hooked kiwi-hook-probe", "Lua hook renamed the pane")
     kiwi.send(1, "action lua:probe")
     kiwi.file("hook-action", "1")
-    return {"bell_wait_reply_ms": bell_latency}
+    return {"bell_reply_after_send_ms": bell_latency}
 
 
 def run_native_workspace(root, work, report):
