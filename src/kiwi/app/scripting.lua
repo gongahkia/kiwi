@@ -177,12 +177,15 @@ function Scripting:environment(registry)
   end
 
   local function readonly(module)
-    return setmetatable({}, { __index = module, __newindex = function() error("library tables are read-only", 2) end })
+    return setmetatable({}, { __index = module, __metatable = false,
+      __newindex = function() error("library tables are read-only", 2) end })
   end
   local environment = {
     assert = assert, error = error, ipairs = ipairs, next = next, pairs = pairs, select = select,
     tonumber = tonumber, tostring = tostring, type = type, unpack = unpack, rawequal = rawequal,
-    rawget = rawget, rawset = rawset, rawlen = rawlen, setmetatable = setmetatable, getmetatable = getmetatable,
+    rawget = rawget, rawset = rawset, rawlen = rawlen, setmetatable = setmetatable,
+    -- Only tables: the string metatable is shared with Kiwi's own code.
+    getmetatable = function(value) if type(value) == "table" then return getmetatable(value) end end,
     pcall = guarded_pcall, xpcall = guarded_xpcall, print = kiwi.log,
     string = readonly(shallow(string, { dump = true })),
     table = readonly(shallow(table)),

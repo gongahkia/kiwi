@@ -91,6 +91,24 @@ return {
     Assert.equal(t.reports[2], "false")
   end,
 
+  sandbox_cannot_reach_shared_or_underlying_metatables = function()
+    local t = setup()
+    local rep = string.rep
+    assert(t.scripting:configure("s.lua", [[
+      kiwi.log(getmetatable(""), getmetatable(kiwi), getmetatable(string), getmetatable(os))
+      kiwi.log(pcall(setmetatable, kiwi, {}))
+      local mine = setmetatable({}, { tag = "mine" })
+      kiwi.log(getmetatable(mine).tag)
+      kiwi.log(rawget(string, "dump"), rawget(kiwi, "on"))
+    ]]))
+    Assert.equal(t.reports[1], "nil false false false")
+    Assert.truthy(t.reports[2]:find("^false"), t.reports[2])
+    Assert.equal(t.reports[3], "mine")
+    Assert.equal(t.reports[4], "nil nil")
+    Assert.equal(string.rep, rep)
+    Assert.equal(("ab"):rep(2), "abab")
+  end,
+
   runaway_handlers_are_stopped_even_through_pcall_and_disabled = function()
     local t = setup()
     assert(t.scripting:configure("s.lua", [[
