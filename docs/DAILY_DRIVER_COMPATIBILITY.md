@@ -164,6 +164,31 @@ The [earlier results](evidence/2026-10-26-combined-workflows.md) retain the orig
 [TESTING.md](TESTING.md). Physical desktop input, representative remote networks
 and remote operating systems remain separate qualification requirements.
 
+On 2026-12-15 the Intel GitHub Actions job passed end to end for the first time
+in this period (run `49461460751`, commit `cc904a6a`). Before
+that, it had not finished since Homebrew stopped shipping prebuilt Intel
+packages for this macOS. Every formula built from source, and ripgrep and
+nushell pulled in LLVM and Rust, so each run reached GitHub's six-hour limit
+during installation. The job now:
+
+- installs ripgrep 16.0.0, Nushell 0.117.0, Neovim 0.13.0 and fish 4.9.3 from
+  their own pinned, checksummed release downloads;
+- installs only the Homebrew formulae the runner lacks, without upgrading
+  preinstalled ones, under a 90-minute limit. Installation took 38 to 58
+  minutes across four runs. No Homebrew cache is used yet.
+
+These Intel runs found two test problems, both fixed:
+
+- Neovim 0.13 sends `CSI > SP q` once, to ask whether the terminal supports
+  kitty's multiple cursors, and carries on without a reply. The `nvim`,
+  `workflow` and `ssh-nvim` checks and the `popular-nvim-modern` case now
+  accept it as an explained probe.
+- macOS `top` once took longer than 8 seconds to draw its first screen on the
+  Intel runner. That one wait is now 30 seconds.
+
+Apple Silicon still installs Neovim from Homebrew, so its version can differ
+from Intel's pinned 0.13.0.
+
 ## Current qualification observations
 
 On 2026-08-24, the Linux x86_64 local route passed the deterministic presentation
