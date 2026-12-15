@@ -214,6 +214,8 @@ function State.new(columns, rows, options)
     title = nil,
     icon_title = nil,
     title_stacks = { icon = {}, window = {} },
+    user_vars = {},
+    user_var_count = 0,
     responses = {},
     grapheme_context_storage = {},
     text_counters = options.text_counters,
@@ -2078,6 +2080,7 @@ function State:reset()
   self.title = nil
   self.icon_title = nil
   self.title_stacks = { icon = {}, window = {} }
+  self.user_vars, self.user_var_count = {}, 0
   self:set_pointer_shape("default")
   self.last_print_glyph, self.last_print_codepoint = nil, nil
   self:clear_selection()
@@ -3793,6 +3796,32 @@ function State:apply_osc9(payload)
   return true
 end
 
+State.maximum_user_vars = 64
+State.maximum_user_var_name_bytes = 64
+State.maximum_user_var_value_bytes = 1024
+
+-- iTerm2's OSC 1337 SetUserVar=NAME=BASE64. Only this subcommand is
+-- supported; names are short identifiers and values are bounded text.
+function State:apply_osc1337(payload)
+  local name, encoded = payload:match("^SetUserVar=([^=]*)=(.*)$")
+  if not name or #name == 0 or #name > State.maximum_user_var_name_bytes or not name:match("^[A-Za-z0-9_.%-]+$") then
+    return false
+  end
+  if #encoded > math.ceil(State.maximum_user_var_value_bytes / 3) * 4 then return false end
+  local value = ""
+  if encoded ~= "" then
+    local ok, decoded = pcall(Base64.decode, encoded)
+    if not ok or decoded == nil or #decoded > State.maximum_user_var_value_bytes or decoded:find("%z") then return false end
+    value = decoded
+  end
+  local previous = self.user_vars[name]
+  if previous == nil and self.user_var_count >= State.maximum_user_vars then return false end
+  if previous == nil then self.user_var_count = self.user_var_count + 1 end
+  self.user_vars[name] = value
+  if previous ~= value then self:emit_effect("user_var_changed", { name = name, value = value }) end
+  return true
+end
+
 function State:apply_osc(action)
   if action.command == 0 then
     self:set_title("icon", action.payload)
@@ -3886,6 +3915,8 @@ function State:apply_osc(action)
       self:refresh_palette_slots({ channel = channel })
       self:emit_effect("palette_changed", { reset = channel })
     end
+  elseif action.command == 1337 then
+    if not self:apply_osc1337(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 133 then
     local event = self.shell:apply_marker(action.payload, self:shell_position(true))
     if event then
