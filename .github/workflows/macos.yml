@@ -62,8 +62,49 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: verify runner architecture
         run: test "$(uname -m)" = x86_64
+      # Homebrew has no Intel bottles for this macOS, so every formula builds
+      # from source. ripgrep and nushell alone pulled in LLVM and Rust, more
+      # than six hours, so those four tools come from their own pinned,
+      # checksummed release binaries instead. Homebrew keeps the runner's
+      # formula versions and upgrades nothing it already has.
       - name: install compatibility dependencies
-        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses ripgrep tmux neovim bash fish nushell
+        timeout-minutes: 90
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses tmux bash
+      - name: install ripgrep, nushell, neovim and fish release binaries
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/bin"
+          fetch() {
+            curl --fail --location --silent --show-error --retry 3 --output "$tools/$2" "$1"
+            echo "$3  $tools/$2" | shasum -a 256 -c -
+          }
+          fetch https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz \
+            rg.tar.gz aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa
+          fetch https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-x86_64-apple-darwin.tar.gz \
+            nu.tar.gz f44a99227d1fd19d7da9b4a60adbe32bf45700dc25f1a3cb08e4979dee0c1b2f
+          fetch https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-x86_64.tar.gz \
+            nvim.tar.gz 3762e9267659514fd361f3bed754be47ac28b416c4fa83098c88ff2a286eee79
+          fetch https://github.com/fish-shell/fish-shell/releases/download/4.9.3/fish-4.9.3.pkg \
+            fish.pkg fb489929e25e66b8c026a1da8935f68f828134e115a1706f360ed73149b843a9
+          tar -xzf "$tools/rg.tar.gz" -C "$tools"
+          tar -xzf "$tools/nu.tar.gz" -C "$tools"
+          tar -xzf "$tools/nvim.tar.gz" -C "$tools"
+          for name in rg nu; do
+            ln -s "$(find "$tools" -path "$tools/bin" -prune -o -type f -name "$name" -print | head -1)" "$tools/bin/$name"
+          done
+          ln -s "$tools/nvim-macos-x86_64/bin/nvim" "$tools/bin/nvim"
+          sudo installer -pkg "$tools/fish.pkg" -target /
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          "$tools/bin/rg" --version | head -1
+          "$tools/bin/nu" --version
+          "$tools/bin/nvim" --version | head -1
+          /usr/local/bin/fish --version
       - name: deterministic and PTY application checks
         timeout-minutes: 10
         run: |
