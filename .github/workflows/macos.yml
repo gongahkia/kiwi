@@ -73,7 +73,12 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_UPGRADE: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
-        run: brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses tmux bash
+        run: |
+          # Install only what the runner lacks; installed formulae are kept.
+          missing=$(for formula in luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses tmux bash; do
+            brew list --formula "$formula" >/dev/null 2>&1 || echo "$formula"
+          done)
+          if [ -n "$missing" ]; then brew install $missing; fi
       - name: install ripgrep, nushell, neovim and fish release binaries
         timeout-minutes: 10
         run: |

@@ -147,8 +147,8 @@ function Session:pump()
   self.exit_status = self.pty:poll_exit()
 end
 
-function Session:wait(label, predicate)
-  local deadline = Metrics.monotonic_seconds() + 8
+function Session:wait(label, predicate, seconds)
+  local deadline = Metrics.monotonic_seconds() + (seconds or 8)
   repeat
     self:pump()
     if predicate() then
@@ -163,8 +163,8 @@ function Session:wait(label, predicate)
   error("timed out waiting for " .. label .. "\n" .. self:screen())
 end
 
-function Session:expect(text)
-  self:wait(text, function() return self:screen():find(text, 1, true) ~= nil end)
+function Session:expect(text, seconds)
+  self:wait(text, function() return self:screen():find(text, 1, true) ~= nil end, seconds)
 end
 
 function Session:prompt()
@@ -592,7 +592,9 @@ for name in applications:gmatch("[^,]+") do
       ]]
     end
     run(name, { "/bin/sh", "-c", command }, function(s)
-      s:expect("PID")
+      -- macOS top samples every process before its first screen; on the Intel
+      -- runner that took 4.6 seconds once and more than 8 another time.
+      s:expect("PID", 30)
       s:resize(100, 30)
       s:expect("top")
       s:text("q"); s:exited()
