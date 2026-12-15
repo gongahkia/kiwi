@@ -164,7 +164,9 @@ local function check(param, value)
     elseif value:find("%z") then problem = "must not contain NUL"
     elseif param.no_control and value:find("%c") then problem = "must not contain control characters"
     elseif param.absolute_path and (value:sub(1, 1) ~= "/" or value:find("%c")) then problem = "must be an absolute path"
-    elseif param.pattern and not value:match((param.pattern:gsub("%-", "%%-"):gsub("%.", "%%."))) then problem = "has an invalid format"
+    -- Patterns are written so they read the same as a Lua pattern and as
+    -- a JSON Schema regular expression; test_control_api checks both uses.
+    elseif param.pattern and not value:match(param.pattern) then problem = "has an invalid format"
     elseif param.enum then
       local found = false
       for _, option in ipairs(param.enum) do found = found or option == value end

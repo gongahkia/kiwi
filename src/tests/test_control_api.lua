@@ -104,6 +104,14 @@ return {
       Assert.equal(result, nil)
       Assert.equal(reason, case[2])
     end
+    -- Valid values must pass every pattern, not only fail invalid ones.
+    for _, name in ipairs({ "automation", "Work.2", "a", "x_y-z" }) do
+      local ok, reason = Schema.validate(request("new-window", { profile = name }))
+      Assert.truthy(ok, name .. ": " .. tostring(reason))
+    end
+    for _, name in ipairs({ "-bad", ".hidden", "a b", "", "Z" .. ("z"):rep(64) }) do
+      Assert.equal(Schema.validate(request("new-window", { profile = name })), nil, name)
+    end
   end,
 
   describe_reports_json_schema_for_actions_and_events = function()
