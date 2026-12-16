@@ -17,10 +17,11 @@ hints_workflow = sys.argv[1:] == ["--regex-hints"]
 profiles_workflow = sys.argv[1:] == ["--profiles"]
 profile_control_workflow = sys.argv[1:] == ["--profile-control"]
 workspace_lua_workflow = sys.argv[1:] == ["--workspace-lua"]
+events_workflow = sys.argv[1:] == ["--events-and-hooks"]
 if sys.argv[1:] and not (workspace_workflow or history_workflow or hints_workflow or profiles_workflow
-                         or profile_control_workflow or workspace_lua_workflow):
+                         or profile_control_workflow or workspace_lua_workflow or events_workflow):
     raise SystemExit("usage: gtk-command-output-e2e [--workspace-template | --workspace-history | --regex-hints"
-                     " | --profiles | --profile-control | --workspace-lua]")
+                     " | --profiles | --profile-control | --workspace-lua | --events-and-hooks]")
 error_lines = {
     30: "ERROR-FIXTURE alpha ERROR-FIXTURE repeat",
     430: "ERROR-FIXTURE middle",
@@ -663,6 +664,153 @@ print("PASS Lua callbacks, native tab lifecycle, live split-tab transfer, stable
         run(["swaymsg", '[app_id="org.gongahkia.kiwi"]', "kill"])
         assert app.wait(timeout=5) == 0
 
+    def events_and_hooks(executable):
+        """Pushed events, waiting reads, subscriptions and Lua hooks in a live GTK window.
+
+        Uses only the control socket, files the shell writes and keyboard input,
+        so it needs neither screenshots nor OCR and runs in CI."""
+        env.update(SHELL="/bin/bash", HOME=str(path))
+        (path / "hooks.lua").write_text("""
+kiwi.on("title-changed", function(event)
+  if event.title == "kiwi-hook-probe" then
+    kiwi.rename({ pane_id = event.pane_id, title = "hooked " .. event.title })
+  end
+end)
+kiwi.on("user-var-changed", function(event)
+  if event.name == "kiwi_probe" then
+    kiwi.send_text({ pane_id = event.pane_id, text = "printf %s " .. event.value .. " > ~/hook-user-var\\r", paste = false })
+  end
+end)
+kiwi.action("probe", function(context)
+  kiwi.send_text({ pane_id = context.pane_id, text = "printf %s " .. context.window_id .. " > ~/hook-action\\r", paste = false })
+end)
+""")
+        (path / "config").write_text('script = "hooks.lua"\nkeybind = ctrl+alt+p = lua:probe\n')
+        app = start([*executable, "--config", str(path / "config"), "--no-extensions", "--no-restore-layout",
+                     "--control", "live-events", "--", "/bin/bash", "--noprofile", "--rcfile", str(path / "bashrc"),
+                     "-i"], "live-events")
+        cli = [*executable, "ctl", "live-events"]
+
+        def ctl(*arguments):
+            return json.loads(run([*cli, *map(str, arguments)]))
+
+        def ready():
+            try:
+                windows = ctl("list")["windows"]
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                return None
+            panes = windows and windows[0]["tabs"] and windows[0]["tabs"][0]["panes"]
+            return panes and panes[0].get("pid") and windows[0]
+
+        def send(pane, text):
+            run([*cli, "send-text", str(pane), "--no-paste", text])
+
+        def written(name, expected):
+            target = path / name
+            return wait(lambda: target.exists() and target.read_text() == expected and expected,
+                        f"{name} did not contain {expected!r}")
+
+        def background(*arguments):
+            return subprocess.Popen([*cli, *map(str, arguments)], cwd=root, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+
+        def collect(cursor, predicate, message):
+            """Read events after `cursor` until `predicate` holds for all seen so far."""
+            seen = []
+
+            def step():
+                nonlocal cursor
+                batch = ctl("events", cursor)
+                cursor = batch["cursor"]
+                seen.extend(batch["events"])
+                return predicate(seen) and seen
+            try:
+                return wait(step, message)
+            except AssertionError:
+                print("Events seen:", json.dumps(seen), flush=True)
+                raise
+
+        window = wait(ready, "GTK window did not register with the control socket")
+        window_id, pane = window["id"], window["tabs"][0]["panes"][0]["id"]
+        send(pane, "printf ready > ~/ready\r")
+        written("ready", "ready")
+
+        described = ctl("api", "list")
+        assert {"describe", "events", "user-vars", "send-text"} <= {a["name"] for a in described["actions"]}
+        assert {"window-focused", "bell", "user-var-changed", "process-exited"} <= {e["name"] for e in described["events"]}
+
+        # A waiting read answers as soon as the bell rings, not at its deadline.
+        cursor = ctl("events")["cursor"]
+        waiting = background("events", cursor, "--wait", "20", "--kind", "bell")
+        time.sleep(0.5)
+        began = time.monotonic()
+        send(pane, "printf '\\a'\r")
+        stdout, stderr = waiting.communicate(timeout=15)
+        assert waiting.returncode == 0, stderr
+        rung = json.loads(stdout)["events"]
+        assert rung and rung[0]["kind"] == "bell" and rung[0]["pane_id"] == pane, stdout
+        print(f"PASS waiting read answered by the bell {round((time.monotonic() - began) * 1000)} ms after sending",
+              flush=True)
+
+        # A subscription streams the title and user variable; both trigger Lua hooks.
+        subscribed = background("subscribe", "--kind", "title-changed", "--kind", "user-var-changed", "--count", "2")
+        time.sleep(0.5)
+        send(pane, "printf '\\033]2;kiwi-hook-probe\\007\\033]1337;SetUserVar=kiwi_probe=%s\\007' "
+                   "$(printf hook-ok | base64)\r")
+        stdout, stderr = subscribed.communicate(timeout=15)
+        assert subscribed.returncode == 0, stderr
+        lines = [json.loads(line) for line in stdout.splitlines()]
+        assert [e["kind"] for e in lines] == ["title-changed", "user-var-changed"], lines
+        assert lines[0]["title"] == "kiwi-hook-probe" and lines[1]["value"] == "hook-ok", lines
+        assert ctl("user-vars", pane)["vars"]["kiwi_probe"] == "hook-ok"
+        written("hook-user-var", "hook-ok")
+        wait(lambda: ctl("list", window_id)["windows"][0]["tabs"][0]["panes"][0].get("title") == "hooked kiwi-hook-probe",
+             "Lua hook did not rename the pane")
+        print("PASS subscription, user variables and Lua event hooks", flush=True)
+
+        # A key binding reaches a Lua action through real keyboard input.
+        chord("p", "ctrl", "alt")
+        written("hook-action", str(window_id))
+        print("PASS key binding ran the Lua action", flush=True)
+
+        # Shell integration: directory and command lifecycle.
+        cursor = ctl("events")["cursor"]
+        send(pane, "cd /tmp\r")
+        collect(cursor, lambda seen: {"cwd-changed", "command-started", "command-finished"}
+                <= {e["kind"] for e in seen if e.get("pane_id") == pane}
+                and any(e["kind"] == "cwd-changed" and e["cwd"].rstrip("/").endswith("/tmp") for e in seen),
+                "shell integration events did not arrive")
+        print("PASS directory and command events", flush=True)
+
+        # Splits, pane focus and a program exiting with a status.
+        cursor = ctl("events")["cursor"]
+        split = ctl("split", pane, "right")["pane_id"]
+        ctl("focus", pane)
+        collect(cursor, lambda seen: any(e["kind"] == "pane-opened" and e["pane_id"] == split for e in seen)
+                and any(e["kind"] == "pane-focused" and e["pane_id"] == pane for e in seen),
+                "split and focus events did not arrive")
+        cursor = ctl("events")["cursor"]
+        send(split, "exit 3\r")
+        collect(cursor, lambda seen: any(e["kind"] == "process-exited" and e["pane_id"] == split
+                                         and e.get("exit_status") == 3 for e in seen)
+                and any(e["kind"] == "pane-closed" and e["pane_id"] == split for e in seen),
+                "process exit events did not arrive")
+        print("PASS pane opened, focused and process exit status", flush=True)
+
+        # Window focus moves to a new window and back when it closes.
+        cursor = ctl("events")["cursor"]
+        other = ctl("new-window")["window_id"]
+        collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == other for e in seen)
+                and any(e["kind"] == "window-blurred" and e["window_id"] == window_id for e in seen),
+                "window focus did not move to the new window")
+        cursor = ctl("events")["cursor"]
+        ctl("close-window", other)
+        collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == window_id for e in seen),
+                "window focus did not return after closing the other window")
+        print("PASS window focus and blur events", flush=True)
+        run(["swaymsg", '[app_id="org.gongahkia.kiwi"]', "kill"])
+        assert app.wait(timeout=5) == 0
+
     try:
         start(["dbus-daemon", "--nofork", f"--config-file={path / 'bus.conf'}"], "bus")
         wait((runtime / "bus").is_socket, "private desktop bus did not start")
@@ -684,6 +832,9 @@ print("PASS Lua callbacks, native tab lifecycle, live split-tab transfer, stable
             raise SystemExit(0)
         if workspace_lua_workflow:
             workspace_lua(executable)
+            raise SystemExit(0)
+        if events_workflow:
+            events_and_hooks(executable)
             raise SystemExit(0)
         app = start([*executable, "--config", str(path / "config"),
                      "--no-extensions", "--no-restore-layout", "--font-size", "18", "--scrollback-limit", "1500",

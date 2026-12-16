@@ -118,6 +118,7 @@ jobs:
           KIWI_HOST=gtk GTK_A11Y=none KIWI_GTK_PRESENTER=gl ./script/primary-selection-smoke 2>&1 | tee .build/appearance-evidence/primary-gtk-gl.log
           KIWI_HOST=gtk GTK_A11Y=none KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1 ./script/primary-selection-smoke 2>&1 | tee .build/appearance-evidence/primary-gtk-gl-tabs.log
           ./script/gtk-primary-wayland-smoke 2>&1 | tee .build/appearance-evidence/primary-wayland.log
+          ./script/gtk-command-output-e2e --events-and-hooks 2>&1 | tee .build/appearance-evidence/events-hooks-gtk.log
           ./script/desktop-transition-smoke --report .build/appearance-evidence/transitions-wgpu.json
           ./script/desktop-transition-smoke --presenter gl --report .build/appearance-evidence/transitions-gl.json
           ./script/gtk-atspi-smoke --report .build/appearance-evidence/atspi-wgpu.json

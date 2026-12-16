@@ -65,6 +65,89 @@ def verify_reattach(work, client, tmux):
     print("PASS kiwi-ssh named session retains the remote shell after disconnect", flush=True)
 
 
+PICKER = r"""
+-- Discover remote sessions with the picker's own command and print the
+-- attach argv it would run for the named session, NUL-separated.
+local Tmux = require("kiwi.process.tmux_sessions")
+local client, name, root = arg[1], arg[2], arg[3]
+local argv = Tmux.list_command("127.0.0.1")
+assert(argv[1] == "ssh")
+argv[1] = client
+local output, status = require("kiwi.process.session_command").run(argv, { LC_ALL = "C", TMUX = false })
+assert(output, status)
+local sessions = assert(Tmux.parse_list(output, status, "127.0.0.1"))
+for _, session in ipairs(sessions) do
+  if session.name == name then
+    io.write(table.concat(Tmux.attach_command(session, "127.0.0.1", root, false), "\0"))
+    return
+  end
+end
+error("picker did not list " .. name .. ": " .. output)
+"""
+
+
+def verify_picker_attach(work, client, tmux):
+    """The session picker's remote path: list over SSH, then attach to the exact listed session."""
+    local = dict(os.environ, TMUX_TMPDIR=str(work), HOME=str(work))
+    local.pop("TMUX", None)
+    environment = dict(os.environ, KIWI_SSH_BIN=str(client))
+    lua = dict(os.environ, LUA_PATH=str(ROOT / "src/?.lua") + ";" + str(ROOT / "src/?/init.lua") + ";;")
+
+    def tmux_run(*arguments):
+        subprocess.run([tmux, "-L", "kiwi", *arguments], env=local, check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def picked(name):
+        result = subprocess.run(["luajit", "-e", PICKER, str(client), name, str(ROOT)], cwd=ROOT, env=lua,
+                                capture_output=True, timeout=20)
+        assert result.returncode == 0, result.stderr.decode(errors="replace")
+        return result.stdout.decode().split("\0")
+
+    def attach(argv, shell_command, expected):
+        with subprocess.Popen(argv, env=environment, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as connection:
+            output = bytearray()
+            try:
+                def expect(token):
+                    deadline = time.monotonic() + 10
+                    while token not in output:
+                        timeout = max(0, deadline - time.monotonic())
+                        if len(output) >= 65536 or not select.select([connection.stdout], [], [], timeout)[0]:
+                            raise AssertionError(f"Timed out waiting for {token!r}: {bytes(output)!r}")
+                        chunk = os.read(connection.stdout.fileno(), 4096)
+                        if not chunk:
+                            raise AssertionError(f"SSH closed before {token!r}: {bytes(output)!r}")
+                        output.extend(chunk)
+
+                if shell_command is not None:
+                    expect(b"KIWI-REMOTE-PROMPT")
+                    connection.stdin.write(shell_command + b"\n")
+                    connection.stdin.flush()
+                expect(expected)
+            finally:
+                if connection.poll() is None:
+                    connection.kill()
+                connection.wait(timeout=5)
+
+    try:
+        tmux_run("new-session", "-d", "-s", "picked")
+        tmux_run("new-session", "-d", "-s", "decoy")
+        tmux_run("send-keys", "-t", "=picked", "marker=picked-session", "Enter")
+        argv = picked("picked")
+        assert argv[1] == "--attach-existing" and argv[-2:] == ["--", "127.0.0.1"], argv
+        argv[0] = str(ROOT / "script/kiwi-ssh")
+        attach(argv, b"printf 'KIWI-%s\\n' \"$marker\"", b"KIWI-picked-session")
+        # A restarted server reuses the name but not the identity: refuse it.
+        tmux_run("kill-server")
+        tmux_run("new-session", "-d", "-s", "picked")
+        attach(argv, None, b"The tmux server changed. Reopen the session picker.")
+    finally:
+        subprocess.run([tmux, "-L", "kiwi", "kill-server"], env=local,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    print("PASS session picker lists over SSH, attaches to the exact session and refuses a restarted server",
+          flush=True)
+
+
 def main():
     executables = {name: binary(name) for name in ("sshd", "ssh", "ssh-keygen", "bash", "nvim", "tmux", "luajit", "less")}
     artifacts = Path(os.environ.get("KIWI_INTERACTIVE_ARTIFACTS", ROOT / ".build/ssh-application-evidence")).resolve()
@@ -110,6 +193,8 @@ case "$SSH_ORIGINAL_COMMAND" in
   hangup) exec {q(binary('python3'))} {q(str(work / 'hangup.py'))} ;;
   {q(reattach_command)}) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
   'exec tmux -u -L kiwi list-sessions -F "#{{session_name}}"') exec {q(executables['tmux'])} -u -L kiwi list-sessions -F '#{{session_name}}' ;;
+  "LC_ALL=C exec tmux -u -L kiwi list-sessions -F 'kiwi-session|"*) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
+  "unset TMUX; exec tmux -L kiwi if-shell -F -t '"*) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
   *) exit 64 ;;
 esac
 """)
@@ -175,6 +260,7 @@ ForceCommand /bin/sh {q(str(child))}
                     except OSError:
                         time.sleep(0.02)
                 verify_reattach(work, session_client, executables["tmux"])
+                verify_picker_attach(work, session_client, executables["tmux"])
                 version = subprocess.run([executables["ssh"], "-V"], capture_output=True, text=True, check=True)
                 env = dict(os.environ, KIWI_ROOT=str(ROOT), KIWI_INTERACTIVE_WORK=str(work),
                     KIWI_INTERACTIVE_ARTIFACTS=str(artifacts), KIWI_INTERACTIVE_SSH=str(wrapper),

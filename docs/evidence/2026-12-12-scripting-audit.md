@@ -148,6 +148,11 @@ Tests:
 
 Not verified:
 
-- GTK has not been run live with events or hooks.
+- GTK: Linux CI now runs `./script/gtk-command-output-e2e --events-and-hooks`,
+  which drives a real GTK window under headless Sway through waiting
+  reads, subscriptions, user variables, Lua hooks, a `lua:` key binding,
+  directory and command events, splits, process exit status and window
+  focus. It was added on 2026-12-16; its first CI result is recorded below
+  once it has run.
 - The hook time budget does not interrupt a single library call, so a
   script can still allocate a very large string in one call.

@@ -71,12 +71,16 @@ Tests:
   is reverted.
 - Linux and macOS CI install Zellij 0.45.1 (checksum pinned) and set
   `KIWI_REQUIRE_MULTIPLEXERS=tmux,zellij`, so a skip fails the run.
+- `script/test-ssh-applications` (in Linux and macOS CI) now runs the
+  picker's remote path over a real loopback SSH server: it lists with the
+  picker's own command, attaches with `kiwi-ssh --attach-existing` to the
+  exact listed session, and checks that a restarted server with the same
+  session name is refused. Added on 2026-12-16; first CI result pending.
 
 Still not covered automatically:
 
 - The GTK picker e2e (`script/gtk-session-picker-e2e`) and the AppKit
   picker live path.
-- Remote `--attach-existing` over SSH (listing is covered).
 - A session killed between the picker's check and attach closes the new
   tab with tmux's own message rather than returning to the picker.
 - SSH errors are reported generically rather than with SSH's own message.
