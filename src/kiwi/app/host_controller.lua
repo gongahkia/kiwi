@@ -1115,6 +1115,9 @@ function Controller.run(window, host, options)
 
     local accessibility_projection = AtspiProjection.new()
     local window_focused = true
+    -- What the control socket last reported: unknown until the host first
+    -- reports focus, so a window that opens focused still announces it.
+    local reported_focus
     local accessibility_reason
     accessibility, accessibility_reason = host.accessibility_new and host.accessibility_new(window) or nil, "unavailable for this host"
     if accessibility == nil and os.getenv("KIWI_ACCESSIBILITY_DIAGNOSTICS") == "1" then
@@ -2417,8 +2420,9 @@ function Controller.run(window, host, options)
       if encoded then enqueue_input(encoded) end
       if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
     end, function(focused)
-      if focused ~= window_focused and options.application.control then
+      if focused ~= reported_focus and options.application.control then
         options.application.control:publish_window(focused and "window-focused" or "window-blurred", options.controller_id)
+        reported_focus = focused
       end
       window_focused = focused
       if focused then primary_selection:focus(state) end
