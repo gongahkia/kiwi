@@ -314,7 +314,7 @@ function Window.new(width, height, title, options)
   return self
 end
 
-function Window:is_focused()
+function Window:is_active()
   return glfw.lib.glfwGetWindowAttrib(self.handle, glfw.constants.focused) ~= 0
 end
 

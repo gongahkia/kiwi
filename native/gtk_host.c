@@ -3087,13 +3087,9 @@ double kiwi_gtk_host_time(void) { return (double)g_get_monotonic_time() / 100000
 
 void kiwi_gtk_host_request_close(KiwiGtkHost *host) { if (host != NULL) host->should_close = 1; }
 
-/* Whether the terminal has keyboard focus in an active window. Focus can
- * arrive while a window is built, before Lua installs its focus handler. */
-int kiwi_gtk_terminal_has_focus(KiwiGtkTerminalPresentation *presentation) {
-  if (presentation == NULL || presentation->terminal == NULL) return 0;
-  GtkWidget *terminal = GTK_WIDGET(presentation->terminal);
-  GtkRoot *root = gtk_widget_get_root(terminal);
-  return gtk_widget_has_focus(terminal) && GTK_IS_WINDOW(root) && gtk_window_is_active(GTK_WINDOW(root));
+/* Whether the compositor has made this window the active one. */
+int kiwi_gtk_host_is_active(KiwiGtkHost *host) {
+  return host != NULL && host->window != NULL && gtk_window_is_active(GTK_WINDOW(host->window));
 }
 
 void kiwi_gtk_host_request_focus(KiwiGtkHost *host) {

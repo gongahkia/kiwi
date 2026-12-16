@@ -1115,9 +1115,15 @@ function Controller.run(window, host, options)
 
     local accessibility_projection = AtspiProjection.new()
     local window_focused = true
-    -- What the control socket last reported: unknown until the host first
-    -- reports focus, so a window that opens focused still announces it.
+    -- What the control socket last reported: unknown at first, so a window
+    -- that opens focused still announces it.
     local reported_focus
+    local function report_window_focus(focused)
+      if focused ~= reported_focus and options.application.control then
+        options.application.control:publish_window(focused and "window-focused" or "window-blurred", options.controller_id)
+        reported_focus = focused
+      end
+    end
     local accessibility_reason
     accessibility, accessibility_reason = host.accessibility_new and host.accessibility_new(window) or nil, "unavailable for this host"
     if accessibility == nil and os.getenv("KIWI_ACCESSIBILITY_DIAGNOSTICS") == "1" then
@@ -2420,10 +2426,9 @@ function Controller.run(window, host, options)
       if encoded then enqueue_input(encoded) end
       if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
     end, function(focused)
-      if focused ~= reported_focus and options.application.control then
-        options.application.control:publish_window(focused and "window-focused" or "window-blurred", options.controller_id)
-        reported_focus = focused
-      end
+      -- Hosts that can say whether the window is active report window focus
+      -- from that in the loop; terminal focus can lag it for a new window.
+      if not window.is_active then report_window_focus(focused) end
       window_focused = focused
       if focused then primary_selection:focus(state) end
       if not focused then
@@ -2449,9 +2454,6 @@ function Controller.run(window, host, options)
       local encoded = mouse:focus(focused, state:input_modes())
       if encoded then enqueue_input(encoded) end
     end)
-    -- A window can gain focus while it is built, before the handler above
-    -- exists. Report focus it already has so window-focused is not lost.
-    if window.is_focused and window.on_focus and window:is_focused() then window.on_focus(true) end
     window.on_pre_key = function(key, modifiers)
       if not panel.view then return claim_workspace_key(key, glfw.press, modifiers) end
     end
@@ -2539,6 +2541,7 @@ function Controller.run(window, host, options)
     local frame_pacer = require("kiwi.app.frame_pacer").from_refresh(display_timing
       and (display_timing.maximum_hz > 0 and display_timing.maximum_hz or display_timing.mode_hz) or nil)
     while not close_requested() do
+      if window.is_active then report_window_focus(window:is_active()) end
       local now = window:time()
       if max_seconds > 0 and now - started_at >= max_seconds then break end
       local shown = panel.entries()
