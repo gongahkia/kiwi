@@ -15,6 +15,13 @@ Actions.maximum_palette_entry_bytes = 512
 Actions.maximum_palette_title_bytes = 128
 Actions.maximum_palette_description_bytes = 256
 Actions.maximum_session_target_entries = 15
+Actions.maximum_modes = 16
+
+-- Key modes (key tables): `keybind = resize/h = resize-pane-left` binds `h`
+-- inside the mode named "resize", `enter-mode:resize` enters it and Escape
+-- or `exit-mode` leaves it. While a mode is active only its own bindings
+-- apply and every other key is swallowed, so letters do not reach the shell.
+local mode_name_pattern = "^[a-z][a-z0-9%-]*$"
 
 local known_actions = {
   ["command-palette"] = true,
@@ -35,6 +42,7 @@ local known_actions = {
   ["duplicate-session-select-window"] = true,
   ["split-down"] = true,
   ["split-right"] = true,
+  ["exit-mode"] = true,
 }
 
 local palette_catalog = {
@@ -162,6 +170,18 @@ local function valid_palette_text(value, maximum, required)
 end
 
 -- `lua:NAME` runs the configuration script's `kiwi.action(NAME, ...)`.
+-- The mode an `enter-mode:NAME` action enters, or nil.
+function Actions.mode_action(action)
+  if type(action) ~= "string" then return nil end
+  local name = action:match("^enter%-mode:(.+)$")
+  if name and #name <= 32 and name:match(mode_name_pattern) then return name end
+end
+
+-- Actions that take a parameter: Lua actions and mode entries.
+local function parameterized(action)
+  return Actions.lua_action(action) ~= nil or Actions.mode_action(action) ~= nil
+end
+
 function Actions.lua_action(action)
   if type(action) ~= "string" then return nil end
   local name = action:match("^lua:([A-Za-z_][A-Za-z0-9_%-]*)$")
@@ -255,7 +275,7 @@ function Actions.parse_palette_entry(value, line)
   if not valid_palette_text(fields.title, Actions.maximum_palette_title_bytes, true) then palette_parse_error(line, "has an invalid title") end
   local description = fields.description or ""
   if not valid_palette_text(description, Actions.maximum_palette_description_bytes, false) then palette_parse_error(line, "has an invalid description") end
-  if (known_actions[fields.action] ~= true and not Actions.lua_action(fields.action)) or fields.action == "command-palette" then
+  if (known_actions[fields.action] ~= true and not parameterized(fields.action)) or fields.action == "command-palette" then
     palette_parse_error(line, "names an unavailable action")
   end
   return { action = fields.action, description = description, title = fields.title }
@@ -313,7 +333,15 @@ function Actions.parse(value, line)
   if value == "clear" then return { clear = true } end
   local chord, action = value:match("^([^=]+)%s*=%s*([a-z][a-z0-9%-]*)$")
   if chord == nil then chord, action = value:match("^([^=]+)%s*=%s*(lua:[A-Za-z_][A-Za-z0-9_%-]*)$") end
+  if chord == nil then chord, action = value:match("^([^=]+)%s*=%s*(enter%-mode:[a-z][a-z0-9%-]*)$") end
   if chord == nil then error("configuration line " .. line .. " keybind must use chord = action") end
+  local mode, rest = chord:match("^%s*([^/%s]+)%s*/(.*)$")
+  if mode then
+    if #mode > 32 or not mode:match(mode_name_pattern) then
+      error("configuration line " .. line .. " names an invalid key mode: " .. mode)
+    end
+    chord = rest
+  end
   local steps = {}
   local index = 1
   while index <= #chord do
@@ -330,14 +358,15 @@ function Actions.parse(value, line)
     index = separator + 1
     if index > #chord then error("configuration line " .. line .. " has an empty keybinding sequence step") end
   end
-  if action ~= "none" and known_actions[action] ~= true and not Actions.lua_action(action) then
+  if action ~= "none" and known_actions[action] ~= true and not parameterized(action) then
     error("configuration line " .. line .. " names an unknown keybinding action: " .. action)
   end
   local chords = {}
   for step_index, step in ipairs(steps) do chords[step_index] = canonical_chord(step.key, step.modifiers) end
   return {
     action = action,
-    chord = table.concat(chords, ">"),
+    chord = (mode and mode .. "/" or "") .. table.concat(chords, ">"),
+    mode = mode,
     steps = steps,
   }
 end
@@ -370,6 +399,7 @@ function Actions.new(configured, keymap, platform)
   assert(type(keymap) == "table", "keybinding map must be a table")
   local known_modifier_mask = keymap.mod_shift + keymap.mod_control + keymap.mod_alt + keymap.mod_super
   local root = { children = {} }
+  local modes, mode_count = {}, 0
   local function node_empty(node)
     return node.action == nil and next(node.children) == nil
   end
@@ -387,12 +417,26 @@ function Actions.new(configured, keymap, platform)
     local parsed = type(specification) == "string" and Actions.parse(specification, line) or specification
     if parsed.clear then
       root = { children = {} }
+      modes, mode_count = {}, 0
       return
     end
     local steps = binding_steps(parsed, line)
+    local tree = root
+    if parsed.mode then
+      tree = modes[parsed.mode]
+      if tree == nil and parsed.action ~= "none" then
+        mode_count = mode_count + 1
+        if mode_count > Actions.maximum_modes then
+          error("configuration line " .. tostring(line or "?") .. " defines more than " .. Actions.maximum_modes .. " key modes")
+        end
+        tree = { children = {} }
+        modes[parsed.mode] = tree
+      end
+      if tree == nil then return end
+    end
     if parsed.action == "none" then
-      local node = root
-      local ancestors = { root }
+      local node = tree
+      local ancestors = { tree }
       for _, binding in ipairs(steps) do
         node = node.children[binding]
         if node == nil then return end
@@ -405,7 +449,7 @@ function Actions.new(configured, keymap, platform)
         ancestors[index].children[steps[index]] = nil
       end
     else
-      local node = root
+      local node = tree
       for index, binding in ipairs(steps) do
         if node.action ~= nil then error("configuration line " .. tostring(line or "?") .. " conflicts with a shorter keybinding sequence") end
         local child = node.children[binding]
@@ -452,7 +496,19 @@ function Actions.new(configured, keymap, platform)
   end
   if #configured > Actions.maximum_bindings then error("configured keybindings exceed " .. Actions.maximum_bindings) end
   for index, specification in ipairs(configured) do apply(specification, "keybind " .. index) end
-  return setmetatable({ known_modifier_mask = known_modifier_mask, root = root, platform = platform }, { __index = Actions })
+  -- Every mode a binding enters must have bindings of its own.
+  local function check(node)
+    local target = Actions.mode_action(node.action)
+    if target and (modes[target] == nil or node_empty(modes[target])) then
+      error("keybinding " .. tostring(node.action) .. " enters a key mode with no bindings")
+    end
+    for _, child in pairs(node.children) do check(child) end
+  end
+  check(root)
+  for _, tree in pairs(modes) do check(tree) end
+  local escape = signature(keymap.key_escape, 0)
+  return setmetatable({ known_modifier_mask = known_modifier_mask, root = root, modes = modes, escape = escape,
+    platform = platform }, { __index = Actions })
 end
 
 function Actions:reset_sequence()
@@ -460,10 +516,41 @@ function Actions:reset_sequence()
   self.sequence_deadline = nil
 end
 
+-- Enter a key mode; returns false when it has no bindings.
+function Actions:enter_mode(name)
+  if self.modes[name] == nil then return false end
+  self:reset_sequence()
+  self.mode = name
+  return true
+end
+
+-- Leave the active key mode; returns true when one was active.
+function Actions:exit_mode()
+  local active = self.mode ~= nil
+  self.mode = nil
+  self:reset_sequence()
+  return active
+end
+
+-- Returns an action, or nil and a status: "pending" when a sequence prefix
+-- was consumed, "mode" when an active mode swallowed the key.
 function Actions:lookup(key, modifiers, now)
   local normalized = bit.band(modifiers or 0, self.known_modifier_mask)
   local binding = signature(key, normalized)
   if self.sequence_deadline ~= nil and now ~= nil and now >= self.sequence_deadline then self:reset_sequence() end
+  if self.mode then
+    local tree = self.modes[self.mode]
+    if tree.children[binding] == nil and self.sequence_node == nil and binding == self.escape then
+      return "exit-mode"
+    end
+    local action, status = self:lookup_in(tree, binding, now)
+    if action then return action end
+    return nil, status or "mode"
+  end
+  return self:lookup_in(self.root, binding, now)
+end
+
+function Actions:lookup_in(root, binding, now)
   local node
   if self.sequence_node ~= nil then
     node = self.sequence_node.children[binding]
@@ -479,7 +566,7 @@ function Actions:lookup(key, modifiers, now)
     end
     self:reset_sequence()
   end
-  node = self.root.children[binding]
+  node = root.children[binding]
   if node == nil then return nil end
   if node.action ~= nil then return node.action end
   self.sequence_node = node
@@ -498,6 +585,7 @@ function Actions:bindings_view()
     end
   end
   collect(self.root, {})
+  for name, tree in pairs(self.modes or {}) do collect(tree, { name .. "/" }) end
   table.sort(values, function(left, right) return left.binding < right.binding end)
   return values
 end

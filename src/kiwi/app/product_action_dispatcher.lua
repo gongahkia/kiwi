@@ -84,6 +84,12 @@ function Dispatcher:handle(action)
     if callback then callback(script_action) end
     return true, false
   end
+  local mode = Actions.mode_action(action)
+  if mode or action == "exit-mode" then
+    local callback = function_capability(context, action, "set_key_mode")
+    if callback then callback(mode) end
+    return true, false
+  end
   if action == "quit-application" then
     local application, quit = application_capability(context, "quit", "quit")
     if quit then quit(application) end

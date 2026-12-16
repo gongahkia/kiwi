@@ -685,7 +685,8 @@ kiwi.action("probe", function(context)
   kiwi.send_text({ pane_id = context.pane_id, text = "printf %s " .. context.window_id .. " > ~/hook-action\\r", paste = false })
 end)
 """)
-        (path / "config").write_text('script = "hooks.lua"\nkeybind = ctrl+alt+p = lua:probe\n')
+        (path / "config").write_text('script = "hooks.lua"\nkeybind = ctrl+alt+p = lua:probe\n'
+                                     'keybind = ctrl+alt+m = enter-mode:panes\nkeybind = panes/l = focus-pane-right\n')
         app = start([*executable, "--config", str(path / "config"), "--no-extensions", "--no-restore-layout",
                      "--control", "live-events", "--", "/bin/bash", "--noprofile", "--rcfile", str(path / "bashrc"),
                      "-i"], "live-events")
@@ -824,6 +825,30 @@ end)
         assert ctl("resize-pane", pane, "right")["resized"] is False
         assert ctl("zoom-pane", pane, "off")["zoomed"] is False
         print("PASS pane zoom, directional focus and divider moves by ID", flush=True)
+
+        # A key mode: entered by a binding, shown in the title, its keys act,
+        # and Escape leaves it.
+        def focused_title():
+            def find(node):
+                if node.get("focused"):
+                    return node.get("name") or ""
+                for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                    found = find(child)
+                    if found is not None:
+                        return found
+                return None
+            return find(json.loads(run(["swaymsg", "-t", "get_tree"]))) or ""
+        ctl("focus", pane)
+        chord("m", "ctrl", "alt")
+        wait(lambda: focused_title().startswith("[panes] "), "the window title did not show the key mode")
+        cursor = ctl("events")["cursor"]
+        keys("l")
+        collect(cursor, lambda seen: any(e["kind"] == "pane-focused" and e["pane_id"] == split for e in seen),
+                "the mode's binding did not move focus")
+        keys("-k", "Escape")
+        wait(lambda: not focused_title().startswith("[panes]"), "Escape did not leave the key mode")
+        ctl("focus", pane)
+        print("PASS key mode entered, used and left", flush=True)
 
         cursor = ctl("events")["cursor"]
         send(split, "exit 3\r")

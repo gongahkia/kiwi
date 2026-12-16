@@ -366,6 +366,29 @@ terminal has negotiated Kitty keyboard flag 8, so disambiguated application
 input retains priority. `make key-sequence-smoke` checks a configured
 press/release prefix and completion against the live host tab controller.
 
+Key modes group bindings that only apply after you enter them, like tmux's
+key tables. Prefix a binding with a mode name and `/`, and enter the mode with
+an `enter-mode:NAME` action:
+
+```text
+keybind = ctrl+a > r = enter-mode:resize
+keybind = resize/h = resize-pane-left
+keybind = resize/l = resize-pane-right
+keybind = resize/k = resize-pane-up
+keybind = resize/j = resize-pane-down
+keybind = resize/q = exit-mode
+```
+
+While a mode is active the window title starts with `[resize]`, only the
+mode's bindings apply (held keys repeat), and every other key is swallowed
+rather than typed into the terminal, even in programs that negotiated Kitty
+keyboard flag 8. Escape leaves the mode unless the mode binds Escape itself;
+so does `exit-mode`, focus leaving the window, or a configuration reload.
+Mode names use lowercase letters, digits and `-`, up to 32 bytes; at most 16
+modes, and their bindings count toward the 64 `keybind` directives. Entering a
+mode that has no bindings is a configuration error. Command palette entries
+can use `action:enter-mode:NAME` and `action:exit-mode` too.
+
 On macOS, the default GLFW/Cocoa route exposes these actions through its `File`
 and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
 Down, Commands, and Settings), and a searchable AppKit palette. On Linux,

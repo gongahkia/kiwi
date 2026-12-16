@@ -116,6 +116,77 @@ return {
     Assert.equal(actions:lookup(string.byte("N"), 0, 4.1), nil)
     Assert.equal(actions:bindings_view()[1].binding, "65:2>78:0")
   end,
+  key_modes_own_every_key_until_escape = function()
+    local actions = Actions.new({
+      Actions.parse("ctrl+a > r = enter-mode:resize", "keybind 1"),
+      Actions.parse("resize/h = resize-pane-left", "keybind 2"),
+      Actions.parse("resize/shift+h = resize-pane-left", "keybind 3"),
+      Actions.parse("resize/g > g = goto-tab-1", "keybind 4"),
+      Actions.parse("resize/q = exit-mode", "keybind 5"),
+    }, glfw)
+    Assert.equal(Actions.parse("resize/h = resize-pane-left", "t").chord, "resize/h")
+    Assert.equal(Actions.parse("resize/h = resize-pane-left", "t").mode, "resize")
+    -- Outside the mode, its keys mean nothing special.
+    Assert.equal(actions:lookup(string.byte("H"), 0, 1), nil)
+    actions:lookup(string.byte("A"), glfw.mod_control, 1)
+    Assert.equal(actions:lookup(string.byte("R"), 0, 1.1), "enter-mode:resize")
+    Assert.equal(actions:enter_mode("resize"), true)
+    Assert.equal(actions.mode, "resize")
+    -- Inside, its bindings repeat, unbound keys are swallowed and sequences work.
+    Assert.equal(actions:lookup(string.byte("H"), 0, 2), "resize-pane-left")
+    Assert.equal(actions:lookup(string.byte("H"), 0, 2.1), "resize-pane-left")
+    Assert.equal(actions:lookup(string.byte("H"), glfw.mod_shift, 2.2), "resize-pane-left")
+    local action, status = actions:lookup(string.byte("X"), 0, 2.3)
+    Assert.equal(action, nil)
+    Assert.equal(status, "mode")
+    action, status = actions:lookup(string.byte("G"), 0, 2.4)
+    Assert.equal(status, "pending")
+    Assert.equal(actions:lookup(string.byte("G"), 0, 2.5), "goto-tab-1")
+    -- Global bindings do not apply inside the mode.
+    action, status = actions:lookup(string.byte("A"), glfw.mod_control, 2.6)
+    Assert.equal(status, "mode")
+    -- Escape leaves; so does an explicit exit-mode binding.
+    Assert.equal(actions:lookup(glfw.key_escape, 0, 3), "exit-mode")
+    Assert.equal(actions:exit_mode(), true)
+    Assert.equal(actions:exit_mode(), false)
+    actions:enter_mode("resize")
+    Assert.equal(actions:lookup(string.byte("Q"), 0, 4), "exit-mode")
+    Assert.equal(actions:enter_mode("missing"), false)
+    local listed = {}
+    for _, entry in ipairs(actions:bindings_view()) do listed[entry.binding] = entry.action end
+    Assert.equal(listed["resize/>72:0"], "resize-pane-left")
+  end,
+
+  key_modes_validate_names_targets_and_removal = function()
+    Assert.truthy(not pcall(Actions.parse, "Resize/h = resize-pane-left", "t"))
+    Assert.truthy(not pcall(Actions.parse, "ctrl+a = enter-mode:Bad", "t"))
+    Assert.truthy(not pcall(Actions.parse, "ctrl+a = enter-mode:", "t"))
+    -- Entering a mode with no bindings is a configuration error.
+    local ok, reason = pcall(Actions.new, { Actions.parse("ctrl+a = enter-mode:ghost", "keybind 1") }, glfw)
+    Assert.equal(ok, false)
+    assert(tostring(reason):find("no bindings"), reason)
+    -- Removing a mode's last binding leaves nothing to enter.
+    ok = pcall(Actions.new, {
+      Actions.parse("ctrl+a = enter-mode:solo", "keybind 1"),
+      Actions.parse("solo/h = resize-pane-left", "keybind 2"),
+      Actions.parse("solo/h = none", "keybind 3"),
+    }, glfw)
+    Assert.equal(ok, false)
+    -- Removing a binding from a mode that does not exist is harmless.
+    assert(Actions.new({ Actions.parse("other/h = none", "keybind 1") }, glfw))
+    -- Palette entries may enter or leave a mode.
+    Assert.equal(Actions.parse_palette_entry('title:"Resize", action:enter-mode:resize', "t").action, "enter-mode:resize")
+    Assert.equal(Actions.parse_palette_entry('title:"Leave", action:exit-mode', "t").action, "exit-mode")
+    -- The dispatcher hands mode changes to the window.
+    local changes = {}
+    local dispatcher = require("kiwi.app.product_action_dispatcher").new({
+      set_key_mode = function(name) changes[#changes + 1] = name or "none" end,
+    })
+    Assert.equal(dispatcher:handle("enter-mode:resize"), true)
+    Assert.equal(dispatcher:handle("exit-mode"), true)
+    Assert.equal(table.concat(changes, ","), "resize,none")
+  end,
+
   product_actions_reject_ambiguous_or_overlong_key_sequences = function()
     Assert.truthy(not pcall(Actions.parse, "ctrl+a>b>c>d=new-tab", "test"))
     Assert.truthy(not pcall(Actions.parse, "ctrl+a>=new-tab", "test"))

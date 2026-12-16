@@ -1640,6 +1640,7 @@ function Controller.run(window, host, options)
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
+      if product_actions.mode then title = "[" .. product_actions.mode .. "] " .. title end
       if configuration.activity_indicators and not window.sync_workspace_tabs then
         -- Without a tab strip (each AppKit tab is a window), the window title
         -- carries what this window's panes report.
@@ -1725,6 +1726,9 @@ function Controller.run(window, host, options)
     action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
       active_session = function() return active_session end,
       application = options.application,
+      set_key_mode = function(name)
+        if name then product_actions:enter_mode(name) else product_actions:exit_mode() end
+      end,
       run_script_action = options.application.run_script_action and function(name)
         local control = options.application.control
         local pane = workspace:active_pane()
@@ -1786,6 +1790,13 @@ function Controller.run(window, host, options)
     end
 
     local function handle_workspace_key(key, action, modifiers)
+      if product_actions.mode then
+        -- A key mode the user entered owns every key until it is left.
+        if action == glfw.release then return true end
+        local product_action = product_actions:lookup(key, modifiers, window:time())
+        if product_action then handle_product_action(product_action) end
+        return true
+      end
       if bit.band(state.modes.keyboard_flags, 8) ~= 0 and not state.vi.active and not state.hints.active then
         product_actions:reset_sequence()
         if action == glfw.press and state.modes.clipboard_paste_events then
@@ -2467,7 +2478,7 @@ function Controller.run(window, host, options)
         last_pointer_shape = false
         sync_pointer_shape()
         primary_selection:cancel()
-        product_actions:reset_sequence()
+        product_actions:exit_mode()
         selection_pointer:reset()
         scrollback_wheel:reset()
         zoom_wheel:reset()
