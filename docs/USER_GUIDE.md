@@ -431,6 +431,10 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
 | `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
 | `user-vars PANE` | Print the user variables programs in a pane set with OSC 1337 SetUserVar |
+| `focus-tab WINDOW TAB` | Select a tab in a window |
+| `close-tab WINDOW TAB` | Close a tab and its panes using the normal workspace lifecycle |
+| `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
+| `close-window WINDOW` | Close a window using the normal close lifecycle, including any confirmation |
 | `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
 | `api describe NAME` | Describe one action or event |
 | `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |

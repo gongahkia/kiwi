@@ -12,6 +12,10 @@ local commands = {
   ["split"] = { method = "split", minimum = 2, maximum = 2, numeric = true, profile = true, cwd = true },
   ["close"] = { method = "close", minimum = 1, maximum = 1, numeric = true },
   ["user-vars"] = { method = "user_vars", minimum = 1, maximum = 1, numeric = true },
+  ["focus-tab"] = { method = "focus_tab", minimum = 2, maximum = 2, all_numeric = true },
+  ["close-tab"] = { method = "close_tab", minimum = 2, maximum = 2, all_numeric = true },
+  ["move-tab"] = { method = "move_tab", minimum = 3, maximum = 4, all_numeric = true, before = true },
+  ["close-window"] = { method = "close_window", minimum = 1, maximum = 1, numeric = true },
 }
 
 local function write_json(value)
@@ -175,7 +179,10 @@ function Cli.run(arguments)
   while index <= #arguments do
     local argument = arguments[index]
     local flag = command.profile and argument:match("^%-%-([a-z]+)$")
-    if flag then
+    if command.before and argument == "--before" then
+      if options.before then return nil, "option repeated: " .. argument end
+      options.before = true
+    elseif flag then
       if flag ~= "profile" and (flag ~= "cwd" or not command.cwd) then return nil, "unknown option: " .. argument end
       if options[flag] ~= nil then return nil, "option repeated: " .. argument end
       local value = arguments[index + 1]
@@ -189,6 +196,12 @@ function Cli.run(arguments)
   if #positional < command.minimum or #positional > command.maximum then
     return nil, "invalid action or arguments; see kiwi --help"
   end
+  if command.all_numeric then
+    for position, value in ipairs(positional) do
+      if not value:match("^%d+$") then return nil, "expected decimal IDs" end
+      positional[position] = tonumber(value)
+    end
+  end
   local first = positional[1]
   if command.numeric and first ~= nil then
     if not first:match("^%d+$") then return nil, "expected a decimal ID or event cursor" end
@@ -199,6 +212,9 @@ function Cli.run(arguments)
     if first and options.cwd then return nil, "specify the working directory once" end
     options.cwd = options.cwd or first
     result, reason = client:new_window(options)
+  elseif action == "move-tab" then
+    if options.before and not positional[4] then return nil, "--before needs an anchor tab" end
+    result, reason = client:move_tab(first, positional[2], positional[3], { tab_id = positional[4], before = options.before })
   elseif action == "split" then
     result, reason = client:split(first, positional[2], options)
   elseif command.profile then
