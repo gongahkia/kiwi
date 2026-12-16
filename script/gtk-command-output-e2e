@@ -842,7 +842,8 @@ end)
             diagnose_focus(other_pane)
             raise
         cursor = ctl("events")["cursor"]
-        ctl("close-window", other)
+        # close-window has no CLI shortcut; it goes through the generic API call.
+        run([*cli, "api", "call", "close-window", json.dumps({"window_id": other})])
         collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == window_id for e in seen),
                 "window focus did not return after closing the other window")
         print("PASS window focus and blur events", flush=True)
