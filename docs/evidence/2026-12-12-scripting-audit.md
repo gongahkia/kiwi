@@ -153,6 +153,13 @@ Tests:
   passed on 2026-12-16 at `5fc88ea5` (Linux CI run `49706427905`), and again
   at `555f643b` (run `49706903782`). A bell answered a waiting read 19 to
   24 ms after it was sent.
+  Later that day it gained OSC 7501 program status and OSC 9;4 progress,
+  pane zoom, directional focus and resize by ID, a key mode entered and left
+  by key, and undo close by key and by API. All passed at `1ceaf49b`
+  (run `49732824799`). Two runs failed on the way. One was a bug in the check
+  itself. In the other, GTK's terminal widget reported focus out and in when
+  `wtype` added a keyboard, which ended the key mode early, so modes now end
+  when the window loses focus.
 
   Its first runs found a real bug: a new window never published
   `window-focused`. A diagnostic run showed that Sway did focus the new

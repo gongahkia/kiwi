@@ -41,10 +41,15 @@ evidence notes give the runs.
 5. **Split dragging on physical mixed-scale outputs** and **stock Yazi inside
    tmux** (open items below).
 
-Not tied to Linux, and not started: the
-[2026-12-16 Rex audit](evidence/2026-12-16-rex-audit.md) recommends, in order,
-pane zoom, focus and resize in the control API; OSC 9;4 progress and OSC 7501
-program status; key modes; and undo close.
+Done on 2026-12-16 from the
+[Rex audit](evidence/2026-12-16-rex-audit.md): pane zoom, directional focus
+and resize in the control API; OSC 9;4 progress and OSC 7501 program status
+(revision 0.4) as tab marks, `list` fields and events; key modes; and undo
+close. Linux CI's live GTK check covers each with real key input. Still open
+from the audit, not started: pane swap; sounds, notifications and a Dock badge
+for program status; and the smaller CLI items it lists. The macOS title marks,
+the `[MODE]` title prefix and `⇧⌘T` have deterministic tests only; no one has
+looked at them on a Mac.
 
 Deferred, not for the next session unless asked: Kitty OSC 72 drag and drop
 on Linux (implemented on macOS only), and a native Windows build. The
