@@ -4,6 +4,44 @@ Work through the Linux desktop and protocol tasks first. Preserve ordinary
 shell and terminal application behavior and use measured Linux performance
 when deciding whether to adopt implementation changes by default.
 
+## Next on a Linux laptop
+
+Work that needs a real Linux desktop, in suggested order. CI covers what it
+can; these need a physical display, a real compositor or a real remote
+host. The laptop can be short on memory: run one GUI check at a time, and
+prefer GitHub CI (free for this public repository) for anything headless.
+Check `gh run list` first: the newest checks below had their first CI runs
+on 2026-12-16, and their results are recorded in the linked evidence notes.
+
+1. **Tab strip after the placement removal.** Left, right and bottom tab
+   placements were removed on 2026-12-15 (`1e350925`); tabs are always at
+   the top. CI compiles the GTK strip but no CI check looks at it. Open
+   several tabs and check the strip, reordering, range selection, dragging a
+   tab to a new window, scrolling a long strip, and the clipboard toast
+   position. `tab-bar-position = left` must report a configuration error.
+2. **Events and Lua hooks in a live window.** CI runs
+   `./script/gtk-command-output-e2e --events-and-hooks` under headless Sway.
+   Repeat it on the real compositor, then by hand: put `script = hooks.lua`
+   in the configuration, edit the script while Kiwi runs and check that it
+   reloads, and that a broken edit keeps the old script and shows an error.
+   [Notes](evidence/2026-12-12-scripting-audit.md)
+3. **Session picker end to end.** `./script/gtk-session-picker-e2e` is not in
+   CI. Also try the picker against a real remote host listed with
+   `session-ssh-host`: attach, and check what happens when the session is
+   killed before attaching (today the tab closes with tmux's message).
+   [Notes](evidence/2026-12-07-session-recovery.md)
+4. **Resize latency tail** (open item below). Measure on the real display,
+   ideally a high-refresh one, before changing code. The 2026-12-07 traces
+   show FIFO presents blocking about 190 ms near Sway's resize transaction
+   timeout; Mailbox did not reliably help.
+   [Measurements and commands](evidence/2026-12-07-linux-latency-followup.md)
+5. **Split dragging on physical mixed-scale outputs** and **stock Yazi inside
+   tmux** (open items below).
+
+Deferred, not for the next session unless asked: Kitty OSC 72 drag and drop
+on Linux (implemented on macOS only), and a native Windows build. The
+MacBook items further down need the MacBook.
+
 ## Linux desktop and terminal compatibility
 
 - [x] Profile populated scrollback and measure 60 Hz native Wayland resize
