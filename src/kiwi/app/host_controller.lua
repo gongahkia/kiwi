@@ -486,7 +486,7 @@ function Controller.run(window, host, options)
     destroy_session = function(session)
       if session.closed then return end
       session.closed = true
-      if options.application.control then
+      if options.application.control and not session.close_published then
         options.application.control:publish("pane-closed", options.controller_id, session)
       end
       options.application:stop_child(session.pty)
@@ -816,7 +816,9 @@ function Controller.run(window, host, options)
       local active = assert(workspace:active_pane())
       local last = workspace:pane_count() == 1
       if not confirm_terminate(last and "window" or "pane", running_jobs(active)) then return nil, "close-cancelled" end
-      local closed, reason = remove_pane(active)
+      local closed, reason
+      if not last and panel.closed_panes:close_pane(active) then closed = true
+      else closed, reason = remove_pane(active) end
       if closed == nil and reason == "last-pane" then
         close_confirmed = true
         window:request_close()
@@ -837,10 +839,17 @@ function Controller.run(window, host, options)
       return activate_pane(tab.active_pane_id)
     end
 
-    function panel.close_tab(id)
+    -- `final` closes without keeping the tab for undo-close, as the control
+    -- API does.
+    function panel.close_tab(id, final)
       if window:should_close() then return nil, "window-closing" end
       if not workspace:tab(id) then return nil, "unknown-tab" end
       if workspace:tab_count() == 1 then window:request_close(); return true end
+      if not final and panel.closed_panes:close_tab(id) then
+        assert(refresh_workspace_layout(true))
+        options.application:mark_layout_dirty()
+        return true
+      end
       local sessions = {}
       for _, pane in pairs(workspace.panes) do
         if pane.tab_id == id then
@@ -874,6 +883,43 @@ function Controller.run(window, host, options)
       session.metrics:set_runtime({ clipboard = clipboard, pty = session.pty, parser = Terminal.parser(session.terminal), recovery = session.recovery })
       session.mouse_generation = session_state.modes.mouse_generation
       session_state:mark_all_dirty()
+    end
+
+    -- Closed panes and tabs kept for undo-close.
+    panel.closed_panes = require("kiwi.app.closed_panes").new({
+      workspace = function() return workspace end,
+      seconds = function() return configuration.undo_close_seconds end,
+      now = function() return window:time() end,
+      size = function() return workspace_columns, workspace_rows end,
+      busy = function(pane)
+        local session = pane.session
+        local pty = session.pty
+        return not pty or pty.eof or pty.exited or session.child_status ~= nil or session.closed or running_jobs(pane) > 0
+      end,
+      park = function(session)
+        if options.application.control then
+          options.application.control:publish("pane-closed", options.controller_id, session)
+          session.close_published = true
+        end
+        if session.renderer then
+          session.renderer:destroy()
+          session.renderer = nil
+        end
+      end,
+      destroy = function(session) destroy_session(session) end,
+      restore = function(session)
+        session.close_published = nil
+        rebind_session_to_this_window(session)
+      end,
+      restored = function(pane_id)
+        assert(refresh_workspace_layout(true))
+        options.application:mark_layout_dirty()
+        assert(activate_pane(pane_id))
+      end,
+    })
+    local function undo_close()
+      if window:should_close() or pending_transfer then return nil, "window-busy" end
+      return panel.closed_panes:undo()
     end
 
     local function begin_transfer(pane_id)
@@ -1039,7 +1085,7 @@ function Controller.run(window, host, options)
           return true
         end or nil,
         focus_tab = panel.select_tab,
-        close_tab = panel.close_tab,
+        close_tab = function(id) return panel.close_tab(id, true) end,
         close_window = function()
           if window:should_close() then return nil, "window-closing" end
           window:request_close()
@@ -1106,6 +1152,7 @@ function Controller.run(window, host, options)
         user_vars = function(id)
           return Terminal.state(workspace.panes[id].session.terminal).user_vars
         end,
+        undo_close = function() return undo_close() end,
         program_status = function(id)
           return Terminal.state(workspace.panes[id].session.terminal).program_status:list()
         end,
@@ -1726,6 +1773,7 @@ function Controller.run(window, host, options)
     action_dispatcher = require("kiwi.app.product_action_dispatcher").new({
       active_session = function() return active_session end,
       application = options.application,
+      undo_close = undo_close,
       set_key_mode = function(name)
         if name then product_actions:enter_mode(name) else product_actions:exit_mode() end
       end,
@@ -2582,6 +2630,7 @@ function Controller.run(window, host, options)
       and (display_timing.maximum_hz > 0 and display_timing.maximum_hz or display_timing.mode_hz) or nil)
     while not close_requested() do
       if window.is_active then report_window_focus(window:is_active()) end
+      if panel.closed_panes and panel.closed_panes:count() > 0 then panel.closed_panes:expire() end
       local now = window:time()
       if max_seconds > 0 and now - started_at >= max_seconds then break end
       local shown = panel.entries()
@@ -3154,6 +3203,7 @@ function Controller.run(window, host, options)
     options.moved_session.renderer:destroy()
     options.moved_session.renderer = nil
   end
+  if panel.closed_panes then panel.closed_panes:discard_all() end
   if workspace and destroy_session then
     for _, pane in pairs(workspace.panes) do
       if pane.session.pty and not (preserve_transferred_session and pane.session == options.moved_session) then destroy_session(pane.session) end

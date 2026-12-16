@@ -275,6 +275,15 @@ function Control:handle(request)
     if not closed then return nil, reason end
     return { window_id = request.window_id }
   end
+  if action == "undo-close" then
+    local adapter = integer(request.window_id) and controls(self.manager:controller(request.window_id))
+    if not adapter then return nil, "unknown window" end
+    if not adapter.undo_close then return nil, "undo close is unavailable" end
+    local restored, reason = adapter.undo_close()
+    if not restored then return nil, reason end
+    local pane = adapter.workspace():active_pane()
+    return { window_id = request.window_id, tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
+  end
   if action == "new-window" then
     local intent, reason = launch_intent(request, self:profile_source())
     if not intent then return nil, reason end

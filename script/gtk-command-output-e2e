@@ -850,6 +850,35 @@ end)
         ctl("focus", pane)
         print("PASS key mode entered, used and left", flush=True)
 
+        # Undo close: an idle pane closed by key comes back, same ID, by key
+        # and by the control API.
+        def listed_panes():
+            return [p["id"] for p in ctl("list")["windows"][0]["tabs"][0]["panes"]]
+        for undo in ("key", "api"):
+            ctl("focus", split)
+            time.sleep(0.3)
+            cursor = ctl("events")["cursor"]
+            chord("w", "ctrl", "shift")
+            collect(cursor, lambda seen: any(e["kind"] == "pane-closed" and e["pane_id"] == split for e in seen),
+                    "closing the pane by key did not report pane-closed")
+            assert split not in listed_panes()
+            cursor = ctl("events")["cursor"]
+            if undo == "key":
+                chord("t", "ctrl", "shift", "alt")
+            else:
+                restored = ctl("undo-close", window_id)
+                assert restored["pane_id"] == split, restored
+            collect(cursor, lambda seen: any(e["kind"] == "pane-opened" and e["pane_id"] == split for e in seen),
+                    f"undo close by {undo} did not bring the pane back")
+            assert split in listed_panes()
+        send(split, "printf undone > ~/undone\r")
+        written("undone", "undone")
+        rejected = subprocess.run([*cli, "undo-close", str(window_id)], cwd=root, env=env,
+                                  capture_output=True, text=True, timeout=8)
+        assert rejected.returncode != 0 and "nothing-to-undo" in rejected.stderr, rejected
+        ctl("focus", pane)
+        print("PASS undo close by key and by API keeps the shell", flush=True)
+
         cursor = ctl("events")["cursor"]
         send(split, "exit 3\r")
         collect(cursor, lambda seen: any(e["kind"] == "process-exited" and e["pane_id"] == split

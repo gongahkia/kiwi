@@ -5,7 +5,7 @@ Options.help = [=[Usage: kiwi [options] [-- command [args...]]
 
 Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, send-text,
 get-text, user-vars, program-status, zoom-pane, focus-direction, resize-pane, focus-tab, close-tab, move-tab,
-close-window, events, subscribe, api, lua.
+close-window, undo-close, events, subscribe, api, lua.
 Use --profile NAME with list, new-window, new-tab, or split. Launch actions also accept --cwd DIR.
 `events [CURSOR] --wait SECONDS` waits for the next event; `subscribe [--kind KIND]...` prints
 events as JSON lines as they happen. `api list`, `api describe NAME` and `api call ACTION JSON`

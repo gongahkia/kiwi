@@ -101,6 +101,10 @@ function Client:close_window(window_id)
   return self:request("close-window", { window_id = window_id })
 end
 
+function Client:undo_close(window_id)
+  return self:request("undo-close", { window_id = window_id })
+end
+
 function Client:move_tab(window_id, tab_id, target_window_id, options)
   return self:request("move-tab", { window_id = window_id, tab_id = tab_id, target_window_id = target_window_id,
     target_tab_id = options and options.tab_id, before = options and options.before })

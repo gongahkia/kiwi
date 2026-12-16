@@ -27,6 +27,7 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-toast = true
 # confirm-close = true
 # activity-indicators = true
+# undo-close-seconds = 10
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -256,6 +257,7 @@ local function defaults()
     clipboard_toast = true,
     confirm_close = true,
     activity_indicators = true,
+    undo_close_seconds = 10,
     bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
@@ -464,6 +466,8 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
+  elseif key == "undo-close-seconds" then
+    config.undo_close_seconds = parse_integer(raw, line, 0, 600)
   elseif key == "activity-indicators" then
     config.activity_indicators = parse_boolean(raw, line)
   elseif key == "font-size" then

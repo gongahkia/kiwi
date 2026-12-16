@@ -43,6 +43,7 @@ local known_actions = {
   ["split-down"] = true,
   ["split-right"] = true,
   ["exit-mode"] = true,
+  ["undo-close"] = true,
 }
 
 local palette_catalog = {
@@ -50,6 +51,7 @@ local palette_catalog = {
   { action = "new-window", title = "New Window", description = "Open a new Kiwi window." },
   { action = "next-tab", title = "Next Tab", description = "Focus the next terminal tab." },
   { action = "close-pane", title = "Close Pane", description = "Close the active terminal pane." },
+  { action = "undo-close", title = "Undo Close", description = "Bring back the most recently closed pane or tab." },
   { action = "split-right", title = "Split Right", description = "Create a pane to the right of the active pane." },
   { action = "split-down", title = "Split Down", description = "Create a pane below the active pane." },
   { action = "move-session-new-window", title = "Move Session to New Window", description = "Move the active live terminal session into a new window." },
@@ -90,6 +92,7 @@ local default_specs = {
   "ctrl+shift+k=clear-scrollback",
   "ctrl+shift+a=select-all",
   "ctrl+shift+t=new-tab",
+  "ctrl+shift+alt+t=undo-close",
   "ctrl+shift+n=new-window",
   "ctrl+shift+m=move-session-new-window",
   "ctrl+shift+alt+m=move-session-select-window",
@@ -480,7 +483,7 @@ function Actions.new(configured, keymap, platform)
   end
   if platform == "OSX" then
     for _, specification in ipairs({
-      "cmd+shift+p=command-palette", "cmd+t=new-tab", "cmd+n=new-window", "cmd+w=close-pane",
+      "cmd+shift+p=command-palette", "cmd+t=new-tab", "cmd+shift+t=undo-close", "cmd+n=new-window", "cmd+w=close-pane",
       "cmd+shift+u=open-url-hints", "cmd+shift+alt+u=copy-url-hints",
       "cmd+d=split-right", "cmd+shift+d=split-down", "cmd+shift+enter=toggle-pane-zoom",
       "cmd+c=copy", "cmd+v=paste", "cmd+a=select-all", "cmd+f=search", "cmd+alt+f=search-regex",

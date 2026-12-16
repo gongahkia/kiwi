@@ -10,10 +10,25 @@ local function setup()
   local other = assert(right:new_tab({ pid = 13 }))
   local windows = {}
   local function adapter(workspace)
+    local kept
+    local closes = require("kiwi.app.closed_panes").new({
+      workspace = function() return workspace end,
+      seconds = function() return 10 end,
+      now = function() return 0 end,
+      size = function() return 80, 24 end,
+      busy = function() return false end,
+      park = function() end,
+      destroy = function() end,
+      restore = function() end,
+      restored = function(id) assert(workspace:focus_pane(id)) end,
+    })
     local actions = Dispatcher.new({
       create_split = function(direction) return workspace:split(direction, { pid = 14 }) end,
       create_tab = function() return workspace:new_tab({ pid = 15 }) end,
-      close_active_pane = function() return workspace:close_pane(workspace:active_pane().id) end,
+      close_active_pane = function()
+        kept = closes:close_pane(workspace:active_pane())
+        return kept
+      end,
     })
     return {
       control = {
@@ -28,6 +43,7 @@ local function setup()
           status:apply(assert(Status.parse("state=blocked:kind=question:app=agent:id=pane" .. id)))
           return status:list()
         end,
+        undo_close = function() return closes:undo() end,
         pane_layout = function(action, cells)
           local direction = action:match("^resize%-pane%-(%a+)$")
           if direction and cells then return workspace:resize_active_split(direction, cells, 80, 24) end
@@ -47,6 +63,33 @@ local function setup()
 end
 
 return {
+  control_undoes_the_most_recent_close = function()
+    local control, left, _, original = setup()
+    local function call(action, fields)
+      fields.version, fields.action = 1, action
+      return control:handle(fields)
+    end
+    local first = control:pane_id(original.session)
+    local second = assert(call("split", { pane_id = first, direction = "right" })).pane_id
+    local _, reason = call("undo-close", { window_id = 1 })
+    Assert.equal(reason, "nothing-to-undo")
+    -- Closing from the UI (a key or menu) keeps the pane.
+    assert(call("focus", { pane_id = second }))
+    local window = control.manager:controller(1)
+    assert(window.adapter.control.perform("close-pane"))
+    Assert.equal(left:pane_count(), 1)
+    local restored = assert(call("undo-close", { window_id = 1 }))
+    Assert.equal(restored.window_id, 1)
+    Assert.equal(restored.pane_id, second)
+    Assert.equal(left:pane_count(), 2)
+    local bad
+    bad, reason = call("undo-close", { window_id = 9 })
+    Assert.equal(bad, nil)
+    Assert.equal(reason, "unknown window")
+    bad = call("undo-close", {})
+    Assert.equal(bad, nil)
+  end,
+
   control_zooms_focuses_and_resizes_panes_by_id = function()
     local control, left, _, original = setup()
     local function call(action, fields)

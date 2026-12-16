@@ -115,6 +115,8 @@ Schema.actions = {
     result = "`window_id` and `tab_id` where the tab ended up." },
   { name = "close-window", summary = "Close a window.",
     params = { window_id(true) }, result = "`window_id`." },
+  { name = "undo-close", summary = "Bring back the pane or tab most recently closed in a window by a key, menu or tab button, while `undo-close-seconds` has not passed. Panes closed through this API are not kept.",
+    params = { window_id(true) }, result = "`window_id`, `tab_id` and `pane_id` of the restored pane." },
 }
 
 local function event(name, summary, fields)

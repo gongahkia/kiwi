@@ -46,6 +46,7 @@ end
 local window_actions = {
   ["new-tab"] = { callback = "create_tab", subject = "tab creation" },
   ["close-pane"] = { callback = "close_active_pane", subject = "pane closure" },
+  ["undo-close"] = { callback = "undo_close", subject = "undo close" },
   ["split-right"] = { callback = "create_split", argument = "vertical", subject = "vertical split" },
   ["split-down"] = { callback = "create_split", argument = "horizontal", subject = "horizontal split" },
 }

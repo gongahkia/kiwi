@@ -74,7 +74,7 @@ return {
     end
     Assert.equal(select(2, control:handle(request("teleport"))), "unknown control action")
     -- Every action is reachable from the generated Lua API and the CLI's `api call`.
-    Assert.equal(#Schema.actions, 21)
+    Assert.equal(#Schema.actions, 22)
     Assert.equal(#Schema.events, 20)
   end,
 

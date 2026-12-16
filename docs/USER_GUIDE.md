@@ -174,6 +174,7 @@ osc52-write = false
 osc9-notifications = off
 osc9-progress = off
 activity-indicators = true
+undo-close-seconds = 10
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
 # keybind = ctrl+alt+t = new-tab
@@ -264,8 +265,26 @@ The default local actions are `Ctrl+Tab` (next tab), `Ctrl+Shift+T` (new tab),
 new window), `Ctrl+Shift+Alt+M` (choose an existing window for that live
 session), `Ctrl+Shift+D` and `Ctrl+Shift+Alt+D` (fresh-shell counterparts,
 with the latter choosing an existing window),
-`Ctrl+Shift+W` (close pane), `Ctrl+Shift+Enter` (split right), and
-`Ctrl+Shift+J` (split down). `Ctrl+Shift+P` opens the command palette.
+`Ctrl+Shift+W` (close pane), `Ctrl+Shift+Alt+T` (undo close),
+`Ctrl+Shift+Enter` (split right), and `Ctrl+Shift+J` (split down).
+`Ctrl+Shift+P` opens the command palette.
+
+### Undo close
+
+Closing a pane or tab whose shell is idle keeps it, out of sight, for
+`undo-close-seconds` (default 10, at most 600). Undo Close
+(`Ctrl+Shift+Alt+T`, `⇧⌘T` on macOS, the command palette, or `kiwi ctl NAME undo-close
+WINDOW`) brings back the most recent one with its scrollback and shell intact:
+a pane returns beside the pane it was next to, or in a new tab when that pane
+has gone or there is no room, and a tab returns at its place with its layout.
+Each window keeps up to eight. A pane or tab running a program is still
+terminated on close, as the close confirmation says, and so is one whose
+program already exited. Closing the last tab closes the window, which is not
+kept. Panes and tabs closed through the control API (`close`, `close-tab`) are
+not kept either, so scripts get the result they ask for. `pane-closed` is
+reported when the pane leaves view; an undone pane keeps its pane ID and is
+reported again with `pane-opened`. Set `undo-close-seconds = 0` to terminate
+on close.
 On macOS, `Command+Shift+P` also opens it. `Command+1` through `Command+9`
 select the corresponding tab in its current visible order, within the current
 window group. A missing tab is a no-op; `Command+9` means the ninth tab.
@@ -463,6 +482,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `close-tab WINDOW TAB` | Close a tab and its panes using the normal workspace lifecycle |
 | `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
 | `close-window WINDOW` | Close a window using the normal close lifecycle, including any confirmation |
+| `undo-close WINDOW` | Bring back the pane or tab most recently closed in the window by a key, menu or tab button ([Undo close](#undo-close)) |
 | `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
 | `api describe NAME` | Describe one action or event |
 | `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |
@@ -1010,6 +1030,7 @@ presenter does not yet implement the full workspace action set.
 | Focus adjacent pane | Ctrl+Alt+Arrow | `focus-pane-left/right/up/down` |
 | Move nearest divider by two cells | Ctrl+Alt+Shift+Arrow | `resize-pane-left/right/up/down` |
 | Zoom active pane / restore splits | Ctrl+Shift+Z | `toggle-pane-zoom` |
+| Undo close | Ctrl+Shift+Alt+T | `undo-close` |
 | Equalize all dividers | Command palette | `equalize-splits` |
 | Cycle panes | Command palette | `next-pane`, `previous-pane` |
 | Increase / decrease / reset font | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | `increase-font-size`, `decrease-font-size`, `reset-font-size` |

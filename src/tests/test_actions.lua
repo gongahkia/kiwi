@@ -6,6 +6,8 @@ return {
   palette_shortcuts_reflect_current_platform_bindings_and_removed_defaults = function()
     local mac = Actions.new({}, glfw, "OSX")
     assert(mac:shortcut_labels()["new-tab"] == "⌘T")
+    Assert.equal(mac:shortcut_labels()["undo-close"], "⇧⌘T")
+    Assert.equal(Actions.new({}, glfw, "GTK"):shortcut_labels()["undo-close"], "Ctrl+Alt+Shift+T")
     local custom = Actions.new({ "clear", "cmd+k>r=reload-config" }, glfw, "OSX")
     assert(custom:shortcut_labels()["reload-config"] == "⌘K  ›  R")
     assert(custom:shortcut_labels()["new-tab"] == nil)
@@ -206,7 +208,7 @@ return {
   end,
   product_action_palette_is_bounded_detached_and_excludes_the_palette_opener = function()
     local entries = Actions.palette_entries()
-    Assert.equal(#entries, 49)
+    Assert.equal(#entries, 50)
     Assert.equal(entries[1].action, "new-tab")
     Assert.truthy(entries[1].title ~= "")
     Assert.truthy(entries[1].description ~= "")

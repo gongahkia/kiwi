@@ -17,6 +17,7 @@ local commands = {
   ["close-tab"] = { method = "close_tab", minimum = 2, maximum = 2, all_numeric = true },
   ["move-tab"] = { method = "move_tab", minimum = 3, maximum = 4, all_numeric = true, before = true },
   ["close-window"] = { method = "close_window", minimum = 1, maximum = 1, numeric = true },
+  ["undo-close"] = { method = "undo_close", minimum = 1, maximum = 1, numeric = true },
   ["zoom-pane"] = { method = "zoom_pane", minimum = 1, maximum = 2, numeric = true },
   ["focus-direction"] = { method = "focus_direction", minimum = 2, maximum = 2, numeric = true },
   ["resize-pane"] = { method = "resize_pane", minimum = 2, maximum = 3, numeric = true },
