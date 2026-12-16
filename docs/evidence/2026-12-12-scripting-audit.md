@@ -146,13 +146,27 @@ Tests:
   reached the string metatable shared with Kiwi's own code. That is fixed
   and tested.
 
+- GTK: Linux CI runs `./script/gtk-command-output-e2e --events-and-hooks`
+  under headless Sway. It drives a real GTK window through waiting reads,
+  subscriptions, user variables, Lua hooks, a `lua:` key binding, directory
+  and command events, splits, process exit status and window focus. It first
+  passed on 2026-12-16 at `5fc88ea5` (Linux CI run `49706427905`), and again
+  at `555f643b` (run `49706903782`). A bell answered a waiting read 19 to
+  24 ms after it was sent.
+
+  Its first runs found a real bug: a new window never published
+  `window-focused`. A diagnostic run showed that Sway did focus the new
+  window and that typed keys reached its shell; only the event was missing,
+  because it followed the terminal widget's focus signal, which does not
+  fire when a window opens. Window focus is now reported from whether the
+  window is active (GTK `gtk_window_is_active`, GLFW's focused attribute),
+  checked once per loop iteration (`fa0b5451`). Two earlier attempts that
+  kept the widget signal did not fix it.
+
 Not verified:
 
-- GTK: Linux CI now runs `./script/gtk-command-output-e2e --events-and-hooks`,
-  which drives a real GTK window under headless Sway through waiting
-  reads, subscriptions, user variables, Lua hooks, a `lua:` key binding,
-  directory and command events, splits, process exit status and window
-  focus. It was added on 2026-12-16; its first CI result is recorded below
-  once it has run.
+- GTK hooks and events on a real compositor and display, rather than
+  headless Sway; and reloading an edited `script = PATH` in a live GTK
+  window.
 - The hook time budget does not interrupt a single library call, so a
   script can still allocate a very large string in one call.

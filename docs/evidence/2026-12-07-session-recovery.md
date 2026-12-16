@@ -75,7 +75,10 @@ Tests:
   picker's remote path over a real loopback SSH server: it lists with the
   picker's own command, attaches with `kiwi-ssh --attach-existing` to the
   exact listed session, and checks that a restarted server with the same
-  session name is refused. Added on 2026-12-16; first CI result pending.
+  session name is refused. Added on 2026-12-16. It passed on Linux at
+  `5fc88ea5` (run `49706427905`) and on Linux and macOS at `555f643b`
+  (runs `49706903782` and `49706903711`). Its first two runs failed on
+  mistakes in the check itself, not in Kiwi.
 
 Still not covered automatically:
 

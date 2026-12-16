@@ -10,8 +10,9 @@ Work that needs a real Linux desktop, in suggested order. CI covers what it
 can; these need a physical display, a real compositor or a real remote
 host. The laptop can be short on memory: run one GUI check at a time, and
 prefer GitHub CI (free for this public repository) for anything headless.
-Check `gh run list` first: the newest checks below had their first CI runs
-on 2026-12-16, and their results are recorded in the linked evidence notes.
+Check `gh run list` first. As of 2026-12-16 both new checks, live GTK
+events and hooks and the remote picker attach, pass in CI; the linked
+evidence notes give the runs.
 
 1. **Tab strip after the placement removal.** Left, right and bottom tab
    placements were removed on 2026-12-15 (`1e350925`); tabs are always at
@@ -20,8 +21,10 @@ on 2026-12-16, and their results are recorded in the linked evidence notes.
    tab to a new window, scrolling a long strip, and the clipboard toast
    position. `tab-bar-position = left` must report a configuration error.
 2. **Events and Lua hooks in a live window.** CI runs
-   `./script/gtk-command-output-e2e --events-and-hooks` under headless Sway.
-   Repeat it on the real compositor, then by hand: put `script = hooks.lua`
+   `./script/gtk-command-output-e2e --events-and-hooks` under headless Sway
+   and it passes. Repeat it on the real compositor, and check that opening a
+   second window reports `window-focused` there too (CI found and fixed a bug
+   in exactly that). Then by hand: put `script = hooks.lua`
    in the configuration, edit the script while Kiwi runs and check that it
    reloads, and that a broken edit keeps the old script and shows an error.
    [Notes](evidence/2026-12-12-scripting-audit.md)
@@ -169,7 +172,7 @@ models.
 | Font zoom | Ctrl+Plus/Minus and Ctrl+Scroll per window | Command+Plus/Minus and Command+Scroll per native tab. Live verification pending |
 | Copy and paste feedback | Animated native toast with live configuration toggle | Native AppKit confirmation with live configuration toggle |
 | Reusable workspace launch templates | Native pane review and save, plus CLI launch | Native AppKit pane review and save, plus CLI launch |
-| Tabs and live pane moves | Native GTK tab bar at the top, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Cross-window split drag implemented, live verification pending. Configurable tab bar placement pending |
+| Tabs and live pane moves | Native GTK tab bar at the top, animated open and close, range selection and live reorder previews. Individual tabs can move between windows or open a new window. Native cross-window split drag | Native AppKit tab groups with drag reorder and detach. Cross-window split drag implemented, live verification pending. Tabs are always at the top on both platforms |
 | Reconnect to Session | Searchable native picker for local tmux and Zellij and configured SSH tmux. Explicit restart recovery for local sessions | Searchable AppKit picker wired to local tmux and Zellij and configured SSH tmux. Zellij reattach and explicit saved-layout restore verified through real PTYs ([evidence](evidence/2026-12-08-zellij-restore-macos.md)). Live picker verification pending |
 | Named launch profiles | Native palette picker, CLI launch and template references verified | AppKit profile picker and explicit native tab launch. Live verification pending |
 | Lua workspace automation | Local control socket with profile targeting, tab and window events, and live tab actions | Native AppleScript and a same-user control socket. AppKit tab actions and group metadata implemented. Live verification pending |
