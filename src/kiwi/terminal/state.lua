@@ -10,6 +10,7 @@ local Hyperlink = require("kiwi.terminal.hyperlink")
 local KittyGraphics = require("kiwi.terminal.kitty_graphics")
 local KittyPlacements = require("kiwi.terminal.kitty_placements")
 local KittyPlaceholders = require("kiwi.terminal.kitty_placeholders")
+local ProgramStatus = require("kiwi.terminal.program_status")
 local Properties = require("kiwi.unicode.properties")
 local Reflow = require("kiwi.terminal.reflow")
 local Screen = require("kiwi.terminal.screen")
@@ -216,6 +217,8 @@ function State.new(columns, rows, options)
     title_stacks = { icon = {}, window = {} },
     user_vars = {},
     user_var_count = 0,
+    program_status = ProgramStatus.new(),
+    progress_report = nil,
     responses = {},
     grapheme_context_storage = {},
     text_counters = options.text_counters,
@@ -2081,6 +2084,8 @@ function State:reset()
   self.icon_title = nil
   self.title_stacks = { icon = {}, window = {} }
   self.user_vars, self.user_var_count = {}, 0
+  if self.program_status:clear() then self:emit_effect("program_status_changed", {}) end
+  self:set_progress_report(nil)
   self:set_pointer_shape("default")
   self.last_print_glyph, self.last_print_codepoint = nil, nil
   self:clear_selection()
@@ -3781,6 +3786,7 @@ function State:apply_osc9(payload)
   if state then
     progress = tonumber(progress)
     if progress > 100 then return false end
+    self:set_progress_report(tonumber(state), progress)
     self:emit_effect("progress_changed", { progress = progress, state = tonumber(state) })
     return true
   end
@@ -3788,12 +3794,48 @@ function State:apply_osc9(payload)
   if state then
     state = tonumber(state)
     if state == 1 then return false end
+    self:set_progress_report(state, nil)
     self:emit_effect("progress_changed", { progress = nil, state = state })
     return true
   end
   if payload:find("\0", 1, true) or payload:find("\r", 1, true) or payload:find("\n", 1, true) then return false end
   self:emit_effect("notification_requested", { body = payload })
   return true
+end
+
+-- The pane's latest OSC 9;4 progress: state 1 normal, 2 error,
+-- 3 indeterminate, 4 paused; state 0 (or nil) clears it. A state without a
+-- value keeps the last value, as hosts show it.
+function State:set_progress_report(state, progress)
+  local previous = self.progress_report
+  if state == nil or state == 0 then
+    self.progress_report = nil
+  else
+    if progress == nil and previous then progress = previous.progress end
+    self.progress_report = { state = state, progress = progress }
+  end
+  local current = self.progress_report
+  return (previous == nil) ~= (current == nil)
+    or (previous and current and (previous.state ~= current.state or previous.progress ~= current.progress)) or false
+end
+
+-- OSC 7501: a status report, or "?" to ask whether it is supported.
+function State:apply_osc7501(payload)
+  local report, reason = ProgramStatus.parse(payload)
+  if not report then return reason == "ignored" end
+  if report.query then
+    self:respond(ProgramStatus.reply)
+  elseif self.program_status:apply(report) then
+    self:emit_effect("program_status_changed", {})
+  end
+  return true
+end
+
+-- The pane's program exited: running and blocked work ends with it, and so
+-- does any progress it reported.
+function State:program_exited()
+  if self.program_status:drop_transient() then self:emit_effect("program_status_changed", {}) end
+  if self:set_progress_report(nil) then self:emit_effect("progress_changed", { state = 0 }) end
 end
 
 State.maximum_user_vars = 64
@@ -3891,6 +3933,8 @@ function State:apply_osc(action)
     self:emit_effect("drag_drop_packet", action)
   elseif action.command == 9 then
     if not self:apply_osc9(action.payload) then self:record_unknown("osc", { command = action.command }) end
+  elseif action.command == 7501 then
+    if not self:apply_osc7501(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 104 then
     if action.payload == "" then
       self.colors:reset_indexed()
@@ -3929,6 +3973,10 @@ function State:apply_osc(action)
         line_id = event.line_id,
         scope = event.scope,
       })
+      -- A new prompt ends any work a program reported as running or blocked.
+      if event.kind == "prompt" and self.program_status:drop_transient() then
+        self:emit_effect("program_status_changed", {})
+      end
     end
   else
     self:record_unknown("osc", { command = action.command })
