@@ -51,6 +51,27 @@ return {
     Assert.equal(call[4].before, true)
   end,
 
+  pane_layout_shortcuts_parse_states_directions_and_cells = function()
+    local call = run(args("zoom-pane", "4"))
+    Assert.equal(call.method, "zoom_pane")
+    Assert.equal(call[1], 4)
+    Assert.equal(call[2], nil)
+    Assert.equal(run(args("zoom-pane", "4", "off"))[2], false)
+    Assert.equal(run(args("zoom-pane", "4", "on"))[2], true)
+    call = run(args("focus-direction", "4", "left"))
+    Assert.equal(call.method, "focus_direction")
+    Assert.equal(call[2], "left")
+    call = run(args("resize-pane", "4", "down", "6"))
+    Assert.equal(call.method, "resize_pane")
+    Assert.equal(call[3], 6)
+    Assert.equal(run(args("resize-pane", "4", "down"))[3], nil)
+    local _, result, reason = run(args("zoom-pane", "4", "maybe"))
+    Assert.equal(result, nil)
+    Assert.equal(reason, "zoom state must be on or off")
+    _, result, reason = run(args("resize-pane", "4", "down", "x"))
+    Assert.equal(reason, "cells must be a whole number")
+  end,
+
   shortcuts_refuse_bad_arguments = function()
     local call, result, reason = run(args("close-tab", "1", "x"))
     Assert.equal(call, nil)

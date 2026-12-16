@@ -71,6 +71,19 @@ function Client:get_text(pane_id, options)
     start_line = options and options.start_line, end_line = options and options.end_line })
 end
 
+-- Zoom a pane; zoomed is true, false or nil to toggle.
+function Client:zoom_pane(pane_id, zoomed)
+  return self:request("zoom-pane", { pane_id = pane_id, zoomed = zoomed })
+end
+
+function Client:focus_direction(pane_id, direction)
+  return self:request("focus-direction", { pane_id = pane_id, direction = direction })
+end
+
+function Client:resize_pane(pane_id, direction, cells)
+  return self:request("resize-pane", { pane_id = pane_id, direction = direction, cells = cells })
+end
+
 function Client:focus_tab(window_id, tab_id)
   return self:request("focus-tab", { window_id = window_id, tab_id = tab_id })
 end

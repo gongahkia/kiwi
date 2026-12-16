@@ -1074,6 +1074,23 @@ function Controller.run(window, host, options)
           if window:should_close() then return nil, "window-closing" end
           return action_dispatcher:perform_window_action(action, request)
         end,
+        -- Zoom, directional focus and divider moves on the active pane.
+        pane_layout = function(action, cells)
+          if window:should_close() then return nil, "window-closing" end
+          local changed, reason
+          local direction = action:match("^resize%-pane%-(%a+)$")
+          if direction and cells then
+            changed, reason = workspace:resize_active_split(direction, cells, workspace_columns, workspace_rows)
+          else
+            changed, reason = Interaction.workspace(action, workspace, workspace_columns, workspace_rows)
+          end
+          if changed then
+            assert(refresh_workspace_layout())
+            activate_pane(workspace:active_pane().id)
+            if action ~= "toggle-pane-zoom" then options.application:mark_layout_dirty() end
+          end
+          return changed, reason
+        end,
         rename = function(id, title)
           workspace.panes[id].session.control_title = title
         end,

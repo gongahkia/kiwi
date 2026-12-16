@@ -426,6 +426,9 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `focus PANE` | Select a pane and its tab. GTK and AppKit also request native window activation |
 | `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
 | `close PANE` | Close a pane using the normal workspace lifecycle |
+| `zoom-pane PANE [on\|off]` | Focus a pane and zoom it to fill its tab, or restore the splits. Without a state it toggles. Prints the tab's `zoomed` state |
+| `focus-direction PANE left\|right\|up\|down` | Focus the nearest pane that way from PANE. Prints the focused `pane_id` and whether focus `moved` |
+| `resize-pane PANE left\|right\|up\|down [CELLS]` | Focus a pane and move its nearest divider that way by CELLS (default 2, at most 1000). Prints `resized: false` when there is no divider that way or the tab is zoomed |
 | `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |

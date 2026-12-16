@@ -25,6 +25,10 @@ local function pane_id(description)
   return field("pane_id", { type = "integer", minimum = 0, required = true,
     description = description or "Pane ID from `list`. IDs are stable while the pane exists, even across windows." })
 end
+local function direction(description)
+  return field("direction", { type = "string", enum = { "left", "right", "up", "down" }, required = true,
+    description = description })
+end
 local function tab_id(name, required, description)
   return field(name, { type = "integer", minimum = 0, required = required, description = description })
 end
@@ -40,7 +44,7 @@ Schema.actions = {
       window_id(false, "Only this window."),
       field("profile", { type = "string", max_length = 64, pattern = profile.pattern, description = "Only panes launched from this profile." }),
     },
-    result = "`windows`: each with `id`, `tabs` and, for AppKit tab groups, `native_tab`. Each tab has `id`, `active` and `panes`; each pane has `id`, `active`, `pid`, `title`, `cwd` and `profile`. `metadata_omitted` is true when titles and directories were dropped to fit the reply." },
+    result = "`windows`: each with `id`, `tabs` and, for AppKit tab groups, `native_tab`. Each tab has `id`, `active`, `zoomed` and `panes`; each pane has `id`, `active`, `pid`, `title`, `cwd` and `profile`. `metadata_omitted` is true when titles and directories were dropped to fit the reply." },
   { name = "profiles", summary = "List the configured launch profiles.",
     params = { window_id(false, "Read profiles from this window's configuration.") },
     result = "`profiles` (name, label, directory, theme) and the `window_id` they came from." },
@@ -69,6 +73,17 @@ Schema.actions = {
     result = "`pane_id` of the new pane." },
   { name = "close", summary = "Close a pane.",
     params = { pane_id() }, result = "`pane_id`." },
+  { name = "zoom-pane", summary = "Zoom a pane to fill its tab, or restore the split layout. Focuses the pane.",
+    params = { pane_id(),
+      field("zoomed", { type = "boolean", description = "True to zoom, false to restore. Omit to toggle." }) },
+    result = "`pane_id` and `zoomed`, the tab's zoom state afterwards. A tab with one pane never zooms." },
+  { name = "focus-direction", summary = "Focus the nearest pane in a direction from a pane.",
+    params = { pane_id("The pane to start from."), direction("Which way to look.") },
+    result = "`pane_id` of the pane focused afterwards and `moved`, false when no pane lies that way." },
+  { name = "resize-pane", summary = "Move the divider nearest a pane, in cells. Focuses the pane.",
+    params = { pane_id(), direction("Which way to move the divider."),
+      field("cells", { type = "integer", minimum = 1, maximum = 1000, description = "How far, in cells (default 2)." }) },
+    result = "`pane_id` and `resized`, false when no divider lies that way or the tab is zoomed." },
   { name = "send-text", summary = "Type text into a pane, as a paste unless `paste` is false.",
     params = { pane_id(),
       field("text", { type = "string", min_length = 1, max_length = 3072, required = true, error = "text must be 1 to 3072 bytes",

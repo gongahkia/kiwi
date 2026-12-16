@@ -789,6 +789,17 @@ end)
         collect(cursor, lambda seen: any(e["kind"] == "pane-opened" and e["pane_id"] == split for e in seen)
                 and any(e["kind"] == "pane-focused" and e["pane_id"] == pane for e in seen),
                 "split and focus events did not arrive")
+        # Layout actions by pane ID: directional focus, divider moves and zoom.
+        moved = ctl("focus-direction", pane, "right")
+        assert moved == {"pane_id": split, "moved": True}, moved
+        assert ctl("focus-direction", split, "up")["moved"] is False
+        assert ctl("resize-pane", split, "left", "6")["resized"] is True
+        assert ctl("zoom-pane", pane)["zoomed"] is True
+        assert ctl("list")["windows"][0]["tabs"][0]["zoomed"] is True
+        assert ctl("resize-pane", pane, "right")["resized"] is False
+        assert ctl("zoom-pane", pane, "off")["zoomed"] is False
+        print("PASS pane zoom, directional focus and divider moves by ID", flush=True)
+
         cursor = ctl("events")["cursor"]
         send(split, "exit 3\r")
         collect(cursor, lambda seen: any(e["kind"] == "process-exited" and e["pane_id"] == split

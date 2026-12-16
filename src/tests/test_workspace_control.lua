@@ -22,6 +22,11 @@ local function setup()
         focus = function(id) return workspace:focus_pane(id) end,
         perform = function(action) return actions:perform_window_action(action) end,
         rename = function(id, title) workspace.panes[id].session.control_title = title end,
+        pane_layout = function(action, cells)
+          local direction = action:match("^resize%-pane%-(%a+)$")
+          if direction and cells then return workspace:resize_active_split(direction, cells, 80, 24) end
+          return require("kiwi.app.interaction_actions").workspace(action, workspace, 80, 24)
+        end,
       },
     }
   end
@@ -36,6 +41,49 @@ local function setup()
 end
 
 return {
+  control_zooms_focuses_and_resizes_panes_by_id = function()
+    local control, left, _, original = setup()
+    local function call(action, fields)
+      fields.version, fields.action = 1, action
+      return control:handle(fields)
+    end
+    local first = control:pane_id(original.session)
+    local second = assert(call("split", { pane_id = first, direction = "right" })).pane_id
+    local tab = left:active_tab()
+
+    -- Directional focus reports where focus landed and whether it moved.
+    local moved = assert(call("focus-direction", { pane_id = second, direction = "left" }))
+    Assert.equal(moved.pane_id, first)
+    Assert.equal(moved.moved, true)
+    local stuck = assert(call("focus-direction", { pane_id = first, direction = "up" }))
+    Assert.equal(stuck.pane_id, first)
+    Assert.equal(stuck.moved, false)
+    local bad, reason = call("focus-direction", { pane_id = first, direction = "sideways" })
+    Assert.equal(bad, nil)
+    assert(reason:find("direction"), reason)
+
+    -- Resizing moves the divider by whole cells and refuses a missing divider.
+    local before = tab.root.ratio
+    local resized = assert(call("resize-pane", { pane_id = first, direction = "right", cells = 8 }))
+    Assert.equal(resized.resized, true)
+    assert(tab.root.ratio > before, "divider did not move right")
+    Assert.equal(assert(call("resize-pane", { pane_id = first, direction = "up" })).resized, false)
+    bad = call("resize-pane", { pane_id = first, direction = "left", cells = 0 })
+    Assert.equal(bad, nil)
+
+    -- Zoom toggles, sets explicitly, and moves to another pane when asked.
+    Assert.equal(assert(call("zoom-pane", { pane_id = first })).zoomed, true)
+    Assert.equal(tab.zoomed, true)
+    Assert.equal(assert(call("zoom-pane", { pane_id = first, zoomed = true })).zoomed, true)
+    Assert.equal(assert(call("list", {})).windows[1].tabs[1].zoomed, true)
+    Assert.equal(assert(call("resize-pane", { pane_id = first, direction = "right" })).resized, false)
+    local other = assert(call("zoom-pane", { pane_id = second }))
+    Assert.equal(other.zoomed, true)
+    Assert.equal(control:pane_id(left:active_pane().session), second)
+    Assert.equal(assert(call("zoom-pane", { pane_id = second, zoomed = false })).zoomed, false)
+    Assert.equal(assert(call("list", {})).windows[1].tabs[1].zoomed, false)
+  end,
+
   control_stable_ids_follow_panes_between_windows = function()
     local control, left, right, original, other = setup()
     local id = control:pane_id(original.session)

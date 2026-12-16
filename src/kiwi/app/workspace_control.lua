@@ -148,7 +148,8 @@ function Control:list(window_id, profile_name)
       local workspace = adapter.workspace()
       local tabs, by_id = Json.array({}), {}
       for _, tab in ipairs(workspace.tabs) do
-        local info = { id = tab.id, panes = Json.array({}), active = tab.id == workspace.active_tab_id }
+        local info = { id = tab.id, panes = Json.array({}), active = tab.id == workspace.active_tab_id,
+          zoomed = tab.zoomed == true }
         tabs[#tabs + 1], by_id[tab.id] = info, info
       end
       for _, pane in pairs(workspace.panes) do
@@ -295,7 +296,8 @@ function Control:handle(request)
     return { tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
   end
   if action ~= "focus" and action ~= "rename" and action ~= "split" and action ~= "close"
-    and action ~= "send-text" and action ~= "get-text" and action ~= "user-vars" then
+    and action ~= "send-text" and action ~= "get-text" and action ~= "user-vars"
+    and action ~= "zoom-pane" and action ~= "focus-direction" and action ~= "resize-pane" then
     return nil, "unknown control action"
   end
   local adapter, pane
@@ -333,6 +335,9 @@ function Control:handle(request)
     adapter.rename(pane.id, request.title ~= "" and request.title or nil)
     return { pane_id = request.pane_id }
   end
+  if action == "zoom-pane" or action == "focus-direction" or action == "resize-pane" then
+    return self:pane_layout(request, adapter, pane)
+  end
   local intent, reason
   if action == "split" then
     if request.direction ~= "right" and request.direction ~= "down" then return nil, "split direction must be right or down" end
@@ -355,6 +360,42 @@ function Control:handle(request)
     if not closed then return nil, reason end
   end
   return { pane_id = request.pane_id }
+end
+
+-- zoom-pane, focus-direction and resize-pane: focus the pane, then act on it.
+function Control:pane_layout(request, adapter, pane)
+  if not adapter.pane_layout then return nil, "this window cannot change its layout" end
+  local workspace = adapter.workspace()
+  local tab = workspace:tab(pane.tab_id)
+  local action = request.action
+  if action == "zoom-pane" then
+    local wanted = request.zoomed
+    if tab.zoomed and tab.active_pane_id ~= pane.id then
+      -- Focusing another pane unzooms the tab; zoom it again on that pane.
+      wanted = wanted == nil and true or wanted
+    end
+    local focused, reason = adapter.focus(pane.id)
+    if not focused then return nil, reason end
+    if wanted == nil or wanted ~= (tab.zoomed == true) then
+      local changed
+      changed, reason = adapter.pane_layout("toggle-pane-zoom")
+      if changed == nil then return nil, reason end
+    end
+    return { pane_id = request.pane_id, zoomed = tab.zoomed == true }
+  end
+  local focused, reason = adapter.focus(pane.id)
+  if not focused then return nil, reason end
+  if action == "focus-direction" then
+    local changed
+    changed, reason = adapter.pane_layout("focus-pane-" .. request.direction)
+    if changed == nil then return nil, reason end
+    local active = self:pane_id(workspace:active_pane().session)
+    return { pane_id = active, moved = active ~= request.pane_id }
+  end
+  local changed
+  changed, reason = adapter.pane_layout("resize-pane-" .. request.direction, request.cells or 2)
+  if changed == nil then return nil, reason end
+  return { pane_id = request.pane_id, resized = changed == true }
 end
 
 local function encode_reply(self, response)
