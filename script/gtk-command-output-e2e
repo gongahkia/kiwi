@@ -784,9 +784,9 @@ end)
         print("PASS directory and command events", flush=True)
 
         # Program status (OSC 7501) and progress (OSC 9;4) from a command.
-        def mine(kind, seen, **fields):
+        def mine(kind, events, **fields):
             return any(e["kind"] == kind and e["pane_id"] == pane
-                       and all(e.get(key) == value for key, value in fields.items()) for e in seen)
+                       and all(e.get(key) == value for key, value in fields.items()) for e in events)
         cursor = ctl("events")["cursor"]
         send(pane, "printf '\\033]9;4;1;42\\007\\033]7501;state=working:app=probe:progress=30\\007'; sleep 3\r")
         seen = collect(cursor, lambda seen: mine("progress-changed", seen, state="normal", progress=42)
