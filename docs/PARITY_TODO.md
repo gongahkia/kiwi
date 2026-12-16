@@ -38,6 +38,11 @@ on 2026-12-16, and their results are recorded in the linked evidence notes.
 5. **Split dragging on physical mixed-scale outputs** and **stock Yazi inside
    tmux** (open items below).
 
+Not tied to Linux, and not started: the
+[2026-12-16 Rex audit](evidence/2026-12-16-rex-audit.md) recommends, in order,
+pane zoom, focus and resize in the control API; OSC 9;4 progress and OSC 7501
+program status; key modes; and undo close.
+
 Deferred, not for the next session unless asked: Kitty OSC 72 drag and drop
 on Linux (implemented on macOS only), and a native Windows build. The
 MacBook items further down need the MacBook.
