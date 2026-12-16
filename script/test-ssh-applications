@@ -130,9 +130,9 @@ def verify_picker_attach(work, client, tmux):
                 connection.wait(timeout=5)
 
     try:
-        tmux_run("new-session", "-d", "-s", "picked")
+        # The marker lives in the session's environment, so only its shell has it.
+        tmux_run("new-session", "-d", "-s", "picked", "-e", "marker=picked-session")
         tmux_run("new-session", "-d", "-s", "decoy")
-        tmux_run("send-keys", "-t", "=picked", "marker=picked-session", "Enter")
         argv = picked("picked")
         assert argv[1] == "--attach-existing" and argv[-2:] == ["--", "127.0.0.1"], argv
         argv[0] = str(ROOT / "script/kiwi-ssh")
