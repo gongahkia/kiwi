@@ -843,8 +843,9 @@ end)
         wait(lambda: focused_title().startswith("[panes] "), "the window title did not show the key mode")
         cursor = ctl("events")["cursor"]
         keys("l")
+        assert focused_title().startswith("[panes] "), f"the key mode ended early: {focused_title()!r}"
         collect(cursor, lambda seen: any(e["kind"] == "pane-focused" and e["pane_id"] == split for e in seen),
-                "the mode's binding did not move focus")
+                f"the mode's binding did not move focus; title {focused_title()!r}")
         keys("-k", "Escape")
         wait(lambda: not focused_title().startswith("[panes]"), "Escape did not leave the key mode")
         ctl("focus", pane)

@@ -1187,7 +1187,15 @@ function Controller.run(window, host, options)
     -- What the control socket last reported: unknown at first, so a window
     -- that opens focused still announces it.
     local reported_focus
+    local mode_focus
     local function report_window_focus(focused)
+      -- A key mode ends when the window loses focus. GTK's terminal widget
+      -- focus also flaps when a new keyboard device appears, so hosts that can
+      -- say whether the window is active decide this here.
+      if focused ~= mode_focus then
+        if not focused then product_actions:exit_mode() end
+        mode_focus = focused
+      end
       if focused ~= reported_focus and options.application.control then
         options.application.control:publish_window(focused and "window-focused" or "window-blurred", options.controller_id)
         reported_focus = focused
@@ -2526,7 +2534,7 @@ function Controller.run(window, host, options)
         last_pointer_shape = false
         sync_pointer_shape()
         primary_selection:cancel()
-        product_actions:exit_mode()
+        if window.is_active then product_actions:reset_sequence() else product_actions:exit_mode() end
         selection_pointer:reset()
         scrollback_wheel:reset()
         zoom_wheel:reset()
