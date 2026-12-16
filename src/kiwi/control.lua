@@ -84,6 +84,11 @@ function Client:resize_pane(pane_id, direction, cells)
   return self:request("resize-pane", { pane_id = pane_id, direction = direction, cells = cells })
 end
 
+-- The OSC 7501 records a pane's programs reported.
+function Client:program_status(pane_id)
+  return self:request("program-status", { pane_id = pane_id })
+end
+
 function Client:focus_tab(window_id, tab_id)
   return self:request("focus-tab", { window_id = window_id, tab_id = tab_id })
 end

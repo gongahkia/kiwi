@@ -173,6 +173,7 @@ osc52-read = deny
 osc52-write = false
 osc9-notifications = off
 osc9-progress = off
+activity-indicators = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
 # keybind = ctrl+alt+t = new-tab
@@ -434,6 +435,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
 | `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
 | `user-vars PANE` | Print the user variables programs in a pane set with OSC 1337 SetUserVar |
+| `program-status PANE` | Print the work the pane's programs report with OSC 7501: each record's state, and when reported its id, kind, progress, app, title and message |
 | `focus-tab WINDOW TAB` | Select a tab in a window |
 | `close-tab WINDOW TAB` | Close a tab and its panes using the normal workspace lifecycle |
 | `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
@@ -545,12 +547,61 @@ Pane content events carry `window_id` and `pane_id`:
 | `cwd-changed` | `cwd` (at most 4,096 bytes), `host` when reported | OSC 7 |
 | `bell` | | BEL, at most one per pane every 250 ms |
 | `user-var-changed` | `name`, `value` (at most 1,024 bytes) | OSC 1337 SetUserVar, only when the value changes |
+| `progress-changed` | `state` (`normal`, `error`, `indeterminate`, `paused` or `none`), `progress` when reported | OSC 9;4, only when it changes; `none` when cleared or the program exits |
+| `program-status-changed` | `state` (`idle`, `working`, `done`, `blocked`, `error` or `none`), and `id`, `kind`, `progress`, `app`, `title`, `message` (at most 2,048 bytes), `seen` when present | OSC 7501; the fields describe the pane's most important record |
 
 Text in events is valid UTF-8: Kiwi replaces invalid bytes and cuts long
 values at a character boundary. Programs set user variables with
 `printf '\033]1337;SetUserVar=%s=%s\007' NAME "$(printf %s VALUE | base64)"`.
 Names use letters, digits, `_`, `.` and `-` up to 64 bytes; a pane keeps at
 most 64, and a terminal reset clears them.
+
+### Program status and progress
+
+Programs can report what they are doing, and Kiwi shows it in front of each
+tab's title (on macOS, where each tab is a window, in the window title):
+
+| Shown | Meaning |
+| --- | --- |
+| `⚠` | Blocked: the program needs you (a permission, a question or a sign-in) |
+| `✕` | Failed |
+| `42%` or `⋯` | Working, with or without a percentage |
+| `✓` | Done, and you have not looked at it yet |
+| `‖` | Progress paused |
+
+A tab shows its most urgent pane, in that order. A `✓` or `✕` from a program
+status report clears once the pane has been in front of you in a focused
+window. Set `activity-indicators = false` to keep titles plain; reports still
+reach `list`, `program-status` and the events above.
+
+Two sequences feed this:
+
+- **OSC 9;4 progress**, which many tools already send:
+  `printf '\033]9;4;1;42\007'` for 42%, state `2` error, `3` indeterminate,
+  `4` paused, `0` to clear. Kiwi clears it when the program exits.
+  `osc9-progress = system` also shows it as a native progress bar (see
+  below).
+- **OSC 7501 program status**, from Superlogical's
+  [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status),
+  revision 0.4. A program reports `state=` `idle`, `working`, `done`,
+  `blocked` or `error`, optionally with `kind=` (`permission`, `question` or
+  `auth`), `progress=`, `app=`, `id=` for one of several tasks, and base64
+  `title=` and `msg=`:
+
+  ```sh
+  status() { printf '\033]7501;state=%s:msg=%s\033\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
+  status working "Syncing photos"
+  rsync -a photos/ backup:photos/ && status done "Photos synced" || status error "rsync failed"
+  ```
+
+  `state=clear` removes a record and those beneath it. Kiwi answers
+  `printf '\033]7501;?\033\\'` so a program can check for support. A new
+  shell prompt (OSC 133 `A`) or the program exiting ends `working` and
+  `blocked` records; `idle`, `done` and `error` stay until replaced or
+  cleared. A pane keeps at most 64 records, replacing the one updated least
+  recently. Reports are untrusted: Kiwi refuses text with control
+  characters, removes invisible formatting and direction overrides, and
+  never writes a report back to the program.
 
 A waiting `events` read lets a script react without polling:
 

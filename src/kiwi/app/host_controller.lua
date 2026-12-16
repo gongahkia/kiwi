@@ -1058,6 +1058,8 @@ function Controller.run(window, host, options)
             pid = tonumber(session.pty.pid),
             title = session.control_title or (session.profile and session.profile.label) or model.title,
             cwd = Pty.local_working_directory(model.shell.current_directory),
+            progress = require("kiwi.app.activity").progress(model),
+            status = require("kiwi.app.activity").status(model),
           }
         end,
         focus = function(id)
@@ -1103,6 +1105,9 @@ function Controller.run(window, host, options)
         end,
         user_vars = function(id)
           return Terminal.state(workspace.panes[id].session.terminal).user_vars
+        end,
+        program_status = function(id)
+          return Terminal.state(workspace.panes[id].session.terminal).program_status:list()
         end,
         get_text = function(id, start_line, end_line, maximum_bytes)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
@@ -1635,6 +1640,13 @@ function Controller.run(window, host, options)
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
+      if configuration.activity_indicators and not window.sync_workspace_tabs then
+        -- Without a tab strip (each AppKit tab is a window), the window title
+        -- carries what this window's panes report.
+        local states = {}
+        for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
+        title = require("kiwi.app.activity").badge(states) .. title
+      end
       if title ~= last_title then
         window:set_title(title)
         last_title = title
@@ -1812,7 +1824,7 @@ function Controller.run(window, host, options)
         if action == "select" then return panel.select_tab(id) end
         if action == "close" then return panel.close_tab(id) end
       end)
-      function panel.sync_tabs() tabs:sync(workspace) end
+      function panel.sync_tabs() tabs:sync(workspace, configuration.activity_indicators) end
     end
 
     local product_action_handler_enabled = false
@@ -2799,6 +2811,17 @@ function Controller.run(window, host, options)
                 host = host_name ~= nil and host_name ~= "" and host_name or nil })
             elseif effect.kind == "user_var_changed" then
               control:publish("user-var-changed", id, session, { name = effect.value.name, value = effect.value.value })
+            elseif effect.kind == "program_status_changed" then
+              control:publish("program-status-changed", id, session,
+                require("kiwi.app.activity").event_fields(Terminal.state(session.terminal)))
+            elseif effect.kind == "progress_changed" then
+              local progress = require("kiwi.app.activity").progress(Terminal.state(session.terminal))
+              local key = progress and (progress.state .. ":" .. tostring(progress.progress)) or "none"
+              if key ~= session.control_progress_key then
+                session.control_progress_key = key
+                control:publish("progress-changed", id, session,
+                  progress or { state = "none" })
+              end
             elseif effect.kind == "bell" and now - (session.control_bell_at or -math.huge) >= 0.25 then
               session.control_bell_at = now
               control:publish("bell", id, session)
@@ -2854,6 +2877,10 @@ function Controller.run(window, host, options)
         session.terminal:poll_clipboard(window, session.pty, now)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()
+        if session.child_status and not session.activity_exit_applied then
+          session.activity_exit_applied = true
+          Terminal.state(session.terminal):program_exited()
+        end
         if session.child_status and not session.control_exit_reported and options.application.control then
           session.control_exit_reported = true
           local status = session.child_status
@@ -2921,7 +2948,14 @@ function Controller.run(window, host, options)
           if not model:navigation_pending() and session.renderer then session.renderer:invalidate("search") end
         end
       end
-      if window_focused then primary_selection:sync_keyboard(state, configuration.primary_selection) end
+      if window_focused then
+        primary_selection:sync_keyboard(state, configuration.primary_selection)
+        -- Finished or failed work in the pane being looked at is no longer news.
+        if state.program_status:mark_seen() and options.application.control then
+          options.application.control:publish("program-status-changed", options.controller_id, active_session,
+            require("kiwi.app.activity").event_fields(state))
+        end
+      end
       update_search_title()
       if panel.sync_tabs and window_visible then panel.sync_tabs() end
       sync_accessibility()

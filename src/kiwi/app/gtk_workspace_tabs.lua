@@ -1,3 +1,4 @@
+local Activity = require("kiwi.app.activity")
 local Layout = require("kiwi.app.pane_layout")
 local Terminal = require("kiwi.session.terminal")
 
@@ -39,7 +40,8 @@ function Tabs:anchor_for(workspace)
   return workspace.active_tab_id
 end
 
-function Tabs:sync(workspace)
+-- `indicators` prefixes each title with what its panes' programs report.
+function Tabs:sync(workspace, indicators)
   local width, height = self.window.width, self.window.height
   local selected = workspace.active_tab_id
   if self.active ~= selected then
@@ -60,6 +62,13 @@ function Tabs:sync(workspace)
     title = session.control_title or (session.profile and session.profile.label) or title
     if not title or title == "" then
       title = directory and directory.path:match("([^/]+)/?$") or "Tab " .. index
+    end
+    if indicators then
+      local states = {}
+      for _, pane in pairs(workspace.panes) do
+        if pane.tab_id == tab.id then states[#states + 1] = Terminal.state(pane.session.terminal) end
+      end
+      title = Activity.badge(states) .. title
     end
     local entry = self.entries[index]
     local marked = self.marks[tab.id] == true

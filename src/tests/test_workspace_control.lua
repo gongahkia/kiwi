@@ -22,6 +22,12 @@ local function setup()
         focus = function(id) return workspace:focus_pane(id) end,
         perform = function(action) return actions:perform_window_action(action) end,
         rename = function(id, title) workspace.panes[id].session.control_title = title end,
+        program_status = function(id)
+          local Status = require("kiwi.terminal.program_status")
+          local status = Status.new()
+          status:apply(assert(Status.parse("state=blocked:kind=question:app=agent:id=pane" .. id)))
+          return status:list()
+        end,
         pane_layout = function(action, cells)
           local direction = action:match("^resize%-pane%-(%a+)$")
           if direction and cells then return workspace:resize_active_split(direction, cells, 80, 24) end
@@ -82,6 +88,24 @@ return {
     Assert.equal(control:pane_id(left:active_pane().session), second)
     Assert.equal(assert(call("zoom-pane", { pane_id = second, zoomed = false })).zoomed, false)
     Assert.equal(assert(call("list", {})).windows[1].tabs[1].zoomed, false)
+  end,
+
+  control_reads_program_status_records = function()
+    local control, _, _, original = setup()
+    local id = control:pane_id(original.session)
+    local result = assert(control:handle({ version = 1, action = "program-status", pane_id = id }))
+    Assert.equal(result.pane_id, id)
+    Assert.equal(#result.records, 1)
+    Assert.equal(result.records[1].state, "blocked")
+    Assert.equal(result.records[1].kind, "question")
+    Assert.equal(result.records[1].app, "agent")
+    Assert.equal(result.records[1].id, "pane" .. original.id)
+    Assert.equal(select(2, control:handle({ version = 1, action = "program-status", pane_id = 999 })), "unknown pane")
+    -- Events carry the summary fields, with long messages cut to their limit.
+    control:publish("program-status-changed", 1, original.session, { state = "blocked", message = ("m"):rep(3000) })
+    local events = assert(control:events(0)).events
+    Assert.equal(events[#events].kind, "program-status-changed")
+    Assert.equal(#events[#events].message, 2048)
   end,
 
   control_stable_ids_follow_panes_between_windows = function()

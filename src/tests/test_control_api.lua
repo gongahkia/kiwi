@@ -74,8 +74,8 @@ return {
     end
     Assert.equal(select(2, control:handle(request("teleport"))), "unknown control action")
     -- Every action is reachable from the generated Lua API and the CLI's `api call`.
-    Assert.equal(#Schema.actions, 20)
-    Assert.equal(#Schema.events, 18)
+    Assert.equal(#Schema.actions, 21)
+    Assert.equal(#Schema.events, 20)
   end,
 
   schema_validation_rejects_unknown_fields_wrong_types_and_missing_parameters = function()

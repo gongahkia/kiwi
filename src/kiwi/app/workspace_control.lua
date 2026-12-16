@@ -44,7 +44,7 @@ function Control:add_listener(listener)
   self.listeners[#self.listeners + 1] = listener
 end
 
-local text_limits = { title = 256, cwd = 4096, host = 256, name = 64, value = 1024 }
+local text_limits = { title = 256, cwd = 4096, host = 256, name = 64, value = 1024, message = 2048, app = 32, id = 128 }
 
 -- Terminal events for one pane. `fields` holds the event's own fields;
 -- strings are cut to their documented limits and made valid UTF-8.
@@ -297,7 +297,8 @@ function Control:handle(request)
   end
   if action ~= "focus" and action ~= "rename" and action ~= "split" and action ~= "close"
     and action ~= "send-text" and action ~= "get-text" and action ~= "user-vars"
-    and action ~= "zoom-pane" and action ~= "focus-direction" and action ~= "resize-pane" then
+    and action ~= "zoom-pane" and action ~= "focus-direction" and action ~= "resize-pane"
+    and action ~= "program-status" then
     return nil, "unknown control action"
   end
   local adapter, pane
@@ -329,6 +330,10 @@ function Control:handle(request)
     local vars = {}
     for name, value in pairs(adapter.user_vars(pane.id) or {}) do vars[name] = Schema.clean_text(value, 1024) end
     return { pane_id = request.pane_id, vars = vars }
+  end
+  if action == "program-status" then
+    if not adapter.program_status then return nil, "this window cannot report program status" end
+    return { pane_id = request.pane_id, records = Json.array(adapter.program_status(pane.id) or {}) }
   end
   if action == "rename" then
     if not text(request.title, 160) then return nil, "invalid pane title" end
@@ -404,7 +409,10 @@ local function encode_reply(self, response)
   if #encoded > maximum and response.result and response.result.windows then
     for _, window in ipairs(response.result.windows) do
       for _, tab in ipairs(window.tabs) do
-        for _, pane in ipairs(tab.panes) do pane.cwd, pane.title = nil, nil end
+        for _, pane in ipairs(tab.panes) do
+          pane.cwd, pane.title = nil, nil
+          if pane.status then pane.status.message, pane.status.title = nil, nil end
+        end
       end
     end
     response.result.metadata_omitted = true

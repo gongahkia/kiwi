@@ -26,6 +26,7 @@ Config.edit_template = [[# Kiwi configuration
 # diagnostics-report = false
 # clipboard-toast = true
 # confirm-close = true
+# activity-indicators = true
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -254,6 +255,7 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     confirm_close = true,
+    activity_indicators = true,
     bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
@@ -462,6 +464,8 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
+  elseif key == "activity-indicators" then
+    config.activity_indicators = parse_boolean(raw, line)
   elseif key == "font-size" then
     config.font_size = parse_integer(raw, line, 1, 256)
   elseif key == "ligatures" then

@@ -12,6 +12,7 @@ local commands = {
   ["split"] = { method = "split", minimum = 2, maximum = 2, numeric = true, profile = true, cwd = true },
   ["close"] = { method = "close", minimum = 1, maximum = 1, numeric = true },
   ["user-vars"] = { method = "user_vars", minimum = 1, maximum = 1, numeric = true },
+  ["program-status"] = { method = "program_status", minimum = 1, maximum = 1, numeric = true },
   ["focus-tab"] = { method = "focus_tab", minimum = 2, maximum = 2, all_numeric = true },
   ["close-tab"] = { method = "close_tab", minimum = 2, maximum = 2, all_numeric = true },
   ["move-tab"] = { method = "move_tab", minimum = 3, maximum = 4, all_numeric = true, before = true },

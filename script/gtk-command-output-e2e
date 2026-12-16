@@ -782,6 +782,31 @@ end)
                 "shell integration events did not arrive")
         print("PASS directory and command events", flush=True)
 
+        # Program status (OSC 7501) and progress (OSC 9;4) from a command.
+        def mine(kind, seen, **fields):
+            return any(e["kind"] == kind and e["pane_id"] == pane
+                       and all(e.get(key) == value for key, value in fields.items()) for e in seen)
+        cursor = ctl("events")["cursor"]
+        send(pane, "printf '\\033]9;4;1;42\\007\\033]7501;state=working:app=probe:progress=30\\007'; sleep 3\r")
+        seen = collect(cursor, lambda seen: mine("progress-changed", seen, state="normal", progress=42)
+                       and mine("program-status-changed", seen, state="working", app="probe", progress=30),
+                       "progress and program status events did not arrive")
+        cursor = seen[-1]["sequence"]
+        listed = next(p for p in ctl("list")["windows"][0]["tabs"][0]["panes"] if p["id"] == pane)
+        assert listed["progress"] == {"state": "normal", "progress": 42}, listed
+        assert listed["status"]["state"] == "working", listed
+        records = ctl("program-status", pane)["records"]
+        assert [r["state"] for r in records] == ["working"] and records[0]["app"] == "probe", records
+        # The next prompt ends the running work; progress stays until cleared.
+        collect(cursor, lambda seen: mine("program-status-changed", seen, state="none"),
+                "a new prompt did not end the running work")
+        cursor = ctl("events")["cursor"]
+        send(pane, "printf '\\033]9;4;0\\007\\033]7501;state=done:app=probe\\007'\r")
+        collect(cursor, lambda seen: mine("progress-changed", seen, state="none")
+                and mine("program-status-changed", seen, state="done", seen=True),
+                "a finished report was not marked seen in the focused pane")
+        print("PASS program status and progress events", flush=True)
+
         # Splits, pane focus and a program exiting with a status.
         cursor = ctl("events")["cursor"]
         split = ctl("split", pane, "right")["pane_id"]
