@@ -314,6 +314,10 @@ function Window.new(width, height, title, options)
   return self
 end
 
+function Window:is_focused()
+  return glfw.lib.glfwGetWindowAttrib(self.handle, glfw.constants.focused) ~= 0
+end
+
 function Window:set_input_handlers(on_text, on_key, on_pointer, on_focus)
   self.on_text = on_text
   self.on_key = on_key

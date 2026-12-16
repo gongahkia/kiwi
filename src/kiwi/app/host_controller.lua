@@ -2449,6 +2449,9 @@ function Controller.run(window, host, options)
       local encoded = mouse:focus(focused, state:input_modes())
       if encoded then enqueue_input(encoded) end
     end)
+    -- A window can gain focus while it is built, before the handler above
+    -- exists. Report focus it already has so window-focused is not lost.
+    if window.is_focused and window.on_focus and window:is_focused() then window.on_focus(true) end
     window.on_pre_key = function(key, modifiers)
       if not panel.view then return claim_workspace_key(key, glfw.press, modifiers) end
     end

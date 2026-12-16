@@ -78,6 +78,7 @@ int kiwi_gtk_host_should_close(const KiwiGtkHost* host);
 double kiwi_gtk_host_time(void);
 void kiwi_gtk_host_request_close(KiwiGtkHost* host);
 void kiwi_gtk_host_request_focus(KiwiGtkHost* host);
+int kiwi_gtk_terminal_has_focus(KiwiGtkTerminalPresentation* presentation);
 int kiwi_gtk_host_uses_wayland_subsurface(const KiwiGtkHost* host);
 void kiwi_gtk_host_set_title(KiwiGtkHost* host, const char* title);
 void kiwi_gtk_host_drawable_size(const KiwiGtkHost* host, int* width, int* height);
@@ -980,6 +981,7 @@ function Window:should_close() return native.kiwi_gtk_host_should_close(self.han
 function Window:request_close() native.kiwi_gtk_host_request_close(self.handle) end
 
 function Window:request_focus() native.kiwi_gtk_host_request_focus(self.handle) end
+function Window:is_focused() return native.kiwi_gtk_terminal_has_focus(native_presentation(self)) ~= 0 end
 
 function Window:uses_wayland_subsurface()
   return native.kiwi_gtk_host_uses_wayland_subsurface(self.handle) ~= 0
