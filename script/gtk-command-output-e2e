@@ -797,12 +797,50 @@ end)
                 "process exit events did not arrive")
         print("PASS pane opened, focused and process exit status", flush=True)
 
+        def diagnose_focus(other_pane):
+            """On failure, show where Sway put focus and which shell typed keys reach."""
+            try:
+                def focused(node):
+                    if node.get("focused"):
+                        return node
+                    return next((found for child in node.get("nodes", []) + node.get("floating_nodes", [])
+                                 if (found := focused(child))), None)
+                node = focused(json.loads(run(["swaymsg", "-t", "get_tree"]))) or {}
+                print("DIAG sway focused node:", json.dumps({k: node.get(k) for k in ("type", "app_id", "name", "pid")}),
+                      flush=True)
+                kiwi_windows = []
+
+                def collect_kiwi(item):
+                    if item.get("app_id") == "org.gongahkia.kiwi":
+                        kiwi_windows.append({k: item.get(k) for k in ("id", "name", "focused", "visible", "pid")})
+                    for child in item.get("nodes", []) + item.get("floating_nodes", []):
+                        collect_kiwi(child)
+                collect_kiwi(json.loads(run(["swaymsg", "-t", "get_tree"])))
+                print("DIAG kiwi windows:", json.dumps(kiwi_windows), flush=True)
+                for label, target in (("first", pane), ("second", other_pane)):
+                    send(target, f"tty > ~/tty-{label}\r")
+                time.sleep(1.5)
+                keys("-d", "5", "tty > ~/tty-typed", "-k", "Return")
+                time.sleep(1.5)
+                for label in ("first", "second", "typed"):
+                    target = path / f"tty-{label}"
+                    print(f"DIAG tty {label}:", target.read_text().strip() if target.exists() else "(none)", flush=True)
+                logs["live-events"].flush()
+                print("DIAG kiwi log tail:", (path / "live-events.log").read_text()[-2000:], flush=True)
+            except Exception as error:  # diagnostics must not hide the original failure
+                print("DIAG failed:", repr(error), flush=True)
+
         # Window focus moves to a new window and back when it closes.
         cursor = ctl("events")["cursor"]
         other = ctl("new-window")["window_id"]
-        collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == other for e in seen)
-                and any(e["kind"] == "window-blurred" and e["window_id"] == window_id for e in seen),
-                "window focus did not move to the new window")
+        try:
+            collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == other for e in seen)
+                    and any(e["kind"] == "window-blurred" and e["window_id"] == window_id for e in seen),
+                    "window focus did not move to the new window")
+        except AssertionError:
+            other_pane = next(w for w in ctl("list")["windows"] if w["id"] == other)["tabs"][0]["panes"][0]["id"]
+            diagnose_focus(other_pane)
+            raise
         cursor = ctl("events")["cursor"]
         ctl("close-window", other)
         collect(cursor, lambda seen: any(e["kind"] == "window-focused" and e["window_id"] == window_id for e in seen),
