@@ -1070,10 +1070,14 @@ if zellij_path then
       -- A configuration directory matches ordinary user installs.
       local _, _, mkdir_status = pump({ "/bin/mkdir", work .. "/zellij" }, 100, 32, nil, environment)
       Assert.equal(mkdir_status.code, 0)
+      -- Zellij 0.46 opens a first-run setup pane that takes the shell's focus.
+      -- The pinned 0.45.1 has no such option, so set it only where it exists.
+      local listed = assert(run({ "/bin/sh", "-c", '"$1" setup --dump-config | grep -c show_setup_screen', "sh", zellij_path }, environment))
+      local setup_screen = assert(tonumber(listed:match("%d+")), listed) > 0 and "show_setup_screen false\n" or ""
       write("zellij/config.kdl", 'default_shell "' .. work .. '/shell"\n'
         .. 'default_layout "' .. work .. '/fixture.kdl"\n'
         .. 'on_force_close "detach"\nshow_startup_tips false\nshow_release_notes false\n'
-        .. 'session_serialization true\nserialization_interval 1\nweb_server false\n')
+        .. 'session_serialization true\nserialization_interval 1\nweb_server false\n' .. setup_screen)
       Assert.equal(listing(), nil)
       connect("--session")
       local shell_pid = expect_file("shell-ready")
