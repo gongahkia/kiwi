@@ -533,14 +533,15 @@ end
 
 -- A closed window's Metal layer otherwise keeps the last image it showed,
 -- about one window-sized buffer per closed tab, until Kiwi quits
--- (docs/evidence/2026-12-10-daily-use-soak.md). Closing drops that image.
--- KIWI_GPU_CLOSE_FLUSH=0 keeps it, for comparison; tiny presents a 1x1 frame
--- instead.
+-- (docs/evidence/2026-12-10-daily-use-soak.md). Closing replaces it with a 1x1
+-- frame. KIWI_GPU_CLOSE_FLUSH=0 keeps it, for comparison; contents clears the
+-- layer instead, after which the pooled layer never shows another frame and
+-- the next tab stays blank (docs/evidence/2026-12-30-macos-status-marks.md).
 function Context.close_flush_mode()
   local mode = os.getenv("KIWI_GPU_CLOSE_FLUSH")
   if mode == "0" then return nil end
-  if mode == "tiny" then return mode end
-  return "contents"
+  if mode == "contents" then return mode end
+  return "tiny"
 end
 
 function Context:present_tiny_frame()
