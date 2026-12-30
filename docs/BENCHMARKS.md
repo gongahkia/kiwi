@@ -1,19 +1,17 @@
 # Kiwi M1.5, M2, and M2.5 benchmarks
 
-The [2026-11-21 Arch laptop baseline](evidence/2026-11-21-laptop/README.md)
-records repeatability gates, real application/desktop checks, hardware history
-soaks and the measured font-reload optimization, with raw reports and limits.
 The shared text corpus is now `kiwi-text-corpus-v2`: it corrects malformed UTF-8
 in the combining scenario. Match corpus versions when comparing text results.
-The [2026-12-05 laptop desktop baseline](evidence/2026-12-05-laptop-desktop.md)
-records the verified external display mode, fresh-process lifecycle, input
-and pacing distributions, and a matched full-history PTY reader comparison.
 The [2026-12-09 macOS benchmarks](evidence/2026-12-09-macos-benchmarks.md)
 record Intel Cocoa/Metal launch, scroll, resize and typing latency at 60 Hz.
 The [output frame pacing note](evidence/2026-12-09-output-frame-pacing.md)
 explains the visible-pane output cap of about 60 KB/s and its fix.
-The [Linux performance follow-up](evidence/2026-12-05-linux-presentation.md)
-adds compositor timing and measures scrollback reflow and text-layout changes.
+
+Removing the Linux code made
+[no measurable difference](evidence/2026-12-30-macos-only-benchmark.md) on macOS.
+
+Recorded numbers from Fedora and Ubuntu below are history from before
+[ADR 0052](adr/0052-macos-only.md). Do not compare them with macOS runs.
 
 M1.5 measures the real LuaJIT terminal pipeline in layers instead of inferring terminal performance from the older synthetic renderer model. The benchmarks are reproducible CPU measurements, not a claim of end-to-end terminal or GPU latency.
 
@@ -50,12 +48,6 @@ make bench-compare BASELINE=bench/results/baseline.json CANDIDATE=bench/results/
 
 `make bench` defaults to 50 measured iterations and 10 warm-up iterations. It writes schema-version-3 JSON to `bench/results/<UTC timestamp>.json`. `make bench-burst` uses the real nonblocking PTY and writes a separate schema-version-4 `*-burst.json` result. Generated results are intentionally not source-controlled.
 
-The [Linux workspace validation](evidence/2026-12-05-linux-workspace.md) records
-GTK bring-up findings and a 60 Hz resize repeatability check.
-The [compositor-driven resize follow-up](evidence/2026-12-05-linux-resize.md)
-adds a native Wayland workload, a reflow profile, and matched 60 Hz
-application and compositor results.
-
 ## Method and scope
 
 Each measured iteration starts after its parser/state/setup object exists. Inputs and pre-materialized action streams are constructed before timing. CPU samples use `os.clock` process CPU time and report total, mean, p50, p95, and p99. LuaJIT version, enabled JIT features, architecture/kernel, revision/dirty state, CFLAGS value, iteration count, warm-up count, and exact scope are embedded in every result.
@@ -81,16 +73,13 @@ The schema retains `legacy_m0_synthetic_results` separately. M0's synthetic scro
 
 ## M9 frame pacing methodology
 
-`make pacing` is an opt-in native graphical measurement on macOS or Linux. It drives a fixed child
+`make pacing` is an opt-in native graphical measurement. It drives a fixed child
 that emits 150 short output records at 40 ms intervals, warms up 30 successful
 frames by default, and writes the ignored, schema-version-1 aggregate report
 `bench/results/<UTC timestamp>-pacing.json`. `KIWI_PACING_SAMPLES` bounds each
 retained distribution (default 240) and `KIWI_PACING_WARMUP_FRAMES` changes the
 excluded frame count. The fixture always disables workspace layout restore and
-persistence so the selected child is the only terminal workload. Linux exits
-successfully with an explicit skip when neither X11 nor Wayland is available,
-which is the intended headless-CI result; macOS relies on its native graphical
-session instead. The report does not manufacture a presentation metric. The
+persistence so the selected child is the only terminal workload. It needs a graphical session. The report does not manufacture a presentation metric. The
 encoded aggregate is capped
 at 64 KiB and contains no raw sample or event-payload arrays.
 
@@ -128,18 +117,6 @@ an interactive command, run Kiwi with `KIWI_PACING_REPORT=1`, send a command
 that visibly responds, and retain the separate local artifact; do not compare
 hosts, drivers, power modes, or measurement scopes as though they were the
 same baseline.
-
-The manually dispatched self-hosted Linux desktop workflow runs `make pacing`
-and `make power-smoke` after its functional qualification, then uploads their
-bounded JSON artifacts with the GLFW and GTK compatibility reports. The
-protected `desktop-compatibility` environment must provide
-`KIWI_PACING_BASELINE`, a readable approved report produced on that exact
-runner, and its lowercase SHA-256 in `KIWI_PACING_BASELINE_SHA256`. The
-workflow verifies the digest before it runs `make pacing-budget`, so replacing
-the file at the approved path is not silently treated as a new baseline. This
-is a controlled same-runner regression gate, not a portable performance
-threshold, GPU execution measurement, or a substitute for the manual release
-checklist below.
 
 `make pacing-compare` rejects any difference in report schema, measurement
 configuration, system, runtime, or methodology. It compares measured p95
@@ -288,9 +265,7 @@ registry retains an active pass after shutdown. It does not create a window,
 adapter, device, surface, or native GPU resource; its results establish only
 Lua lifecycle and ownership behavior.
 
-`make device-soak-native` is an opt-in graphical companion. On Linux it skips
-with an explicit message when neither `DISPLAY` nor `WAYLAND_DISPLAY` is
-available; on macOS it uses the native Cocoa session. It runs `/usr/bin/yes` in
+`make device-soak-native` is an opt-in graphical companion that uses the native Cocoa session. It runs `/usr/bin/yes` in
 Kiwi, repeatedly invokes GLFW resize, iconify, and restore operations, and
 loads a test-only optional pass that disables itself on encoding. The run ends after
 `KIWI_DEVICE_SOAK_SECONDS` (default `10`); a longer local run remains bounded,
@@ -341,8 +316,7 @@ schedules one 0.5-second deadline. Iconified windows retain terminal state and
 invalidation but avoid surface acquire/present; restoration presents the latest
 state. DEC synchronized output has the same defer-without-drop behavior.
 Only children without native exit-watch support retain the 50 ms visible /
-250 ms minimized reaping fallback. Linux GLFW may also use a 50 ms fallback for
-unsupported GLib descriptor sets; see [ADR 0045](adr/0045-event-driven-host-waits.md).
+250 ms minimized reaping fallback; see [ADR 0045](adr/0045-event-driven-host-waits.md).
 Extension animation deadlines remain bounded by
 `KIWI_EXTENSION_MAX_ANIMATION_HZ` (1/60 through 60 Hz) and do not run while a
 window is minimized.
@@ -501,9 +475,9 @@ Counters include decoded scalars, parser actions/errors, ASCII fast-path use, Un
 
 `make profile-text` stores ignored sampling output in `bench/profiles/`; `KIWI_PROFILE_TRACE=1` also stores the corresponding LuaJIT `-jv` trace. The final 100,000-iteration no-scroll ASCII parser/state profile sampled 99% compiled code; its trace retains the parser byte loop and direct ASCII cell mutation. The 10,000-iteration ASCII-full path sampled 63% compiled, 19% interpreted, and 15% GC, concentrated in layout run/glyph table work and HarfBuzz/atlas boundaries. The 100,000-iteration combining, CJK, and mixed parser/state profiles sampled respectively 96% compiled/4% GC, 66% compiled/24% interpreted/10% GC, and 84% compiled/7% interpreted/9% GC; their hotspots are Unicode property lookup, grapheme/width policy, cluster and damage work. The traces preserve those property/width exits rather than bypassing Unicode semantics. The actual replay and 8 MiB live-PTY profiles are dominated by intentional scroll/screen allocation (47% and 60% GC respectively), so they are evidence for burst/replay behavior, not an ASCII mutation-cost claim.
 
-### M2.5 manual Wayland release checklist
+### M2.5 manual release checklist
 
-This is a release gate for an interactive Wayland session, not an automated claim. No additional terminal test tool is required.
+This is a release gate for an interactive session, not an automated claim. No additional terminal test tool is required.
 
 - Launch `make run`, then generate at least 10,000 numbered lines from the child shell while repeatedly resizing the window between small and large grids.
 - During and after output, use `Shift+PageUp`/`Shift+PageDown` at both history boundaries; verify stable text, cursor visibility, and no orphaned wide/continuation cells.
@@ -570,7 +544,7 @@ selects an explicit report path; its parent directory must already exist.
 `make test-burst-bench` exercises these paths with real PTY children, including
 service/heap rejection, truncated output, snapshot/response failures, nonzero
 child exit, parser/setup errors and timeout cleanup. It is part of `make check`.
-The harness measures elapsed and per-service-turn time through the native process clock: `CLOCK_MONOTONIC` on Linux and `CLOCK_MONOTONIC_RAW` on macOS. Its JSON metadata explicitly identifies this as monotonic wall time; it is not the `os.clock` CPU timer used by the in-memory component suite. The harness records a service-time distribution, maximum turn, output count, parser counters, retained Lua heap/RSS deltas, and canonical final snapshots for the printable and mixed streams. It also proves that a terminal-generated response was written while output was active. `frame_deadline_slots_serviced_while_output_active` is a headless 30 Hz scheduling proxy, not a presented-frame count; presentation is not measurable without creating a native window.
+The harness measures elapsed and per-service-turn time through the native process clock: `CLOCK_MONOTONIC_RAW`. Its JSON metadata explicitly identifies this as monotonic wall time; it is not the `os.clock` CPU timer used by the in-memory component suite. The harness records a service-time distribution, maximum turn, output count, parser counters, retained Lua heap/RSS deltas, and canonical final snapshots for the printable and mixed streams. It also proves that a terminal-generated response was written while output was active. `frame_deadline_slots_serviced_while_output_active` is a headless 30 Hz scheduling proxy, not a presented-frame count; presentation is not measurable without creating a native window.
 
 On the representative host, the 4 KiB-bounded 10 MiB printable run completed in 15.463 s with a 13.479 ms p95 service turn, a 30.208 ms maximum, and 4.158 MiB retained Lua heap growth. The 1 MiB ANSI-mixed stream had a 20.054 ms p95 and 35.103 ms maximum. These observations are not threshold values; the explicit limits above are the regression checks.
 
@@ -587,8 +561,7 @@ monotonic wall-time distributions, Lua heap and sampled process RSS.
 
 The scope excludes GPU allocation/upload/presentation and PTY resize. Sampled
 RSS is current resident memory, not the operating system's high-water mark or
-GPU memory. macOS observations use `MACH_TASK_BASIC_INFO`; Linux observations
-use `/proc/self/statm`. The existing burst, long-run and text-stress workloads
+GPU memory. Observations use `MACH_TASK_BASIC_INFO`. The existing burst, long-run and text-stress workloads
 now use the same sampler. `make native` must build the matching bridge.
 
 The first 2026-10-25 Intel macOS run is retained in
@@ -666,13 +639,8 @@ input to successful presentation return while switching from an open pager.
 
 `script/bench-desktop-timing` complements the acknowledged input fixture
 with a real Bash prompt, a close-to-exit measurement, and two pacing
-workloads. The [December 7 Linux performance pass](evidence/2026-12-07-linux-parity-performance.md)
-records the matched reader trials, resize investigation, and platform
-timing boundaries. The [Linux latency follow-up](evidence/2026-12-07-linux-latency-followup.md)
-compares presentation modes and breaks down their native call timings.
-Build with `make native terminfo`. Run on the target output and
-pass its verified current refresh rate. Use a floating window for resize
-where the compositor limits tiled-window size requests.
+workloads. Build with `make native terminfo`. Run on the target output and
+pass its verified current refresh rate.
 
 ```sh
 ./script/bench-desktop-timing lifecycle --refresh 60 --trials 20 --report .build/lifecycle.json
@@ -681,7 +649,7 @@ where the compositor limits tiled-window size requests.
 ```
 
 The fixture defaults to GLFW/WGPU and uses a temporary Bash startup
-file. Pass `--host gtk` for GTK/WGPU application timing. It records the first successful present return and the frame with
+file. It records the first successful present return and the frame with
 the displayed prompt. An outer monotonic clock starts before process
 creation and uses a blocking wait to time exit after the in-app close
 request. Startup includes ordinary filesystem and driver caches.
@@ -704,78 +672,19 @@ When CoreGraphics reports no nominal rate, the report labels `--refresh` as
 the requested rate. AppKit's maximum rate is a separate field and can differ
 from the current mode. Neither field measures actual compositor presentation.
 
-On Linux Wayland with GLFW, pass `--wayland-output HDMI-A-1` (or the actual output
-name) to add compositor feedback from the GLFW window's `wp_presentation`
-surface. This builds a temporary observer with a C compiler, GLFW and
-Wayland client headers, `pkg-config`, `wayland-scanner` and the Wayland
-protocol XML. The observer runs on a separate Wayland event queue and
-retains timestamps and refresh sequences for the selected output.
-It requires the compositor presentation clock to match the benchmark's
-monotonic clock. Gaps count refresh intervals between observed window
-presentations. Compare observer runs with other observer runs, and use
-the uninstrumented mode for application timing baselines. A hardware
-completion flag describes the compositor's timestamp source. Physical
-input and optical panel response remain outside the fixture.
-
-Run the desktop timing fixture on a private 60 Hz Sway output without
-opening a window on the current desktop. The Sway resize driver targets
-only the benchmark window's process.
-
-```sh
-export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128
-./script/bench-nested-wayland --headless --desktop resize --refresh 60 \
-  --wayland-output HEADLESS-1 --resize-driver ./script/bench-sway-resize \
-  --profile-resize --report .build/headless-resize.json
-```
-
-The headless output can supply compositor timestamps. On Sway it may
-report zero refresh sequence and hardware flags, so the observer can
-measure timestamp intervals while leaving missed refresh counts unknown.
-
 `make bench-interactive` runs three fresh processes per mode, with five warmup
 inputs and 20 measured inputs in each process. Modes are idle and saturated
 background output. It uses the real WGPU controller, synthetic text callbacks,
 a raw PTY child, production parser/model/packing and successful compositor
-presentation returns. Both GLFW and GTK WGPU hosts are supported; GTK GL is
-explicitly rejected. Python 3 and a graphical session are required.
+presentation returns. Python 3 and a graphical session are required.
 
 ```sh
 make bench-interactive
 make bench-interactive ARGS='--trials 5 --samples 40 --report bench/results/interactive-candidate.json'
-KIWI_HOST=gtk xvfb-run -a ./script/bench-interactive --report bench/results/interactive-gtk.json
 make test-interactive-bench
 ```
 
-On a Wayland laptop, `./script/bench-nested-wayland --trials 5 --samples 40
---report bench/results/nested-baseline.json` runs the same fixture in a private
-nested Sway compositor with floating client windows. It requires Sway and a
-working GLES2 renderer, creates no persistent compositor configuration, and
-cleans up its owned process group. It records `display_scope` separately so
-relative comparisons cannot mix direct and nested desktop measurements.
-Its Sway seat has fallback attachment disabled and the launcher verifies that
-no input devices are attached. Laptop keys and clicks cannot become benchmark
-input through that seat; the application's external-input rejection remains
-enabled. Reports record `native_input_scope`, so the comparison checker rejects
-mixing the earlier attached-seat setup with this detached-seat setup.
-Check each report's actual adapter identity before describing a run as hardware
-GPU evidence. This route includes nested compositor scheduling and still
-excludes physical input delivery and display scan-out.
-
-To avoid opening a laptop window, use the same launcher with `--headless` and
-an explicit accessible DRM render node:
-
-```sh
-WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 ./script/bench-nested-wayland --headless \
-  --trials 5 --samples 40 --report bench/results/headless-baseline.json
-```
-
-This owns an offscreen Sway/GLES2 compositor and records the distinct
-`headless-wayland-gles2` scope. Confirm the actual adapter in the report;
-headless hardware rendering is not physical-desktop or display qualification.
-Run comparisons with matching scopes and input isolation.
-
-The parent records `CLOCK_MONOTONIC` on Linux or `CLOCK_MONOTONIC_RAW` on macOS
-immediately before creating each process. The child checks that its native
+The parent records `CLOCK_MONOTONIC_RAW` immediately before creating each process. The child checks that its native
 clock name matches the parent. Darwin's raw continuous clock includes sleep
 and avoids its calendar/boot-time-based, microsecond-resolution
 `CLOCK_MONOTONIC` path; see [Apple's implementation](https://github.com/apple-oss-distributions/Libc/blob/main/gen/clock_gettime.c).
@@ -885,7 +794,7 @@ arguments leave an existing report untouched. Core tests verify partial-message
 handling, stale/unrelated acknowledgments, clock/order errors and incomplete
 measurements. `make test-interactive-bench` checks CLI bounds and failed-report
 replacement without a graphical host. CI exercises one short trial per mode on
-macOS and Linux GLFW/GTK WGPU, retaining reports and logs; GitHub execution is
+macOS, retaining reports and logs; GitHub execution is
 separate from local qualification.
 
 ### Local performance traces
@@ -895,7 +804,7 @@ directory, reproduce a hitch in a WGPU window, then quit Kiwi normally.
 
 ```sh
 mkdir -p "$PWD/.build/diagnostics"
-KIWI_PERFORMANCE_TRACE="$PWD/.build/diagnostics/resize.json" make gtk-run
+KIWI_PERFORMANCE_TRACE="$PWD/.build/diagnostics/resize.json" make run
 ./script/inspect-performance-trace .build/diagnostics/resize.json
 ./script/inspect-performance-trace .build/diagnostics/resize.json --phase surface-present
 ```
@@ -917,8 +826,7 @@ scan-out, or physical input latency. `pty-output` covers the ordinary
 read-and-parse service, while `pty-input-flush` measures the pre-drain
 PTY write. There is no shell acknowledgment in an ordinary trace.
 
-Add `--application-trace` to `script/bench-desktop-timing` or its nested
-Wayland wrapper for one trace per trial beside the benchmark JSON.
+Add `--application-trace` to `script/bench-desktop-timing` for one trace per trial beside the benchmark JSON.
 Use trace-free trials for timing comparisons, especially process exit,
 because serialization and writing happen during shutdown.
 
@@ -929,14 +837,6 @@ enum Kiwi passed to the surface configuration (1 for FIFO, 4 for Mailbox).
 Driver overrides can affect the actual presentation policy. The desktop
 and interactive benchmark wrappers pass this setting to the child.
 
-The private Wayland wrapper also accepts `--compositor-log PATH` before
-the benchmark name. It starts Sway with debug logging and preserves the
-result in a new mode-0600 file. The log header records the launcher’s
-monotonic clock just before Sway starts. Use it with the application
-trace’s clock origin to align the two timelines approximately. Sway's
-debug log can include window metadata and adds tracing overhead. Use
-this option with the synthetic benchmark workload.
-
 ### Sustained runs and regression budgets
 
 `script/bench-interactive --mode saturated --traffic styled-unicode --trials 1
@@ -945,8 +845,7 @@ spreads measured inputs over at least ten minutes. Use a single shell line.
 The interval replaces `--interval-ms`; warmup adds time before measurement.
 Durations are bounded to 60–1800 seconds, with at least 20 measured inputs.
 The two-second response ceiling remains unchanged; total watchdogs expand to
-cover the requested schedule. CI runs a 60-second version on both Linux hosts
-and both macOS architectures. CI configuration is not evidence of a remote pass.
+cover the requested schedule. CI runs a 60-second version on both macOS architectures. CI configuration is not evidence of a remote pass.
 
 Post-warmup resource observations include process RSS, Lua heap and process CPU
 without forcing garbage collection. At most 256 observations are retained.
