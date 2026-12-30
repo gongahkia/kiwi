@@ -20,6 +20,8 @@ typedef int (*KiwiCocoaAutomationCallback)(void* userdata, uint32_t action);
 typedef struct KiwiCocoaCommandPaletteEntry { const char* title; const char* description; const char* shortcut; } KiwiCocoaCommandPaletteEntry;
 KiwiCocoaTextInput* kiwi_cocoa_text_input_new(void* window, KiwiCocoaTextInputCallback preedit, KiwiCocoaTextInputCallback commit, void* userdata);
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput* adapter);
+typedef int (*KiwiCocoaKeyFilter)(void* userdata, uint32_t key_code, uint32_t modifiers, int phase);
+void kiwi_cocoa_text_input_set_key_filter(KiwiCocoaTextInput* adapter, KiwiCocoaKeyFilter filter);
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, double y, double width, double height);
 int kiwi_cocoa_text_input_round_trip(void* window);
 int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
@@ -333,6 +335,7 @@ end
 function Window:clear_input_handlers()
   if self.callbacks.pane_drag then self:disable_pane_drag() end
   self:set_input_handlers(nil, nil, nil, nil)
+  self.on_pre_key = nil
 end
 
 function Window:set_pointer_shape(shape)
@@ -420,6 +423,37 @@ function Window:cocoa_text_input_round_trip()
   return true
 end
 
+local key_codes
+-- The GLFW key for a macOS virtual key code, or nil.
+local function key_from_code(code)
+  if key_codes == nil then
+    key_codes = {}
+    for key = 32, 348 do -- GLFW_KEY_SPACE to GLFW_KEY_LAST
+      local scancode = glfw.lib.glfwGetKeyScancode(key)
+      if scancode >= 0 then key_codes[scancode] = key end
+    end
+  end
+  return key_codes[code]
+end
+
+-- Offer a key to on_pre_key before the input method can turn it into text;
+-- returns true when Kiwi took it. Phase: 0 press, 1 repeat, 2 release. A key
+-- taken on press keeps its repeats and its release, which GLFW never sees.
+function Window:filter_key(code, modifiers, phase)
+  local key = key_from_code(code)
+  if key == nil then return false end
+  local claimed = self.claimed_keys[code]
+  if phase == 2 then
+    self.claimed_keys[code] = nil
+    if claimed and self.on_key then self.on_key(key, glfw.constants.release, modifiers) end
+    return claimed == true
+  end
+  local action = phase == 1 and glfw.constants.repeat_action or glfw.constants.press
+  local taken = self.on_pre_key ~= nil and self.on_pre_key(key, modifiers, action) ~= nil
+  if phase == 0 then self.claimed_keys[code] = taken or nil end
+  return taken or (phase == 1 and claimed == true)
+end
+
 function Window:enable_cocoa_text_input(on_preedit, on_commit)
   if ffi.os ~= "OSX" then return nil, "Cocoa text input is unavailable on this platform" end
   assert(type(on_preedit) == "function" and type(on_commit) == "function", "Cocoa text input needs preedit and commit callbacks")
@@ -438,6 +472,11 @@ function Window:enable_cocoa_text_input(on_preedit, on_commit)
     self.callbacks.cocoa_commit = nil
     return nil, ffi.string(native.kiwi_surface_last_error())
   end
+  self.claimed_keys = {}
+  self.callbacks.cocoa_key_filter = ffi.cast("KiwiCocoaKeyFilter", function(_, code, modifiers, phase)
+    return self:filter_key(tonumber(code), tonumber(modifiers), phase) and 1 or 0
+  end)
+  native.kiwi_cocoa_text_input_set_key_filter(self.cocoa_text_input, self.callbacks.cocoa_key_filter)
   return true
 end
 

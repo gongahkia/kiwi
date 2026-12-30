@@ -16,11 +16,15 @@ enum { KIWI_COCOA_TEXT_MAX_BYTES = 1024 };
 typedef void (*KiwiCocoaTextInputCallback)(void *userdata, const char *text, size_t text_bytes,
                                            int32_t selection_start, int32_t selection_end);
 
+/* Offers a key to Kiwi before the input method. phase: 0 press, 1 repeat, 2 release. */
+typedef int (*KiwiCocoaKeyFilter)(void *userdata, uint32_t key_code, uint32_t modifiers, int phase);
+
 @interface KiwiCocoaTextInputView : NSView <NSTextInputClient> {
  @public
   NSView *forward_target;
   KiwiCocoaTextInputCallback preedit_callback;
   KiwiCocoaTextInputCallback commit_callback;
+  KiwiCocoaKeyFilter key_filter;
   void *callback_userdata;
   NSString *marked_text;
   NSRange marked_selection;
@@ -120,7 +124,19 @@ static void kiwi_emit_text(KiwiCocoaTextInputCallback callback, void *userdata, 
   caret_rect = NSMakeRect(x, local_y, width, height);
 }
 
+- (BOOL)filterKey:(NSEvent *)event phase:(int)phase {
+  if (key_filter == NULL) return NO;
+  const NSEventModifierFlags flags = event.modifierFlags;
+  const uint32_t modifiers = (flags & NSEventModifierFlagShift ? GLFW_MOD_SHIFT : 0)
+    | (flags & NSEventModifierFlagControl ? GLFW_MOD_CONTROL : 0)
+    | (flags & NSEventModifierFlagOption ? GLFW_MOD_ALT : 0)
+    | (flags & NSEventModifierFlagCommand ? GLFW_MOD_SUPER : 0);
+  return key_filter(callback_userdata, event.keyCode, modifiers, phase) != 0;
+}
+
 - (void)keyDown:(NSEvent *)event {
+  /* A composition owns its keys; otherwise shortcuts come before text. */
+  if (marked_text.length == 0 && [self filterKey:event phase:event.isARepeat ? 1 : 0]) return;
   current_key_event = event;
   handled_text = NO;
   forwarded_command = NO;
@@ -130,6 +146,7 @@ static void kiwi_emit_text(KiwiCocoaTextInputCallback callback, void *userdata, 
 }
 
 - (void)keyUp:(NSEvent *)event {
+  if ([self filterKey:event phase:2]) return;
   if (forward_target != nil) [forward_target keyUp:event];
 }
 
@@ -269,6 +286,10 @@ void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput *adapter) {
     adapter->view = nil;
   }
   free(adapter);
+}
+
+void kiwi_cocoa_text_input_set_key_filter(KiwiCocoaTextInput *adapter, KiwiCocoaKeyFilter filter) {
+  if (adapter != NULL && adapter->input != nil) adapter->input->key_filter = filter;
 }
 
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput *adapter, double x, double y, double width, double height) {

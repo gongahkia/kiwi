@@ -51,6 +51,7 @@ void glfwSetWindowTitle(GLFWwindow* window, const char* title);
 void glfwSetClipboardString(GLFWwindow* window, const char* string);
 const char* glfwGetClipboardString(GLFWwindow* window);
 double glfwGetTime(void);
+int glfwGetKeyScancode(int key);
 int glfwGetPlatform(void);
 void glfwSetX11SelectionString(const char* text);
 int glfwGetError(const char** description);

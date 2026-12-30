@@ -2550,8 +2550,8 @@ function Controller.run(window, host, options)
       local encoded = mouse:focus(focused, state:input_modes())
       if encoded then enqueue_input(encoded) end
     end)
-    window.on_pre_key = function(key, modifiers)
-      if not panel.view then return claim_workspace_key(key, glfw.press, modifiers) end
+    window.on_pre_key = function(key, modifiers, action)
+      if not panel.view then return claim_workspace_key(key, action or glfw.press, modifiers) end
     end
     if host.enable_text_input then
       local enabled, reason = host.enable_text_input(window, apply_preedit, function(text)
