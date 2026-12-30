@@ -143,4 +143,39 @@ return {
     target.pty.read_available = function() return "too long" end
     Assert.equal(pcall(service.drain, service, { target }, consume), false)
   end,
+  output_service_alternates_input_with_the_echo_that_blocks_it = function()
+    local now, waits = 0, 0
+    local target = session("")
+    local pty = target.pty
+    pty.pending, pty.pending_offset, pty.bytes_written = string.rep("p", 5000), 1, 0
+    -- The child takes 1000 bytes only once its previous echo has been drained.
+    local function flush(endpoint)
+      if #endpoint.bytes > 0 or endpoint.pending_offset > #endpoint.pending then return end
+      endpoint.bytes = endpoint.pending:sub(endpoint.pending_offset, endpoint.pending_offset + 999)
+      endpoint.pending_offset = endpoint.pending_offset + #endpoint.bytes
+      endpoint.bytes_written = endpoint.bytes_written + #endpoint.bytes
+    end
+    function pty:wait_exchange(seconds) waits, now = waits + 1, now + 0.0001; return seconds > 0 end
+    local service = Service.new({ clock = function() return now end })
+    local bytes = service:exchange({ target }, flush, consume)
+    Assert.equal(bytes, 5000)
+    Assert.equal(target.output, pty.pending)
+    Assert.equal(waits, 4)
+  end,
+  output_service_bounds_input_waits_and_ignores_a_child_that_stopped_reading = function()
+    local now, waits, accepts = 0, 0, true
+    local target = session("")
+    local pty = target.pty
+    pty.pending, pty.pending_offset, pty.bytes_written = string.rep("p", 1000000), 1, 0
+    local function flush(endpoint)
+      if accepts then endpoint.pending_offset, endpoint.bytes_written = endpoint.pending_offset + 1, endpoint.bytes_written + 1 end
+    end
+    function pty:wait_exchange(seconds) waits, now = waits + 1, now + 0.001; return seconds > 0 end
+    local service = Service.new({ clock = function() return now end })
+    service:exchange({ target }, flush, consume)
+    Assert.truthy(waits <= 6)
+    accepts, waits = false, 0
+    service:exchange({ target }, flush, consume)
+    Assert.equal(waits, 0)
+  end,
 }

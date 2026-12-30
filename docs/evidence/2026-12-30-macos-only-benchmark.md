@@ -32,11 +32,14 @@ the Linux documents and raw measurements.
 - `make cocoa-workspace-e2e`, `make desktop-workflow-smoke` (three times) and
   the framebuffer, search, hints, vi, selection, reload and window smokes pass.
 - `make pty-wake-smoke` fails on this Mac, on old and new code alike: 256 KiB
-  of input takes about 4 s to arrive and the check allows 1.5 s.
-- `desktop-workflow-smoke` failed once in macOS CI on `e8597116`, waiting for
-  the first prompt. It did not reproduce here.
+  of input takes about 4 s to arrive and the check allows 1.5 s. Fixed since;
+  see the [paste note](2026-12-30-large-paste.md).
+- `desktop-workflow-smoke` failed in macOS CI on `e8597116` and `02fc8daa`,
+  waiting for the first prompt. The scroll bar change caused it; see the
+  [scroll bar note](2026-12-30-macos-scroll-bar.md).
 
 - The sanitizer runs of the native watchers, which moved from Linux CI to
   macOS CI, pass here.
 
-Not verified: Intel Macs.
+On Intel, CI passed `make check` and the application tests on `02fc8daa`, then
+failed at the same scroll bar bug. The Intel steps after it have not run.

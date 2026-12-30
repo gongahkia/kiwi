@@ -6,6 +6,7 @@ Service.__index = Service
 Service.default_max_bytes = 16 * 1024
 Service.chunk_bytes = 4 * 1024
 Service.max_seconds = 0.008
+Service.input_seconds = 0.004
 
 function Service.new(options)
   options = options or {}
@@ -66,6 +67,30 @@ function Service:drain(sessions, consume)
   -- session's previous read happened to empty its descriptor.
   self.pending = drained < count
   return self.max_bytes - remaining + self.transfer_bytes - extra, calls
+end
+
+local function blocked_writer(sessions, written)
+  for index, session in ipairs(sessions) do
+    local pty = session.pty
+    if pty.bytes_written > written[index] and pty.pending_offset <= #pty.pending then return pty end
+  end
+end
+
+-- Deliver input, then drain output. macOS passes about 1 KiB each way at a time,
+-- and a child echoing a paste reads no more until its echo is drained, so keep
+-- alternating for a few milliseconds while a child is still taking input.
+function Service:exchange(sessions, flush, consume)
+  local started, bytes, calls, written = self.clock(), 0, 0, {}
+  while true do
+    for index, session in ipairs(sessions) do
+      written[index] = session.pty.bytes_written
+      flush(session.pty)
+    end
+    local read_bytes, read_calls = self:drain(sessions, consume)
+    bytes, calls = bytes + read_bytes, calls + read_calls
+    local writer = not self.pending and blocked_writer(sessions, written)
+    if not writer or not writer:wait_exchange(Service.input_seconds - (self.clock() - started)) then return bytes, calls end
+  end
 end
 
 return Service

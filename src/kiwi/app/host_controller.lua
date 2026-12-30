@@ -2739,8 +2739,7 @@ function Controller.run(window, host, options)
       for _, pane in pairs(workspace.panes) do sessions[#sessions + 1] = pane.session end
       -- Deliver keyboard/paste input before spending this turn on child output.
       -- Protocol responses produced below are flushed after parsing as usual.
-      for _, session in ipairs(sessions) do
-        local endpoint = session.pty
+      local function flush_input(endpoint)
         if trace and endpoint.pending_offset <= #endpoint.pending then
           local started, before = trace.clock(), endpoint.bytes_written
           endpoint:flush()
@@ -2751,7 +2750,7 @@ function Controller.run(window, host, options)
         end
       end
       local drain_started = trace and trace.clock()
-      local bytes_read, read_calls = output_service:drain(sessions, consume_session_output)
+      local bytes_read, read_calls = output_service:exchange(sessions, flush_input, consume_session_output)
       if trace and (bytes_read > 0 or output_service.pending) then
         trace:record("pty-output", trace_window, drain_started, bytes_read, read_calls, output_service.pending)
       end

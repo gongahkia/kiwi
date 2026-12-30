@@ -31,10 +31,10 @@ In suggested order. The first two came from the live checks on 2026-12-30.
    before attaching. [Notes](evidence/2026-12-07-session-recovery.md)
 8. **Stock Yazi inside tmux** (open item below).
 
-9. **Slow input under backpressure.** `make pty-wake-smoke` fails on the arm64
-   Mac: a child that reads 256 KiB of input gets it in about 4 s, and the
-   check allows 1.5 s. It is not a hang, `e8597116` fails the same way, and it
-   passes in CI. Find out whether a large paste is really this slow.
+9. **Large pastes that are echoed.** 256 KiB into a program that echoes it
+   takes 1.3 to 2.1 s, down from over 3 s; without an echo it takes about
+   0.5 s. The rest is host work per turn. See the
+   [paste note](evidence/2026-12-30-large-paste.md).
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
 control API; OSC 9;4 progress and OSC 7501 program status (revision 0.4) as

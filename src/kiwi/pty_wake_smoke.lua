@@ -1,5 +1,6 @@
 local Window = require("kiwi.platform.window")
 local Pty = require("kiwi.process.pty")
+local OutputService = require("kiwi.process.output_service")
 local wait_seconds = os.getenv("KIWI_WAKE_WAIT") == "indefinite" and math.huge or 2
 local wait_description = wait_seconds == math.huge and "an indefinite host wait" or "a 2000 ms host timeout"
 
@@ -40,11 +41,12 @@ os.write(1, b"received:262144")
   pty:flush()
   assert(pty.pending_offset <= #pty.pending, "fixture failed to saturate the PTY input buffer")
   output, started = "", window:time()
+  -- Use the host's own input and output turn between waits.
+  local service = OutputService.new({ clock = function() return window:time() end })
   repeat
     window:watch_ptys({ pty })
     window:wait_events(wait_seconds)
-    pty:flush()
-    output = output .. pty:read_available(4096)
+    service:exchange({ { pty = pty } }, function(endpoint) endpoint:flush() end, function(_, bytes) output = output .. bytes end)
     assert(window:time() - started < 1.5, "buffered input waited for the host's two-second fallback timeout")
   until output == "received:262144"
   assert(pty.bytes_written == 262144, "input readiness lost or duplicated bytes")

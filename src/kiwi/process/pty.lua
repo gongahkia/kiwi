@@ -25,6 +25,8 @@ KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd);
 size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
 void kiwi_pty_reader_destroy(KiwiPtyReader *reader);
 int kiwi_child_watch_open(int pid);
+typedef struct { int fd; short events; short revents; } KiwiPollFd;
+int poll(KiwiPollFd *fds, unsigned int count, int timeout_ms);
 int kiwi_execvpe(const char* file, char* const argv[], char* const envp[]);
 ]]
 
@@ -317,6 +319,15 @@ function Pty:flush()
     self.pending_offset = 1
   end
   return true
+end
+
+local exchange_poll = ffi.new("KiwiPollFd[1]")
+
+-- Wait until the child takes more input or has written output.
+function Pty:wait_exchange(seconds)
+  if self.fd == nil or self.eof or seconds <= 0 then return false end
+  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.fd, 5, 0 -- POLLIN and POLLOUT.
+  return ffi.C.poll(exchange_poll, 1, math.ceil(seconds * 1000)) > 0
 end
 
 function Pty:resize(columns, rows, cell_width, cell_height)
