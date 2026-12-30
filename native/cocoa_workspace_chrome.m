@@ -88,19 +88,34 @@ enum { MAX_CONTROLS = 512 };
 
 // 1 when the system keeps scroll bars visible, so text must not sit under them.
 // With the "Automatic" setting AppKit first answers "overlay" and corrects it
-// from the run loop once it has looked for a mouse. Wait for that once, so the
-// first shell does not start wider than its grid.
+// from the run loop once it has looked for a mouse, usually within 50 ms. If it
+// has not by then, keep the bar's room free for up to a second: a grid that
+// grows under a new shell is harmless, one that shrinks garbles its first
+// prompt. Macs whose bars do fade are remembered and skip that later resize.
 int kiwi_cocoa_scrollers_stay_visible(void) {
-  static BOOL settled = NO;
-  if (!settled) {
-    settled = YES;
-    NSString *setting = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleShowScrollBars"];
-    const BOOL automatic = ![setting isEqualToString:@"Always"] && ![setting isEqualToString:@"WhenScrolling"];
-    const CFAbsoluteTime limit = CFAbsoluteTimeGetCurrent() + 0.05;
-    while (automatic && NSScroller.preferredScrollerStyle != NSScrollerStyleLegacy && CFAbsoluteTimeGetCurrent() < limit)
+  static BOOL settled = NO, fades = NO;
+  static CFAbsoluteTime started = 0;
+  NSString *const key = @"KiwiScrollBarsFade";
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if (started == 0) {
+    started = CFAbsoluteTimeGetCurrent();
+    NSString *setting = [defaults stringForKey:@"AppleShowScrollBars"];
+    settled = [setting isEqualToString:@"Always"] || [setting isEqualToString:@"WhenScrolling"];
+    fades = !settled && [defaults boolForKey:key];
+    while (!settled && NSScroller.preferredScrollerStyle != NSScrollerStyleLegacy && CFAbsoluteTimeGetCurrent() < started + 0.05)
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
   }
-  return NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy;
+  if (NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy) {
+    if (fades) [defaults removeObjectForKey:key];
+    fades = NO;
+    settled = YES;
+    return 1;
+  }
+  if (settled || fades) return 0;
+  if (CFAbsoluteTimeGetCurrent() < started + 1) return 1;
+  settled = fades = YES;
+  [defaults setBool:YES forKey:key];
+  return 0;
 }
 
 @interface KiwiCocoaScrollback : NSScroller

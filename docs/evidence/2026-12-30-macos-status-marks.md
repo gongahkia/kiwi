@@ -58,5 +58,5 @@ that has splits, and undo from another window's tab group.
 reopened tabs and requires text pixels in the first three rows. Healthy tabs
 showed 330 or more against a minimum of 60. With the old bug switched on
 (`KIWI_GPU_CLOSE_FLUSH=contents`) the tab opened after closing one showed 0 and
-the check failed. It has only run on one Mac, at 2x display scale. The check is
+the check failed. It also passed on a CI Mac (run `52728153154`). The check is
 part of the on-demand "Cocoa workspace automation" workflow, not of every push.
