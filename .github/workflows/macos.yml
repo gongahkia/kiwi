@@ -42,7 +42,7 @@ jobs:
         run: make cocoa-smoke
       - name: graphical interaction checks
         timeout-minutes: 6
-        run: make cocoa-command-tools-e2e desktop-workflow-smoke scroll-framebuffer-smoke interaction-smoke pty-wake-smoke underline-framebuffer-smoke configuration-reload-smoke appearance-smoke search-smoke vi-smoke selection-smoke hints-smoke hints-framebuffer-smoke color-glyph-smoke
+        run: make cocoa-command-tools-e2e desktop-workflow-smoke scroll-framebuffer-smoke interaction-smoke pty-wake-smoke underline-framebuffer-smoke configuration-reload-smoke appearance-smoke search-smoke vi-smoke selection-smoke hints-smoke hints-framebuffer-smoke color-glyph-smoke cocoa-input-e2e
       - name: exercise acknowledged input while output is saturated
         run: |
           ./script/bench-interactive --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing.json
@@ -60,6 +60,7 @@ jobs:
             .build/interactive-evidence
             .build/cocoa-command-tools-e2e
             .build/desktop-workflow
+            .build/cocoa-input-e2e
           include-hidden-files: true
           if-no-files-found: warn
 
@@ -131,7 +132,7 @@ jobs:
         run: make cocoa-smoke
       - name: graphical interaction checks
         timeout-minutes: 6
-        run: make cocoa-command-tools-e2e desktop-workflow-smoke scroll-framebuffer-smoke interaction-smoke pty-wake-smoke underline-framebuffer-smoke configuration-reload-smoke appearance-smoke search-smoke vi-smoke selection-smoke hints-smoke hints-framebuffer-smoke color-glyph-smoke
+        run: make cocoa-command-tools-e2e desktop-workflow-smoke scroll-framebuffer-smoke interaction-smoke pty-wake-smoke underline-framebuffer-smoke configuration-reload-smoke appearance-smoke search-smoke vi-smoke selection-smoke hints-smoke hints-framebuffer-smoke color-glyph-smoke cocoa-input-e2e
       - name: collect bounded Intel compatibility evidence
         timeout-minutes: 6
         run: |
@@ -155,6 +156,7 @@ jobs:
             .build/interactive-evidence
             .build/cocoa-command-tools-e2e
             .build/desktop-workflow
+            .build/cocoa-input-e2e
           include-hidden-files: true
           if-no-files-found: warn
 

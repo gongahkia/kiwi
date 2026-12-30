@@ -38,4 +38,5 @@ The full, tools, workspace and parity live workflows also pass with the fix.
 - Physical trackpad gestures and hovering over the scroll bar thumb.
 - Focus after a command panel closes was not checked for composition itself;
   it goes through the same path as Find.
-- `make cocoa-input-e2e` has not run on a CI Mac.
+- `make cocoa-input-e2e` is part of macOS CI's graphical checks but has not run
+  there yet. Locally it passes with scroll bars that fade and that stay visible.
