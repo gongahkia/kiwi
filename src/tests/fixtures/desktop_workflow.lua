@@ -242,7 +242,8 @@ local function drag(window, verb)
     return
   end
   local scale = window:content_scale()
-  x = (first.x + first.width + second.x) / (2 * scale)
+  -- Half a cell before the second pane: a scroll bar gutter can widen the first pane's side.
+  x = (second.x - first.width / entries[1].model.columns / 2) / scale
   button(window, "press", x, y)
   window.on_pointer({ kind = "motion", x = x + 84, y = y, modifiers = 0 })
   button(window, "release", x + 84, y)

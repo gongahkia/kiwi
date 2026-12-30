@@ -87,7 +87,19 @@ enum { MAX_CONTROLS = 512 };
 @end
 
 // 1 when the system keeps scroll bars visible, so text must not sit under them.
+// With the "Automatic" setting AppKit first answers "overlay" and corrects it
+// from the run loop once it has looked for a mouse. Wait for that once, so the
+// first shell does not start wider than its grid.
 int kiwi_cocoa_scrollers_stay_visible(void) {
+  static BOOL settled = NO;
+  if (!settled) {
+    settled = YES;
+    NSString *setting = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleShowScrollBars"];
+    const BOOL automatic = ![setting isEqualToString:@"Always"] && ![setting isEqualToString:@"WhenScrolling"];
+    const CFAbsoluteTime limit = CFAbsoluteTimeGetCurrent() + 0.05;
+    while (automatic && NSScroller.preferredScrollerStyle != NSScrollerStyleLegacy && CFAbsoluteTimeGetCurrent() < limit)
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+  }
   return NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy;
 }
 

@@ -21,3 +21,26 @@ Not verified: changing the setting while Kiwi runs, dragging or hovering over
 the new thumb, and a light terminal theme. The GTK bar still lies over the
 last columns whenever there is history, with a translucent track; it was not
 changed.
+
+## Follow-up: first prompt in CI
+
+With "Show scroll bars" on Automatic and a mouse attached, AppKit answers
+"overlay" at first and corrects itself 10 to 20 ms later, once the event loop
+runs. The shell started at the wider size and the grid then shrank, which left
+zsh's `%` marker on the first line and failed `desktop-workflow-smoke` in CI.
+Kiwi now waits up to 50 ms, once per process and only on Automatic, for the
+settled answer. A test program linked to the native library got the settled
+answer first in all three Automatic runs. A Mac with only a trackpad pays the
+full 50 ms at launch.
+
+The mouse had disconnected by the time of the live runs, so a shim in the test
+process reported "overlay" and then switched. A switch after 60 or 80 ms, past
+the wait, reproduced the CI failure exactly. A switch after 12 ms passed the
+full `desktop-workflow-smoke` twice, as did this Mac's own setting once. The
+other targets in CI's "graphical interaction checks" step pass with bars
+always visible. A Mac that takes over 50 ms to settle would still show the
+stray `%`.
+
+The divider drag in `desktop-workflow-smoke` assumed the divider was midway
+between the panes' text, which the reserved room breaks; the fixture now finds
+it from the second pane. Not yet run in CI.
