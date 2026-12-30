@@ -88,6 +88,23 @@ return {
     Assert.equal(state.stats.unknown.osc, 0)
   end,
 
+  shell_metadata_accepts_prompt_options_but_not_continuation_or_right_prompts = function()
+    for _, value in ipairs({ "A;k=i", "A;click_events=1", "A;k=i;click_events=1", "A;k=i;click_events=1;redraw=0", "A;redraw=0;k=i" }) do
+      Assert.equal(assert(ShellIntegration.parse_marker(value)).kind, "prompt")
+    end
+    for _, value in ipairs({ "A;k=s", "A;k=r;redraw=0", "A;k=s;click_events=1;redraw=0", "A;", "A;k=i;", "A;unexpected", "A;=1" }) do
+      Assert.equal(ShellIntegration.parse_marker(value), nil)
+    end
+    -- Nushell 0.118 sends this for a command typed over two lines.
+    local state = State.new(20, 4)
+    Parser.new(state):feed("\27]133;A;k=i;click_events=1;redraw=0\27\\> \27]133;P;k=r\27\\\27]133;B\27\\[\r\n"
+      .. "\27]133;A;k=s;click_events=1;redraw=0\27\\: \27]133;B\27\\1 ]\27]133;C\27\\\r\nout\r\n\27]133;D;0\27\\")
+    local regions = state.command_regions:view().regions
+    Assert.equal(#regions, 1)
+    Assert.equal(regions[1].state, "completed")
+    Assert.equal(regions[1].recovery, nil)
+  end,
+
   shell_metadata_bounds_events_and_resets_with_terminal_state = function()
     local state = State.new(4, 1, { shell_integration = { directory_limit = 1, event_limit = 2 } })
     state:apply(Actions.osc(7, "file://host.example/one"))

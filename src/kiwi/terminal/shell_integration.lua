@@ -77,11 +77,23 @@ function ShellIntegration.local_path(directory, hostname)
   return percent_decode_path(directory.path)
 end
 
+-- Options after `A`, as in `A;k=i;click_events=1;redraw=0`. Shells add new ones,
+-- so any key=value is accepted. Only `k=i` (or no kind) starts a command:
+-- continuation (`k=s`) and right (`k=r`) prompts belong to the one already open.
+local function starts_prompt(options)
+  for option in (options .. ";"):gmatch("([^;]*);") do
+    local key, option_value = option:match("^([%w_]+)=(.*)$")
+    if key == nil or (key == "k" and option_value ~= "i") then return false end
+  end
+  return true
+end
+
 function ShellIntegration.parse_marker(value)
   if type(value) ~= "string" then return nil, "invalid-marker" end
   local kind = marker_kinds[value]
   if kind then return { kind = kind } end
-  if value == "A;click_events=1" or value == "A;k=i" or value == "A;k=i;click_events=1" then return { kind = "prompt" } end
+  local options = value:match("^A;(.*)$")
+  if options and starts_prompt(options) then return { kind = "prompt" } end
   if value:match("^C;cmdline_url=") then return { kind = "command_executed" } end
   if value == "D" then return { kind = "command_finished" } end
   local status = value:match("^D;(%d+)$")
