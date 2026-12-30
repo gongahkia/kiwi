@@ -177,4 +177,20 @@ return {
     prepared:destroy()
     font:destroy()
   end,
+
+  composing_cursor_follows_the_marked_text = function()
+    local PreparedFrame = require("kiwi.renderer.prepared_frame")
+    local model = { modes = {}, columns = 10, rows = 4, cursor = { column = 2, row = 1 } }
+    local function at(text, begin, column)
+      model.ime_preedit = text and { text = text, cursor_begin = begin, cursor_end = begin, column = column or 2, row = 1 } or nil
+      local cursor = PreparedFrame.cursor_descriptor(model)
+      return cursor.column .. "," .. cursor.row
+    end
+    assert(at(nil) == "2,1")
+    assert(at("にほ", 6) == "6,1") -- after two wide characters
+    assert(at("にほ", 3) == "4,1") -- moved back between them
+    assert(at("´", 0) == "2,1")
+    assert(at("abcd", 4, 8) == "2,2") -- wrapped with the text
+    assert(at("ab", 2, 8) == "9,1") -- never past the last column
+  end,
 }

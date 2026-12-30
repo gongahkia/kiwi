@@ -100,6 +100,25 @@ function PreparedFrame.pack_shaped_glyph(packer, glyph, index, row_offset)
   instance.cluster = glyph.cluster_column
 end
 
+-- Where the insertion point is while an input method composes: inside or after
+-- the marked text, which is drawn from the terminal's cursor onwards.
+local function cursor_position(model)
+  local preedit = model.ime_preedit
+  if type(preedit) ~= "table" or type(preedit.text) ~= "string" or preedit.text == "" or (preedit.cursor_begin or -1) < 0 then
+    return model.cursor.column, model.cursor.row
+  end
+  local codepoints = {}
+  local decoder = require("kiwi.terminal.utf8").Decoder.new(function(codepoint) codepoints[#codepoints + 1] = codepoint end)
+  for index = 1, math.min(preedit.cursor_begin, #preedit.text) do decoder:feed_byte(preedit.text:byte(index)) end
+  decoder:finish()
+  local column, row = preedit.column, preedit.row
+  for _, cluster in ipairs(require("kiwi.unicode.grapheme").segment(codepoints)) do
+    if column >= model.columns then column, row = 0, row + 1 end
+    column = column + require("kiwi.terminal.width").columns(cluster, model.width_policy)
+  end
+  return math.min(column, model.columns - 1), math.min(row, model.rows - 1)
+end
+
 function PreparedFrame.cursor_descriptor(model)
   if model.hints and model:hints_view().active then
     return { column = 0, row = 0, visible = false, style = 2, shape = "block", blink = false,
@@ -114,11 +133,12 @@ function PreparedFrame.cursor_descriptor(model)
   local modes = model.modes or {}
   local style = modes.cursor_style or 1
   local details = cursor_styles[style] or cursor_styles[1]
+  local column, row = cursor_position(model)
   local packed_color = model.cursor_color or Color.pack(0x8c, 0xd9, 0xe0, 0xff)
   local color = Color.unpack(packed_color)
   return {
-    column = model.cursor.column,
-    row = model.cursor.row,
+    column = column,
+    row = row,
     visible = model.cursor.visible ~= false,
     style = style,
     shape = details.shape,
