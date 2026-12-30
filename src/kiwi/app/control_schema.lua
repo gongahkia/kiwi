@@ -160,7 +160,7 @@ Schema.events = {
   event("program-status-changed", "The work a pane's programs report with OSC 7501 changed. Fields describe its most important record: blocked first, then error, working, done and idle.", { window_field, pane_field,
     { name = "state", type = "string", description = "idle, working, done, blocked or error; none once no records are left." },
     { name = "id", type = "string", optional = true, description = "The record's id; absent for the root record." },
-    { name = "kind", type = "string", optional = true, description = "For blocked: permission, question or auth." },
+    { name = "blocked_kind", type = "string", optional = true, description = "For blocked: permission, question or auth." },
     { name = "progress", type = "integer", optional = true, description = "Percent done, 0 to 100." },
     { name = "app", type = "string", optional = true, description = "The reporting program's name, its own or its nearest ancestor record's." },
     { name = "title", type = "string", optional = true, description = "The record's label, at most 192 bytes." },

@@ -801,6 +801,11 @@ end)
         # The next prompt ends the running work; progress stays until cleared.
         collect(cursor, lambda seen: mine("program-status-changed", seen, state="none"),
                 "a new prompt did not end the running work")
+        # A blocked report's own kind must not replace the event's.
+        cursor = ctl("events")["cursor"]
+        send(pane, "printf '\\033]7501;state=blocked:kind=question:app=probe\\007'; sleep 1\r")
+        collect(cursor, lambda seen: mine("program-status-changed", seen, state="blocked", blocked_kind="question")
+                and mine("program-status-changed", seen, state="none"), "a blocked question was not reported")
         cursor = ctl("events")["cursor"]
         send(pane, "printf '\\033]9;4;0\\007\\033]7501;state=done:app=probe\\007'\r")
         collect(cursor, lambda seen: mine("progress-changed", seen, state="none")

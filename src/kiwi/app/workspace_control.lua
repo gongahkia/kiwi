@@ -51,12 +51,14 @@ local text_limits = { title = 256, cwd = 4096, host = 256, name = 64, value = 10
 function Control:publish(kind, window_id, session, fields)
   local pane_id = self.pane_ids[session]
   if not pane_id then return end
-  local event = { kind = kind, window_id = window_id, pane_id = pane_id }
+  local event = {}
   if type(fields) == "number" then fields = { exit_status = fields } end
   for key, value in pairs(fields or {}) do
     if type(value) == "string" then value = Schema.clean_text(value, text_limits[key] or 256) end
     event[key] = value
   end
+  -- Set last, so fields reported by a program cannot replace them.
+  event.kind, event.window_id, event.pane_id = kind, window_id, pane_id
   self:record_event(event)
 end
 

@@ -22,11 +22,12 @@ local symbols = { blocked = "⚠", error = "✕", done = "✓" }
 local progress_symbols = { [2] = "✕", [3] = "⋯", [4] = "‖" }
 
 -- The fields of a program-status-changed event: the pane's summary record,
--- or state "none" once nothing is left.
+-- or state "none" once nothing is left. The record's kind is `blocked_kind`
+-- here: every event already has a `kind`, its own name.
 function Activity.event_fields(state)
   local summary = state.program_status:summary()
   if not summary then return { state = "none" } end
-  return { state = summary.state, id = summary.id, kind = summary.kind, progress = summary.progress,
+  return { state = summary.state, id = summary.id, blocked_kind = summary.kind, progress = summary.progress,
     app = summary.app, title = summary.title, message = summary.message, seen = summary.seen }
 end
 

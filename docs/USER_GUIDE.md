@@ -592,7 +592,7 @@ Pane content events carry `window_id` and `pane_id`:
 | `bell` | | BEL, at most one per pane every 250 ms |
 | `user-var-changed` | `name`, `value` (at most 1,024 bytes) | OSC 1337 SetUserVar, only when the value changes |
 | `progress-changed` | `state` (`normal`, `error`, `indeterminate`, `paused` or `none`), `progress` when reported | OSC 9;4, only when it changes; `none` when cleared or the program exits |
-| `program-status-changed` | `state` (`idle`, `working`, `done`, `blocked`, `error` or `none`), and `id`, `kind`, `progress`, `app`, `title`, `message` (at most 2,048 bytes), `seen` when present | OSC 7501; the fields describe the pane's most important record |
+| `program-status-changed` | `state` (`idle`, `working`, `done`, `blocked`, `error` or `none`), and `id`, `blocked_kind`, `progress`, `app`, `title`, `message` (at most 2,048 bytes), `seen` when present | OSC 7501; the fields describe the pane's most important record |
 
 Text in events is valid UTF-8: Kiwi replaces invalid bytes and cuts long
 values at a character boundary. Programs set user variables with

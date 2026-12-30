@@ -157,8 +157,10 @@ return {
     Assert.equal(result.records[1].id, "pane" .. original.id)
     Assert.equal(select(2, control:handle({ version = 1, action = "program-status", pane_id = 999 })), "unknown pane")
     -- Events carry the summary fields, with long messages cut to their limit.
-    control:publish("program-status-changed", 1, original.session, { state = "blocked", message = ("m"):rep(3000) })
+    control:publish("program-status-changed", 1, original.session,
+      { state = "blocked", kind = "question", pane_id = 99, message = ("m"):rep(3000) })
     local events = assert(control:events(0)).events
+    Assert.equal(events[#events].pane_id, control:pane_id(original.session))
     Assert.equal(events[#events].kind, "program-status-changed")
     Assert.equal(#events[#events].message, 2048)
   end,

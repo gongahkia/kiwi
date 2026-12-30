@@ -35,6 +35,17 @@ return {
     Assert.equal(Activity.badge({ pane("\27]9;4;1;30\7", "\27]7501;state=done\7") }), "✓ ")
   end,
 
+  status_events_keep_their_own_kind_when_a_program_reports_one = function()
+    local Schema = require("kiwi.app.control_schema")
+    local fields = Activity.event_fields(pane("\27]7501;state=blocked:kind=question:app=agent\7"))
+    Assert.equal(fields.blocked_kind, "question")
+    -- A field named like the event's envelope would replace it.
+    for _, reserved in ipairs({ "kind", "sequence", "window_id", "pane_id" }) do Assert.equal(fields[reserved], nil) end
+    for _, spec in ipairs(Schema.events) do
+      for _, field in ipairs(spec.fields) do Assert.truthy(field.name ~= "kind" and field.name ~= "sequence", spec.name) end
+    end
+  end,
+
   seen_results_leave_the_badge = function()
     local state = pane("\27]7501;state=done\7")
     Assert.equal(Activity.badge({ state }), "✓ ")
