@@ -702,6 +702,23 @@ The full cycle grew 1.25 MiB per cycle before the fix. The soak's footprint
 limit is now 0.3 MiB per cycle, down from 1.2, so the leak coming back would
 fail the soak. A 30-minute run at the new limit has not happened yet.
 
+### Closing with a 1x1 frame by default (`ec29e131`, run `52701426047`, 10 minutes per variant)
+
+Clearing the contents left pooled layers unable to draw, so the next tab was
+blank ([notes](2026-12-30-macos-status-marks.md)). The runs above with
+clearing on probably measured tabs that showed nothing. `tiny` is now the
+default.
+
+| Variant | Cycles | MiB per cycle | Footprint (MiB) | Slowdown | Result |
+|---|---|---|---|---|---|
+| tab | 302 | 0.042 | 93 to 103 | 1.26 | passed |
+| full cycle | 93 | 0.085 | 231 to 237 | 1.19 | passed |
+
+Both still rose slightly, more slowly in the second half: 0.044 then 0.022 MiB
+per cycle for tabs, 0.220 then 0.062 for the full cycle. Ten minutes cannot
+tell a plateau from a small leak; the daily 30-minute run covers the full
+cycle.
+
 ## Opt-in diagnostics report
 
 - **Turning it on:** `diagnostics-report = true`, or `KIWI_DIAGNOSTICS=1`.

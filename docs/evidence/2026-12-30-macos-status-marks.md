@@ -34,7 +34,8 @@ change of close mode; the deterministic tests and the live check passed after.
 
 ## Not verified
 
-- The soak has not been rerun with `tiny` as the default.
+- Whether the small growth left in the [soak](2026-12-10-daily-use-soak.md) with
+  `tiny` (0.042 MiB per tab, run `52701426047`) levels off in a longer run.
 - The live check passes even when a tab is blank; only its optional
   screenshots show it.
 - Real key presses, a held key, and an input method composing while a key mode
