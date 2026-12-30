@@ -26,6 +26,9 @@ show the marks, the `[panes]` prefix and the restored pane.
   `ctrl+alt+m`, were typed. The view now offers each key to `on_pre_key`
   first, as GTK does, unless an input method is composing.
 
+Linux CI passed on `ec29e131` (run `52701109505`), including the GTK check's new
+blocked-question step.
+
 `make check` passed (949 deterministic and 37 PTY tests) before the one-line
 change of close mode; the deterministic tests and the live check passed after.
 
@@ -36,6 +39,5 @@ change of close mode; the deterministic tests and the live check passed after.
   screenshots show it.
 - Real key presses, a held key, and an input method composing while a key mode
   is on. The check sends single synthetic key presses.
-- The GTK check's new blocked-question step has not run.
 - Undoing a closed macOS tab. From the code, each AppKit tab is its own window
   and windows are not kept, so `⇧⌘T` should bring back panes only.
