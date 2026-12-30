@@ -948,13 +948,82 @@ def exercise_events_and_hooks(kiwi):
     return {"bell_reply_after_send_ms": bell_latency}
 
 
+CONTROL, OPTION, SHIFT, COMMAND = 1 << 18, 1 << 19, 1 << 17, 1 << 20
+
+
+def exercise_marks_modes_and_undo(kiwi):
+    """Title marks for reported work, key modes and undo close, with keys sent through AppKit."""
+    def title(window, test, description):
+        return kiwi.until(window, lambda v: test(v.get("title") or ""), description)["title"]
+
+    def key(window, code, modifiers, characters):
+        kiwi.send(window, f"appkit-key {code} {modifiers} {characters}")
+
+    window = kiwi.ctl("new-tab", 1)["window_id"]
+    kiwi.until(window, lambda v: v.get("frame") and v["bracketed"] == [True] and v.get("appkit", {}).get("key"), "marks tab ready")
+    pane = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]["id"]
+
+    # Work marks while a program runs; the next prompt clears working and blocked.
+    for name, sequence, mark in (("working", "7501;state=working:progress=40:app=probe", "40% "),
+                                 ("blocked", "7501;state=blocked:kind=question:app=probe", "\u26a0 "),
+                                 ("progress", "9;4;1;65", "65% "), ("progress-error", "9;4;2;65", "\u2715 65% ")):
+        kiwi.send(window, f"shell printf '\\033]{sequence}\\007'; read -k1 -s; printf '\\033]9;4;0\\007'")
+        title(window, lambda t: t.startswith(mark), f"{name} title mark")
+        kiwi.shot(window, f"08-mark-{name}")
+        kiwi.send(window, "enter")
+        title(window, lambda t: not t.startswith(mark), f"{name} title mark cleared")
+
+    # A result finished in a background tab is marked until the tab is seen.
+    kiwi.send(window, "shell sleep 1.5; printf '\\033]7501;state=done:app=probe\\007'")
+    kiwi.ctl("focus-tab", 1, 1)
+    title(window, lambda t: t.startswith("\u2713 "), "unseen result mark on a background tab")
+    kiwi.shot(1, "09-background-tab-mark")
+    kiwi.ctl("focus", pane)
+    title(window, lambda t: not t.startswith("\u2713 "), "result mark cleared once seen")
+
+    # A key mode: a real chord enters it, its keys act and are not typed, Escape leaves it.
+    split = kiwi.ctl("split", pane, "right")["pane_id"]
+    kiwi.until(window, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "split ready")
+    kiwi.ctl("focus", pane)
+
+    def active():
+        return next(p["id"] for p in kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"] if p["active"])
+    key(window, 46, CONTROL | OPTION, "m")
+    title(window, lambda t: t.startswith("[panes] "), "key mode in the title")
+    kiwi.shot(window, "10-key-mode")
+    key(window, 37, 0, "l")
+    wait_for(lambda: active() == split, "the mode's binding moved focus")
+    key(window, 7, 0, "x")
+    title(window, lambda t: t.startswith("[panes] "), "still in the key mode")
+    key(window, 53, 0, "escape")
+    title(window, lambda t: not t.startswith("["), "Escape left the key mode")
+    for typed in (pane, split):
+        assert kiwi.ctl_text("get-text", typed).rstrip().endswith("\u276f"), "a key mode typed into the terminal"
+
+    # Command-W closes the idle pane and Shift-Command-T brings back the same shell.
+    pid = next(p["pid"] for p in kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"] if p["id"] == split)
+    key(window, 13, COMMAND, "w")
+    kiwi.until(window, lambda v: v["tree"]["kind"] == "leaf", "Command-W closed the pane")
+    key(window, 17, COMMAND | SHIFT, "T")
+    kiwi.until(window, lambda v: v["tree"]["kind"] == "split", "Shift-Command-T restored the pane")
+    panes = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"]
+    assert next(p["pid"] for p in panes if p["id"] == split) == pid and active() == split, panes
+    kiwi.send(window, "shell printf undone > ~/undone")
+    kiwi.file("undone", "undone")
+    kiwi.shot(window, "11-undo-close")
+    tab = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["id"]
+    kiwi.ctl("close-tab", window, tab)
+    kiwi.until(1, lambda v: "group" not in v and v.get("appkit", {}).get("key"), "original window focused again")
+
+
 def run_native_workspace(root, work, report):
     imported = work / "workspace-settings.conf"
     policy = "restore-scrollback = true\nrestore-command-blocks = true\nhint-regex = copy | KIWI-[0-9]+\n"
     imported.write_text(policy + "font-size = 14\n")
     profile = {"name": "automation", "label": "Automation Fixture", "directory": str(work)}
     (work / "hooks.lua").write_text(HOOKS)
-    (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nscript = "hooks.lua"\nprofile = '
+    (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nscript = "hooks.lua"\n'
+                                    'keybind = ctrl+alt+m = enter-mode:panes\nkeybind = panes/l = focus-pane-right\nprofile = '
                                     + json.dumps(profile) + "\n")
     with (work / ".zshrc").open("a") as rc:
         rc.write("archive_fixture() { printf '%s\\n' cocoa-archived-output; return 7; }\n")
@@ -962,6 +1031,7 @@ def run_native_workspace(root, work, report):
     with Kiwi(root, work, report.parent, "workspace-original", control=control) as kiwi:
         pid = exercise_automation(kiwi)
         lifecycle = exercise_split_tab_lifecycle(kiwi)
+        exercise_marks_modes_and_undo(kiwi)
         exercise_import_and_hints(kiwi, imported, policy, pid)
         cursor = kiwi.ctl("events")["cursor"]
         kiwi.send(1, "shell archive_fixture")
@@ -1000,7 +1070,7 @@ def run_native_workspace(root, work, report):
     assert "history" not in json.loads(snapshot.read_text())["windows"][0]
     report.write_text(json.dumps({"status": "passed", "automation": "passed", "font_zoom": "passed",
                                   "configuration_imports": "passed", "regex_hints": "passed", "history_restore": "passed",
-                                  "split_tab_lifecycle": "passed", "events_and_hooks": "passed", **lifecycle}) + "\n")
+                                  "split_tab_lifecycle": "passed", "events_and_hooks": "passed", "marks_modes_and_undo": "passed", **lifecycle}) + "\n")
 
 
 def run_workflow(root, report, args):

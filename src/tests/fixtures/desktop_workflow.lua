@@ -183,6 +183,35 @@ local function key(window, code, modifiers)
   window.on_key(code, keys.release, modifiers or 0)
 end
 
+-- A real key press through NSApplication, so AppKit's menus and GLFW's view
+-- handle it as they would a typed one. Modifiers are NSEventModifierFlags.
+local function appkit_key(window, code, modifiers, characters)
+  local ffi = require("ffi")
+  pcall(ffi.cdef, [[
+    typedef struct { double x, y; } KiwiTestPoint;
+    void* objc_getClass(const char* name);
+    void* sel_registerName(const char* name);
+    void* objc_msgSend(void);
+  ]])
+  local function class(name) return ffi.C.objc_getClass(name) end
+  local function selector(name) return ffi.C.sel_registerName(name) end
+  local message = ffi.cast("void* (*)(void*, void*)", ffi.C.objc_msgSend)
+  local with_pointer = ffi.cast("void* (*)(void*, void*, const void*)", ffi.C.objc_msgSend)
+  local key_event = ffi.cast("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, void*, void*, bool, unsigned short)",
+    ffi.C.objc_msgSend)
+  local application = message(class("NSApplication"), selector("sharedApplication"))
+  local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", characters))
+  local number = assert(window:cocoa_desktop_probe().window_number)
+  for _, kind in ipairs({ 10, 11 }) do -- NSEventTypeKeyDown, NSEventTypeKeyUp
+    local event = key_event(class("NSEvent"),
+      selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+      kind, ffi.new("KiwiTestPoint"), modifiers, window:time(), number, nil, text, text, false, code)
+    assert(event ~= nil, "AppKit rejected the key event")
+    with_pointer(application, selector("sendEvent:"), event)
+  end
+end
+jit.off(appkit_key)
+
 local function enter_text(window, value)
   local points = {}
   local decoder = Utf8.Decoder.new(function(point) points[#points + 1] = point end)
@@ -244,6 +273,9 @@ local function dispatch(line)
   elseif verb == "zoom-wheel" then
     window.on_pointer({ kind = "wheel", x = 20, y = 20, delta = assert(tonumber(value)),
       modifiers = keys.mod_super, time = window:time() })
+  elseif verb == "appkit-key" then
+    local code, modifiers, characters = value:match("^(%d+) (%d+) (%S+)$")
+    appkit_key(window, tonumber(code), tonumber(modifiers), characters == "escape" and "\27" or characters)
   elseif verb == "escape" then key(window, keys.key_escape)
   elseif verb == "action" then assert(handlers[window](value))
   elseif verb == "menu" then assert(Host.invoke_product_action_smoke(window, value))

@@ -47,11 +47,12 @@ and resize in the control API; OSC 9;4 progress and OSC 7501 program status
 (revision 0.4) as tab marks, `list` fields and events; key modes; and undo
 close. Linux CI's live GTK check covers each with real key input. Pane swap
 followed on 2026-12-30 ([notes](evidence/2026-12-30-pane-swap.md)): it passes
-live on macOS, and the GTK check covers it but has not run yet. Still open
+live on macOS, and the GTK check passed in Linux CI on `c395fd42`. Still open
 from the audit, not started: sounds, notifications and a Dock badge
 for program status; and the smaller CLI items it lists. The macOS title marks,
-the `[MODE]` title prefix and `⇧⌘T` have deterministic tests only; no one has
-looked at them on a Mac.
+`[MODE]` prefix and pane `⇧⌘T` passed live on 2026-12-30, which also fixed a
+blank tab after closing one; the notes list what is still unverified
+([notes](evidence/2026-12-30-macos-status-marks.md)).
 
 Deferred, not for the next session unless asked: Kitty OSC 72 drag and drop
 on Linux (implemented on macOS only), and a native Windows build. The
