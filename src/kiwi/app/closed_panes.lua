@@ -39,7 +39,8 @@ end
 
 local function keep(self, entry)
   for _, session in ipairs(entry.sessions) do self.context.park(session) end
-  entry.deadline = self.context.now() + self.context.seconds()
+  entry.closed_at = self.context.now()
+  entry.deadline = entry.closed_at + self.context.seconds()
   self.entries[#self.entries + 1] = entry
   while #self.entries > ClosedPanes.maximum do discard(self, table.remove(self.entries, 1)) end
   return true
@@ -100,6 +101,33 @@ function ClosedPanes:close_pane(pane)
   local where = placement(workspace, pane)
   if not workspace:close_pane(pane.id) then return false end
   return keep(self, { kind = "pane", sessions = { pane.session }, placement = where })
+end
+
+-- Take every tab out of a window that is closing, for the application to keep.
+-- Returns nil, leaving the workspace alone, when something in it cannot be kept.
+function ClosedPanes:take_window()
+  local workspace = self.context.workspace()
+  local panes, entry = {}, { tabs = {}, sessions = {} }
+  for _, pane in pairs(workspace.panes) do panes[#panes + 1] = pane end
+  if #panes == 0 or not keepable(self, panes) then return nil end
+  entry.active = workspace.active_tab_id
+  while workspace.tabs[1] do
+    local id = workspace.tabs[1].id
+    if id == entry.active then entry.active = #entry.tabs + 1 end
+    entry.tabs[#entry.tabs + 1] = assert(workspace:live_tab(id))
+    assert(workspace:close_tab(id, true))
+  end
+  for _, pane in ipairs(panes) do
+    entry.sessions[#entry.sessions + 1] = pane.session
+    self.context.park(pane.session)
+  end
+  entry.closed_at = self.context.now()
+  entry.deadline = entry.closed_at + self.context.seconds()
+  return entry
+end
+
+function ClosedPanes:newest()
+  return self.entries[#self.entries]
 end
 
 -- Terminate kept closes whose time is up.

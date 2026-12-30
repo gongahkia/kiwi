@@ -40,5 +40,16 @@ change of close mode; the deterministic tests and the live check passed after.
   screenshots show it.
 - Real key presses, a held key, and an input method composing while a key mode
   is on. The check sends single synthetic key presses.
-- Undoing a closed macOS tab. From the code, each AppKit tab is its own window
-  and windows are not kept, so `⇧⌘T` should bring back panes only.
+
+## Follow-up: undo for a closed tab
+
+`⇧⌘T` now reopens a tab closed with `⌘W`. The application keeps the closed
+tab's layout and shells, and any tab left in its group can bring it back.
+`make cocoa-workspace-e2e` closes the middle of three tabs and reopens it with
+real key events: same position, shell process, pane ID, text and shell
+variable. Unit tests cover splits, expiry, order, busy shells and the window
+limit. The control API's `close` kept panes for undo although the guide said
+it did not; it no longer does.
+
+Not verified live: closing with the tab's own close button, a reopened tab
+that has splits, and undo from another window's tab group.

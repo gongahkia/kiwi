@@ -239,10 +239,12 @@ Closing a pane or tab whose shell is idle keeps it, out of sight, for
 WINDOW`) brings back the most recent one with its scrollback and shell intact:
 a pane returns beside the pane it was next to, or in a new tab when that pane
 has gone or there is no room, and a tab returns at its place with its layout.
-Each window keeps up to eight. A pane or tab running a program is still
+A macOS tab is its own window, so a closed one can be brought back from any tab
+left in its group. Panes closed earlier inside that tab are not kept with it.
+Each window keeps up to eight closed panes, and Kiwi up to eight closed tabs. A pane or tab running a program is still
 terminated on close, as the close confirmation says, and so is one whose
-program already exited. Closing the last tab closes the window, which is not
-kept. Panes and tabs closed through the control API (`close`, `close-tab`) are
+program already exited. Closing a window's last tab closes the window, which is
+not kept. Panes and tabs closed through the control API (`close`, `close-tab`) are
 not kept either, so scripts get the result they ask for. `pane-closed` is
 reported when the pane leaves view; an undone pane keeps its pane ID and is
 reported again with `pane-opened`. Set `undo-close-seconds = 0` to terminate

@@ -336,9 +336,32 @@ function Controller.run(window, host, options)
     local scrollback_wheel
     local selection_pointer
     local composition
-    if options.moved_session then
+    local function rebind_session_to_this_window(session)
+      if session.renderer then
+        session.renderer:destroy()
+        session.renderer = nil
+      end
+      local session_state = Terminal.state(session.terminal)
+      session.metrics.context = context
+      session.metrics.font = font
+      session.metrics.model = session_state
+      session.metrics:set_runtime({ clipboard = clipboard, pty = session.pty, parser = Terminal.parser(session.terminal), recovery = session.recovery })
+      session.mouse_generation = session_state.modes.mouse_generation
+      session_state:mark_all_dirty()
+    end
+    if options.moved_session or options.reopened_tab then
       prepare_context()
       active_session = options.moved_session
+      if options.reopened_tab then
+        workspace = Workspace.new()
+        for _, live in ipairs(options.reopened_tab.tabs) do assert(workspace:adopt_live_tab(live, nil, nil, columns, rows)) end
+        assert(workspace:focus_tab(workspace.tabs[options.reopened_tab.active].id))
+        for _, session in ipairs(options.reopened_tab.sessions) do
+          session.adopted, session.close_published = true, nil
+          rebind_session_to_this_window(session)
+        end
+        active_session = workspace:active_pane().session
+      end
       terminal = active_session.terminal
       state = Terminal.state(terminal)
       pty = active_session.pty
@@ -475,7 +498,7 @@ function Controller.run(window, host, options)
 
     destroy_session = function(session)
       if session.closed then return end
-      session.closed = true
+      session.closed, session.adopted = true, nil
       if options.application.control and not session.close_published then
         options.application.control:publish("pane-closed", options.controller_id, session)
       end
@@ -800,15 +823,15 @@ function Controller.run(window, host, options)
       return false
     end
 
-    local function close_active_pane()
+    local function close_active_pane(final)
       local active = assert(workspace:active_pane())
       local last = workspace:pane_count() == 1
       if not confirm_terminate(last and "window" or "pane", running_jobs(active)) then return nil, "close-cancelled" end
       local closed, reason
-      if not last and panel.closed_panes:close_pane(active) then closed = true
+      if not last and not final and panel.closed_panes:close_pane(active) then closed = true
       else closed, reason = remove_pane(active) end
       if closed == nil and reason == "last-pane" then
-        close_confirmed = true
+        close_confirmed, panel.close_final = true, final
         window:request_close()
         return true
       end
@@ -832,7 +855,11 @@ function Controller.run(window, host, options)
     function panel.close_tab(id, final)
       if window:should_close() then return nil, "window-closing" end
       if not workspace:tab(id) then return nil, "unknown-tab" end
-      if workspace:tab_count() == 1 then window:request_close(); return true end
+      if workspace:tab_count() == 1 then
+        panel.close_final = final
+        window:request_close()
+        return true
+      end
       if not final and panel.closed_panes:close_tab(id) then
         assert(refresh_workspace_layout(true))
         options.application:mark_layout_dirty()
@@ -859,20 +886,6 @@ function Controller.run(window, host, options)
 
     local pending_transfer, undo_transfer
     local transferred_away
-    local function rebind_session_to_this_window(session)
-      if session.renderer then
-        session.renderer:destroy()
-        session.renderer = nil
-      end
-      local session_state = Terminal.state(session.terminal)
-      session.metrics.context = context
-      session.metrics.font = font
-      session.metrics.model = session_state
-      session.metrics:set_runtime({ clipboard = clipboard, pty = session.pty, parser = Terminal.parser(session.terminal), recovery = session.recovery })
-      session.mouse_generation = session_state.modes.mouse_generation
-      session_state:mark_all_dirty()
-    end
-
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
       workspace = function() return workspace end,
@@ -907,6 +920,10 @@ function Controller.run(window, host, options)
     })
     local function undo_close()
       if window:should_close() or pending_transfer then return nil, "window-busy" end
+      local own, tab = panel.closed_panes:newest(), options.application.closed_tabs:newest(options.controller_id)
+      if tab and (not own or tab.closed_at > own.closed_at) then
+        return options.application:reopen_tab(options.controller_id, configuration_path)
+      end
       return panel.closed_panes:undo()
     end
 
@@ -1034,6 +1051,7 @@ function Controller.run(window, host, options)
         close_tab = function(id) return panel.close_tab(id, true) end,
         close_window = function()
           if window:should_close() then return nil, "window-closing" end
+          panel.close_final = true
           window:request_close()
           return true
         end,
@@ -1832,6 +1850,11 @@ function Controller.run(window, host, options)
     end
     update_automation_action_handler()
     if host.present_window then assert(host.present_window(window, options, native_tabs)) end
+    if options.reopened_tab then
+      local beside, before = options.application.closed_tabs:anchor(options.reopened_tab)
+      if beside and window.move_cocoa_tab then window:move_cocoa_tab(beside.window, true, before) end
+      options.reopened_tab = nil
+    end
     if lifecycle then lifecycle:mark("window-show-requested") end
 
     if options.interaction_smoke then
@@ -2570,7 +2593,7 @@ function Controller.run(window, host, options)
       local requested_wait = PollSchedule.timeout(now, deadline, budget_exhausted, window.minimized)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
-      requested_wait = math.min(requested_wait, picker_wait)
+      requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
       if max_seconds > 0 then requested_wait = math.min(requested_wait, math.max(0, started_at + max_seconds - now)) end
       if soak then requested_wait = math.min(requested_wait, math.max(0, soak:next_deadline(now) - now)) end
       if not window.minimized then
@@ -3102,6 +3125,16 @@ function Controller.run(window, host, options)
   elseif window.set_input_handlers then
     window:set_input_handlers(nil, nil, nil, nil)
     if window.set_drop_handler then window:set_drop_handler(nil) end
+  end
+  -- Keep a closed tab's shells for undo while another tab of its group is open.
+  if ok and workspace and panel.closed_panes and not panel.close_final and not options.application.quit_layout and window:should_close() then
+    local place = options.application.closed_tabs:place(options.controller_id)
+    local entry = place and panel.closed_panes:take_window()
+    if entry then
+      entry.geometry = window:geometry()
+      options.application.closed_tabs:keep(options.controller_id, place, entry)
+      pty, terminal, renderer = nil, nil, nil
+    end
   end
   if options.application then options.application:unregister_controller(options.controller_id) end
   if panel.view and panel.close then panel.close()

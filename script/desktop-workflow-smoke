@@ -1011,6 +1011,34 @@ def exercise_marks_modes_and_undo(kiwi):
     kiwi.send(window, "shell printf undone > ~/undone")
     kiwi.file("undone", "undone")
     kiwi.shot(window, "11-undo-close")
+
+    # Command-W on each idle pane closes the tab; Shift-Command-T reopens it with
+    # the same shell, first in its group again. A tab closed by a script is not kept.
+    third = kiwi.ctl("new-tab", window)["window_id"]
+    kiwi.until(third, lambda v: v.get("count") == 3 and v["bracketed"] == [True], "third tab ready")
+    kiwi.ctl("focus", split)
+    kiwi.ctl("close", split)
+    kiwi.until(window, lambda v: v["tree"]["kind"] == "leaf" and v.get("appkit", {}).get("key"), "one pane left")
+    pid = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]["pid"]
+    kiwi.send(window, "shell KIWI_REOPENED=yes; printf 'before-%s\\n' closing")
+    wait_for(lambda: "before-closing" in kiwi.ctl_text("get-text", pane), "text to restore")
+    key(window, 13, COMMAND, "w")
+    wait_for(lambda: window not in [w["id"] for w in kiwi.ctl("list")["windows"]], "Command-W closed the tab")
+    kiwi.until(third, lambda v: v.get("count") == 2, "two tabs left")
+    front = next(w["id"] for w in kiwi.ctl("list")["windows"] if w["native_tab"]["selected"])
+    key(front, 17, COMMAND | SHIFT, "T")
+    window = wait_for(lambda: next((w["id"] for w in kiwi.ctl("list")["windows"] if w["id"] not in (1, third)), None),
+                      "Shift-Command-T reopened the tab")
+    state = kiwi.until(window, lambda v: v.get("frame") and v.get("count") == 3 and v.get("selected"), "reopened tab presented")
+    assert state["index"] == 2, state
+    reopened = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]
+    assert (reopened["pid"], reopened["id"]) == (pid, pane), reopened
+    assert "before-closing" in kiwi.ctl_text("get-text", pane)
+    kiwi.send(window, "shell printf %s \"$KIWI_REOPENED\" > ~/reopened")
+    kiwi.file("reopened", "yes")
+    kiwi.shot(window, "12-reopened-tab")
+    kiwi.ctl("close-tab", third, kiwi.ctl("list", third)["windows"][0]["tabs"][0]["id"])
+    kiwi.until(window, lambda v: v.get("count") == 2, "script closed the third tab")
     tab = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["id"]
     kiwi.ctl("close-tab", window, tab)
     kiwi.until(1, lambda v: "group" not in v and v.get("appkit", {}).get("key"), "original window focused again")

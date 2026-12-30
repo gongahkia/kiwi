@@ -6,32 +6,29 @@ when deciding whether to adopt implementation changes by default.
 
 ## Next
 
-In suggested order. The first two came from the live checks on 2026-12-30.
+In suggested order. The first came from the live checks on 2026-12-30.
 
-1. **Undo close for a tab.** Reading the code suggests `⇧⌘T` only brings back
-   split panes: each tab is its own window, and Kiwi does not keep closed
-   windows. Confirm it live, then decide how to keep a closed tab.
-2. **Detect a blank tab.** The live workspace check cannot tell that a tab
+1. **Detect a blank tab.** The live workspace check cannot tell that a tab
    draws nothing; only its screenshots show it. Add a pixel or presentation
    assertion. [Notes](evidence/2026-12-30-macos-status-marks.md)
-3. **Unchecked desktop behavior.** Pane controls, modifier-wheel zoom,
+2. **Unchecked desktop behavior.** Pane controls, modifier-wheel zoom,
    selection and keyboard focus; then input methods, clipboard, tab groups and
    physical multi-display use.
-4. **Scroll bar and key modes by hand.** Drag and hover the scroll bar thumb,
+3. **Scroll bar and key modes by hand.** Drag and hover the scroll bar thumb,
    try a light theme, and change the system scroll bar setting while Kiwi is
    open ([notes](evidence/2026-12-30-macos-scroll-bar.md)). Try held keys and
    an input method inside a key mode.
-5. **Accessibility.** The external client needs an existing Accessibility
+4. **Accessibility.** The external client needs an existing Accessibility
    grant, and VoiceOver needs a person. Commands are under
    [MacBook verification](#macbook-verification-on-resume).
-6. **Program status.** Sounds, notifications and a Dock badge, then the
+5. **Program status.** Sounds, notifications and a Dock badge, then the
    smaller CLI items, from the [Rex audit](evidence/2026-12-16-rex-audit.md).
-7. **Session picker against a real remote host** listed with
+6. **Session picker against a real remote host** listed with
    `session-ssh-host`: attach, and see what happens when the session is killed
    before attaching. [Notes](evidence/2026-12-07-session-recovery.md)
-8. **Stock Yazi inside tmux** (open item below).
+7. **Stock Yazi inside tmux** (open item below).
 
-9. **Large pastes that are echoed.** 256 KiB into a program that echoes it
+8. **Large pastes that are echoed.** 256 KiB into a program that echoes it
    takes 1.3 to 2.1 s, down from over 3 s; without an echo it takes about
    0.5 s. The rest is host work per turn. See the
    [paste note](evidence/2026-12-30-large-paste.md).

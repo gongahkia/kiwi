@@ -61,6 +61,7 @@ function Dispatcher:perform_window_action(action, request)
     if request and action == "new-tab" then completed, reason = callback(nil, request.profile, request.cwd)
     elseif request and operation.argument then completed, reason = callback(operation.argument, request.profile, request.cwd)
     elseif operation.argument then completed, reason = callback(operation.argument)
+    elseif action == "close-pane" then completed, reason = callback(request and request.final)
     else completed, reason = callback() end
     return completed, reason, operation.subject
   end

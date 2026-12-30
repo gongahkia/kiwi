@@ -2,6 +2,7 @@ local Window = require("kiwi.platform.window")
 local Store = require("kiwi.session.layout_store")
 local History = require("kiwi.session.workspace_history")
 local Launch = require("kiwi.session.launch")
+local ClosedTabs = require("kiwi.app.closed_tabs")
 
 local Manager = {}
 Manager.__index = Manager
@@ -72,7 +73,7 @@ function Manager.new(run_window, options, dependencies)
   local maximum_windows = options.maximum_windows or tonumber(os.getenv("KIWI_MAX_WINDOWS")) or 16
   positive_integer(maximum_windows, "live window manager maximum windows")
   assert(maximum_windows <= 16, "live window manager maximum windows must not exceed 16")
-  return setmetatable({
+  local manager = setmetatable({
     controllers = {},
     layout_dirty = false,
     legacy_layout_path = dependencies.legacy_layout_path,
@@ -84,6 +85,8 @@ function Manager.new(run_window, options, dependencies)
     run_window = run_window,
     window_api = dependencies.window_api or Window,
   }, Manager)
+  manager.closed_tabs = ClosedTabs.new(manager)
+  return manager
 end
 
 function Manager:window_count()
@@ -405,6 +408,28 @@ function Manager:request_window(configuration_path, request)
   return true, controller.id
 end
 
+-- Open a tab closed from the source window's group again, with its live shells.
+function Manager:reopen_tab(source_id, configuration_path)
+  if self:window_count() >= self.maximum_windows then return nil, "window-limit" end
+  local entry = self.closed_tabs:take(source_id)
+  if not entry then return nil, "nothing-to-undo" end
+  local options = copy_options(self.options)
+  options.application = self
+  options.command = nil
+  options.multi_window_smoke_requester = false
+  options.session_move_smoke_requester = false
+  options.workspace_smoke = false
+  clear_one_shot_smokes(options)
+  options.config = configuration_path or self.options.config
+  options.geometry = entry.geometry
+  options.host_tab = true
+  options.host_tab_source_id = source_id
+  options.reopened_tab = entry
+  local controller = assert(self:_start(options))
+  controller.requested_window = true
+  return true, controller.id
+end
+
 function Manager:await_events(window, timeout)
   assert(window ~= nil, "live window controller yielded without a native window")
   assert(type(timeout) == "number" and timeout >= 0, "live window controller yielded an invalid timeout")
@@ -417,7 +442,10 @@ function Manager:stop_child(pty)
 end
 
 function Manager:_remove(index)
-  self:_restore_failed_transfer(self.controllers[index])
+  local controller = self.controllers[index]
+  self:_restore_failed_transfer(controller)
+  -- A window that failed to open never took over the shells it was given.
+  if controller.options.reopened_tab then self.closed_tabs:discard(controller.options.reopened_tab) end
   table.remove(self.controllers, index)
 end
 
@@ -575,6 +603,7 @@ end
 
 function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
+  self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
   if not ok then error(reason, 0) end
 end

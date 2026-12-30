@@ -272,6 +272,7 @@ function Control:handle(request)
     if not adapter.undo_close then return nil, "undo close is unavailable" end
     local restored, reason = adapter.undo_close()
     if not restored then return nil, reason end
+    if restored == true then return { window_id = reason } end -- an AppKit tab opens as its own window
     local pane = adapter.workspace():active_pane()
     return { window_id = request.window_id, tab_id = pane.tab_id, pane_id = self:pane_id(pane.session) }
   end
@@ -361,7 +362,7 @@ function Control:handle(request)
   end
   if action == "close" then
     local closed
-    closed, reason = adapter.perform("close-pane")
+    closed, reason = adapter.perform("close-pane", { final = true })
     if not closed then return nil, reason end
   end
   return { pane_id = request.pane_id }
