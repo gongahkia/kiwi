@@ -815,16 +815,20 @@ end)
         collect(cursor, lambda seen: any(e["kind"] == "pane-opened" and e["pane_id"] == split for e in seen)
                 and any(e["kind"] == "pane-focused" and e["pane_id"] == pane for e in seen),
                 "split and focus events did not arrive")
-        # Layout actions by pane ID: directional focus, divider moves and zoom.
+        # Layout actions by pane ID: directional focus, swaps, divider moves and zoom.
         moved = ctl("focus-direction", pane, "right")
         assert moved == {"pane_id": split, "moved": True}, moved
         assert ctl("focus-direction", split, "up")["moved"] is False
+        assert ctl("swap-pane", split, "left") == {"pane_id": split, "swapped": True}
+        assert ctl("swap-pane", split, "left")["swapped"] is False
+        assert ctl("focus-direction", split, "right") == {"pane_id": pane, "moved": True}
+        assert ctl("swap-pane", split, "right")["swapped"] is True
         assert ctl("resize-pane", split, "left", "6")["resized"] is True
         assert ctl("zoom-pane", pane)["zoomed"] is True
         assert ctl("list")["windows"][0]["tabs"][0]["zoomed"] is True
         assert ctl("resize-pane", pane, "right")["resized"] is False
         assert ctl("zoom-pane", pane, "off")["zoomed"] is False
-        print("PASS pane zoom, directional focus and divider moves by ID", flush=True)
+        print("PASS pane zoom, directional focus, swaps and divider moves by ID", flush=True)
 
         # A key mode: entered by a binding, shown in the title, its keys act,
         # and Escape leaves it.

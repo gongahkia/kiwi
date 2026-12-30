@@ -111,6 +111,17 @@ return {
     Assert.equal(bad, nil)
     assert(reason:find("direction"), reason)
 
+    -- Swapping exchanges places, keeps focus on the pane and stops at edges.
+    local swapped = assert(call("swap-pane", { pane_id = first, direction = "right" }))
+    Assert.equal(swapped.pane_id, first)
+    Assert.equal(swapped.swapped, true)
+    Assert.equal(left:active_pane().session, original.session)
+    Assert.equal(left:layout(80, 24)[2].pane_id, original.id)
+    Assert.equal(assert(call("swap-pane", { pane_id = first, direction = "right" })).swapped, false)
+    Assert.equal(assert(call("swap-pane", { pane_id = first, direction = "left" })).swapped, true)
+    Assert.equal(left:layout(80, 24)[1].pane_id, original.id)
+    Assert.equal(call("swap-pane", { pane_id = first, direction = "sideways" }), nil)
+
     -- Resizing moves the divider by whole cells and refuses a missing divider.
     local before = tab.root.ratio
     local resized = assert(call("resize-pane", { pane_id = first, direction = "right", cells = 8 }))
@@ -126,6 +137,7 @@ return {
     Assert.equal(assert(call("zoom-pane", { pane_id = first, zoomed = true })).zoomed, true)
     Assert.equal(assert(call("list", {})).windows[1].tabs[1].zoomed, true)
     Assert.equal(assert(call("resize-pane", { pane_id = first, direction = "right" })).resized, false)
+    Assert.equal(assert(call("swap-pane", { pane_id = first, direction = "right" })).swapped, false)
     local other = assert(call("zoom-pane", { pane_id = second }))
     Assert.equal(other.zoomed, true)
     Assert.equal(control:pane_id(left:active_pane().session), second)

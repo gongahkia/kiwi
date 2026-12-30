@@ -550,13 +550,14 @@ local function horizontal_direction(direction)
   return direction == "left" or direction == "right"
 end
 
-function Workspace:focus_direction(direction, width, height)
+-- The pane nearest the active one in a direction, or nil at an edge.
+function Workspace:neighbor(direction, width, height)
   local horizontal = horizontal_direction(direction)
   local layout = self:layout(width, height, true)
-  if layout == nil then return false end
+  if layout == nil then return nil end
   local active
   for _, pane in ipairs(layout) do if pane.active then active = pane break end end
-  if active == nil then return false end
+  if active == nil then return nil end
   local best, best_gap, best_alignment
   for _, pane in ipairs(layout) do
     if not pane.active then
@@ -576,7 +577,20 @@ function Workspace:focus_direction(direction, width, height)
       end
     end
   end
-  return best ~= nil and self:focus_pane(best.pane_id) or false
+  return best and best.pane_id
+end
+
+function Workspace:focus_direction(direction, width, height)
+  local id = self:neighbor(direction, width, height)
+  return id ~= nil and self:focus_pane(id) or false
+end
+
+-- Exchange the active pane with its neighbor. It keeps focus; dividers stay put.
+function Workspace:swap_direction(direction, width, height)
+  local tab = self:active_tab()
+  if tab == nil or tab.zoomed then return false end
+  local id = self:neighbor(direction, width, height)
+  return id ~= nil and self:swap_panes(tab.active_pane_id, id) or false
 end
 
 function Workspace:toggle_zoom(width, height)

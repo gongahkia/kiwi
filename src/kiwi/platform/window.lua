@@ -739,7 +739,7 @@ function Window:cocoa_select_previous_window_tab()
 end
 
 local function command_palette_entries(entries)
-  assert(type(entries) == "table" and #entries > 0 and #entries <= 64, "Cocoa command palette needs one through 64 entries")
+  assert(type(entries) == "table" and #entries > 0 and #entries <= 80, "Cocoa command palette needs one through 80 entries")
   local values = ffi.new("KiwiCocoaCommandPaletteEntry[?]", #entries)
   for index, entry in ipairs(entries) do
     assert(type(entry) == "table", "Cocoa command palette entry must be a table")

@@ -87,6 +87,22 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 75, action = "regex-hints", kind = "terminal", title = "Regex Hints",
   description = "Choose visible text matched by your configured hint patterns.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 76, action = "swap-pane-left", kind = "workspace", title = "Swap Pane Left",
+  description = "Exchange the active pane with the nearest pane to the left.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 77, action = "swap-pane-right", kind = "workspace", title = "Swap Pane Right",
+  description = "Exchange the active pane with the nearest pane to the right.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 78, action = "swap-pane-up", kind = "workspace", title = "Swap Pane Up",
+  description = "Exchange the active pane with the nearest pane above.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 79, action = "swap-pane-down", kind = "workspace", title = "Swap Pane Down",
+  description = "Exchange the active pane with the nearest pane below.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)
@@ -114,6 +130,8 @@ function Interaction.workspace(action, workspace, columns, rows)
   if action == "equalize-splits" then return workspace:equalize_splits() end
   local direction = action:match("^focus%-pane%-(%a+)$")
   if direction then return workspace:focus_direction(direction, columns, rows) end
+  direction = action:match("^swap%-pane%-(%a+)$")
+  if direction then return workspace:swap_direction(direction, columns, rows) end
   direction = action:match("^resize%-pane%-(%a+)$")
   if direction then return workspace:resize_active_split(direction, 2, columns, rows) end
   return nil, "unknown workspace action"

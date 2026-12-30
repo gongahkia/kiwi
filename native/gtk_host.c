@@ -768,7 +768,7 @@ int kiwi_gtk_host_command_palette_show(KiwiGtkHost *host,
                                        size_t count, const char *heading, KiwiGtkProductActionCallback callback,
                                        void *userdata) {
   if (host == NULL || host->window == NULL || entries == NULL || callback == NULL ||
-      count == 0 || count > 64 || (heading != NULL &&
+      count == 0 || count > 80 || (heading != NULL &&
         (strlen(heading) > 128 || !g_utf8_validate(heading, -1, NULL)))) {
     kiwi_gtk_set_error("GTK command palette needs a host, callback, and one through 64 entries");
     return 0;

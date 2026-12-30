@@ -80,6 +80,10 @@ function Client:focus_direction(pane_id, direction)
   return self:request("focus-direction", { pane_id = pane_id, direction = direction })
 end
 
+function Client:swap_pane(pane_id, direction)
+  return self:request("swap-pane", { pane_id = pane_id, direction = direction })
+end
+
 function Client:resize_pane(pane_id, direction, cells)
   return self:request("resize-pane", { pane_id = pane_id, direction = direction, cells = cells })
 end

@@ -520,7 +520,7 @@ function Window:product_action_invoke_smoke(action)
 end
 
 local function command_palette_entries(entries)
-  assert(type(entries) == "table" and #entries > 0 and #entries <= 64, "GTK command palette needs one through 64 entries")
+  assert(type(entries) == "table" and #entries > 0 and #entries <= 80, "GTK command palette needs one through 80 entries")
   local values = ffi.new("KiwiGtkCommandPaletteEntry[?]", #entries)
   for index, entry in ipairs(entries) do
     assert(type(entry) == "table", "GTK command palette entry must be a table")

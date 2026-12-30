@@ -2074,7 +2074,7 @@ int kiwi_cocoa_command_palette_show(GLFWwindow *window,
     NSWindow *native_window = kiwi_cocoa_native_window(window);
     NSValue *key = kiwi_cocoa_menu_window_key(window);
     if (![NSThread isMainThread] || native_window == nil || key == nil || entries == NULL ||
-        callback == NULL || count == 0 || count > 64) {
+        callback == NULL || count == 0 || count > 80) {
       kiwi_surface_set_error("Cocoa command palette needs a main-thread window, callback, and one through 64 entries");
       return 0;
     }

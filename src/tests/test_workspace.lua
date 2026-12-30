@@ -138,6 +138,35 @@ return {
     Assert.equal(workspace:active_pane().id, bottom.id)
     Assert.equal(workspace:focus_direction("right", 100, 40), false)
   end,
+  workspace_directional_swap_exchanges_neighbors_and_keeps_focus_and_dividers = function()
+    local workspace = Workspace.new()
+    local left = workspace:new_tab("left")
+    local top = workspace:split("vertical", "top", { ratio = 0.3 })
+    local bottom = workspace:split("horizontal", "bottom")
+    local function order()
+      local ids = {}
+      for index, pane in ipairs(workspace:layout(100, 40)) do ids[index] = pane.pane_id end
+      return table.concat(ids, ",")
+    end
+    local function ids(...) return table.concat({ ... }, ",") end
+    Assert.equal(workspace:swap_direction("down", 100, 40), false)
+    Assert.truthy(workspace:swap_direction("up", 100, 40))
+    Assert.equal(order(), ids(left.id, bottom.id, top.id))
+    Assert.equal(workspace:active_pane(), bottom)
+    -- Across a nested split: the pane changes size, the divider does not move.
+    Assert.truthy(workspace:swap_direction("left", 100, 40))
+    Assert.equal(order(), ids(bottom.id, left.id, top.id))
+    Assert.equal(workspace:active_pane(), bottom)
+    Assert.equal(workspace:layout(100, 40)[1].width, 30)
+    Assert.equal(workspace.panes[left.id].session, "left")
+    workspace:toggle_zoom()
+    Assert.equal(workspace:swap_direction("right", 100, 40), false)
+    Assert.equal(workspace:active_tab().zoomed, true)
+    workspace:toggle_zoom()
+    Assert.equal(order(), ids(bottom.id, left.id, top.id))
+    workspace:new_tab("alone")
+    Assert.equal(workspace:swap_direction("left", 100, 40), false)
+  end,
   workspace_zoom_preserves_topology_and_resets_on_structural_changes = function()
     local workspace = Workspace.new()
     local left = workspace:new_tab("left")

@@ -423,7 +423,7 @@ total entries after configuration. Add an entry with
 inside a field require a quoted value using `\"` and `\\`; title/description
 are bounded NUL-free UTF-8 (128/256 bytes), and a directive is bounded to 512
 bytes. Up to 128 directives are retained while the final catalogue is capped at
-64 entries. An empty `command-palette-entry =` clears the accumulated default
+80 entries. An empty `command-palette-entry =` clears the accumulated default
 and custom entries before later entries are applied. An entry may invoke only the
 documented workspace actions except `command-palette` itself, so it cannot
 recurse, execute a command, send text, or emit terminal control bytes. These
@@ -471,6 +471,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `close PANE` | Close a pane using the normal workspace lifecycle |
 | `zoom-pane PANE [on\|off]` | Focus a pane and zoom it to fill its tab, or restore the splits. Without a state it toggles. Prints the tab's `zoomed` state |
 | `focus-direction PANE left\|right\|up\|down` | Focus the nearest pane that way from PANE. Prints the focused `pane_id` and whether focus `moved` |
+| `swap-pane PANE left\|right\|up\|down` | Focus a pane and swap it with the nearest pane that way. Dividers stay where they are. Prints `swapped: false` when no pane lies that way or the tab is zoomed |
 | `resize-pane PANE left\|right\|up\|down [CELLS]` | Focus a pane and move its nearest divider that way by CELLS (default 2, at most 1000). Prints `resized: false` when there is no divider that way or the tab is zoomed |
 | `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
@@ -1029,6 +1030,7 @@ presenter does not yet implement the full workspace action set.
 | Previous tab | Ctrl+Shift+Tab | `previous-tab` |
 | Focus adjacent pane | Ctrl+Alt+Arrow | `focus-pane-left/right/up/down` |
 | Move nearest divider by two cells | Ctrl+Alt+Shift+Arrow | `resize-pane-left/right/up/down` |
+| Swap with adjacent pane, keeping focus | Command palette | `swap-pane-left/right/up/down` |
 | Zoom active pane / restore splits | Ctrl+Shift+Z | `toggle-pane-zoom` |
 | Undo close | Ctrl+Shift+Alt+T | `undo-close` |
 | Equalize all dividers | Command palette | `equalize-splits` |
