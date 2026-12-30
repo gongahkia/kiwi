@@ -95,13 +95,4 @@ The full shortcut table, every configuration key and how they interact are in th
 
 ## Reference
 
-`Kiwi` exists because of [Ghostty](https://ghostty.org) and [Mitchell Hashimoto](https://github.com/mitchellh).
-
-- His [Ghostty devlog](https://mitchellh.com/ghostty) and [notes on Ghostty's Zig patterns](https://mitchellh.com/writing/ghostty-and-useful-zig-patterns) showed what careful terminal engineering looks like.
-- Ghostty's approach of a shared core with platform-native application chrome is the direction Kiwi's [native hosts](docs/NATIVE_HOSTS.md) are working towards.
-
-Any rough edges in Kiwi are entirely its own.
-
-The logo is a [photo by Kostiantyn Vierkieiev](https://unsplash.com/photos/a-kiwi-cut-in-half-on-a-white-surface-Zaj2mlKhtmA) on [Unsplash](https://unsplash.com), used under the [Unsplash License](https://unsplash.com/license).
-
-Kiwi also stands on [LuaJIT](https://luajit.org), [GLFW](https://www.glfw.org), [wgpu-native](https://github.com/gfx-rs/wgpu-native), [HarfBuzz](https://harfbuzz.github.io), [FreeType](https://freetype.org) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/).
+Kiwi stands on [LuaJIT](https://luajit.org), [GLFW](https://www.glfw.org), [wgpu-native](https://github.com/gfx-rs/wgpu-native), [HarfBuzz](https://harfbuzz.github.io), [FreeType](https://freetype.org) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/).
