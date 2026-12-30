@@ -10,7 +10,7 @@ local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
-local titles = {}
+local titles, inks = {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
@@ -122,7 +122,7 @@ local function forget_closed()
     if window.handle == nil then
       windows[id] = nil
       handlers[window], frames[window], resize_requests[window] = nil, nil, nil
-      bars[window], clipboard[window], tool_probe[window], titles[window] = nil, nil, nil, nil
+      bars[window], clipboard[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil
     end
   end
 end
@@ -168,7 +168,7 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
-          cell_heights = cell_heights, title = titles[window],
+          cell_heights = cell_heights, title = titles[window], ink = inks[window],
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -211,6 +211,65 @@ local function appkit_key(window, code, modifiers, characters)
   end
 end
 jit.off(appkit_key)
+
+-- Count the text pixels macOS shows for a window: those unlike the background in
+-- the left half of its first three rows. The renderer's own readback cannot tell
+-- when a layer never shows its frames. A process may capture its own windows
+-- without the Screen Recording permission.
+local function shown_ink(window)
+  local ffi = require("ffi")
+  pcall(ffi.cdef, [[
+    typedef struct { double x, y, width, height; } KiwiTestRect;
+    void* CGWindowListCreateImage(KiwiTestRect bounds, uint32_t options, uint32_t window, uint32_t image);
+    size_t CGImageGetWidth(void* image);
+    size_t CGImageGetHeight(void* image);
+    size_t CGImageGetBytesPerRow(void* image);
+    size_t CGImageGetBitsPerPixel(void* image);
+    void* CGImageGetDataProvider(void* image);
+    void* CGDataProviderCopyData(void* provider);
+    const uint8_t* CFDataGetBytePtr(void* data);
+    void CFRelease(void* value);
+    void CGImageRelease(void* image);
+  ]])
+  local C, probe, frame = ffi.C, assert(window:cocoa_desktop_probe()), assert(frames[window], "no frame rendered")
+  -- CGRectNull, kCGWindowListOptionIncludingWindow, then BoundsIgnoreFraming | BestResolution.
+  local image = C.CGWindowListCreateImage(ffi.new("KiwiTestRect", math.huge, math.huge, 0, 0), 8, probe.window_number, 9)
+  assert(image ~= nil, "macOS returned no image of the window")
+  local data = C.CGDataProviderCopyData(C.CGImageGetDataProvider(image))
+  local width, height = tonumber(C.CGImageGetWidth(image)), tonumber(C.CGImageGetHeight(image))
+  local stride, bits = tonumber(C.CGImageGetBytesPerRow(image)), tonumber(C.CGImageGetBitsPerPixel(image))
+  C.CGImageRelease(image)
+  assert(data ~= nil and bits == 32, "unsupported window image")
+  local entry = frame.entries[1]
+  local view, model, scale = entry.viewport, entry.model, width / probe.frame_width
+  local left, top = math.floor(view.x), math.floor(view.y + height - probe.height * scale)
+  local right = math.min(width, left + math.floor(view.width / 2))
+  local bottom = math.min(height, top + 3 * model.cell_height)
+  local step = math.max(1, math.floor(scale + 0.5)) -- one sample per point at any display scale
+  local bytes, counts, samples = C.CFDataGetBytePtr(data), {}, {}
+  for y = top, bottom - 1, step do
+    for x = left, right - 1, step do
+      local at = y * stride + x * 4
+      local colour = bytes[at] * 65536 + bytes[at + 1] * 256 + bytes[at + 2]
+      counts[colour] = (counts[colour] or 0) + 1
+      samples[#samples + 1] = colour
+    end
+  end
+  C.CFRelease(data)
+  assert(#samples > 0, "the pane is outside the window image")
+  local background = samples[1]
+  for colour, count in pairs(counts) do if count > counts[background] then background = colour end end
+  local ink = 0
+  for _, colour in ipairs(samples) do
+    local difference = 0
+    for _, unit in ipairs({ 65536, 256, 1 }) do
+      difference = difference + math.abs(math.floor(colour / unit) % 256 - math.floor(background / unit) % 256)
+    end
+    if difference > 96 then ink = ink + 1 end
+  end
+  return ink
+end
+jit.off(shown_ink)
 
 local function enter_text(window, value)
   local points = {}
@@ -268,6 +327,7 @@ local function dispatch(line)
   elseif verb == "clipboard" then assert(window:clipboard_write(value))
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
+  elseif verb == "ink" then inks[window] = shown_ink(window)
   elseif verb == "zoom-key" then
     local bindings = { increase = string.byte("="), reset = string.byte("0") }
     key(window, assert(bindings[value]), keys.mod_super)

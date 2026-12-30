@@ -27,6 +27,10 @@ def diagnostic_state(state):
             ("frame", "geometry", "appkit", "group", "index", "count", "selected", "resize_requested")}
 
 
+# A prompt alone covers more than this; a blank tab covers none.
+MINIMUM_INK = 60
+
+
 class Kiwi:
     def __init__(self, root, work, artifacts, name, template=None, tmux_root=None, control=None, max_seconds=90):
         self.work = work
@@ -167,6 +171,25 @@ class Kiwi:
     def choose_palette(self, window, title):
         self.probe_until(window, "palette-probe " + title, "native palette row " + title)
         self.send(window, "palette-entry " + title)
+
+    def shown(self, window, description):
+        """Require text on screen in a selected tab: a tab can render every frame and still show none."""
+        self.until(window, lambda v: v.get("frame") and v.get("selected") is not False, f"{description} rendered")
+        ink = None
+
+        def visible():
+            nonlocal ink
+            ink = self.send(window, "ink")[str(window)].get("ink")
+            return ink is not None and ink >= MINIMUM_INK
+
+        try:
+            wait_for(visible, description)
+        except AssertionError as error:
+            if ink is None:
+                raise
+            self.shot(window, "blank-tab")
+            raise AssertionError(f"Blank tab: {description} shows {ink} text pixels, needs {MINIMUM_INK}") from error
+        print(f"{description}: {ink} text pixels on screen", flush=True)
 
     def shot(self, window, name):
         """Capture one Kiwi window when KIWI_DESKTOP_SCREENSHOTS names a directory."""
@@ -745,6 +768,7 @@ def exercise_automation(kiwi):
     opened = wait_for(lambda: (listed := kiwi.ctl("list", new["window_id"]))["windows"] and listed["windows"][0],
                       "native tab registered with the control server")
     assert opened["native_tab"]["count"] == 2 and opened["native_tab"]["selected"]
+    kiwi.shown(new["window_id"], "the first new tab")
     tab = opened["tabs"][0]
     pane = tab["panes"][0]
     assert pane["profile"] == "automation"
@@ -781,6 +805,7 @@ def exercise_split_tab_lifecycle(kiwi):
     """Type in one pane while its sibling floods output, then close the split tab."""
     window = kiwi.ctl("new-tab", 1)["window_id"]
     kiwi.until(window, lambda v: v.get("frame") and v["bracketed"] == [True], "split-lifecycle tab ready")
+    kiwi.shown(window, "a tab opened after closing one")
     kiwi.send(window, "action split-right")
     ready = kiwi.until(window, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "split shells ready")
     tab = kiwi.ctl("list", window)["windows"][0]["tabs"][0]
@@ -961,6 +986,7 @@ def exercise_marks_modes_and_undo(kiwi):
 
     window = kiwi.ctl("new-tab", 1)["window_id"]
     kiwi.until(window, lambda v: v.get("frame") and v["bracketed"] == [True] and v.get("appkit", {}).get("key"), "marks tab ready")
+    kiwi.shown(window, "a tab opened after closing a split tab")
     pane = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]["id"]
 
     # Work marks while a program runs; the next prompt clears working and blocked.
@@ -1016,6 +1042,7 @@ def exercise_marks_modes_and_undo(kiwi):
     # the same shell, first in its group again. A tab closed by a script is not kept.
     third = kiwi.ctl("new-tab", window)["window_id"]
     kiwi.until(third, lambda v: v.get("count") == 3 and v["bracketed"] == [True], "third tab ready")
+    kiwi.shown(third, "a third tab")
     kiwi.ctl("focus", split)
     kiwi.ctl("close", split)
     kiwi.until(window, lambda v: v["tree"]["kind"] == "leaf" and v.get("appkit", {}).get("key"), "one pane left")
@@ -1031,6 +1058,7 @@ def exercise_marks_modes_and_undo(kiwi):
                       "Shift-Command-T reopened the tab")
     state = kiwi.until(window, lambda v: v.get("frame") and v.get("count") == 3 and v.get("selected"), "reopened tab presented")
     assert state["index"] == 2, state
+    kiwi.shown(window, "the reopened tab")
     reopened = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]
     assert (reopened["pid"], reopened["id"]) == (pid, pane), reopened
     assert "before-closing" in kiwi.ctl_text("get-text", pane)

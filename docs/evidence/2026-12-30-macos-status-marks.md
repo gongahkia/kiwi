@@ -36,8 +36,6 @@ change of close mode; the deterministic tests and the live check passed after.
 
 - Whether the small growth left in the [soak](2026-12-10-daily-use-soak.md) with
   `tiny` (0.042 MiB per tab, run `52701426047`) levels off in a longer run.
-- The live check passes even when a tab is blank; only its optional
-  screenshots show it.
 - Real key presses, a held key, and an input method composing while a key mode
   is on. The check sends single synthetic key presses.
 
@@ -53,3 +51,12 @@ it did not; it no longer does.
 
 Not verified live: closing with the tab's own close button, a reopened tab
 that has splits, and undo from another window's tab group.
+
+## Follow-up: detecting a blank tab
+
+`make cocoa-workspace-e2e` now captures what macOS shows for five new or
+reopened tabs and requires text pixels in the first three rows. Healthy tabs
+showed 330 or more against a minimum of 60. With the old bug switched on
+(`KIWI_GPU_CLOSE_FLUSH=contents`) the tab opened after closing one showed 0 and
+the check failed. It has only run on one Mac, at 2x display scale. The check is
+part of the on-demand "Cocoa workspace automation" workflow, not of every push.
