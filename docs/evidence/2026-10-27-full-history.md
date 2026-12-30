@@ -16,8 +16,8 @@ between output lines so it remains observable across parser read boundaries.
 
 | Run | Measured inputs | Observed post-warmup duration | History capacity | History pushes / evictions | Peak RSS | Result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [GTK, requested 60 seconds](2026-10-27-history-linux-gtk-2000.json) | 20/20 | 69.21 s | 2,000 | 45,283 / 43,283 | 434,676 KiB | Passed |
-| [GLFW, requested 600 seconds](2026-10-27-history-linux-glfw-10000.json) | 8/120 | 53.29 s | 10,000 | 30,495 / 20,495 | 912,152 KiB | Failed |
+| GTK, requested 60 seconds | 20/20 | 69.21 s | 2,000 | 45,283 / 43,283 | 434,676 KiB | Passed |
+| GLFW, requested 600 seconds | 8/120 | 53.29 s | 10,000 | 30,495 / 20,495 | 912,152 KiB | Failed |
 
 GTK retained exactly 2,000 rows after more than twenty complete replacements.
 Input p95 was 372.66 ms. RSS quarter-median growth was 140 KiB; Lua heap growth
@@ -43,7 +43,7 @@ native load qualification remain open.
 
 ## Follow-up after compact Unicode storage
 
-A [60-second GLFW probe](2026-10-27-history-linux-glfw-10000-compact.json) at clean
+A 60-second GLFW probe at clean
 revision `2ab1fed` completed all 20 inputs but failed the unchanged memory-growth
 gate. Its post-warmup duration was 72.28 seconds, with 36,346 pushes, 26,346
 evictions and exactly 10,000 retained rows. Peak RSS was 905,304 KiB; RSS
@@ -62,8 +62,8 @@ mutable cell objects separate. Palette resolution can still update named fields.
 A new styled-history memory test fails against `933d8c7` and passes after packing.
 Both representations are tested for style removal, Unicode clusters and copy
 isolation. `make check` passed 668 Lua tests across 131 suites and its integration
-checks. All [11 real local application cases](2026-10-27-packed-history-applications.json)
-and [six SSH cases](2026-10-27-packed-history-ssh.json) passed at clean `46da986`.
+checks. All 11 real local application cases
+and six SSH cases passed at clean `46da986`.
 
 An [exploratory model comparison](2026-10-27-packed-history-model.json) used
 three alternating baseline/candidate processes on Intel macOS. Median retained
@@ -82,8 +82,8 @@ requested 60 seconds, 20 measured inputs, six warmup inputs and unchanged gates:
 
 | Run | Measured inputs | History pushes / evictions | Peak RSS | Result |
 | --- | ---: | ---: | ---: | --- |
-| [Initial attempt](2026-10-27-history-linux-glfw-10000-packed-warmup-failure.json) | 0/20 | 709 / 0 | 195,016 KiB | Response ceiling exceeded during warmup |
-| [Repeat](2026-10-27-history-linux-glfw-10000-packed.json) | 20/20 | 20,944 / 10,944 | 571,460 KiB | Memory-growth gate failed |
+| Initial attempt | 0/20 | 709 / 0 | 195,016 KiB | Response ceiling exceeded during warmup |
+| Repeat | 20/20 | 20,944 / 10,944 | 571,460 KiB | Memory-growth gate failed |
 
 The initial run also took 4.14 seconds to reach child readiness. After it exited,
 the workstation reported load averages of 29.05, 21.50 and 36.43. This suggests
@@ -101,7 +101,7 @@ after saturation; it does not alter the memory gates or force garbage collection
 
 ## Longer packed-history run: stable partial memory, late acknowledgment
 
-The [requested ten-minute GLFW run](2026-10-27-history-linux-glfw-10000-packed-600.json)
+The requested ten-minute GLFW run
 used clean revision `13753a4`, 120 requested measured inputs and six warmup inputs.
 It failed the same two-second response ceiling after 103 measured inputs. Its
 post-warmup resource observations cover 569.86 seconds; this is **not** a

@@ -2,7 +2,7 @@
 
 At clean `599b4b1`, all five real-PTY burst cases passed on
 [Intel macOS](2026-10-27-burst-after-allocation-macos.json) and the owned
-[Ubuntu 24.04 container](2026-10-27-burst-after-allocation-linux.json).
+Ubuntu 24.04 container.
 The runs were sequential, without another Kiwi benchmark or build. Shared-host
 load and thermals remained uncontrolled; these are absolute-gate results, not
 a controlled comparison against earlier revisions or other terminals.

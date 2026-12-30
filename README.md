@@ -1,11 +1,10 @@
-[![Linux CI](https://github.com/gongahkia/kiwi/actions/workflows/ci.yml/badge.svg)](https://github.com/gongahkia/kiwi/actions/workflows/ci.yml)
 [![macOS](https://github.com/gongahkia/kiwi/actions/workflows/macos.yml/badge.svg)](https://github.com/gongahkia/kiwi/actions/workflows/macos.yml)
 
 # `Kiwi`
 
 <div align="center">
   <img src="./asset/logo/kiwi.png" width="25%" alt="Kiwi logo: a fresh green kiwi fruit cut in half">
-  <p><strong>A fast, native-feeling terminal for Linux and macOS, built in LuaJIT on WebGPU.</strong></p>
+  <p><strong>A fast, native-feeling terminal for macOS, built in LuaJIT on WebGPU.</strong></p>
 </div>
 
 ## Rationale
@@ -18,24 +17,23 @@ In a bid to *(attempt to)* learn how a modern terminal is put together, I tried 
 
 - A terminal engine written in [LuaJIT](https://luajit.org).
 - Text shaped by [HarfBuzz](https://harfbuzz.github.io) and rasterised by [FreeType](https://freetype.org).
-- Every frame drawn by [wgpu-native](https://github.com/gfx-rs/wgpu-native), on Vulkan on Linux and Metal on macOS.
+- Every frame drawn by [wgpu-native](https://github.com/gfx-rs/wgpu-native), on Metal.
 
-Around that core, each platform gets the windows, menus and conventions its users already know.
+Around that core, you get the windows, menus and conventions Mac users already know.
 
-Kiwi is experimental. It does not claim full xterm or Ghostty parity, and Windows is not supported. The gaps are written down rather than hidden: see the [compatibility ledger](docs/DAILY_DRIVER_COMPATIBILITY.md) and the [parity assessment](docs/PRODUCT_PARITY.md).
+Kiwi is experimental. It does not claim full xterm or Ghostty parity, and Windows and Linux are not supported. The gaps are written down rather than hidden: see the [compatibility ledger](docs/DAILY_DRIVER_COMPATIBILITY.md) and the [parity assessment](docs/PRODUCT_PARITY.md).
 
 ## What it does
 
 | Feature | What you get |
 | --- | --- |
-| 🪟 **Tabs, splits and windows** | Split panes, tabs and multiple windows. On macOS, tabs are native AppKit tabs. |
+| 🪟 **Tabs, splits and windows** | Split panes, tabs and multiple windows. Tabs are native AppKit tabs. |
 | 🔎 **Find anything** | Search scrollback by text or regular expression, navigate with vi keys, and pick URLs from keyboard hints. |
 | 🐚 **Shell-aware** | Kiwi integrates with Bash, Zsh, fish and Nushell automatically. You can jump between commands, copy a command's output, and open results as a sortable table. |
-| 🖼️ **Inline images** | PNG, GIF and APNG through the Kitty graphics protocol. This works with `kitten icat` and Chafa, and with Yazi previews on Linux. |
+| 🖼️ **Inline images** | PNG, GIF and APNG through the Kitty graphics protocol. This works with `kitten icat` and Chafa. |
 | 🍎 **At home on macOS** | Standard menus, ⌘ shortcuts, a right-click menu, file drag-and-drop, and notifications that take you back to their pane. Kiwi also asks before closing a running job. [Mac conventions](docs/MACOS.md#mac-conventions) |
-| 🐧 **At home on Linux** | A GTK4 host with Wayland and X11 primary selection, and basic screen-reader support through AT-SPI. |
 | 🎨 **Yours to tune** | Themes, fonts, transparency, custom shaders and launch profiles, all in one plain-text configuration file that reloads live. |
-| 🔁 **Sessions that survive** | Named tmux sessions you can attach to by name, a Linux picker for reconnecting to local or SSH sessions, and saved workspace templates. |
+| 🔁 **Sessions that survive** | Named tmux sessions you can attach to by name, a picker for reconnecting to local or SSH sessions, and saved workspace templates. |
 
 ## Video of `Kiwi` in action
 
@@ -55,18 +53,6 @@ make run
 
 `./script/build_and_run.sh` builds a project-local `Kiwi.app` and opens it. See [macOS support](docs/MACOS.md).
 
-### Linux (Fedora 43, x86_64)
-
-```sh
-sudo dnf install luajit gcc make curl unzip pkgconf-pkg-config ncurses \
-  glib2-devel glfw-devel gtk4-devel libadwaita-devel libepoxy-devel freetype-devel harfbuzz-devel \
-  giflib libpng-devel mesa-vulkan-drivers vulkan-loader-devel vulkan-tools fontconfig google-noto-sans-mono-fonts
-make bootstrap
-make run
-```
-
-Kiwi needs GLFW 3.4 or newer. For Ubuntu 24.04 and other distributions with an older GLFW, see [Linux prerequisites](docs/REFERENCE.md#linux-prerequisites).
-
 ### Everyday use
 
 ```sh
@@ -76,13 +62,13 @@ make run ARGS='--theme dracula --font-size 18'         # try a theme for this la
 make run ARGS='-- /bin/zsh -l'                         # run a specific program
 ```
 
-| Action | macOS | Linux |
-| --- | --- | --- |
-| New tab | ⌘T | Ctrl+Shift+T |
-| Split right / split down | ⌘D / ⇧⌘D | Ctrl+Shift+Enter / Ctrl+Shift+J |
-| Find | ⌘F | Ctrl+Shift+F |
-| Command palette | ⇧⌘P | Ctrl+Shift+P |
-| Open settings | ⌘, | Command palette → Open Configuration |
+| Action | Shortcut |
+| --- | --- |
+| New tab | ⌘T |
+| Split right / split down | ⌘D / ⇧⌘D |
+| Find | ⌘F |
+| Command palette | ⇧⌘P |
+| Open settings | ⌘, |
 
 The full shortcut table, every configuration key and how they interact are in the [user guide](docs/USER_GUIDE.md).
 

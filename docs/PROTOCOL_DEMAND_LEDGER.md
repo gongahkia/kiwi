@@ -14,7 +14,7 @@ and the evidence required by [the corpus admission rule](DAILY_DRIVER_CORPUS.md#
 | theme-update subscription and theme query | tmux 3.7b startup fixture and macOS tmux 3.8 strict native replay | terminal state and host configuration changes | **implemented:** `CSI ? 996 n` reports the configured background's light/dark classification; mode 2031 enables notifications when a host palette changes. Application OSC edits do not trigger notifications. | Qualify actual theme changes on each desktop; extend fixtures for any client discrepancy. |
 | xterm version query (`CSI > q`) | tmux startup fixture, PTY round trip and strict native replay | terminal identity | **implemented:** `DCS > | Kiwi(version) ST`, using application build metadata, without identifying as xterm. Invalid parameters and version control characters are rejected. | A real client demonstrates an identity or capability-probing mismatch. |
 | application escape-key mode | tmux startup fixture, encoder precedence/reset tests, strict native replay | terminal modes and shared host input encoder | **implemented:** mode 7727 encodes Escape as `ESC O [`; negotiated Kitty keyboard encoding takes precedence. Save/restore, DECRQM and resets are covered. | Qualify physical key/layout paths and interactive tmux/Vim sessions on all platforms. |
-| controlled SSH RGB/terminfo probe | The daily-driver suite has a bounded recipe but no controlled endpoint was supplied in the current Linux run. | deployment setup and private terminfo installation, not a terminal sequence | **unavailable:** #165 retains this qualification. | A controlled host is available and the existing private-entry probe can record only the approved redacted result. |
+| controlled SSH RGB/terminfo probe | The daily-driver suite has a bounded recipe but no controlled endpoint was supplied in the recorded run. | deployment setup and private terminfo installation, not a terminal sequence | **unavailable:** #165 retains this qualification. | A controlled host is available and the existing private-entry probe can record only the approved redacted result. |
 
 ## Sources and evidence limits
 
@@ -40,5 +40,5 @@ The minimal local evidence is `tmux-client-queries`. It is chunk-invariant and
 contains no captured shell, host, clipboard, or connection contents. The
 2026-10-25 macOS x86_64 native run passed tmux 3.8, Neovim, Vim, top, clipboard,
 hyperlink, shell-metadata and RGB-readback probes. Fish, Nushell and controlled
-SSH were skipped. Interactive input and Linux desktop qualification remain
+SSH were skipped. Interactive input qualification remains
 open. Unknown-control checks have not been waived.

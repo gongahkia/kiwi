@@ -1,24 +1,23 @@
 # Kiwi user guide
 
-Kiwi is an experimental GPU-accelerated terminal application for Linux and
-macOS. It runs local shells and programs with tabs, splits, Unicode text,
+Kiwi is an experimental GPU-accelerated terminal application for macOS.
+It runs local shells and programs with tabs, splits, Unicode text,
 scrollback, search and shell integration. The [product parity assessment](PRODUCT_PARITY.md)
 distinguishes implemented behavior from desktop qualification and remaining work.
 
 ## Install and start
 
-### Linux source checkout
+### macOS source checkout
 
-The Fedora 43 path is the maintained development workflow. From a clean
-checkout, install the native prerequisites, bootstrap the pinned native
-dependency, run the deterministic checks, and start Kiwi:
+The build supports Intel and Apple Silicon and presents through GLFW Cocoa,
+`CAMetalLayer`, and Metal. From a clean checkout, install the native
+prerequisites, bootstrap the pinned native dependency, run the deterministic
+checks, and start Kiwi:
 
 ```sh
 git clone https://github.com/gongahkia/kiwi.git
 cd kiwi
-sudo dnf install luajit gcc make curl unzip pkgconf-pkg-config ncurses \
-  glib2-devel glfw-devel freetype-devel harfbuzz-devel giflib libpng-devel mesa-vulkan-drivers vulkan-loader-devel \
-  vulkan-tools fontconfig google-noto-sans-mono-fonts
+brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
 make bootstrap
 make check
 make run
@@ -34,21 +33,6 @@ make run ARGS='-- /usr/bin/printf "Kiwi\n"'
 
 The source workflow is not a system installation: the checkout is the launch
 location and `make run` sets the project-local terminfo path for its child.
-
-### macOS source checkout
-
-The macOS build supports Intel and Apple Silicon targets. It shares the terminal
-kernel and text stack with Linux, but presents through GLFW Cocoa,
-`CAMetalLayer`, and Metal:
-
-```sh
-git clone https://github.com/gongahkia/kiwi.git
-cd kiwi
-brew install luajit glfw freetype harfbuzz fontconfig giflib libpng pkgconf ncurses
-make bootstrap
-make check
-make run
-```
 
 The current Intel macOS source build, deterministic checks and bounded native
 interactions have [recorded evidence](TESTING.md). See [MACOS.md](MACOS.md) for
@@ -67,11 +51,6 @@ The helper waits for the placement acknowledgement and moves the cursor below
 the selected image rectangle before returning, so the next prompt does not
 overlap it. `--no-cursor-advance` is available for deliberate layered fixtures.
 
-On Linux GTK/WGPU, Yazi can preview images in a Kiwi pane using Kitty image
-tiles. `kitten icat` can also display Unicode placeholders through tmux when
-passthrough is enabled in that pane. See the
-[client commands and compatibility notes](evidence/2026-12-07-terminal-image-apps.md).
-
 ### Local release artifact
 
 For a relocatable, release-mode artifact for the current supported target, use
@@ -80,13 +59,12 @@ a clean checkout:
 ```sh
 make release
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) target=linux-x86_64 ;;
   Darwin-arm64) target=macos-arm64 ;;
   Darwin-x86_64) target=macos-x86_64 ;;
   *) print -u2 "unsupported Kiwi release target"; exit 1 ;;
 esac
 release="kiwi-$(< VERSION)-$target"
-(cd dist && { command -v sha256sum >/dev/null && sha256sum --check "$release.tar.gz.sha256" || shasum -a 256 -c "$release.tar.gz.sha256"; })
+(cd dist && shasum -a 256 -c "$release.tar.gz.sha256")
 tar -xzf "dist/$release.tar.gz"
 ./"$release"/bin/kiwi --version
 ./"$release"/bin/kiwi -- /bin/sh
@@ -102,23 +80,13 @@ kiwi-image https://images.example/kiwi.png
 Keep the extracted directory intact. Its launcher finds its own Lua source,
 terminfo, WGPU library, and native surface bridge relative to `bin/kiwi`; it
 does not install files into `/usr` or modify shell configuration. It still
-requires the target's native runtime dependencies. On Linux those are LuaJIT,
-GLib/GIO, GLFW, FreeType, HarfBuzz, Fontconfig, giflib, libpng, a Vulkan loader
-and driver, and Wayland or X11. On macOS they are the corresponding Homebrew
-LuaJIT, GLFW, FreeType, HarfBuzz, Fontconfig, giflib, and libpng libraries; the
+requires the native runtime dependencies: the Homebrew
+LuaJIT, GLFW, FreeType, HarfBuzz, Fontconfig, giflib, and libpng libraries. The
 archive also contains a deterministically ad-hoc-signed, unnotarized
 `Kiwi.app` launcher. It has no Developer ID signature. The
 adjacent checksum and `metadata.json` describe the artifact that was built.
 The optional `kiwi-image` helper also requires `curl`, `zsh`, and standard GNU
 core utilities from the host.
-
-For a pinned Nix package or development shell, use [NIX.md](NIX.md). It has
-the same Linux display/driver constraint and does not add a binary cache or
-cross-platform support.
-
-Arch/AUR publication is currently deferred; it is not an installation path.
-See [AUR.md](AUR.md) for the evidence and the source, license, ownership, and
-reproducible-build gates for reconsidering it.
 
 ## Configuration
 
@@ -139,15 +107,12 @@ override its imports regardless of where the import lines appear. Kiwi
 watches the complete import tree. A missing file, invalid setting, or
 cycle leaves the last accepted configuration active during reload.
 
-The native `Settings…` menu item on macOS, `Settings` menu item on GTK, and
-`Open Configuration` palette action open the effective configuration as text.
+The native `Settings…` menu item and `Open Configuration` palette action open the effective configuration as text.
 If no default source was loaded, that explicit action creates only the
-highest-precedence default path (the macOS Application Support path on macOS;
-the XDG path elsewhere), with a comment-only template. It creates missing
+highest-precedence default path (the macOS Application Support path), with a comment-only template. It creates missing
 parents with user-only permissions and creates the file exclusively with
 user-only permissions; it never overwrites an existing file. macOS asks the
-system text editor to open the path and GTK delegates to the desktop's default
-file handler. This is a text-file configuration workflow, not a graphical
+system text editor to open the path. This is a text-file configuration workflow, not a graphical
 preferences editor. The normal launch path remains non-mutating.
 
 ```ini
@@ -183,28 +148,24 @@ notify-on-command-finish-after = 5
 ```
 
 `F6` is the default binding for `reload-config`; it can be remapped or removed.
-On the WGPU and GTK GL application paths, saving a configuration or referenced theme file
+Saving a configuration or referenced theme file
 also reloads it after 200 ms without another observed edit. Native kqueue
-(macOS) or inotify (Linux) events wake the existing host readiness worker;
+events wake the existing host readiness worker;
 there is no periodic configuration-file scan. Atomic editor saves and later
 creation of missing files are watched too. `live-config-reload = false`
 disables automatic reload; F6 still works and can re-enable it. An invalid
 save leaves a bounded error in the window title until a successful reload;
 the full diagnostic is also written to stderr. Saving comments alone does not
-rebuild resources. GTK GL supports the same reload policy for a single page
-and for the experimental native-tab group.
+rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
 actions, and the `scrollbar` policy reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
-resources. GTK GL similarly stages every page's state, font and prepared-frame
-consumer, including hidden tabs. A failure constructing a later page aborts
-all staged pages. Terminal replies, child resize and disposal of old resources
-follow activation. GTK GL submits its new native frame during presentation;
-this does not preallocate every future GL driver resource. Staging temporarily
+resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
+follow activation. Staging temporarily
 duplicates retained state and resources, so large histories can increase reload
-time and peak memory. GTK GL still rejects opacity and custom-shader settings.
+time and peak memory.
 `ambiguous-width` and `scrollback-limit`
 remain startup-only, because changing either would require semantic grid reflow
 or history retention changes; Kiwi reports that limitation instead of partially
@@ -227,11 +188,12 @@ and defaults to `always`. It appears when the primary screen has retained
 history. Clicking the track or dragging the thumb moves the local history
 viewport even while an application has mouse tracking enabled. Normal pointer
 events outside the scrollbar retain the application's mouse-mode ownership.
-GTK/WGPU and Cocoa/WGPU use native scrollbars. The experimental GTK OpenGL
-presenter uses Kiwi's drawn scrollbar. The alternate screen hides the control.
+Each pane uses a native AppKit scrollbar. The alternate screen hides the control.
+When macOS is set to keep scroll bars visible, each pane
+leaves room for its bar beside the text; `never` gives those columns back.
 `KIWI_SCROLLBAR` accepts the same two values.
 
-GTK/WGPU and Cocoa/WGPU show a short confirmation after a successful
+Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi applies the
 setting on configuration reload. Clipboard operations issued by terminal
 programs through OSC 52 or OSC 5522 do not show the confirmation.
@@ -317,36 +279,17 @@ hidden. The tab keeps its split layout, running shells, and scrollback. Use
 window movement and transitions, and Kiwi follows the system Reduce Motion
 setting when presenting a window.
 
-On Linux with GTK/WGPU, the tab bar is always visible at the top.
-Click a tab to focus it, click **+** to open one, or click its **×** to close
-the tab and all its panes. Drag a tab label to either side of another tab to
-reorder the live tabs in that window. Tabs animate when they open or close,
-following GTK's animation setting. Click a tab, then **Shift-click** another
-label to select both tabs and every tab between them. Drag any selected
-label to move the whole range in order. Click a label without Shift to
-clear the range. The dragged labels follow the pointer and the bar
-previews the order before you release. Drag a single tab from the strip
-onto its own terminal area and release to open a new window. To move it into an existing window,
-drop it on that Kiwi window in the same running instance. Live tabs keep
-their splits and running processes during a move.
+Tabs are always at the top. The `tab-bar-position` setting was removed:
+`tab-bar-position = top` still loads, and any other edge is a configuration
+error.
 
-Tabs are at the top on both platforms. The `tab-bar-position` setting was
-removed: `tab-bar-position = top` still loads, and any other edge is a
-configuration error.
-
-The experimental `KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1` mode has its
-own libadwaita tab strip for independent sessions. See the
-[native host notes](NATIVE_HOSTS.md#host-tab-contract) for its supported actions.
-
-In WGPU windows, drag a divider to resize its two sides. GTK and AppKit
-have native dividers. Hold **Option+Command** on macOS or **Alt+Ctrl** on
-Linux and drag a pane onto another pane in the
+Drag a divider to resize its two sides. Hold **Option+Command** and drag a pane onto another pane in the
 current tab to exchange their positions. The highlighted outline marks the drop
 target. Escape cancels the drag. Kiwi keeps the terminal text steady during the
 gesture and applies the new geometry when you release the pointer.
 
-The same gesture moves a pane into another window of the same Kiwi instance
-on macOS and GTK/WGPU. Drop near the left, right, top, or
+The same gesture moves a pane into another window of the same Kiwi instance.
+Drop near the left, right, top, or
 bottom of a destination pane to split on that side. The shaded area previews
 the drop. The moved pane keeps its shell, working directory, and scrollback.
 Kiwi selects the moved pane and requests keyboard focus for its window. If
@@ -408,12 +351,9 @@ modes, and their bindings count toward the 64 `keybind` directives. Entering a
 mode that has no bindings is a configuration error. Command palette entries
 can use `action:enter-mode:NAME` and `action:exit-mode` too.
 
-On macOS, the default GLFW/Cocoa route exposes these actions through its `File`
+Kiwi exposes these actions through its `File`
 and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
-Down, Commands, and Settings), and a searchable AppKit palette. On Linux,
-`KIWI_HOST=gtk` exposes the same actions through the GTK application menu,
-resolving each `win.*` action against the active window, and opens the palette
-in a searchable GTK dialog. Press Enter or click a result to run it. Press
+Down, Commands, and Settings), and a searchable AppKit palette. Press Enter or click a result to run it. Press
 Escape to dismiss the dialog, or click outside when the search is empty or
 has no matches. The palette shows current keyboard shortcuts and matches
 title and description text case-insensitively. It accepts up to 80
@@ -432,11 +372,8 @@ supports the standard macOS Command+Q menu shortcut. Selecting a menu item is an
 host command and is therefore available even while Kitty keyboard flag 8
 reserves physical keyboard input for the terminal. `make cocoa-palette-smoke`
 opens the Cocoa palette and selects `New Tab` through the live host tab
-controller;
-`make gtk-palette-smoke` is the corresponding graphical-Linux gate, and
-`make gtk-session-target-smoke` validates the bounded GTK destination-slot
-callback. Neither
-proves interactive filtering, keyboard navigation, or general product-chrome
+controller. It does not
+prove interactive filtering, keyboard navigation, or general product-chrome
 behavior.
 
 The macOS `Kiwi.app` bundle additionally exposes a deliberately small
@@ -455,8 +392,8 @@ qualify that permission.
 ### Local workspace automation
 
 Start the WGPU app with `kiwi --control dev`. The named instance accepts
-workspace actions from your user account through a Unix socket. Linux uses
-your private `XDG_RUNTIME_DIR`. macOS uses `/tmp/kiwi-control-<uid>` with
+workspace actions from your user account through a Unix socket in
+`/tmp/kiwi-control-<uid>` with
 mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
 
 | Command after `kiwi ctl dev` | Effect |
@@ -466,7 +403,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `new-window [DIR] [--profile NAME] [--cwd DIR]` | Request a new window and return its assigned ID |
 | `new-tab WINDOW [--profile NAME] [--cwd DIR]` | Open and select a tab in the specified window |
 | `split PANE right\|down [--profile NAME] [--cwd DIR]` | Split beside the specified pane and return the new pane ID |
-| `focus PANE` | Select a pane and its tab. GTK and AppKit also request native window activation |
+| `focus PANE` | Select a pane and its tab. Also requests native window activation |
 | `rename PANE TITLE` | Set the pane's title for this session. An empty title restores the terminal-provided title |
 | `close PANE` | Close a pane using the normal workspace lifecycle |
 | `zoom-pane PANE [on\|off]` | Focus a pane and zoom it to fill its tab, or restore the splits. Without a state it toggles. Prints the tab's `zoomed` state |
@@ -546,10 +483,9 @@ Lua scripts can also target whole tabs and windows.
 For `move_tab`, use the same window ID on both sides to reorder within a
 window. Omit the options table to place the tab at the end, or supply a
 tab anchor to place it after that tab. Set `before = true` with an anchor
-to place it before that tab. On GTK, the destination allocates a tab ID in its
-own scope. On AppKit, use another native tab's window ID as the destination.
-The move retains the source window and tab IDs. On both hosts the pane IDs
-and PTY processes follow the move.
+to place it before that tab. Use another native tab's window ID as the
+destination. The move retains the source window and tab IDs, and the pane IDs
+and PTY processes follow it.
 
 ```lua
 local client = ...
@@ -573,8 +509,7 @@ Window events `window-opened`, `window-closed`, `window-focused` and
 Tab events `tab-opened`, `tab-closed`, and `tab-activated` also carry
 `tab_id` and the last observed selected `pane_id`. Activation refers to the
 selected tab within its window. Kiwi reports changes when the workspace
-settles after desktop input or a control request. A cross-window move reports
-the source tab closing and the destination tab opening on GTK. AppKit moves
+settles after desktop input or a control request. Cross-window moves
 retain their IDs and report any tab selection change. A `pane-closed` event
 reports the session ending, and `process-exited` reports the program's
 `exit_status` when it exited normally. `pane-opened`, `pane-focused` and
@@ -701,7 +636,7 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
 | `kiwi.call(ACTION, params)` | The same, by action name |
 | `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
-| `kiwi.version`, `kiwi.platform`, `kiwi.events`, `kiwi.actions` | The protocol version, `Linux` or `OSX` (LuaJIT's `jit.os`), and the known event and action names |
+| `kiwi.version`, `kiwi.platform`, `kiwi.events`, `kiwi.actions` | The protocol version, `OSX` (LuaJIT's `jit.os`), and the known event and action names |
 
 Hooks run on Kiwi's main thread between frames, so the script runs in a
 restricted environment: `string`, `table`, `math`, `bit` and `os.time`,
@@ -725,9 +660,8 @@ stderr. Successful updates use a temporary file and same-directory rename. It
 restores that topology with one fresh default shell per pane at the next launch.
 The default snapshot excludes terminal text, command arguments, clipboard data,
 and environment values. The default schema is v3 and
-the default path is `~/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json`
-on macOS and `$XDG_STATE_HOME/kiwi/workspace-v2.json` (or
-`~/.local/state/kiwi/workspace-v2.json`) on Linux. On the default path, Kiwi
+the default path is `~/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json`.
+On the default path, Kiwi
 also reads valid v1 and v2 content and upgrades it on the next persistence
 update. An explicit `KIWI_LAYOUT_PATH` also supports these migrations. Set
 `KIWI_LAYOUT_PERSISTENCE=0` or
@@ -746,8 +680,8 @@ The built-in themes are `kiwi`, `nord`, `light`, `dracula`, `gruvbox-dark`,
 `solarized-dark`, `solarized-light`, `tokyo-night`, and `catppuccin-mocha`.
 Set `theme = system` to select `theme-dark` (default `kiwi`) or `theme-light`
 (default `light`) from the host appearance. `appearance = dark` or `light`
-forces that selection; `appearance = system` follows the GLFW Cocoa or GTK
-adapter when it reports a change. Explicit `foreground`, `background`, and
+forces that selection; `appearance = system` follows the system
+when it reports a change. Explicit `foreground`, `background`, and
 `palette-N` values remain in effect across a system-appearance change.
 
 `theme-file = /absolute/path/to/theme.conf` is an alternative to `theme` in
@@ -768,25 +702,19 @@ a prompt or per-program grant. `osc52-write` remains `false` by default;
 setting it to `true` permits only validated, bounded OSC 52 clipboard writes.
 OSC 52 addresses the ordinary clipboard and denies clear requests.
 
-The GTK and Cocoa hosts also use these two settings for Kitty OSC 5522 MIME
-data. A program may list offered formats
+Kiwi also uses these two settings for Kitty OSC 5522 MIME data. A program may list offered formats
 with either permission setting. To read or write the actual bytes, enable the
 corresponding setting in a configuration you use for trusted programs.
-Programs can transfer several formats, alias data under another MIME name,
-and address PRIMARY where the display supports it. Kiwi stages writes
+Programs can transfer several formats and alias data under another MIME name.
+Kiwi stages writes
 until completion, caps aggregate staging at 64 MiB, and caps a read at 16 MiB.
 Replies carry terminal status codes and preserve request identifiers of up to
-128 valid characters. GTK handles both the WGPU and experimental GL
-presenters. Cocoa maps plain text, HTML, RTF, PNG, JPEG, GIF, TIFF and PDF to
+128 valid characters. Kiwi maps plain text, HTML, RTF, PNG, JPEG, GIF, TIFF and PDF to
 standard pasteboard types. It preserves other MIME names as Kiwi pasteboard
-types. PRIMARY is available on supported Linux desktops. Linux GLFW returns
-`ENOSYS` for MIME data requests with permission.
-Direct data requests use Kiwi's static grants. On GTK/WGPU and Cocoa/WGPU,
-a program can enable DEC private mode 5522 to receive the available MIME
-types when you paste. Use Ctrl+Shift+V on Linux or Command+V on macOS for the
-clipboard. On supported Linux desktops, use Shift+Insert or a local
-middle-click for PRIMARY. The program can use the event's token for one
-read from that selection in the same pane within five seconds, including
+types.
+Direct data requests use Kiwi's static grants. A program can enable DEC private mode 5522 to receive the available MIME
+types when you paste with Command+V. The program can use the event's token for one
+read from the clipboard in the same pane within five seconds, including
 when `osc52-read = deny`. Changing the clipboard owner, leaving the pane,
 or resetting the mode invalidates the token. Programs that leave this
 mode off receive normal text paste, with brackets when requested.
@@ -802,13 +730,9 @@ drags, and it does not transfer files from another machine.
 
 `osc9-notifications` and
 `osc9-progress` are also `off` by default. Setting either to `system` allows a
-validated typed request to reach a host that implements it. GTK currently
-submits notifications through the desktop notification service with a
-window-owned identifier; the desktop may decline to show them. GTK progress
-uses a non-interactive accessible progress bar above its terminal presentation:
-states `0`/`1`/`2`/`3`/`4` mean clear/normal/error/indeterminate/paused. On
-macOS, `osc9-progress = system` shows the same state in a per-window native
-titlebar indicator. When either notification policy is enabled, macOS asks for
+validated typed request to reach macOS. Progress
+states `0`/`1`/`2`/`3`/`4` mean clear/normal/error/indeterminate/paused, and
+`osc9-progress = system` shows them in a per-window native titlebar indicator. When either notification policy is enabled, macOS asks for
 alert permission from that trusted configuration choice, not from a terminal
 escape sequence. Once granted, Cocoa sends one replaceable local notification
 per window and removes it on teardown; system settings or Focus can still
@@ -827,10 +751,8 @@ focused. `notify-on-command-finish-after` is an integer threshold from zero to
 host-observed `C` and `D` markers, so it is advisory rather than an audited
 process-duration measurement. A qualifying completion submits a fixed local
 message (with an optional numeric exit status) to the same host notification
-bridge as configured OSC 9 notifications. GTK can submit it to the desktop
-notification service; a permitted Cocoa/GLFW host can submit its own local
-notification. Desktop policy can still suppress either request, and a Cocoa
-permission-pending or denied request reports its bounded rejected result once.
+bridge as configured OSC 9 notifications. System settings can still suppress
+it, and a permission-pending or denied request reports its bounded rejected result once.
 `KIWI_NOTIFY_ON_COMMAND_FINISH` and
 `KIWI_NOTIFY_ON_COMMAND_FINISH_AFTER` accept the same values for a single
 launch.
@@ -940,8 +862,7 @@ While it is on, Kiwi records two things:
 
 When Kiwi exits, it adds the session to a single local file:
 
-- macOS: `~/Library/Application Support/io.github.gongahkia.kiwi/diagnostics.json`
-- Linux: `$XDG_STATE_HOME/kiwi/diagnostics.json`, or `~/.local/state/kiwi/diagnostics.json`
+- `~/Library/Application Support/io.github.gongahkia.kiwi/diagnostics.json`
 
 Nothing is sent anywhere. To see the totals, run:
 
@@ -994,10 +915,7 @@ the complete API v1 capability boundary.
 
 ## Colour emoji and fallback fonts
 
-Kiwi renders bitmap colour emoji on macOS and Linux. It uses Apple Color Emoji
-on macOS and the installed Fontconfig emoji family on Linux; install a bitmap
-font such as Ubuntu's `fonts-noto-color-emoji` package if no suitable font is
-available. Flags, skin tones and joined emoji use the font's shaping support.
+Kiwi renders bitmap colour emoji with Apple Color Emoji. Flags, skin tones and joined emoji use the font's shaping support.
 Emoji keep their artwork colours and fit within their terminal cells.
 
 Font size changes work with bitmap-only strikes. Bold and italic do not distort
@@ -1010,10 +928,10 @@ and limits are in [TEXT.md](TEXT.md).
 
 Kiwi advertises 256 indexed colours and direct RGB SGR through its
 `xterm-kiwi` terminfo entry and `COLORTERM=truecolor`; this is not full xterm
-or VT certification. Its supported targets are Linux x86_64 and a verified
-macOS arm64 source path. It has a bounded Linux AT-SPI provider and macOS
+or VT certification. Its supported target is macOS, with a verified
+arm64 source path. It has a bounded macOS
 NSAccessibility element, but no validated end-to-end screen-reader result,
-Wayland primary-selection qualification, an OSC 52 prompt policy, full
+an OSC 52 prompt policy, full
 text indexing, command execution UI, or controlled-remote SSH qualification. The
 current, precise limits are maintained in the [conformance matrix](CONFORMANCE.md),
 [text contract](TEXT.md), [accessibility contract](ACCESSIBILITY.md), and the
@@ -1021,9 +939,8 @@ current, precise limits are maintained in the [conformance matrix](CONFORMANCE.m
 
 ## Everyday pane and text controls
 
-The standard WGPU application exposes these actions through the command palette,
-configuration bindings, and native Edit/View/Window menus. The experimental GTK GL
-presenter does not yet implement the full workspace action set.
+Kiwi exposes these actions through the command palette,
+configuration bindings, and native Edit/View/Window menus.
 
 | Operation | Default shortcut | Config action |
 | --- | --- | --- |
@@ -1032,7 +949,7 @@ presenter does not yet implement the full workspace action set.
 | Move nearest divider by two cells | Ctrl+Alt+Shift+Arrow | `resize-pane-left/right/up/down` |
 | Swap with adjacent pane, keeping focus | Command palette | `swap-pane-left/right/up/down` |
 | Zoom active pane / restore splits | Ctrl+Shift+Z | `toggle-pane-zoom` |
-| Undo close | Ctrl+Shift+Alt+T | `undo-close` |
+| Undo close | Command+Shift+T or Ctrl+Shift+Alt+T | `undo-close` |
 | Equalize all dividers | Command palette | `equalize-splits` |
 | Cycle panes | Command palette | `next-pane`, `previous-pane` |
 | Increase / decrease / reset font | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | `increase-font-size`, `decrease-font-size`, `reset-font-size` |
@@ -1041,29 +958,26 @@ presenter does not yet implement the full workspace action set.
 | Select retained text | Ctrl+Shift+A | `select-all` |
 | Enter / leave vi navigation | Ctrl+Shift+Space | `toggle-vi-mode` |
 
-On macOS, Command+C/V/A copy, paste, and select all; Command+F starts search;
+Command+C/V/A copy, paste, and select all; Command+F starts search;
 Command+G and Command+Shift+G navigate results; Command+K clears history;
 Command+Plus/Minus/0 controls font size; Command+Comma opens configuration.
 Command+T/N/W creates a tab/window or closes the pane, Command+D splits right,
 Command+Shift+D splits down, and Command+Shift+Enter toggles pane zoom.
-On the WGPU presenters, hold Ctrl on Linux or Command on macOS and scroll up
-or down over the terminal to change font size. GTK tabs in the same window
-share the window's zoom level. Each native Cocoa tab has its own zoom level.
+Hold Command and scroll up or down over the terminal to change font size. Each
+native tab has its own zoom level.
 Use Ctrl+0 or Command+0 to return to the configured font size.
 Configuration bindings override these defaults, including `cmd+c=none`.
 The `copy`, `paste`, `search`, `search-regex`, `search-next`, and `search-previous` actions can also
 be assigned to custom bindings or palette entries.
 
-Find starts with Ctrl+Shift+F (Command+F on macOS). Use the **Find Regular
-Expression** palette action, Ctrl+Shift+Alt+F, or Command+Option+F on macOS to
+Find starts with Command+F or Ctrl+Shift+F. Use the **Find Regular
+Expression** palette action, Ctrl+Shift+Alt+F, or Command+Option+F to
 start a regex query. Alt+R toggles literal/regex mode while editing and preserves
 the query. Enter searches forward; Shift+Enter searches backward. Escape clears
 Find and cancels pending work. Clipboard paste goes into the query while editing.
-On GTK/WGPU, Find opens a native GTK entry above the active pane. Use **Regex**
-to switch modes, the arrows to navigate, or the close button to dismiss it.
-The entry supports ordinary GTK editing and clipboard shortcuts. Other WGPU
-hosts and narrow GTK panes use the inline Find bar. Very small panes and the
-experimental GtkGLArea host show Find status in the window title. Restart Find
+Find opens an AppKit search field over the active pane. Narrow panes use the
+inline Find bar, and very small panes show Find status in the window title.
+Restart Find
 after output or resizing invalidates the results.
 
 Matching is case-sensitive over Unicode scalars, without normalization or case
@@ -1115,23 +1029,19 @@ ordinary selection; rectangular selections clear because their geometry changes.
 Rectangular copy includes spaces and separates physical rows with newlines.
 Both copying and highlighting expand a cut wide character to its full cell span.
 This is terminal navigation, without Vim editing, registers, or macros.
-X11 primary selection is described below.
 
 `make vi-smoke` checks live host input against a raw PTY receiver and a private
 clipboard bridge. `make selection-smoke` checks rectangular and linear highlight
 coverage through native GPU framebuffer readback; both require a graphical session.
 
 **Open URL Hints** in the palette labels links in the current viewport.
-On GTK use Ctrl+Alt+U to open or Ctrl+Alt+Y for **Copy URL Hints**. These
-bindings leave Ctrl+Shift+U available for Unicode entry. The GLFW shortcuts
-are Ctrl+Shift+U and Ctrl+Shift+Alt+U on Linux, and Command+Shift+U and
-Command+Shift+Option+U on macOS. Type a displayed label to preview its destination in the
+Command+Shift+U opens links and Command+Shift+Option+U starts **Copy URL
+Hints**. Type a displayed label to preview its destination in the
 window title, then press Enter to open or copy it. Tab/Shift+Tab and Up/Down cycle
 the remaining labels. Backspace removes a typed letter; Escape or Ctrl+C cancels;
 Ctrl+R rescans. Ctrl+Shift+C or Command+C copies the selected destination in either
 mode. Typing a label never opens a link by itself. With only one result, Enter
-activates it directly. GTK/WGPU shows native badge buttons. Click one to select
-its destination, then press Enter to open or copy it. Press Escape to leave
+activates it directly. Press Escape to leave
 Command Output before invoking URL Hints on the terminal viewport.
 Labels stay on screen while new output arrives or scrolls their lines, as
 long as those lines are unchanged; a link that scrolls out of view loses its
@@ -1182,38 +1092,6 @@ even with a saturated glyph cache. `make bench-hints HINT_HISTORY=10000` measure
 bounded model work with retained history and dense OSC 8 targets; it does not
 measure input-to-display latency.
 
-On Linux **X11**, and on **GTK/Wayland** when the compositor supports PRIMARY,
-completing a mouse selection makes a snapshot available for
-middle-click paste. This is separate from the ordinary clipboard: Ctrl+Shift+C/V
-still use CLIPBOARD. Double/triple-click word/line selections publish on release.
-Empty or oversized selections leave the previous primary snapshot intact; merely
-clearing the highlight does not erase it. Completed vi selections also publish automatically while their window is focused.
-Shift+Insert pastes PRIMARY on Linux; Ctrl+Shift+Insert explicitly copies the
-current selection to PRIMARY. The palette exposes **Copy to Primary Selection**
-and **Paste Primary Selection**, and both actions accept custom bindings.
-Primary paste goes into an active Find query; editing that query while the read
-is pending cancels delivery. Vi mode outside Find and URL hints reject paste.
-
-Set `primary-selection = false` (or `KIWI_PRIMARY_SELECTION=false`) to disable new
-primary-selection operations. This does not revoke an existing native snapshot.
-When a terminal program captures mouse input, middle click belongs to that
-program; Shift+middle-click uses the existing `mouse-shift-capture` policy.
-Vi/hints/Find input ownership takes precedence. Reads are asynchronous with a
-one-second owner-response deadline and a 1 MiB UTF-8 limit. Failed reads send no
-partial input; accepted text uses bracketed-paste framing when enabled. Changing
-focus, pane or input mode cancels pending delivery. macOS and GLFW/Wayland do not
-provide this feature. See the [X11 ownership contract](adr/0043-x11-primary-selection.md)
-and [GTK Wayland transfer contract](adr/0048-gtk-wayland-primary-selection.md).
-
-`make test-primary-selection` tests native transfers and limits.
-`make primary-selection-smoke` checks host input against a raw PTY; it creates a
-private Xvfb server so its clipboard writes cannot affect the user's desktop.
-On Linux, `make test-gtk-primary` checks the GDK reader, and
-`make gtk-primary-wayland-smoke` exercises external transfers and real PTY paste
-on an isolated Sway compositor. The latter needs Sway, wl-clipboard and wtype;
-it covers WGPU, GTK GL and native GTK tabs. Physical-desktop qualification remains
-open even when these headless checks pass.
-
 Font size changes apply to the current window without editing the configuration.
 Reset restores the last successfully loaded configured size. Sizes that cannot fit
 all existing panes are rejected. Zoom is temporary and is not saved in the layout;
@@ -1252,11 +1130,8 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   to the next match, Shift+Enter goes back, and Ctrl+L toggles matching lines.
   Escape clears Find and returns to the previous scroll position. Press Escape
   again to close the pager.
-- On GTK/WGPU the header, Find field, match buttons, filter, copy and close are
-  GTK controls above the log. Click the log to use Left and Right for horizontal
-  scrolling. **Copy full output** always copies the entire block, even with a
-  filter or selected query text. The inline pager on other hosts and in tight
-  GTK splits uses Shift+Left and Shift+Right to scroll while editing Find.
+- **Copy full output** always copies the entire block, even with a
+  filter or selected query text. The inline pager in tight splits uses Shift+Left and Shift+Right to scroll while editing Find.
 - **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
   their exit status and a retained output preview. Type to filter, use Up and
   Down to select a block, and press Enter to open its output.
@@ -1265,11 +1140,7 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   click to select a column. Ctrl+S sorts by that column as text. Ctrl+C copies
   its value and Ctrl+Shift+C copies the entire selected row as TSV.
 
-On GTK/WGPU, Compose Command opens a GTK editor with **Insert** and **Run**.
-The block browser and result table use GTK columns with clickable sort
-headers. In Result Table, the column picker chooses the field for **Copy
-Field** and Ctrl+S. **Copy Row** copies all fields in the selected row.
-On macOS Cocoa/WGPU, scrollback Find and Command Output use an AppKit
+Scrollback Find and Command Output use an AppKit
 search field and controls over the Metal-rendered pane. Command+F opens
 scrollback Find in the active pane, or focuses Find when Command Output is
 open. Enter and Shift+Enter move through matches. The Regex button switches
@@ -1279,7 +1150,7 @@ block. Command+C copies selected query text in the search field. Escape clears
 Command Output Find and returns focus to the output. Press Escape again to
 close Command Output. Tight panes use Kiwi-drawn controls for Find and Command Output. Compose
 Command opens an AppKit multiline editor. Command+Return inserts the draft
-for review and Command+Shift+Return runs it. On macOS, Browse Command Blocks
+for review and Command+Shift+Return runs it. Browse Command Blocks
 and Result Table use AppKit tables. Filter the list, select a command, and press
 Return to open its output. In Result Table, choose a field to copy or sort
 with Command+S, or click a column header to sort by that column. Command+C
@@ -1342,8 +1213,8 @@ Exiting the last shell in a session ends it under tmux's default settings.
 Sessions depend on the tmux server staying alive and end when that machine
 reboots. tmux configuration can change detachment behavior.
 
-Open the command palette with `Ctrl+Shift+P` on Linux GTK/WGPU or
-`Command+Shift+P` on macOS and select **Reconnect to Session**.
+Open the command palette with `Command+Shift+P`
+and select **Reconnect to Session**.
 Search by session name and press Enter to attach in a
 new tab. The picker shows the number of attached clients when a session
 already has clients. It checks the server PID, server start time, and
@@ -1420,8 +1291,8 @@ layouts when its configuration is given with `ZELLIJ_CONFIG_FILE` or
 `--config`, and restores a single pane. Keep the configuration in Zellij's
 configuration directory or `ZELLIJ_CONFIG_DIR`. Zellij's CLI provides session
 names and status for this discovery path. Configured SSH sources in the Kiwi
-picker use tmux. Bring a checkout's options to GTK with
-`make gtk-run ARGS='--session-backend zellij --session project'`.
+picker use tmux. From a checkout, pass options with
+`make run ARGS='--session-backend zellij --session project'`.
 
 ### Saved scrollback and command output
 
@@ -1441,11 +1312,11 @@ commands, working directories and layout.
 ### Named workspaces and startup templates
 
 `kiwi --workspace project` maintains a separate saved window and split layout
-that opens with fresh shells. Open the GTK/WGPU or Cocoa/WGPU command
+that opens with fresh shells. Open the command
 palette and choose **Save Workspace Template** to create a reusable JSON file
 for the current workspace. Review each pane's startup command and working directory,
 enter an absolute destination path, and choose **Save Template**. Use
-**Ctrl+A** on Linux or **Command+A** on macOS to select the entire path. The dialog closes after saving. If
+**Command+A** to select the entire path. The dialog closes after saving. If
 the destination already exists, the dialog keeps the path available so you can
 choose a new filename.
 
@@ -1476,7 +1347,7 @@ Named layout restore and tmux reattachment remain separate launch options.
 ### Named launch profiles
 
 Use one `profile` line per shell, project, or SSH host in a Kiwi configuration
-file. On Linux GTK/WGPU and macOS, open the palette and choose **New Tab from Profile**.
+file. Open the palette and choose **New Tab from Profile**.
 
 ```ini
 profile = {"name":"local","label":"Local Shell","theme":"nord"}
@@ -1519,16 +1390,8 @@ Saving the configuration or invoking Reload Configuration applies it to existing
 panes. It does not enable background blur or change window decorations.
 
 The GLFW host requests an alpha-capable framebuffer and selects a supported
-surface alpha mode. macOS/Metal is verified locally. Linux/Wayland can use this
-path where the compositor and GPU expose alpha; desktop qualification is pending.
-GLFW 3.4's X11 Vulkan window path uses the default opaque visual, so background
-transparency is currently unavailable there, even with a compositor running.
-Transparency requires desktop compositing;
-an unsupported surface rejects the configuration instead of silently ignoring it.
-The experimental GTK presenters do not currently implement this setting.
+surface alpha mode. macOS/Metal is verified locally. An unsupported surface rejects the configuration instead of silently ignoring it.
 Native GPU readback is available with `make appearance-smoke`.
-[GLFW 3.4’s X11 window creation](https://github.com/glfw/glfw/blob/3.4/src/x11_window.c#L1809)
-shows the opaque default-visual path used with `GLFW_NO_API`.
 
 ## Custom shaders
 
@@ -1577,25 +1440,8 @@ for time-based effects; this schedules redraws at 30 Hz, pauses presentation whe
 minimized or synchronized output is active, and backs off on occluded surfaces.
 An effect costs one window-sized RGBA texture and one additional GPU pass.
 The default opaque configuration without a shader allocates neither.
-The experimental GTK GL presenter does not implement custom shaders.
 
-## Linux input methods
-
-Use `KIWI_HOST=gtk` for GTK input-method integration. Composition stays local
-until committed, including when an application enables Kitty keyboard reporting.
-Composed text can also edit Find without reaching the terminal process. Escape
-first belongs to an active composition; after cancellation, another Escape can
-close Find. The default GLFW/Wayland host does not provide this composition bridge.
-
-Real IBus/libpinyin workflows are tested on isolated Wayland across GTK WGPU,
-GL and native tabs. Ubuntu 24.04's IBus 1.5.29 client has an upstream GTK4
-hide-preedit bug that can leave composition visible after cancellation. Use an
-IBus version containing that fix; Kiwi does not override your input-method
-configuration. The [qualification report](evidence/2026-10-26-gtk-ime.md)
-records the exact library/module combinations tested and remaining limits.
-
-`make shader-smoke` checks effects on opaque surfaces, including X11.
+`make shader-smoke` checks effects on opaque surfaces.
 `make appearance-smoke` additionally checks transparency. Both exercise resize
 and invalid shader recovery. `make configuration-reload-smoke` checks file watching and transactional
-rollback through a live terminal process. The macOS CI workflow runs both types of checks; Linux CI tests opaque shader
-output and live reload using Xvfb and software Vulkan.
+rollback through a live terminal process. The macOS CI workflow runs both types of checks.

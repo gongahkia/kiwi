@@ -3,7 +3,12 @@
 Scope: the seven workstreams requested on 2026-10-25, plus the distribution
 work from the preceding assessment. This ledger records implementation and
 verification separately. An unchecked item is still required; local macOS
-tests do not establish Linux or Windows desktop qualification.
+tests do not establish Windows desktop qualification.
+
+**Scope update, 2026-12-30:** macOS only for now
+([ADR 0052](adr/0052-macos-only.md)). Linux-only items and evidence sections
+were removed here; the dated evidence that remains still mentions Linux where
+a shared change was measured there.
 
 **User scope update — 2026-10-26:** finish and verify the remaining non-Windows
 work first, then stop this task and provide a Windows handoff. The user will
@@ -11,15 +16,15 @@ continue Windows work on their Windows laptop. Do not implement Windows during
 this task; its unchecked items below are deferred and are not completion gates
 for the current non-Windows scope. All other unchecked work remains in scope.
 
-**User priority update — 2026-10-26:** prioritize desktop reliability (Wayland
-selection, real IME/accessibility, scaling, monitor transitions and suspend),
+**User priority update — 2026-10-26:** prioritize desktop reliability
+(real IME/accessibility, scaling, monitor transitions and suspend),
 longer load/soak tests with useful regression thresholds, and the remaining
 combined application workflows. macOS signing comes last, after those areas;
 do not let signing qualification interrupt progress on these priorities.
 
 ## Feature parity on current platforms
 
-Prioritize features and reliability on the existing Linux and macOS targets.
+Prioritize features and reliability on macOS.
 New platform ports can follow later. See the [Warp comparison](PRODUCT_PARITY.md#warp-terminal-workflows)
 for additional workflow references.
 
@@ -42,15 +47,15 @@ for additional workflow references.
       probe. Preserve exact alpha and validate payload length before caching.
 - [x] Support transmit-and-display and quiet replies. Verify response ordering,
       clipping, scrolling, deletion, and framebuffer output from Kitty's
-      `icat` and Chafa. [Linux verification](evidence/2026-12-07-kitty-graphics-clients.md)
+      `icat` and Chafa. [Verification, on Linux](evidence/2026-12-07-kitty-graphics-clients.md)
 - [x] Render stock Yazi's cropped image tiles and Kitty Unicode placeholders
       through tmux. Exercise preview switching, cleanup, and large raw images.
-      [Linux verification](evidence/2026-12-07-terminal-image-apps.md)
+      Verified on Linux only.
 - [ ] Verify Yazi's automatic adapter selection inside tmux when it detects
       placeholder support. Evaluate relative placements when a captured client
       needs them.
 - [ ] Qualify Kitty keyboard alternate-key reporting with non-US layouts,
-      modifiers, repeat/release, and IME on Cocoa and GTK. Exercise Neovim and
+      modifiers, repeat/release, and IME. Exercise Neovim and
       tmux through the same input path before expanding host capability claims.
 - [x] Browse, filter, copy and page retained command output using OSC 133
       boundaries.
@@ -94,29 +99,8 @@ payloads. Native display and broader host qualification remain open.
 
 ## Desktop reliability
 
-- [ ] Qualify clipboard and primary selection on X11 and Wayland.
-- [x] Implement bounded GTK/Wayland PRIMARY transfers and qualify independent
-      clients plus real PTY paste on isolated Sway across WGPU/GL/native tabs.
 - [ ] Qualify IME composition and accessibility with native consumers.
-- [x] Qualify stock IBus/libpinyin on the Arch laptop's GTK WGPU/GL paths and
-      external AT-SPI queries plus Orca terminal-line/palette/selection speech
-      generation; retain audio, braille and everyday use as separate gates.
-- [x] Exercise real IBus/libpinyin composition, cancellation, Kitty keyboard
-      reporting, Find and focus changes on isolated GTK/Wayland; record the
-      stock IBus 1.5.29 dependency failure separately.
 - [ ] Exercise fractional DPI, monitor transitions, suspend/resume and recovery.
-- [x] Fix GTK drawable/allocation scaling and qualify both presenters through
-      fractional scale, virtual-output moves/removal/power and process pause;
-      retain physical hotplug/system sleep as separate open gates.
-- [ ] Resolve differences between Linux presentation paths; document and test
-      the supported application path without claiming prototype equivalence.
-
-The [2026-11-21 laptop record](evidence/2026-11-21-laptop/README.md) distinguishes
-hardware nested/offscreen measurements from software-rendered functional tests,
-records the Arch Bash repair and GPU resize recovery, and preserves failed
-attempts. Physical suspend/recovery was explicitly deferred by the user;
-external monitor hardware is unavailable. Default GLFW/Wayland IME composition
-and PRIMARY support remain open; the qualified GTK paths do not close them.
 
 ## Windows — deferred to the user's Windows laptop
 
@@ -146,7 +130,7 @@ and PRIMARY support remain open; the qualified GTK paths do not close them.
       same-size resize and reflow latency, and ensure retained row references
       are released after evictions and pane closure.
 - [x] Establish fresh-process startup and numbered callback/PTY/presentation
-      baselines under idle and saturated output on macOS and Linux WGPU hosts;
+      baselines under idle and saturated output;
       keep physical-input/display and cold-cache exclusions explicit.
 - [x] Remove the blanket application timer while preserving output, buffered
       input and child-exit readiness; retain explicit unsupported-platform fallbacks.
@@ -156,10 +140,9 @@ and PRIMARY support remain open; the qualified GTK paths do not close them.
 
 ## Configuration
 
-- [x] Stage and atomically commit font/renderer/configuration replacement on
-      WGPU and GTK GL, including multi-page rollback before activation.
-- [x] Debounce automatic file reload and show recoverable configuration errors
-      on WGPU and GTK GL; native Linux Xvfb tests cover both paths.
+- [x] Stage and atomically commit font/renderer/configuration replacement,
+      including multi-pane rollback before activation.
+- [x] Debounce automatic file reload and show recoverable configuration errors.
 - [x] Inject resource failures and verify the old session remains usable.
 
 ## Search and keyboard navigation
@@ -167,13 +150,10 @@ and PRIMARY support remain open; the qualified GTK paths do not close them.
 - [x] Bounded regex search with cancellation and Unicode-aware results.
 - [x] Bounded vi-style navigation and character/line/word/rectangular selection.
 - [x] Keyboard URL hints with bounded discovery, explicit preview/open/copy and native regression gates.
-- [x] X11 pointer-primary selection with explicit ownership and clipboard policy.
-- [x] Extend primary selection to keyboard copy/paste, Find paste and completed vi publication.
-- [ ] Qualify primary selection on actual desktops.
 
 ## Distribution
 
-- [ ] Reproducible Linux/macOS/Windows packages and clean-machine installation.
+- [ ] Reproducible macOS packages and clean-machine installation.
 - [ ] macOS signing/notarization support and full release qualification.
 - [ ] Record external credentials, hardware and qualification requirements
       explicitly; do not count unavailable validation as a passing gate.
@@ -415,21 +395,6 @@ protocol failures were excluded. The default gate now requires fish; both
 macOS CI jobs additionally require Nushell. Reports from source archives use
 `BUILD_REVISION` and explicitly mark Git cleanliness as unavailable.
 
-### Ubuntu build dependency qualification
-
-A fresh Ubuntu 24.04 x86_64 container reproduced a native build failure because
-the distribution's GLFW 3.3.10 lacks `glfwGetPlatform`. Bootstrap now rejects
-GLFW older than 3.4 with an actionable message. Linux CI and release jobs build
-the checksum-pinned 3.4 release with both X11 and Wayland into a private prefix;
-the system GLFW is retained. The documented runtime requirement is also 3.4.
-
-With that dependency setup, `make check` passed in the container: 533 Lua tests
-across 115 suites, 17 real PTY checks, native readiness/file watcher/process
-metrics, terminfo, fuzz, CLI and syntax checks. The old dependency is rejected
-before compilation; macOS bootstrap and all edited workflow YAML also passed
-their checks. This is Linux headless/native-library evidence, not graphical
-desktop, physical hardware or release-package qualification.
-
 ### Pager resize synchronization
 
 The first Ubuntu application run passed eight cases and exposed an input race
@@ -440,19 +405,6 @@ Ubuntu runs and two macOS runs. Search, resize, page navigation, exit, parser
 diagnostics and live/replay comparisons remain asserted. Archive report commands
 now suppress Git errors for the whole command group, not just its final command.
 
-### OpenSSH strict ownership on Linux
-
-Ubuntu OpenSSH rejected the fixture's authorized key because its ancestor `/tmp`
-is world-writable. The test now creates its private temporary directory beneath
-the real account home, explicitly retains `StrictModes yes`, and prints bounded
-server diagnostics on failure. It does not change the user's SSH configuration
-or relax authentication. All four authenticated SSH workflows passed on Ubuntu
-and macOS after the correction; each still checks live/replay equivalence.
-
-The Linux readiness watcher, inotify file watcher and process metrics also
-passed AddressSanitizer/UndefinedBehaviorSanitizer. The GTK native host compiled
-and passed its ABI check. These checks do not exercise a graphical compositor.
-
 ### Editor identity validation
 
 Reviewing the Linux reports found that Ubuntu's `vim` alternative selected
@@ -461,19 +413,6 @@ version identity, selects `vim.basic` on Linux when necessary, and permits an
 explicit executable override. Actual Vim passed on Linux and macOS; a negative
 test explicitly selecting Neovim failed before spawning the wrong editor.
 The retained Linux application evidence must come from a rerun with this fix.
-
-### Linux interactive application evidence
-
-The final Ubuntu 24.04 x86_64 run passed all nine default local application
-workflows and all four SSH workflows from source revision `b625000`, including
-actual Vim 9.1 and Neovim 0.9.5 as separate editors. The reports are
-`evidence/2026-10-25-linux-interactive-applications.json` and
-`evidence/2026-10-25-linux-ssh-applications.json`. This was an isolated Docker
-container with 2 CPUs and 4 GiB memory on the Intel macOS development machine;
-times include replay verification and are not performance baselines. The source
-was a Git archive with `BUILD_REVISION`; report cleanliness is explicitly
-unavailable because there is no `.git` directory. Nushell and native desktop
-input/presentation were not exercised in this Linux run.
 
 ### Palette reload without copying all retained cells
 
@@ -537,32 +476,16 @@ staging remained 9.6 ms. Large-history font changes are still a noticeable pause
 and these CPU measurements exclude GPU allocation/presentation. Report:
 `evidence/2026-10-25-macos-streaming-reflow.json`.
 
-### Linux verification after history/reflow changes
-
-The Ubuntu container reran `make check test-applications test-ssh-applications`
-against revision `36820b2`. All 539 Lua tests across 115 suites, 17 PTY tests,
-remaining native/fuzz/CLI/syntax gates, nine local application workflows and
-four SSH workflows passed. The new palette isolation and sparse reflow tests
-ran there too. Retained reports:
-`evidence/2026-10-25-linux-reload-interactive-applications.json` and
-`evidence/2026-10-25-linux-reload-ssh-applications.json`. Linux graphical reload,
-GPU-inclusive latency, large-history memory, and font-change responsiveness
-remain open; the container result does not establish any of those claims.
-
 ## Numbered tabs and appearance controls (2026-10-25)
 
 - [x] Command+1–9 selects the corresponding native macOS tab; custom bindings
       support workspace tabs. Command+Shift+P opens the default palette.
 - [x] Background opacity with opaque foreground text and native surface alpha
-      negotiation; verified on GLFW/Metal. GLFW 3.4 X11 is unsupported.
+      negotiation; verified on GLFW/Metal.
 - [x] User-configured WGSL postprocessing, watched shader files, transactional
       failure recovery, static/animated scheduling and two sample effects.
 - [x] Native macOS GPU readback for opacity, shader output, resize and recovery;
       live config/shader file edits with a retained PTY and scrollback.
-- [x] Linux software Vulkan readback for effects, split panes, resize and invalid
-      shader recovery; automated opaque-surface GPU checks in Linux CI.
-- [ ] Implement an alpha-capable X11 window path and qualify Wayland; implement
-      appearance controls in the experimental GTK GL presenter.
 
 Custom shaders use Kiwi's WGSL function interface, not Ghostty's GLSL interface.
 Window blur and shader chains remain unimplemented.
@@ -621,40 +544,6 @@ qualification boundaries and remaining URI-policy limits are in
 [URL hint evidence](evidence/2026-10-26-hints.md). X11 primary selection and all
 other unchecked workstreams remain required.
 
-## X11 pointer-primary selection (2026-10-26)
-
-Completing a local mouse selection now publishes a bounded UTF-8 snapshot to
-PRIMARY without changing CLIPBOARD. Middle click reads it asynchronously with
-application mouse/Shift policy, bracketed-paste framing and cancellation on
-focus/pane/input-mode changes. Direct and INCR reads have byte/event/slice limits
-and an owner deadline. Cancelled and closing-window conversions drain safely;
-one latest click is queued and total process read buffers are capped at 16.
-
-Native checks pass on GLFW/WGPU, GTK/WGPU, GTK GL and GTK GL native-tab routes
-under isolated Xvfb. Transfer tests include 1 MiB INCR, malformed/stalled owners,
-Latin-1 fallback and sanitizers. Full Lua checks pass 617 tests on Linux/macOS.
-This work also fixes an existing GLFW error ABI mismatch and GTK's swapped
-middle/right buttons and missing pointer modifiers. See the
-[complete evidence](evidence/2026-10-26-primary-selection.md) and
-[ownership policy](adr/0043-x11-primary-selection.md).
-
-Keyboard-primary conveniences and actual X11/Wayland desktop qualification remain
-open, alongside the other unchecked workstreams. These are bounded transfer/load
-checks, not a displayed-latency or performance comparison.
-
-### Keyboard-primary extension
-
-Linux Shift+Insert / Ctrl+Shift+Insert and palette/custom actions now expose
-asynchronous primary paste and explicit primary copy. Completed vi selections
-publish automatically when focused and generation-valid; refocusing an existing
-selection does not reclaim ownership. Find paste captures the query and remaining
-byte budget and cancels if the query changes, without PTY fallback.
-
-The extended native fixture passes all four Linux host routes. Full/core suites
-pass 621/390 tests on Linux and macOS; the preceding pointer-only statement about
-missing keyboard conveniences is superseded. Actual-desktop/Wayland qualification
-and the other unchecked non-Windows workstreams remain open.
-
 ### Colour emoji and fallback placement
 
 Implemented a fixed RGBA atlas, bitmap-strike scaling, emoji presentation
@@ -701,24 +590,6 @@ include Linux GLFW's GLib/AT-SPI dispatch, delayed child reaping after PTY EOF,
 and periodic development shader checks. Those must be serviced explicitly
 before claiming event-driven idle behavior or lower idle power.
 
-### Linux GLFW accessibility readiness
-
-`39838f3` and `828aab3` bridge the default GLib context into GLFW waits.
-Descriptor readiness wakes the host; GLib callbacks remain on the UI thread.
-Context ownership spans the wait so cross-thread source attachment also wakes
-the host. GLib timer deadlines shorten the wait. Unsupported or excessive
-descriptor sets retain a bounded 50 ms fallback.
-
-The isolated native fixture passes ASan/UBSan on Linux, including source
-attachment, real descriptor readiness, timer deadlines, quiet idle, descriptor
-overflow and 100 teardown cycles. A private D-Bus/AT-SPI fixture serves five
-actual text queries without provider polling: the slowest completed in 10.4 ms
-with a two-second host wait. A quiet-period check also passes. This qualifies
-request dispatch, not screen-reader usability or actual-desktop accessibility.
-Both macOS and Linux pass `make check test-core` (635 full / 398 core tests).
-The application fallback timer remains pending child-exit and other deadline
-work; this increment alone does not establish idle-power improvements.
-
 ### Event-driven application waits
 
 The preceding timer-status notes are superseded by `768f7f2`. Live windows now
@@ -736,25 +607,6 @@ four/five. An earlier macOS 87-wake outlier remains unexplained and is preserved
 This closes the blanket-timer implementation gate, not the remaining performance
 measurement, desktop reliability or distribution gates. See
 [event-wait evidence](evidence/2026-10-26-event-waits.md) for raw reports and limits.
-
-### GTK GL transactional configuration
-
-`574c5e6` adds staged configuration replacement for the GTK GL single-page and
-native-tab controllers. A later page's font/consumer failure aborts all staged
-pages. Both routes share automatic file watching, debounce, manual F6, opt-out,
-recoverable title errors and missing-dependency recovery. Equivalent saves keep
-their resources. Hidden pages retain their grid until GTK allocates space.
-`9dab072` also fixes equal-generation replacement atlases retaining old glyph
-pixels, with a failing-before/passing-after native readback regression.
-
-Native Xvfb tests pass with one and two pages, including an injected last-page
-failure, retained state/history/running children, manual recovery and native
-palette readback on each page. Linux checks, GTK GL lifecycle/colour readback
-and PRIMARY on both GL routes pass. Both hosts pass 647 full tests and 407 core
-tests. The remaining GTK rendering capabilities,
-actual-desktop qualification and large-history performance are separate gates;
-the configuration implementation gap is closed within GTK GL's supported
-settings. [Evidence and limits](evidence/2026-10-26-gtk-configuration.md).
 
 ### Configuration snapshot lifetime regression
 
@@ -840,52 +692,6 @@ pass. Short native ASCII/styled-Unicode recipes pass locally; `2d3a100` adds the
 styled workload to Linux and both Mac CI jobs. Hosted CI has not been run here.
 The broader performance and desktop qualification gates remain open.
 
-### GTK Wayland PRIMARY and first presentation
-
-`d0cc1c0` adds a bounded asynchronous GDK reader and GTK/Wayland PRIMARY support,
-with one-second deadlines, a 1 MiB transfer limit and sixteen live requests.
-Invalid text, excess data, stale destinations and cancellation deliver no partial
-paste. Native callback ownership survives requester/window destruction.
-
-The full Wayland test exposed a first-frame WGPU hang in Vulkan presentation.
-`2809741` commits the new subsurface relationship on its parent before Vulkan
-waits for a frame callback. `ee88a6a` adds isolated Sway checks to CI: independent
-clipboard clients plus real PTY pointer/keyboard/vi paste on WGPU, GTK GL and
-native tabs. The fixture explicitly handles initial focus, native-tab blank
-history and asynchronous vi publication; its temporary requester floats to
-avoid unrelated tiling resizes during selection.
-
-Both hosts pass `make check` (659 Lua tests, 18 PTY tests, 372-file syntax check).
-Native GTK transfer tests pass with AddressSanitizer/UndefinedBehaviorSanitizer;
-stalled providers, limits and cancellation are covered. The headless Wayland
-matrix passes repeatedly, and existing X11 application checks remain passing.
-Hosted CI, physical desktop, other compositor, IME/accessibility, scaling and
-suspend qualification remain open. [Contract](adr/0048-gtk-wayland-primary-selection.md)
-and [execution evidence](evidence/2026-10-26-gtk-wayland-primary.md).
-
-### Real GTK input-method workflows
-
-`528680b` fixes GTK ASCII key identity normalization for shared shortcuts.
-`2f53f9b` filters IME-owned keys before terminal encoding and orders nested
-input-method dispatch so releases cannot overtake their presses. Real
-IBus/libpinyin tests cover composition, cancellation, Kitty associated text,
-Find, Ctrl-C and focus changes. `e29e7a3` fixes initial/selected native-tab focus
-when the terminal page maps; its complete workflow passes three repeated runs.
-
-WGPU, GL, native tabs and IBus hybrid mode pass in isolated Sway. Stock Ubuntu
-24.04 IBus 1.5.29 synchronous mode has a separately reproduced upstream
-hide-preedit bug. CI explicitly supplies a pinned 1.5.31 client library to Kiwi
-for synchronous tests; it does not change application defaults. Both hosts pass
-659 Lua tests and 18 PTY tests, and existing native clipboard/input regressions
-remain passing. [Contract](adr/0049-gtk-input-method-key-ownership.md) and
-[evidence with dependency limits](evidence/2026-10-26-gtk-ime.md).
-
-The broader desktop gate remains open: other engines and compositors, Cocoa
-IME, actual screen readers, monitor/scaling transitions and suspend/resume.
-Longer load/soak qualification and remaining combined application workflows
-also remain required. macOS signing remains last; Windows remains deferred.
-
-
 ### 2026-10-26 combined applications and sustained load
 
 Combined shell/editor/pager/query workflows now pass locally and through tmux
@@ -901,25 +707,3 @@ runs and a strict comparable-evidence budget checker is implemented. The broader
 performance gate stays open: full scrollback/longer retention, controlled relative
 measurements, hardware drivers and uninterrupted macOS visibility still need
 qualification. [Results and failures](evidence/2026-10-26-sustained-load.md).
-
-
-### 2026-10-26 GTK scaling and virtual desktop transitions
-
-GTK now consistently reports drawable pixels and observes real widget
-allocation changes. Both WGPU and GL passed eight isolated Sway transition
-checkpoints with actual keyboard/PTY delivery and acknowledged rendered geometry.
-The regression reproduces the original fractional-scale failure. Existing input,
-GL, native-tab reload and real IME checks passed after the correction.
-[Contract](adr/0050-gtk-drawable-scaling.md) and
-[evidence/limits](evidence/2026-10-26-desktop-transitions.md).
-
-Physical monitor changes, system sleep, screen readers and macOS qualification
-remain open; simulated output power and process pause are not substitutes.
-
-The strict relative budget checker was exercised on two clean, same-revision
-six-trial groups. It flagged latency variation beyond the initial thresholds;
-RSS stayed within budget. This shared software-rendered environment is not an
-accepted fixed-runner baseline. Thresholds were retained and the failure evidence
-was preserved rather than rerun until passing. Staged/untracked source detection
-now has real Git regression tests. See the repeatability section of the
-[sustained-load evidence](evidence/2026-10-26-sustained-load.md).

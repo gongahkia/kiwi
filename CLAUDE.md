@@ -1,8 +1,10 @@
 # Kiwi
 
-Kiwi is a LuaJIT terminal emulator with a GTK host on Linux and an AppKit
-host on macOS. Start with `docs/PARITY_TODO.md`: its "Next on a Linux
-laptop" section lists what to work on next, and the rest is the backlog.
+Kiwi is a LuaJIT terminal emulator for macOS, with AppKit chrome and a Metal
+renderer. macOS is the only supported platform for now; do not add Linux or
+Windows code (`docs/adr/0052-macos-only.md`). Start with
+`docs/PARITY_TODO.md`: its "Next" section lists what to work on next, and the
+rest is the backlog.
 `docs/TESTING.md` lists every check and what it needs.
 
 ## Working here
@@ -26,4 +28,3 @@ laptop" section lists what to work on next, and the rest is the backlog.
 - Running `src/kiwi/test_pty.lua` directly, rather than through
   `make test-pty`, needs `KIWI_ROOT` and the `LUA_PATH` above;
   `KIWI_PTY_TESTS=PATTERN` selects tests.
-- On Linux, GTK checks need `make gtk-host native terminfo` first.

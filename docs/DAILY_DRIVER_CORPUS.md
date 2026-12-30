@@ -15,8 +15,7 @@ contract; this corpus defines the evidence required to change it.
 | SSH to a controlled host | private terminfo installation and conservative fallback | controlled remote probe |
 | Unicode/image fixtures | grapheme width, fallback, PNG/APNG/GIF composition | deterministic fixtures plus native image checks |
 
-`script/daily-driver-compatibility` is the automation entry point. Its
-`--host glfw|gtk` option selects the desktop adapter for native workloads.
+`script/daily-driver-compatibility` is the automation entry point.
 A successful native recording is replayed as captured, one output byte at a
 time, and under eight deterministic randomized output chunk layouts; the final
 screen, parser counters, unknown-control counters, and queued responses must

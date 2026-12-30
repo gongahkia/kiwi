@@ -4,7 +4,7 @@ Kiwi has source-build paths for Intel and Apple Silicon Macs. The current
 Intel macOS 15.7.7 checks are recorded in [TESTING.md](TESTING.md). It uses a
 GLFW Cocoa window, an Objective-C `CAMetalLayer` bridge, and wgpu-native's
 Metal backend; the terminal kernel, HarfBuzz shaping, FreeType rasterization,
-and renderer passes are shared with Linux.
+and renderer passes are platform neutral.
 
 ## Install and run
 
@@ -98,8 +98,7 @@ Kiwi on macOS follows these AppKit conventions:
   key equivalent.
 - **Window titles.** Before the shell sets a title, a window shows its working
   directory with your home folder written as `~`, for example `~/project`.
-  When the shell sets a title, that title is used instead. Linux keeps the
-  `Kiwi M2 terminal` placeholder.
+  When the shell sets a title, that title is used instead.
 - **Starting directory.** A shell started from Finder or the Dock opens in your
   home folder, not the app bundle.
 - **Window size.** Kiwi fits the first window to the screen before the shell

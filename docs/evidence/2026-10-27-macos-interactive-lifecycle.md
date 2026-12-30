@@ -63,14 +63,14 @@ lifecycle change. No native latency or memory threshold was relaxed, and no
 failed or invalid run was admitted as a passing baseline.
 
 The same controlled trial, CLI/real-child and regression-budget checks pass in the
-isolated Ubuntu container. At clean `520894b`, [GTK/WGPU native smoke trials](2026-10-27-lifecycle-linux-gtk.json)
+isolated Ubuntu container. At clean `520894b`, GTK/WGPU native smoke trials
 also passed on Xvfb with Vulkan llvmpipe: four measured inputs plus one warmup
 under each of idle and saturated styled-Unicode output. Callback-to-present p95
 was 38.83 ms idle and 290.15 ms saturated. Both children were alive before normal
 completion cleanup and reaped afterwards. These short runs verify instrumentation
 integration; they are neither endurance evidence nor a comparative speed claim.
 
-[GLFW/WGPU smoke trials](2026-10-27-lifecycle-linux-glfw.json) at the same clean
+GLFW/WGPU smoke trials at the same clean
 revision also passed both workloads on isolated Xvfb/llvmpipe with the new
 no-focus creation request. Four measured inputs per mode gave p95 27.39 ms idle
 and 425.36 ms saturated; both PTYs closed and children were reaped. The small

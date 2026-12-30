@@ -9,7 +9,7 @@ readable; a workflow cannot grant that external repository permission.
 A maintainer creates an annotated `vX.Y.Z` tag whose version exactly matches
 `VERSION`. Pushing that tag runs `.github/workflows/release.yml`.
 
-The workflow builds Linux x86_64 and macOS arm64 from the tagged source, runs
+The workflow builds macOS arm64 from the tagged source, runs
 the established deterministic checks, verifies reproducibility with
 `make release-check`, then creates one GitHub Release containing every file in
 `dist/`: application archives and their SHA-256 files.

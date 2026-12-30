@@ -90,7 +90,7 @@ Raw reports:
 
 - [macOS before face reuse](2026-10-26-macos-color-stress-before-face-reuse.json)
 - [macOS final](2026-10-26-macos-color-stress.json)
-- [Linux final](2026-10-26-linux-color-stress.json)
+- Linux final
 
 The macOS reports' dirty flags reflect the pending `docs/TEXT.md` boundary
 correction, not uncommitted implementation changes. Linux records its source

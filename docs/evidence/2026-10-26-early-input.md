@@ -87,9 +87,9 @@ the broader performance, physical desktop or distribution qualification gates.
 
 - macOS ASCII: [before](2026-10-26-early-input-macos-before.json), [after](2026-10-26-early-input-macos-after.json).
 - macOS styled Unicode: [before](2026-10-26-early-input-macos-unicode-before.json), [after](2026-10-26-early-input-macos-unicode-after.json).
-- Linux GLFW ASCII: [before](2026-10-26-early-input-linux-glfw-before.json), [after](2026-10-26-early-input-linux-glfw-after.json).
-- Linux GTK ASCII: [before](2026-10-26-early-input-linux-gtk-before.json), [after](2026-10-26-early-input-linux-gtk-after.json).
-- Linux candidate styled Unicode: [GLFW](2026-10-26-early-input-linux-glfw-unicode.json), [GTK](2026-10-26-early-input-linux-gtk-unicode.json).
+- Linux GLFW ASCII: before, after.
+- Linux GTK ASCII: before, after.
+- Linux candidate styled Unicode: GLFW, GTK.
 
 Reproduce each revision with `script/bench-interactive --report PATH`, followed
 by `--mode saturated --traffic styled-unicode --report PATH`. Linux additionally

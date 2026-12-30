@@ -43,8 +43,8 @@ The shared host was not a controlled thermal/performance laboratory.
 | GLFW | 120 | 642.62 s | 4,992 KiB | 199,716 KiB | 520.91 ms |
 | GTK WGPU | 20 | 73.03 s | 162 KiB | 284,592 KiB | 646.26 ms |
 
-[GLFW report](2026-10-26-soak-linux-glfw.json),
-[GTK report](2026-10-26-soak-linux-gtk.json). Both completed every acknowledgment
+GLFW report,
+GTK report. Both completed every acknowledgment
 within two seconds and passed the default RSS/heap-growth/peak budgets. Lua heap
 quarter-median growth was negative in both. GLFW process CPU averaged 153.7%
 across cores; software rasterization under sustained load is not an idle-power
@@ -67,9 +67,9 @@ all samples and attest clean source, with matching recorded system, actual GPU,
 runtime, geometry and workload. These were software Vulkan/GLFW measurements on
 the same shared container/host described above.
 
-The [first group](2026-10-26-repeatability-baseline.json) and
-[second group](2026-10-26-repeatability-candidate.json) crossed the initial budgets
-without any source change. The [comparison](2026-10-26-repeatability-comparison.json)
+The first group and
+second group crossed the initial budgets
+without any source change. The comparison
 returned exit 1:
 
 | Median of trial metrics | First group | Second group | Allowed maximum | Result |

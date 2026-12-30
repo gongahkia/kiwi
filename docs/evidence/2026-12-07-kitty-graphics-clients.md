@@ -33,7 +33,7 @@ and Nushell, and the GTK ABI check. Cocoa accessibility was skipped on Linux.
 Run the following from the checkout with Chafa, `kitten`, and ImageMagick
 available. Set `GDK_BACKEND=wayland` or `GDK_BACKEND=x11` in a test desktop
 session. For Xvfb and Openbox setup, see the
-[X11 clipboard qualification](2026-12-07-gtk-paste-events.md).
+X11 clipboard qualification.
 
 ```sh
 KIWI_REQUIRE_SHELLS=bash,zsh,fish,nu make check gtk-host-check

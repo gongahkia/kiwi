@@ -35,8 +35,8 @@ at 11×21 pixels on Linux. This is not a controlled platform comparison.
 
 Raw reports retain all trial metadata and samples:
 [macOS](2026-10-26-interactive-macos.json),
-[Linux GLFW](2026-10-26-interactive-linux-glfw.json),
-[Linux GTK](2026-10-26-interactive-linux-gtk.json).
+Linux GLFW,
+Linux GTK.
 
 Startup includes interpreter, native host/font/GPU setup and the fixed Python
 child. Filesystem/driver caches were not flushed. Idle trials run before loaded

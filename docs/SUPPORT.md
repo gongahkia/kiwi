@@ -17,8 +17,8 @@ make doctor ARGS='--bundle kiwi-support.json --json'
 For an extracted release artifact, run:
 
 ```sh
-./kiwi-<version>-linux-x86_64/bin/kiwi doctor
-./kiwi-<version>-linux-x86_64/bin/kiwi doctor --bundle kiwi-support.json --json
+./kiwi-<version>-macos-arm64/bin/kiwi doctor
+./kiwi-<version>-macos-arm64/bin/kiwi doctor --bundle kiwi-support.json --json
 ```
 
 The default report and bundle make no network request. They exclude terminal,

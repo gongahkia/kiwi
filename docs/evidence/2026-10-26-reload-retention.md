@@ -39,7 +39,7 @@ small samples establish a regression check, not a terminal speed ranking.
 
 All sizes/modes pass the existing 4 MiB retention ceiling. Raw metadata and
 phase measurements: [macOS](2026-10-26-macos-reload-retention.json),
-[Linux](2026-10-26-linux-reload-retention.json). macOS uses the Intel i5-8279U
+Linux. macOS uses the Intel i5-8279U
 host; Linux runs in its owned 2-CPU/4-GiB container. They are separate environments,
 not a controlled platform comparison. A first Linux run completed measurements
 but could not write its report because the archived results directory was

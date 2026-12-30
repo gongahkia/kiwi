@@ -65,7 +65,7 @@ gates and without profiling callbacks or disabled collection.
 
 ## Ordinary native follow-up: latency passes, heap growth fails
 
-The [600-second GTK/WGPU trial](2026-10-27-history-linux-gtk-shape-cache-600.json)
+The 600-second GTK/WGPU trial
 ran at clean `73f18bb` in the owned Ubuntu 24.04 container, two CPUs / 4 GiB,
 private Xvfb and Mesa llvmpipe Vulkan. It used the ordinary launcher, normal
 collection and no profiler or trace callbacks. No other Kiwi build, test or
@@ -107,7 +107,7 @@ at the same container code revision. Normal collection remained enabled inside
 intervals; explicit complete collections occurred only at the four diagnostic
 checkpoints. This is intentionally **not** a native latency or soak qualification.
 
-The [raw checkpoint output](2026-10-27-shape-retention-linux.jsonl) records:
+The raw checkpoint output records:
 
 | Lines processed | Retained history rows | Heap before collection, KiB | Heap after collection, KiB |
 | ---: | ---: | ---: | ---: |

@@ -1,6 +1,6 @@
 # Scrolling allocation and native CPU profile, 2026-10-27
 
-The [native GTK/WGPU profile](2026-10-27-history-linux-gtk-profile-180.log) ran at
+The native GTK/WGPU profile ran at
 clean `9192e9a` in the owned Ubuntu 24.04 container (two CPUs, 4 GiB), private
 Xvfb and Mesa llvmpipe. The external launcher invoked `luajit -jp=vf`, using
 LuaJIT's default 10 ms sampling interval and 3% display cutoff. This wrapper
@@ -8,7 +8,7 @@ is not recorded by Git cleanliness or the report's compiler-flags field.
 No other Kiwi build, test or benchmark ran concurrently; shared workstation
 load and thermals were uncontrolled.
 
-The [report](2026-10-27-history-linux-gtk-profile-180.json) completed all 40
+The report completed all 40
 measured inputs over 195.83 post-warmup seconds. Input p95 was 640.65 ms and
 maximum 992.37 ms. RSS quarter-median growth was 1,064 KiB, heap growth
 12,806.07 KiB and sampled peak RSS 659,268 KiB. Existing absolute gates passed.
@@ -60,15 +60,15 @@ interactive benchmark and budget checks, regex oracle, terminfo, CLI and syntax
 checks. The targeted cell suite also passed with JIT disabled.
 
 At clean `0c3cf81`, Linux passed 442 core tests across 74 suites with native
-loading disabled, all [11 local application workflows](2026-10-27-row-reuse-applications.json)
-and all [six loopback SSH workflows](2026-10-27-row-reuse-ssh.json). These include
+loading disabled, all 11 local application workflows
+and all six loopback SSH workflows. These include
 the combined shell/editor/pager and tmux workflows, resize, saved-file assertions
 and chunk-invariant replay. They establish PTY/parser/state behavior, not native
 presentation performance.
 
 ## Ordinary native follow-up
 
-The [requested 600-second run](2026-10-27-history-linux-gtk-row-reuse-warmup-failure.json)
+The requested 600-second run
 at clean `0c3cf81` used the ordinary interpreter invocation with neither the
 profiler nor trace callbacks. It failed during warmup sequence 6, after
 2,263.52 ms, before any measured input samples. The input reached the PTY after

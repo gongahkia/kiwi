@@ -5,8 +5,8 @@ checks, not native keyboard, visual rendering or network-latency qualification.
 
 | Environment | Result | Report |
 | --- | --- | --- |
-| Linux x86_64, Ubuntu 24.04 container | All 11 local cases passed, including fish, both editors, tmux, less, top and the two combined workflows | [Local](2026-10-26-combined-linux.json) |
-| Same Linux environment, isolated OpenSSH server | All six cases passed, including combined direct and tmux workflows | [SSH](2026-10-26-combined-ssh-linux.json) |
+| Linux x86_64, Ubuntu 24.04 container | All 11 local cases passed, including fish, both editors, tmux, less, top and the two combined workflows | Local |
+| Same Linux environment, isolated OpenSSH server | All six cases passed, including combined direct and tmux workflows | SSH |
 | Intel macOS workstation | Ten local cases passed; fish failed because the executable was not installed. The complete default suite is therefore not a pass on this machine | [Local](2026-10-26-combined-macos.json) |
 | Same macOS environment, isolated OpenSSH server | All six cases passed | [SSH](2026-10-26-combined-ssh-macos.json) |
 

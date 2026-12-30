@@ -19,7 +19,7 @@ The deterministic corpus is under `src/tests/fixtures/vt/`. Each structured Lua 
 | reverse-screen | DECSET 5 (`DECSCNM`) presentation-only reverse video and `CSI ! p` (`DECSTR`) soft reset |
 | cursor-style-and-sync | DECSCUSR, synchronized output, alternate-screen persistence |
 | xterm-reset-tab-modes | TBC/DECST8C tab lifecycle plus XTSAVE/XTRESTORE and DECRQM for the implemented private modes |
-| kitty-keyboard | Kitty keyboard query, baseline flags 1/2/8/16 plus partial Cocoa and qualifying GTK alternate-key flag 4, mode stack, alternate-screen isolation, malformed negotiation |
+| kitty-keyboard | Kitty keyboard query, baseline flags 1/2/8/16 plus partial alternate-key flag 4, mode stack, alternate-screen isolation, malformed negotiation |
 | kitty-graphics | bounded direct-image APC-G transfer and chunk-boundary invariance |
 | kitty-graphics-actions | transfer, query, placement, clear, soft delete, and hard delete lifecycle |
 | kitty-graphics-composition | visible negative/positive z placement input for renderer assertions |
@@ -66,13 +66,13 @@ claiming formal verification or allocator-independent memory totals.
 | scrolling | SU, SD, DECSTBM, DECLRMM/DECSLRM rectangular scrolling, IND/RI at margins | `csr`, `ind`, `ri` |
 | SGR | reset, bold/faint/italic/inverse/conceal/strike, standard/bright, 256, RGB, default fg/bg; single/double/curly/dotted/dashed underlines (`4:0..5`, `21`, `24`), independent indexed/RGB underline colour (`58`/`59`) | indexed `setaf`/`setab` through 256 plus direct RGB `setrgbf`/`setrgbb`, `sgr0`, `bold`, `dim`, `sitm`, `ritm`, `smul`, `rmul`, `Su`, `Smulx`, `Setulc`, `rev`, `invis` |
 | Dynamic colours | OSC 4, 10, 11, and 12 updates/queries; OSC 104, 110, 111, and 112 reset paths; bounded transactional Kitty OSC 21 numeric-palette, foreground, background, and cursor updates/queries/resets. Unknown OSC 21 colour queries reply `?`; selection-colour keys and empty dynamic assignments are rejected. | none; these are private terminal controls, not terminfo capability claims |
-| modes | IRM and LNM; DECSCNM reverse-screen video (DECSET 5) at the presentation boundary; `CSI ! p` (`DECSTR`) resets the implemented soft-reset subset; declared RQM/DECRQM queries (IRM, LNM; DECCKM, DECSCNM, DECOM, DECAWM, xterm reverse-wrap mode 45, DECBKM, DECLRMM, DECTCEM, alternate-screen, mouse/focus, bracketed-paste, synchronized-output); transactional xterm one-level XTSAVE/XTRESTORE for every queryable implemented private mode; DECTCEM cursor blink; DECSCUSR cursor styles; XTMODKEYS `modifyOtherKeys` levels 0–3; XTSHIFTESCAPE `CSI > Ps s` for an application’s Shift-mouse request; DECKPAM/DECKPNM keypad input; DECBKM backspace/DEL negotiation; Kitty keyboard flags 1/2/8/16 on every host and partial flag 4 on Cocoa plus GTK hosts whose native keymap probe qualifies; classic/UTF-8/URXVT/SGR mouse and focus reporting | `smkx`/`rmkx`, `civis`/`cnorm`; no cursor-style, bracketed-paste, synchronized-output, extended-keyboard, mouse, or focus terminfo claim |
+| modes | IRM and LNM; DECSCNM reverse-screen video (DECSET 5) at the presentation boundary; `CSI ! p` (`DECSTR`) resets the implemented soft-reset subset; declared RQM/DECRQM queries (IRM, LNM; DECCKM, DECSCNM, DECOM, DECAWM, xterm reverse-wrap mode 45, DECBKM, DECLRMM, DECTCEM, alternate-screen, mouse/focus, bracketed-paste, synchronized-output); transactional xterm one-level XTSAVE/XTRESTORE for every queryable implemented private mode; DECTCEM cursor blink; DECSCUSR cursor styles; XTMODKEYS `modifyOtherKeys` levels 0–3; XTSHIFTESCAPE `CSI > Ps s` for an application’s Shift-mouse request; DECKPAM/DECKPNM keypad input; DECBKM backspace/DEL negotiation; Kitty keyboard flags 1/2/8/16 and partial flag 4; classic/UTF-8/URXVT/SGR mouse and focus reporting | `smkx`/`rmkx`, `civis`/`cnorm`; no cursor-style, bracketed-paste, synchronized-output, extended-keyboard, mouse, or focus terminfo claim |
 | screen | primary plus 47/1047/1048/1049 alternate behavior; bounded primary history | `smcup`, `rmcup` |
-| selection model | directional row-ID/cell-gap endpoints, wide-cell snapping, scrollback/resize reconciliation, local primary-button pointer gestures plus a configured Shift override during application mouse tracking, primary-screen local wheel history navigation, renderer overlay scrollbar with local track/drag ownership on WGPU and experimental GTK GL presenters, alpha-highlight pass, local copy/paste, detached normalized view | not a terminfo capability |
+| selection model | directional row-ID/cell-gap endpoints, wide-cell snapping, scrollback/resize reconciliation, local primary-button pointer gestures plus a configured Shift override during application mouse tracking, primary-screen local wheel history navigation, native scrollbar with local track/drag ownership, alpha-highlight pass, local copy/paste, detached normalized view | not a terminfo capability |
 | scrollback search | bounded exact UTF-8 query, stable row-ID/cell ranges, current-match navigation, stale-result state, semantic current-match alpha pass | not a terminfo capability |
 | hyperlinks | bounded OSC 8 cell identity, scrollback/resize/replay retention, safe URI activation, semantic underline affordance | not a terminfo capability |
 | replies | DSR 5, CPR (`CSI 6 n`) and DECXCPR (`CSI ? 6 n`) with origin-relative coordinates when DECOM is active, conservative primary/secondary DA subsets, read-only xterm text-area/cell geometry queries (`CSI 14 t`, `16 t`, `18 t`), exact bounded `XTGETTCAP` replies for `Co=256`, `TN=xterm-kiwi`, and `RGB=8` bits/channel, plus bounded XTMODKEYS/XTWINOPS state changes | not advertised as a terminfo capability |
-| OSC | OSC 0/1/2 icon/window titles; bounded XTWINOPS 22/23 icon/window title stacks; bounded OSC 8 hyperlinks; bounded Kitty OSC 21 palette/default/cursor colours; OSC 22 accepts a bounded CSS pointer-name subset, which GTK maps by name and GLFW projects to its available standard cursors; bounded advisory OSC 7/133 shell metadata and command lifecycle; on macOS, active local OSC 7 metadata may drive the titlebar proxy URL; default-denied, explicitly opt-in OSC 52 UTF-8 clipboard writes and query replies; default-denied OSC 9 notification/progress requests | not advertised |
+| OSC | OSC 0/1/2 icon/window titles; bounded XTWINOPS 22/23 icon/window title stacks; bounded OSC 8 hyperlinks; bounded Kitty OSC 21 palette/default/cursor colours; OSC 22 accepts a bounded CSS pointer-name subset, which GLFW projects to its available standard cursors; bounded advisory OSC 7/133 shell metadata and command lifecycle; on macOS, active local OSC 7 metadata may drive the titlebar proxy URL; default-denied, explicitly opt-in OSC 52 UTF-8 clipboard writes and query replies; default-denied OSC 9 notification/progress requests | not advertised |
 | DCS/APC/PM/SOS | bounded discard through ST; DCS DECRQSS replies for SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA, and current page height (DECSLPP) only | all other DCS families, including Sixel, remain discarded and unadvertised |
 | UTF-8 | incremental decoder, split sequence support, deterministic U+FFFD invalid/truncated output | not a width/shaping claim |
 | Unicode text | Unicode 17 UAX #29 EGCs, raw code-point retention, deterministic width, anchor/continuation grid, HarfBuzz LTR shaping, Fontconfig fallback, bounded grayscale/colour glyph-ID RGBA atlas | not a terminfo capability |
@@ -86,7 +86,7 @@ The ordinary child environment is `TERM=xterm-kiwi`, never `xterm-256color`.
 and direct-RGB `tput` output through Kiwi's parser/state. `make check` runs the
 same validation. The live app passes the source or installed `TERMINFO` and
 `COLORTERM=truecolor` through a child-only environment vector to the native
-launch helper, which uses `execvpe` on Linux and PATH-aware `execve` on macOS.
+launch helper, which uses PATH-aware `execve`.
 The explicit `kiwi-ssh` fallback instead uses `TERM=xterm-256color` with
 `COLORTERM=truecolor` when it cannot prepare the remote entry.
 
@@ -98,7 +98,7 @@ Linux tmux 3.7b capture exposed missing theme, version and application Escape-ke
 controls. Those controls now have defined behavior, covered by
 `tmux-client-queries`, application protocol tests, keyboard tests and PTY reply
 tests. The native tmux 3.8 probe passed on macOS x86_64 on 2026-10-25. This
-does not retroactively qualify the Linux desktop or interactive application use.
+does not qualify interactive application use.
 The [protocol demand decision ledger](PROTOCOL_DEMAND_LEDGER.md) records why
 each observed control is resolved, deferred, or routed to separate evidence.
 
@@ -112,7 +112,7 @@ black-box `tput` fixture, and this matrix.
 
 ## Clipboard and OSC 52 policy
 
-OSC 52 is default-denied. `osc52-write = true` (or `KIWI_OSC52_WRITE=1`) permits a bounded base64 write for exactly one `c`, `p`, or `s` selector after UTF-8 and NUL validation. `osc52-read = allow` (or `KIWI_OSC52_READ=allow`) separately permits `OSC 52 ; c|p|s ; ?` queries. The three selectors are aliases for the platform's ordinary clipboard, not primary/secondary or cut-buffer support. A permitted query emits a typed, payload-free request; the GLFW or GTK host reads at most 65,536 UTF-8, NUL-free bytes and only then enqueues an ST-terminated base64 reply to the PTY. Denied, malformed, unavailable, invalid, oversized, and clear requests produce no reply. Kiwi has no per-request prompt, source trust, or persistent grant; `allow` applies to all terminal output in that session. The parser still bounds every incoming OSC string to 4,096 bytes and neither diagnostics nor terminal effects retain clipboard contents or base64 payloads. Local clipboard behavior is defined in [ADR 0020](adr/0020-clipboard-and-osc52-security-policy.md).
+OSC 52 is default-denied. `osc52-write = true` (or `KIWI_OSC52_WRITE=1`) permits a bounded base64 write for exactly one `c`, `p`, or `s` selector after UTF-8 and NUL validation. `osc52-read = allow` (or `KIWI_OSC52_READ=allow`) separately permits `OSC 52 ; c|p|s ; ?` queries. The three selectors are aliases for the ordinary clipboard. A permitted query emits a typed, payload-free request; the host reads at most 65,536 UTF-8, NUL-free bytes and only then enqueues an ST-terminated base64 reply to the PTY. Denied, malformed, unavailable, invalid, oversized, and clear requests produce no reply. Kiwi has no per-request prompt, source trust, or persistent grant; `allow` applies to all terminal output in that session. The parser still bounds every incoming OSC string to 4,096 bytes and neither diagnostics nor terminal effects retain clipboard contents or base64 payloads. Local clipboard behavior is defined in [ADR 0020](adr/0020-clipboard-and-osc52-security-policy.md).
 
 ## OSC 9 host-effect policy
 
@@ -127,18 +127,11 @@ percentage; determinate state `1` requires an integer percentage from 0 through
 host update and keeps bounded kind/status diagnostics only, so rejected
 terminal payloads are not retained or printed.
 
-On GTK, `system` submits a valid notification through `GApplication` with a
-host-unique, payload-free identifier that is withdrawn at window teardown.
-Submission does not guarantee that a desktop will display it. GTK also maps
-progress to a non-interactive `GtkProgressBar` overlay for that terminal
-presentation: state `0` hides it, state `1` is normal determinate progress,
-state `2` adds GTK's error treatment, state `3` pulses in activity mode, and
-state `4` adds the paused warning treatment. Its text and tooltip are fixed
-local status text plus a validated percentage; it neither receives pointer
-input nor exposes terminal content to the accessibility tree. On macOS, the
-GLFW/Cocoa route maps progress to a per-window native titlebar indicator with
-the same state meanings. It uses no global Dock badge, so independent terminal
-windows cannot overwrite one another's visible progress.
+Kiwi maps progress to a per-window native titlebar indicator: state `0` hides
+it, state `1` is normal determinate progress, state `2` is an error, state `3`
+is indeterminate activity, and state `4` is paused. It uses no global Dock
+badge, so independent terminal windows cannot overwrite one another's visible
+progress.
 
 Configured Cocoa notifications use `UNUserNotificationCenter`. Kiwi requests
 only alert permission after the user enables a notification policy in trusted
@@ -148,9 +141,8 @@ payload; once permitted, each window owns one replaceable local request and
 teardown removes its pending and delivered request. Scheduling is not a
 guarantee of desktop display: system settings, Focus, and delivery policy may
 suppress or delay it. The deterministic policy tests cover default denial,
-payload validation, submission, unavailability, and payload-free diagnostics;
-`make gtk-progress-smoke` covers GTK's valid state transitions. Native
-notification delivery still needs desktop qualification on both targets. Kiwi
+payload validation, submission, unavailability, and payload-free diagnostics.
+Native notification delivery still needs desktop qualification. Kiwi
 leaves accepted progress visible until a state-`0` clear request or window
 teardown; it does not currently apply a stale-progress timeout.
 
@@ -169,7 +161,7 @@ CPU or wall-clock duration.
 
 The submitted notification has fixed local text, optionally containing only
 the numeric OSC 133 exit status; it never includes command text, output,
-directory data, or other terminal payload. GTK and permitted Cocoa/GLFW use
+directory data, or other terminal payload. It uses
 the same bounded notification adapters as configured OSC 9 requests, and
 desktop delivery still requires separate qualification. Until Cocoa permission
 resolves or when it is denied, a qualifying completion reports the bounded
@@ -181,7 +173,7 @@ recording, and LibKiwi boundary continue to expose only the ordinary typed
 
 Kiwi accepts `OSC 8 ; params ; URI ST|BEL` and the empty `OSC 8 ; ; ST|BEL` close form. It retains at most 4,096 target records and at most 2,048 ASCII UTF-8 bytes per URI. The only activatable schemes are `https`, `http`, and `mailto`; control bytes, spaces, NUL, malformed parameters, non-ASCII URI bytes, unsupported schemes, URI-limit overflow, and a repeated OSC `id` with a different URI reject the open and clear the current link. Opening a valid link replaces the current link. Empty close forms end it. Link cells retain an internal identity through ordinary edits, bounded primary scrollback, resize, and replay; no URI is published through renderer resources or diagnostics.
 
-Links draw an underline from the read-only `terminal.hyperlinks` resource through the glyph pass. `KIWI_HYPERLINK_COLOR` accepts `#RRGGBB` or `#RRGGBBAA` and defaults to `#88C0D0FF`. An explicit `Ctrl+primary-click` activates the link under the pointer when application mouse reporting is inactive; `Ctrl+Shift+O` activates the link under the visible cursor. Both bindings remain local under Kitty keyboard disambiguation and do not write PTY input. Activation revalidates the target then calls detached `xdg-open` on Linux or `open` on macOS without a shell; launch acceptance does not prove that a desktop handler opened the URI. `file`, `data`, `javascript`, custom schemes, previews, hover activation, and automatic opening are intentionally unsupported. [ADR 0026](adr/0026-osc8-hyperlink-policy.md) records the full boundary.
+Links draw an underline from the read-only `terminal.hyperlinks` resource through the glyph pass. `KIWI_HYPERLINK_COLOR` accepts `#RRGGBB` or `#RRGGBBAA` and defaults to `#88C0D0FF`. An explicit `Ctrl+primary-click` activates the link under the pointer when application mouse reporting is inactive; `Ctrl+Shift+O` activates the link under the visible cursor. Both bindings remain local under Kitty keyboard disambiguation and do not write PTY input. Activation revalidates the target then calls detached `open` without a shell; launch acceptance does not prove that a desktop handler opened the URI. `file`, `data`, `javascript`, custom schemes, previews, hover activation, and automatic opening are intentionally unsupported. [ADR 0026](adr/0026-osc8-hyperlink-policy.md) records the full boundary.
 
 ## OSC 7 and OSC 133 shell metadata
 
@@ -309,29 +301,13 @@ active cursor for the candidate window. The native bridge caps each marked or
 committed UTF-8 payload at 1,024 bytes and cancels preedit on focus/pane
 changes.
 
-Linux's default GLFW host has no native Wayland text-input lifecycle. The
-separate GTK4 host does implement one through `GtkIMMulticontext`: it attaches
-the context to the terminal widget, validates bounded 1,024-byte UTF-8 preedit
-and commit callbacks, resets the context on focus loss, and supplies the active
-cursor rectangle for candidate placement. Its Lua host adapter preserves the
-same key/text correlation and routes preedit through the transient composition
-overlay and commits through the PTY input boundary. `make gtk-input-smoke`
-checks that native/Lua callback boundary, but it does not qualify a real Linux
-input source, compositor candidate UI, focus/cancellation behavior, or
-Kitty-keyboard interaction. The Linux status is therefore partial and still
-requires the manual desktop qualification recorded in
-[NATIVE_HOSTS.md](NATIVE_HOSTS.md) and
-[DAILY_DRIVER_COMPATIBILITY.md](DAILY_DRIVER_COMPATIBILITY.md).
-[ADR 0025](adr/0025-wayland-ime-and-window-stack.md) records the shared
-bounded composition model and the remaining GLFW/Wayland boundary.
-
 ## Selection model
 
 The M4 selection model stores no text payload: it records two directional endpoints as stable row IDs and cell gaps, then exposes a detached normalized `[start, finish)` view. Bounds that land inside a wide-cell continuation snap around the whole cluster; combining code points share their anchor cell. Primary selections follow their row into bounded scrollback, while `history_offset` only changes the viewport. A primary column resize reflows soft-wrapped logical rows and remaps those endpoints before grapheme snapping; the physical scrollback bound still applies, so a selection clears if its reflowed endpoint is evicted or dropped. Alternate-screen resize remains fixed-grid. The inactive screen’s selection is retained but marked non-visible.
 
 When application mouse tracking is inactive, the primary button provides local selection: drag extends an inclusive grapheme-cell range, a double-click selects a documented word run, and a triple-click selects the full physical row. GLFW logical positions map through the current content scale and current cell geometry, then clamp to the current viewport; this maps history rows through the state model instead of reconstructing text in input code. Word characters are ASCII letters, digits, `_`, and any leading scalar from U+0080 onward; punctuation and whitespace select their own grapheme cell. With enabled X10, normal, button-event, or any-event tracking, application reporting normally takes precedence. A primary-button Shift drag can still start local selection according to `mouse-shift-capture`: the default `false` allows it unless the application negotiated `CSI > 1 s`; `true` captures unless it negotiated `CSI > s` or `CSI > 0 s`; `always` and `never` force capture or selection. The application request is exposed as `view.input_modes.mouse_shift_escape` (`nil`, `false`, or `true`) and clears on RIS. An established local drag stays local through motion and release even if Shift is released. Other modifiers do not override application mouse reporting.
 
-The renderer derives a bounded visible range from those stable endpoints and alpha-blends `terminal/selection` after the cell background but before shaped glyphs; cursor rendering remains last. This keeps selected text readable and wide/combining ownership unchanged. `KIWI_SELECTION_COLOR` accepts `#RRGGBB` (default alpha `70`) or `#RRGGBBAA`; the default is `#5E81AC70`. Selection-only pointer changes request the bounded `selection` redraw reason without marking terminal or text damage. The Linux AT-SPI provider exports those endpoints as read-only UTF-8 character offsets for the active pane; the macOS NSAccessibility element reports the bounded current viewport but does not yet expose selection ranges. Screen-reader behavior remains unverified, and Windows has no native adapter. The full contracts are [ADR 0021](adr/0021-grapheme-aware-selection-state.md), [ADR 0022](adr/0022-pointer-selection-gestures.md), [ADR 0023](adr/0023-selection-render-pass.md), [ADR 0037](adr/0037-accessibility-semantic-model.md), and [ADR 0042](adr/0042-primary-scrollback-wheel-policy.md).
+The renderer derives a bounded visible range from those stable endpoints and alpha-blends `terminal/selection` after the cell background but before shaped glyphs; cursor rendering remains last. This keeps selected text readable and wide/combining ownership unchanged. `KIWI_SELECTION_COLOR` accepts `#RRGGBB` (default alpha `70`) or `#RRGGBBAA`; the default is `#5E81AC70`. Selection-only pointer changes request the bounded `selection` redraw reason without marking terminal or text damage. The NSAccessibility element reports the bounded current viewport and selected range. Screen-reader behavior remains unverified. The full contracts are [ADR 0021](adr/0021-grapheme-aware-selection-state.md), [ADR 0022](adr/0022-pointer-selection-gestures.md), [ADR 0023](adr/0023-selection-render-pass.md), [ADR 0037](adr/0037-accessibility-semantic-model.md), and [ADR 0042](adr/0042-primary-scrollback-wheel-policy.md).
 
 On the primary screen with application mouse tracking disabled, a vertical host
 wheel gesture instead moves `history_offset` locally. A wheel over an inactive
@@ -342,7 +318,7 @@ change clears the remainder. When an application has enabled mouse tracking,
 Kiwi sends the documented wheel reports unchanged; on the alternate screen,
 DECSET 1007 alternate scroll remains responsible for cursor-key emulation.
 
-`Ctrl+Shift+C` copies the visible, non-empty normalized selection through the active host's platform clipboard bridge. It emits the stored anchor glyph once, skips continuation cells, joins soft-wrapped physical rows, and inserts one LF between hard rows; it never copies renderer display substitutions. `Ctrl+Shift+V` reads at most 1,048,576 bytes, rejects unavailable, oversized, NUL-containing bridge data, or invalid UTF-8 input without PTY writes, and otherwise writes exact bytes. When DECSET 2004 is active, it adds exactly one `CSI 200~` / `CSI 201~` pair outside that byte limit. Clipboard diagnostics contain counters and status categories only, never clipboard content. Primary selection, rich formats, automatic synchronization, an OSC 52 prompt, and non-Shift mouse overrides remain out of scope; the separate bounded OSC 52 read/write policies are opt-in.
+`Ctrl+Shift+C` copies the visible, non-empty normalized selection through the active host's platform clipboard bridge. It emits the stored anchor glyph once, skips continuation cells, joins soft-wrapped physical rows, and inserts one LF between hard rows; it never copies renderer display substitutions. `Ctrl+Shift+V` reads at most 1,048,576 bytes, rejects unavailable, oversized, NUL-containing bridge data, or invalid UTF-8 input without PTY writes, and otherwise writes exact bytes. When DECSET 2004 is active, it adds exactly one `CSI 200~` / `CSI 201~` pair outside that byte limit. Clipboard diagnostics contain counters and status categories only, never clipboard content. Automatic synchronization, an OSC 52 prompt, and non-Shift mouse overrides remain out of scope; the separate bounded OSC 52 read/write policies are opt-in.
 
 ## Scrollback search
 
@@ -373,7 +349,7 @@ progress. A reached bound is a visible partial-result status, never a silent
 complete-result claim. Zero-width matches highlight one boundary cell.
 
 WGPU shares a 4,096-operation background budget between pending Find, vi and URL hint work
-across its panes; GTK GL advances the selected session. Input may start an initial
+across its panes. Input may start an initial
 bounded slice before that background work. Minimized windows suspend pending
 work. Jobs contain copyable resumable data and bounded scratch buffers, without
 retaining a second document or borrowed terminal rows across yields. Generations
@@ -413,8 +389,6 @@ There are no vi editing commands, registers, macros, custom vi keymaps or paragr
 motions. This increment establishes a bounded navigation
 subset, not complete Alacritty/Vim feature parity. Native WGPU input/readback and
 model/load evidence are recorded in [the vi qualification](evidence/2026-10-25-vi.md).
-GTK GL compiles and passes its renderer lifecycle test; its rectangular overlay
-has not received a separate pixel-readback qualification.
 
 ## Keyboard URL hints
 
@@ -436,31 +410,10 @@ targets use paged single-letter labels when two-cell labels would overlap.
 
 Opaque 5×7 letter badges use the glyph stream without allocating atlas entries.
 WGPU draws them after images and scrollbar; the cursor and scrollbar are hidden
-while hints are active. GTK GL understands the same masks, but has no separate
-badge pixel-readback qualification. Native input and WGPU readback/load evidence
+while hints are active. Native input and WGPU readback/load evidence
 are recorded in [URL hint qualification](evidence/2026-10-26-hints.md).
 There is no arbitrary-regex hint configuration, custom command execution,
 Unicode URI support or file/custom-scheme activation.
-
-## X11 primary selection
-
-With `primary-selection = true`, completing a local pointer selection publishes
-a UTF-8 snapshot to X11 PRIMARY without writing CLIPBOARD. Middle click requests
-PRIMARY asynchronously unless application mouse reporting owns the event;
-configured Shift override and product input modes retain precedence. Reads accept
-at most 1 MiB, use UTF8_STRING/STRING and direct/INCR transfers, and have a
-one-second owner-response deadline. Empty, malformed or oversized data never
-enqueues partial input. Accepted text follows ordinary bracketed-paste framing.
-
-Focus/pane/input-mode changes cancel delivery; outstanding conversions drain
-before their windows are released. Closed requesters retire into a process pool
-capped at 16 read buffers, serviced by surviving native host event loops.
-Selection highlights are independent of native ownership, and clearing them
-does not revoke an existing snapshot. Explicit keyboard copy/paste actions and completed vi-selection publication are
-implemented. An asynchronous paste into Find captures the unchanged query and
-never routes to the PTY if the query or input mode changes. Wayland and
-actual-desktop qualification remain open. See [ADR 0043](adr/0043-x11-primary-selection.md)
-and [native evidence](evidence/2026-10-26-primary-selection.md).
 
 ## Truecolour decision
 
@@ -484,7 +437,7 @@ been requalified under the new TERM value.
 On 2026-08-23 an isolated loopback OpenSSH server accepted a fresh client key;
 `kiwi-ssh` installed the compiled private entry and its actual remote probe
 passed `infocmp`, `tput colors=256`, and `tput setrgbf`. That exercises the
-OpenSSH launcher and private-cache path on the same macOS host. A Linux or
+OpenSSH launcher and private-cache path on the same macOS host. An
 external remote deployment remains unqualified. The physical check is
 compositor evidence, not display calibration.
 
@@ -553,11 +506,8 @@ takes precedence and a public keypad event is explicitly unencoded.
 
 Kiwi implements Kitty keyboard progressive-enhancement flags 1
 (disambiguate escape codes), 2 (event types), 8 (report all supported keys),
-and 16 (report associated text when flag 8 is active) on every host. The macOS
-GLFW/Cocoa route and qualifying GTK hosts additionally implement flag 4
-(alternate keys). A client
-queries with `CSI ? u`; Kiwi replies with the exact active supported-bit mask,
-which is therefore host-specific. `CSI = flags
+and 16 (report associated text when flag 8 is active), and flag 4 (alternate keys) partially. A client
+queries with `CSI ? u`; Kiwi replies with the exact active supported-bit mask. `CSI = flags
 ; mode u` supports replace, set, and clear
 operations, while `CSI > flags u` pushes the active screen’s mode and `CSI <
 count u` restores it. Each primary/alternate screen owns a separate stack of
@@ -583,21 +533,14 @@ Ctrl, and Super. Negotiated keyboard mode takes precedence over terminal-local
 
 For flag 4, the macOS bridge resolves the unshifted and Shift values through
 the active Cocoa/Carbon keyboard layout for GLFW's physical scancode, and uses
-the GLFW physical key token as the unshifted US PC-101 base value. GTK reads
-the active GDK key group, obtains level-zero and level-one Unicode values for
-the raw XKB keycode through `gdk_display_map_keycode`, and maps standard
-printable PC positions to their US PC-101 value. That static table covers
-standard XKB codes; custom XKB keycode remapping is not qualified. The GTK host enables flag 4
-only when its live keymap can provide both values for the standard `A`
-position; Linux GLFW remains on the 1/2/8/16 mask. Both routes emit
+the GLFW physical key token as the unshifted US PC-101 base value. It emits
 `CSI layout:shifted:base;…u` when Shift is active, or `CSI layout::base;…u`
 otherwise, only for a key event already encoded by another negotiated Kitty
 enhancement. The public Lua and C APIs expose the same three optional scalar
 fields so another host can opt in deliberately. An input source without a
 usable value for an individual applicable field omits that field rather than
-inventing it. GTK's table intentionally omits non-PC-101 positions and a
-keymap can omit non-Unicode values. Manual modified-key and representative
-non-US-layout qualification remains required before promoting either route.
+inventing it. Manual modified-key and representative
+non-US-layout qualification remains required before promoting it.
 This runtime protocol has no terminfo advertisement.
 
 ## Mouse and focus reporting
@@ -661,8 +604,7 @@ with tmux nesting; installed Bash/Zsh/fish/Nu integration assets; native shell
 metadata and OSC 8; Neovim, Vim, and `top` record/replay; an optional controlled
 remote SSH terminfo probe; and platform clipboard bridge coverage. Invoke it
 with `COMPAT_ARGS='--require-desktop --report artifacts/compatibility.json'` on
-a qualification host. Linux public clipboard mutation remains opt-in through
-`--allow-public-clipboard`; the suite otherwise records it as manual. Its JSON
+a qualification host. Its JSON
 report keeps no terminal, shell, clipboard, or recording content, and an
 unavailable prerequisite is a skip rather than compatibility evidence.
 
@@ -678,21 +620,19 @@ fidelity or general application compatibility.
 | Native truecolour contract | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/truecolour.jsonl -- ./script/truecolour-contract-child'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/truecolour.jsonl` | Passed on macOS arm64 on 2026-08-22: the child received `TERM=xterm-kiwi`, `COLORTERM=truecolor`, and `tput colors=256`; its colon-form direct-RGB `tput` output replayed 101 bytes / 86 actions with zero parser errors, ignored actions, or unknown controls under captured, one-byte, and eight randomized output chunk layouts. This is not a physical pixel comparison. |
 | Native physical RGB | `make truecolour-framebuffer-smoke` | Passed on macOS arm64 on 2026-08-22: a controlled child filled the terminal with non-palette RGB `18,171,52`; bounded compositor readback found 5,125,680 matching/tolerance pixels and the same modal RGB. This validates Kiwi's terminal background/sRGB surface path, not colour-managed display output, image colour management, a real RGB TUI under `xterm-kiwi`, or SSH. |
 | Cocoa Kitty alternate keys | `make cocoa-smoke` | Passed on macOS arm64 on 2026-08-22: the current Carbon keyboard layout produced a bounded non-control unshifted/Shift pair for the physical PC-101 `A` position, which the GLFW/Cocoa bridge passes to the flag-4 encoder. This is bridge evidence only: representative non-US layouts and interactive modified-key behavior remain manual. |
-| GTK Kitty alternate keys | `make gtk-input-wayland-smoke`; `make gtk-input-x11-smoke` | **Unverified in this macOS environment:** each graphical Linux smoke must prove the live GDK keymap probe and injected `Ctrl+Shift+A` tuple (layout, Shift, PC-101 base) plus its Kitty flag-4 encoding on its selected backend. It does not prove physical event delivery, non-US layouts, or non-PC-101 keys. |
 | Cocoa titlebar toolbar | `make cocoa-toolbar-smoke` | Passed on macOS arm64 on 2026-08-23: Kiwi attached a unified AppKit toolbar to its live GLFW/Cocoa window, located the default New Tab item, and dispatched it into the host tab controller. On macOS that request creates a grouped AppKit tab; the direct `make cocoa-smoke` gate separately verifies group membership and next-tab selection. This validates bounded control/action routing, not visual fit-and-finish, interactive toolbar behavior, tab tearing, or native split content. |
 | Cocoa OSC 7 proxy URL | `make cocoa-cwd-smoke` | Passed on macOS arm64 on 2026-08-23: the live controller consumed local active-session OSC 7 metadata into `NSWindow.representedURL`, then consumed a remote-host URI and cleared it. This validates bounded bridge routing and the local/remote split, not a user shell's hostname, filesystem existence, or interactive Finder disclosure. |
 | Cocoa bounded Apple events | `make cocoa-automation-smoke`; `make release-check` | Passed on macOS arm64 on 2026-08-23: the staged `Kiwi.app` validated `Kiwi.sdef`, ran the terminal controller in the bundle executable process, and dispatched the `new terminal tab` event through the live product-action controller. The reproducible extracted release also passed its LaunchServices launch check. This verifies metadata, process ownership, and in-process callback routing—not external AppleScript sender authorization, a full scripting object model, terminal-text automation, or interactive automation usability. |
 | Native shell metadata | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/shell.jsonl -- ./script/shell-integration-child'`; `make replay REPLAY=<temporary>/shell.jsonl` | Passed structurally on 2026-08-10: the 115-byte OSC 7/133 sample replayed as `cwd`, `prompt`, `command_start`, `command_executed`, and `command_finished` with zero parser errors, ignored actions, or unknown controls. The noninteractive child verifies Kiwi's native parser/state path without changing or certifying a user's shell integration configuration. |
 | Native shell history | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/history.jsonl -- ./script/shell-integration-history-child'`; `make replay REPLAY=<temporary>/history.jsonl` | Passed structurally on 2026-08-10: the 773-byte 12-command OSC 7/133 stream replayed with 382 actions and zero parser errors, ignored actions, or unknown controls; the derived model retained 12 completed regions. The noninteractive child verifies Kiwi's native retention/replay path without changing or certifying a user's shell integration configuration. |
 | Native RGB TUI | `KIWI_MAX_FRAMES=180 make run ARGS='--record <temporary>/btop.jsonl -- /usr/bin/btop'`; replay the capture with `REPLAY_ARGS=--chunk-invariant` | Btop 1.4.7 previously replayed 489,890 bytes / 127,434 actions with zero parser errors, ignored actions, or unknown CSI/ESC/OSC/string controls. Re-run it under `TERM=xterm-kiwi` before treating it as qualification of the promoted contract. It remains application-stream evidence, not a physical truecolour or general-TUI compatibility certification. |
-| Native real TUI | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/top.jsonl -- /usr/bin/top -l 1 -s 0'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/top.jsonl` | Passed on macOS arm64 on 2026-08-22: the most recent `/usr/bin/top` run replayed 136,235 bytes / 136,235 actions with zero errors, ignored actions, or unknown controls under captured, one-byte, and eight randomized output chunk layouts. Byte/action totals vary with the host process table. This is not a visual-fidelity or full-TUI certification. Linux uses its documented `top -b -n 1 -d 0.1` form. |
+| Native real TUI | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/top.jsonl -- /usr/bin/top -l 1 -s 0'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/top.jsonl` | Passed on macOS arm64 on 2026-08-22: the most recent `/usr/bin/top` run replayed 136,235 bytes / 136,235 actions with zero errors, ignored actions, or unknown controls under captured, one-byte, and eight randomized output chunk layouts. Byte/action totals vary with the host process table. This is not a visual-fidelity or full-TUI certification. |
 | Native VT exercise | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/vt.jsonl -- ./script/vttest-style-child'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/vt.jsonl` | Passed on macOS arm64 on 2026-08-23: clear/home, tab clear/reset, XTSAVE/XTRESTORE plus DECRQM replies, standard/indexed/RGB SGR, scrolling margins, alternate screen, cursor visibility/style, synchronized output, Kitty keyboard negotiation, and mouse/focus mode transitions replayed 479 bytes / 185 actions with zero parser errors, ignored actions, or unknown controls under all recorded chunk layouts. It is an automated vttest-style sequence, not the external `vttest` program or a visual certification. |
 | Native Kitty graphics | `make kitty-graphics-smoke`; `make kitty-animation-smoke`; or `make conformance-evidence` | The self-contained direct-PNG client passed on macOS arm64 on 2026-08-22: 163,033 bytes / 218 actions replayed with zero parser errors/ignored/unknown controls under all recorded chunk layouts, and GPU timestamp output contained both `terminal/kitty_images_under` and `terminal/kitty_images_over`. The GIF/APNG playback smoke is a separate bounded native check. These verify selected Kiwi protocol streams and pass dispatch, not broad Kitty-client compatibility or pixel-perfect screenshot comparison. |
 | Native mouse TUI | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/vim.jsonl -- /usr/bin/vim -Nu NONE -n -c "set ttym=sgr" -c "set mouse=a" -c "redraw!" -c "qa!"'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/vim.jsonl` | Passed on macOS arm64 with Vim 9.1 on 2026-08-22: its startup emitted XTMODKEYS, DECTCEM, XTWINOPS title-stack, SGR mouse, and button-event controls; 5,420 bytes / 4,916 actions replayed with zero parser errors, ignored actions, or unknown controls under all recorded chunk layouts. This proves startup-protocol handling, not interactive pointer or modified-key usability. |
 | Native keyboard TUI | `KIWI_MAX_FRAMES=120 make run ARGS='--record <temporary>/nvim.jsonl -- /opt/homebrew/bin/nvim -u NONE -n -c "sleep 200m" -c "qa!"'`; `make replay REPLAY_ARGS=--chunk-invariant REPLAY=<temporary>/nvim.jsonl` | Passed on macOS arm64 with Neovim 0.12.4 on 2026-08-22: it emitted the Kitty query `CSI ? u`, a valid progressive-enhancement set `CSI > 3 u`, and `CSI < u`; the most recent run replayed 5,231 bytes / 4,886 actions with zero parser errors, ignored actions, or unknown controls under all recorded chunk layouts. This proves negotiated mode handling, not physical-key usability. |
-| Daily-driver application corpus | `make daily-driver-compatibility COMPAT_ARGS='--require-desktop --report <temporary>/compatibility.json'` | Passed on macOS arm64 on 2026-08-23 with the GLFW/Cocoa host: local terminfo, tmux 3.7b nesting, Bash/Zsh/fish/Nushell prompt metadata, native shell-metadata and OSC 8 recordings, the private clipboard bridge, physical RGB readback, Neovim Kitty-keyboard negotiation, Vim mouse-mode startup, and `top` all passed. A separate run against an isolated loopback OpenSSH server also passed the private-terminfo probe. The privacy-bounded report retained no terminal, shell, clipboard, recording, destination, or connection-option contents; its network field explicitly recorded the host-redacted controlled SSH probe. This consolidates bounded application-stream evidence; it does not qualify interactive input, visual fidelity, an external or Linux remote deployment, or a Linux desktop. |
-| Native AT-SPI provider | `make accessibility-provider-smoke` | Passed structurally on 2026-08-17: the live provider completed registry `Socket.Embed`; an external D-Bus client found its Kiwi application root and terminal child, read the child process's OSC 2 title as the terminal accessible name, read the bounded sentinel viewport, observed a positive character count, and received a `TextChanged` event. This is protocol evidence, not a screen-reader usability certification. |
-| Local tmux | `make daily-driver-compatibility` or `make conformance-evidence`; the pane emits a fixed direct-RGB marker and the recording is replayed with chunk invariance | macOS x86_64 tmux 3.8 passed the strict direct-RGB-marker and clean-replay gate on 2026-10-25. The theme/version/application-key gaps from the historical Linux 3.7b capture now have implemented semantics and chunk-invariant fixtures. Linux native qualification and interactive key/layout tests remain separate requirements. This is protocol evidence, not a pixel comparison. |
+| Daily-driver application corpus | `make daily-driver-compatibility COMPAT_ARGS='--require-desktop --report <temporary>/compatibility.json'` | Passed on macOS arm64 on 2026-08-23 with the GLFW/Cocoa host: local terminfo, tmux 3.7b nesting, Bash/Zsh/fish/Nushell prompt metadata, native shell-metadata and OSC 8 recordings, the private clipboard bridge, physical RGB readback, Neovim Kitty-keyboard negotiation, Vim mouse-mode startup, and `top` all passed. A separate run against an isolated loopback OpenSSH server also passed the private-terminfo probe. The privacy-bounded report retained no terminal, shell, clipboard, recording, destination, or connection-option contents; its network field explicitly recorded the host-redacted controlled SSH probe. This consolidates bounded application-stream evidence; it does not qualify interactive input, visual fidelity, or an external remote deployment. |
+| Local tmux | `make daily-driver-compatibility` or `make conformance-evidence`; the pane emits a fixed direct-RGB marker and the recording is replayed with chunk invariance | macOS x86_64 tmux 3.8 passed the strict direct-RGB-marker and clean-replay gate on 2026-10-25. Interactive key/layout tests remain separate requirements. This is protocol evidence, not a pixel comparison. |
 | vttest | `make vttest` in an interactive graphical session | No access in this environment: `vttest` is not installed. Record selected case names and visual observations before changing a claim. |
 | SSH | `make kiwi-ssh SSH_ARGS='--probe --ssh-option Port=2222 -- <controlled-host>'`, then `infocmp -x xterm-kiwi; tput colors; tput setrgbf 1 2 3` | The deterministic suite verifies upload and launch ordering against local SSH/SCP stubs, including preservation of the `tic` directory path. On macOS arm64 on 2026-08-23, an isolated loopback OpenSSH server accepted a fresh client key; Kiwi uploaded the compiled private entry and the actual remote probe passed `infocmp`, `tput colors=256`, and `tput setrgbf`. This qualifies the launcher path against OpenSSH on the same host, not a Linux or external remote deployment. |
 
@@ -704,13 +644,13 @@ M2 terminal-width outcomes are deterministic rather than a claim to emulate the 
 
 Bitmap colour emoji, strike scaling, fallback-column anchoring and RGBA atlas
 recovery are now covered by deterministic tests, native readback on Metal,
-software Vulkan and GTK GL, and 5,000-round stress runs on macOS and Linux.
+and 5,000-round stress runs.
 See [colour glyph evidence](evidence/2026-10-26-color-glyphs.md) for executed
 gates, font-format limits and memory measurements.
 
 ## Known unsupported/deferred behavior
 
-M2 does not provide bidi/reordering, a Unicode line-break algorithm, OpenType SVG composition, full private-use font coverage guarantees, touch or gesture mouse protocols, OSC hyperlink previews, file/custom-scheme activation, Sixel, video, broader Kitty graphics support, or exhaustive DEC private mode behavior. Kitty alternate-key flag 4 is partial on Cocoa and qualifying GTK hosts; it still needs graphical backend, interactive modified-key, and representative non-US-layout qualification. Linux GLFW deliberately remains on the 1/2/8/16 mask. RQM/DECRQM replies are limited to Kiwi's implemented IRM and DEC modes; an unrecognized mode reports status `0`, and no reply implies support for any omitted mode. Primary column resize reflows bounded soft-wrapped text, but it does not implement bidi or Unicode line breaking and releases fixed Kitty placement anchors rather than distorting their geometry. Kitty flags 1, 2, 8, and 16 are negotiated and encoded through the GLFW and public host paths: disambiguation, press/repeat/release for non-text keys, all-key escape-code reporting, and bounded associated text. OSC 4/10/11/12/104/110/111/112 palette, default-colour, and cursor-colour changes are supported with bounded `#RRGGBB` and `rgb:` values, including queries and updates to retained palette/default cells. Kitty OSC 21 adds the same bounded values for numeric palette entries and foreground/background/cursor in one all-or-nothing request; it does not implement its empty dynamic assignments or selection-colour keys. Remaining OSC colour controls are not supported. The bounded RGB/RGBA/PNG/APNG/GIF Kitty APC-G transfer/cache, explicit cell-placement, and fixed image-composition subset is specified in [KITTY_GRAPHICS.md](KITTY_GRAPHICS.md). Italic and bold select styled faces with FreeType synthesis when a style is unavailable. Unknown sequences increment counters and retain at most 16 structured samples; control-string payloads are not logged.
+M2 does not provide bidi/reordering, a Unicode line-break algorithm, OpenType SVG composition, full private-use font coverage guarantees, touch or gesture mouse protocols, OSC hyperlink previews, file/custom-scheme activation, Sixel, video, broader Kitty graphics support, or exhaustive DEC private mode behavior. Kitty alternate-key flag 4 is partial; it still needs interactive modified-key, and representative non-US-layout qualification. RQM/DECRQM replies are limited to Kiwi's implemented IRM and DEC modes; an unrecognized mode reports status `0`, and no reply implies support for any omitted mode. Primary column resize reflows bounded soft-wrapped text, but it does not implement bidi or Unicode line breaking and releases fixed Kitty placement anchors rather than distorting their geometry. Kitty flags 1, 2, 8, and 16 are negotiated and encoded through the GLFW and public host paths: disambiguation, press/repeat/release for non-text keys, all-key escape-code reporting, and bounded associated text. OSC 4/10/11/12/104/110/111/112 palette, default-colour, and cursor-colour changes are supported with bounded `#RRGGBB` and `rgb:` values, including queries and updates to retained palette/default cells. Kitty OSC 21 adds the same bounded values for numeric palette entries and foreground/background/cursor in one all-or-nothing request; it does not implement its empty dynamic assignments or selection-colour keys. Remaining OSC colour controls are not supported. The bounded RGB/RGBA/PNG/APNG/GIF Kitty APC-G transfer/cache, explicit cell-placement, and fixed image-composition subset is specified in [KITTY_GRAPHICS.md](KITTY_GRAPHICS.md). Italic and bold select styled faces with FreeType synthesis when a style is unavailable. Unknown sequences increment counters and retain at most 16 structured samples; control-string payloads are not logged.
 
 ## VTTEST workflow
 

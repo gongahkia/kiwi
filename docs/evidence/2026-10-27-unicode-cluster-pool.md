@@ -2,7 +2,7 @@
 
 ## Ordinary native run with post-exit inspection
 
-At clean `4c65f19`, the [requested 600-second GTK/WGPU run](2026-10-27-history-linux-gtk-postrun-jit-failure.json)
+At clean `4c65f19`, the requested 600-second GTK/WGPU run
 failed on sequence 31 after 24 measured inputs, with an unparsed acknowledgment
 pending for 3,602.59 ms. The input reached the PTY after 3.52 ms. One 4 KiB read
 then used 879.20 ms wall / 844.25 ms process CPU parsing and 2,282.49 ms wall /
@@ -61,14 +61,14 @@ syntax checks. `make test-unicode` passed the pinned Unicode 17 extended-graphem
 conformance corpus and version check.
 
 At clean `9895f15`, Linux passed 448 core tests across 75 suites with native
-loading disabled, all [11 local application workflows](2026-10-27-cluster-pool-applications.json)
-and all [six loopback SSH workflows](2026-10-27-cluster-pool-ssh.json). These
+loading disabled, all 11 local application workflows
+and all six loopback SSH workflows. These
 retain the existing combined editor/pager/tmux, resize, saved-file and replay
 checks; they do not establish native latency.
 
 ## Native follow-up
 
-The [ordinary 600-second attempt](2026-10-27-history-linux-gtk-cluster-pool-failure.json)
+The ordinary 600-second attempt
 at clean `9895f15` failed on sequence 14 after seven measured inputs. The
 unparsed acknowledgment had been pending 2,047.89 ms and reached the PTY after
 3.00 ms. Five 4 KiB reads used 643.98 ms wall / 620.62 ms process CPU parsing

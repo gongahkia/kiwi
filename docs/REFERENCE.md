@@ -3,22 +3,22 @@
 This is the detailed reference that used to be the repository README. For an
 overview, see the [README](../README.md).
 
-Kiwi is an experimental GPU-accelerated terminal application for Linux and macOS.
+Kiwi is an experimental GPU-accelerated terminal application for macOS.
 It runs your shell in a native desktop window with tabs, split panes, Unicode
 text, scrollback search, shell integration, and inline images. The WGPU terminal
 also offers a [multiline editor, command blocks, and inspectable results](USER_GUIDE.md#command-tools). Its LuaJIT
 terminal engine, HarfBuzz/FreeType text stack, and wgpu-native renderer are
 internal parts of the application.
 
-The product goal is a responsive, dependable everyday terminal. Windows is not
-yet supported, and Kiwi does not claim full VT/xterm or Ghostty parity. See the
+The product goal is a responsive, dependable everyday terminal. Windows and Linux are not
+supported, and Kiwi does not claim full VT/xterm or Ghostty parity. See the
 [daily-driver compatibility ledger](DAILY_DRIVER_COMPATIBILITY.md) and
 [product parity assessment](PRODUCT_PARITY.md), [test guide](TESTING.md),
 and [product roadmap](ROADMAP.md) for implementation and qualification limits.
 
 ## Current scope
 
-`make run` opens a native GLFW window backed by Vulkan on Linux or Metal on macOS, then starts `$SHELL` when it is an absolute path, otherwise `/bin/sh`. An explicit child follows `--`:
+`make run` opens a native GLFW window backed by Metal, then starts `$SHELL` when it is an absolute path, otherwise `/bin/sh`. An explicit child follows `--`:
 
 ```sh
 make run
@@ -46,7 +46,7 @@ not inherit an xterm entry or claim unimplemented xterm behavior; see the
 evidence and remaining deployment limits in
 [CONFORMANCE.md](CONFORMANCE.md#truecolour-decision).
 
-M1 supports a documented subset of C0/ESC/CSI/OSC, primary/alternate screens, vertical and VT420 left/right margins, deferred autowrap plus xterm reverse-wraparound, bounded primary scrollback, legacy keyboard encoding plus negotiated Kitty keyboard flags 1/2/8/16 (with flag 4 partial on Cocoa and qualifying GTK hosts), PTY resize propagation, DSR/DA plus read-only geometry replies, and title updates. The exact contract and unsupported cases are in [docs/CONFORMANCE.md](CONFORMANCE.md).
+M1 supports a documented subset of C0/ESC/CSI/OSC, primary/alternate screens, vertical and VT420 left/right margins, deferred autowrap plus xterm reverse-wraparound, bounded primary scrollback, legacy keyboard encoding plus negotiated Kitty keyboard flags 1/2/8/16 (with flag 4 partial), PTY resize propagation, DSR/DA plus read-only geometry replies, and title updates. The exact contract and unsupported cases are in [docs/CONFORMANCE.md](CONFORMANCE.md).
 
 Kiwi bundles JetBrains Mono in regular, bold, italic, and bold italic and uses
 it for terminal text by default. Choose another font with `--font-family` or
@@ -57,35 +57,6 @@ The validated launch settings `--theme`, `--theme-file`, `--appearance`,
 `--shell-integration` override file and environment values for that process.
 See the [user guide](USER_GUIDE.md#configuration) for their precedence,
 reload behavior, and the colour-only external-theme trust boundary.
-
-## Linux prerequisites
-
-The Linux support target is x86_64. On Fedora 43:
-
-```sh
-sudo dnf install luajit gcc make curl unzip pkgconf-pkg-config ncurses \
-  glib2-devel glfw-devel gtk4-devel libadwaita-devel libepoxy-devel freetype-devel harfbuzz-devel giflib libpng-devel mesa-vulkan-drivers vulkan-loader-devel \
-  vulkan-tools fontconfig google-noto-sans-mono-fonts
-```
-
-`make bootstrap` validates the local tools, GLFW/FreeType/HarfBuzz/Fontconfig metadata, `tic`/`infocmp`, and the pinned official wgpu-native archive.
-
-GLFW **3.4 or newer** is required at build time and runtime. Ubuntu 24.04's
-`libglfw3-dev` is too old. On that distribution, install the normal Linux
-dependencies plus `cmake libwayland-dev libxkbcommon-dev libxrandr-dev
-libxinerama-dev libxcursor-dev libxi-dev`, then build the pinned GLFW release
-in a private prefix:
-
-```sh
-./script/build-ci-glfw "$PWD/.deps/glfw-3.4"
-export PKG_CONFIG_PATH="$PWD/.deps/glfw-3.4/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-export LD_LIBRARY_PATH="$PWD/.deps/glfw-3.4/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-make check
-```
-
-The helper enables X11 and Wayland and checks the downloaded archive's SHA-256.
-It does not replace the system GLFW. Keep these environment settings when
-running Kiwi, including extracted release archives on the same machine.
 
 ## macOS prerequisites
 
@@ -136,33 +107,22 @@ checksum from inside `dist/`:
 
 ```sh
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) target=linux-x86_64 ;;
   Darwin-arm64) target=macos-arm64 ;;
   Darwin-x86_64) target=macos-x86_64 ;;
   *) print -u2 "unsupported Kiwi release target"; exit 1 ;;
 esac
 release="kiwi-$(< VERSION)-$target"
-(cd dist && sha256sum --check "$release.tar.gz.sha256")
+(cd dist && shasum -a 256 -c "$release.tar.gz.sha256")
 tar -xzf "dist/$release.tar.gz"
 ./"$release"/bin/kiwi --version
 ```
 
-The Linux archive needs a system LuaJIT plus GLib/GIO, GLFW, GTK4, libadwaita, libepoxy, FreeType, HarfBuzz, Fontconfig, giflib, libpng, a Vulkan loader/driver, and a Wayland or X11 runtime. It includes both the default surface bridge and the optional GTK host bridge. The verified macOS arm64 archive needs the corresponding Homebrew runtime dependencies and includes `Kiwi.app` as a convenience launcher. Its executable is deterministically ad-hoc signed so LaunchServices can launch it, but it has no Developer ID signature or notarization. `kiwi --version` reports the artifact version and
+The verified macOS arm64 archive needs the corresponding Homebrew runtime dependencies and includes `Kiwi.app` as a convenience launcher. Its executable is deterministically ad-hoc signed so LaunchServices can launch it, but it has no Developer ID signature or notarization. `kiwi --version` reports the artifact version and
 revision without opening a window. A release artifact forces `KIWI_RELEASE=1`:
 development shader hot reload, pass metrics/budgets, GPU timestamp instrumentation,
 renderer inspector settings, and F2–F5 debug shortcuts remain off. It does not
-publish a GitHub release or claim portability beyond the documented Linux and
-macOS environments.
-
-Nix users can build the pinned Linux x86_64 package with `nix build .#kiwi`,
-enter the matching development environment with `nix develop`, and run the
-flake verification subset with `nix flake check`; see [NIX.md](NIX.md) for
-the pinned-input update procedure and driver/display limitations.
-
-Arch/AUR publication is currently deferred pending the first public,
-immutable source release and an authorized AUR maintainer. See
-[RELEASES.md](RELEASES.md) and [AUR.md](AUR.md) for the release and
-packaging contracts.
+publish a GitHub release or claim portability beyond the documented macOS
+environments.
 
 For the supported source and artifact launch paths, environment-only
 configuration, safe-mode troubleshooting, maintained render-extension examples,
@@ -184,31 +144,12 @@ make test-pty                          # deterministic real-PTY integration test
 make test-applications                 # interactive Bash/Zsh, Vim/Neovim, tmux, less and top workflows with replay evidence
 make test-ssh-applications             # loopback OpenSSH shell/editor/resize/disconnect workflows with temporary keys
 make run                               # launch the default shell
-make gtk-run                           # launch through the partial GTK4 Linux host on x86_64
-make gtk-gl-run                        # experimental GtkGLArea one-terminal default; set KIWI_GTK_NATIVE_TABS=1 for the separately gated multi-PTY tab prototype
-make gtk-gl-renderer-check             # strict native GTK host and OpenGL renderer source check
-make gtk-wayland-smoke                 # bounded GTK Wayland WGPU/PTy smoke (requires a Wayland session)
-make gtk-wayland-multi-window-smoke    # bounded GTK Wayland WGPU multi-window lifecycle smoke
-make gtk-x11-smoke                     # bounded GTK X11 WGPU/PTy smoke (requires an X11 session)
-make gtk-x11-multi-window-smoke        # bounded GTK X11 WGPU multi-window lifecycle smoke
-make gtk-gl-wayland-smoke              # GTK GL terminal/PTY render smoke (requires a Wayland session)
-make gtk-gl-x11-smoke                  # GTK GL terminal/PTY render smoke (requires an X11 session)
-make gtk-gl-native-tabs-wayland-smoke  # opt-in GTK GL multi-PTY native-tab lifecycle smoke (requires Wayland)
-make gtk-gl-native-tabs-x11-smoke      # opt-in GTK GL multi-PTY native-tab lifecycle smoke (requires X11)
-make gtk-gl-native-tabs-close-wayland-smoke # GTK native-tab close/session-teardown smoke (requires Wayland)
-make gtk-gl-native-tabs-close-x11-smoke     # GTK native-tab close/session-teardown smoke (requires X11)
-make gtk-input-smoke                   # GTK preedit/commit and Kitty alternate-key callback smoke (requires a graphical session)
-make gtk-input-wayland-smoke           # force that GTK input smoke through Wayland
-make gtk-input-x11-smoke               # force that GTK input smoke through X11
-make gtk-accessibility-smoke           # GTK accessible-text projection smoke (requires a graphical session)
-make gtk-gl-area-smoke                  # GTK GL native snapshot/render lifecycle probe; separate from the PTY application smokes (requires graphical Linux)
 make demo                              # retain the M0 synthetic renderer mode
 make compatibility                     # machine-readable versioned terminal compatibility manifest
-make daily-driver-compatibility        # bounded cross-platform compatibility evidence; skips unavailable desktop/remote checks
-make daily-driver-compatibility COMPAT_ARGS='--require-desktop --allow-public-clipboard --report artifacts/compatibility.json' # dedicated desktop qualification report
-make daily-driver-compatibility COMPAT_ARGS='--host gtk --require-desktop' # GTK-host rendering/PTY qualification; interactive checks remain manual
+make daily-driver-compatibility        # bounded compatibility evidence; skips unavailable desktop/remote checks
+make daily-driver-compatibility COMPAT_ARGS='--require-desktop --report artifacts/compatibility.json' # dedicated desktop qualification report
 make kiwi-ssh SSH_ARGS='-- user@host'  # install private remote terminfo then open an SSH shell
-make smoke                             # bounded native live-terminal GPU smoke test; skips without Linux display
+make smoke                             # bounded native live-terminal GPU smoke test
 make timestamp-probe                   # opt-in timestamp-query capability/readback probe; does not instrument frames
 make gpu-timing-smoke                   # bounded live per-pass GPU timestamp/readback smoke test
 make kitty-graphics-smoke               # bounded native direct-PNG Kitty graphics composition smoke test
@@ -222,12 +163,8 @@ make cocoa-menu-smoke                   # macOS global-menu New Tab action throu
 make cocoa-toolbar-smoke                # macOS unified titlebar-toolbar action through the live controller
 make cocoa-cwd-smoke                    # macOS active local/remote OSC 7 titlebar proxy-URL lifecycle
 make cocoa-palette-smoke                # macOS searchable native command-palette callback smoke
-make gtk-session-target-smoke           # GTK bounded destination chooser callback smoke
 make cocoa-automation-smoke             # macOS staged-bundle bounded Apple-event action smoke
-make gtk-palette-smoke                  # GTK searchable native command-palette callback smoke; needs graphical Linux
-./script/gtk-session-picker-e2e --output HDMI-A-1 --workspace 22  # local and loopback SSH reconnection on an empty Hyprland workspace
 make accessibility-smoke                # semantic accessibility checks plus platform-native availability report
-make accessibility-provider-smoke       # live Linux AT-SPI registry/query/event smoke; macOS reports its manual boundary
 make cocoa-smoke                        # macOS Cocoa bridges, AppKit tab selection/standalone-window policy, Metal surfaces, and development-app launch smoke
 make budget-smoke                       # live advisory-budget warning smoke test
 make pacing                             # bounded native PTY-output/present-call pacing report; skips without display
@@ -265,9 +202,9 @@ graphics stream. GIF and APNG frames play through one GPU texture per visible
 image; video remains unsupported. It consumes the placement acknowledgement and
 places the next prompt below the selected rectangle by default;
 `--no-cursor-advance` is reserved for deliberate layered composition. Release
-and Nix installs provide the same command as `kiwi-image`.
+installs provide the same command as `kiwi-image`.
 
-During a live session, `F2` toggles dirty-cell highlighting, `F3` cell boundaries, and `F4` the once-per-second diagnostic report. `F6` validates and reloads the active [configuration file](USER_GUIDE.md#configuration); theme, renderer-color, font, and scrollbar-policy changes take effect in the running session, while width-policy and scrollback-limit changes require a new session. macOS `Settings…`, GTK `Settings`, and the palette's `Open Configuration` action open the effective text configuration; if no default file exists, that explicit action creates a comment-only, user-only default without overwriting an existing file. `Shift+PageUp` and `Shift+PageDown` navigate primary-screen history locally. The WGPU and experimental GTK GL presenters draw a slim primary-screen history overlay when retained history exists; click its track or drag its thumb to navigate locally. `scrollbar = never` disables that overlay. It is a renderer overlay, not an OS scrollbar widget or accessibility range/value control. `Ctrl+Shift+F` opens a scrollback-search query in the window title; type the exact UTF-8 query and press `Enter`, then use `Ctrl+Shift+G`/`Ctrl+Shift+R` for forward/backward navigation or `Escape` to clear it. `Ctrl+primary-click` opens a safe OSC 8 link under the pointer and `Ctrl+Shift+O` opens one under the visible cursor; `http`, `https`, and `mailto` are the only allowed schemes. `--inspect` reports text metadata at the final cursor; `--inspect=ROW,COLUMN` selects a zero-based cell and includes shaped-glyph mapping. `--config PATH` selects a configuration file; otherwise Kiwi reads the documented XDG path and preserves environment overrides such as `KIWI_FONT_PX`. Font faces/glyph cache are rebuilt when GLFW content scale changes. Other supported keys encode terminal input; closing the window shuts down the child process group.
+During a live session, `F2` toggles dirty-cell highlighting, `F3` cell boundaries, and `F4` the once-per-second diagnostic report. `F6` validates and reloads the active [configuration file](USER_GUIDE.md#configuration); theme, renderer-color, font, and scrollbar-policy changes take effect in the running session, while width-policy and scrollback-limit changes require a new session. `Settings…` and the palette's `Open Configuration` action open the effective text configuration; if no default file exists, that explicit action creates a comment-only, user-only default without overwriting an existing file. `Shift+PageUp` and `Shift+PageDown` navigate primary-screen history locally. Each pane shows a native scroll bar when retained history exists; click its track or drag its thumb to navigate locally. `scrollbar = never` disables it. `Ctrl+Shift+F` opens a scrollback-search query in the window title; type the exact UTF-8 query and press `Enter`, then use `Ctrl+Shift+G`/`Ctrl+Shift+R` for forward/backward navigation or `Escape` to clear it. `Ctrl+primary-click` opens a safe OSC 8 link under the pointer and `Ctrl+Shift+O` opens one under the visible cursor; `http`, `https`, and `mailto` are the only allowed schemes. `--inspect` reports text metadata at the final cursor; `--inspect=ROW,COLUMN` selects a zero-based cell and includes shaped-glyph mapping. `--config PATH` selects a configuration file; otherwise Kiwi reads the documented XDG path and preserves environment overrides such as `KIWI_FONT_PX`. Font faces/glyph cache are rebuilt when GLFW content scale changes. Other supported keys encode terminal input; closing the window shuts down the child process group.
 
 User-selected postprocessing shaders and background transparency are available in normal and release builds; see [the configuration guide](USER_GUIDE.md#custom-shaders).
 
@@ -296,7 +233,7 @@ GPU faults have an explicit bounded policy. A transient surface-acquire or prese
 
 Kiwi coalesces terminal, resize, cursor, selection, search, Kitty-image, configuration, and extension redraw reasons. It only presents when work is pending or a bounded animation deadline is due; successful presentation clears consumed reasons.
 
-Live sessions wait for native events or explicit deadlines, including indefinitely when quiet. PTY readiness, child-exit notifications and configuration watches wake the host; cursor blinking, animations and bounded asynchronous work supply deadlines. A live child without an exit watch retains a 50 ms visible / 250 ms minimized reaping fallback. Linux GLFW also retains a 50 ms fallback for unsupported GLib descriptor sets. See [the readiness policy](adr/0045-event-driven-host-waits.md) for limits.
+Live sessions wait for native events or explicit deadlines, including indefinitely when quiet. PTY readiness, child-exit notifications and configuration watches wake the host; cursor blinking, animations and bounded asynchronous work supply deadlines. A live child without an exit watch retains a 50 ms visible / 250 ms minimized reaping fallback. See [the readiness policy](adr/0045-event-driven-host-waits.md) for limits.
 
 A minimized window retains pending terminal state, skips surface acquisition/presentation and redraws after restoration. Synchronized output likewise defers presentation. Trusted extension animation requests remain bounded by `KIWI_EXTENSION_MAX_ANIMATION_HZ` (1/60–60 Hz). `make power-smoke` reports loop wakeups, states, rendered frames, deferred presentation, event counts and invalidation reasons. Its synthetic PTY input is labelled separately from physical keyboard input; the report does not measure battery use, GPU energy, compositor work or display scan-out.
 
@@ -324,8 +261,7 @@ accumulate per terminal session and at most 16 history rows move for one host
 event. Mouse-reporting applications and alternate-screen alternate-scroll mode
 retain their existing input ownership.
 
-`Ctrl+Shift+T` opens a tab and `Ctrl+Tab` cycles tabs. On the regular GLFW and
-default GTK host, that is a renderer-workspace tab; on the Cocoa host it is a
+`Ctrl+Shift+T` opens a tab and `Ctrl+Tab` cycles tabs. Each tab is a
 new GLFW/Metal controller in the AppKit tab group. `Ctrl+Shift+Enter` creates
 a vertical split, `Ctrl+Shift+J` creates a horizontal split, and
 `Ctrl+Shift+W` closes the active pane (or its tab when it is the last pane).
@@ -345,8 +281,7 @@ when the terminal has enabled DECSET 2004. OSC 52 remains default-denied unless
 `osc52-write = true` explicitly permits bounded writes or `osc52-read = allow`
 explicitly permits bounded query replies; Kiwi has no prompt policy yet.
 
-`Ctrl+Shift+P` opens a searchable native command palette on the Cocoa and GTK4
-hosts. Its twelve default workspace actions and up to 32 total configured
+`Ctrl+Shift+P` opens a searchable native command palette. Its twelve default workspace actions and up to 32 total configured
 entries filter by title and description. A configured entry can only invoke an
 existing non-recursive workspace action; it cannot execute text, a shell
 command, or terminal control bytes. These local actions are configurable with
@@ -355,7 +290,7 @@ file; `F6` is the default reload action. `theme = system`,
 bounded colour-only `theme-file` input, and default-denied OSC 9 host-effect
 settings plus the separate default-disabled OSC 133 command-finish notification
 policy are documented in the [user guide](USER_GUIDE.md#configuration).
-The macOS Cocoa and GTK4 host menus route those same actions, including
+The native menus route those same actions, including
 Settings/Open Configuration and the command palette, without adding menu
 keyboard equivalents; native product-chrome qualification remains partial.
 `Kiwi.app` also exposes eight fixed AppleScript window/layout/configuration
@@ -364,24 +299,17 @@ Ghostty-style scripting object model; external Automation consent and
 interactive AppleScript use remain manual qualification. See
 [MACOS.md](MACOS.md#bounded-applescript-actions).
 
-Kiwi's default GLFW route has a bounded macOS Cocoa preedit/commit adapter;
-GLFW character callbacks otherwise provide committed Unicode text. The default
-GLFW Linux route has no Wayland text-input lifecycle. The separate GTK4 Linux
-host implements bounded `GtkIMMulticontext` preedit and commit handling.
-[Real IBus/libpinyin workflows](evidence/2026-10-26-gtk-ime.md) pass on
-isolated Wayland desktops with both GTK presenters and native tabs, subject to
-the documented IBus client-version limitation. Candidate placement, other input
-methods and physical-desktop use remain unqualified. The host boundaries are documented in [NATIVE_HOSTS.md](NATIVE_HOSTS.md) and
-[ADR 0025](adr/0025-wayland-ime-and-window-stack.md).
+Kiwi has a bounded Cocoa preedit/commit adapter; GLFW character callbacks
+otherwise provide committed Unicode text. Candidate placement and real input
+sources remain unqualified. The host boundaries are documented in
+[NATIVE_HOSTS.md](NATIVE_HOSTS.md).
 
-Kiwi exposes a bounded semantic accessibility model, a Linux AT-SPI bridge, and a macOS NSAccessibility element
-for the active pane. External AT-SPI queries and [Orca reading-command workflows](evidence/2026-10-27-orca.md)
-pass on both GTK presenters in isolated Linux desktops. Those reader checks
-verify generated speech; audible output, braille, flat review, VoiceOver and daily
-usability remain unqualified. Windows UI Automation is unimplemented. The contract, limits, and smoke
+Kiwi exposes a bounded semantic accessibility model and an NSAccessibility element
+for the active pane. VoiceOver speech, braille and daily usability remain
+unqualified. The contract, limits, and smoke
 commands are in [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
-Kiwi supports Linux x86_64 and, on a verified source path, macOS arm64. Windows DX12/ConPTY feasibility was
+Kiwi supports macOS, with a verified arm64 source path. See [ADR 0052](adr/0052-macos-only.md). Windows DX12/ConPTY feasibility was
 researched from a Linux cross-build environment but not run on a Windows host;
 no Windows build or runtime support is claimed. The required native seams and
 validation matrix are in [ADR 0038](adr/0038-windows-native-feasibility.md).
@@ -434,7 +362,7 @@ API v1 grants them no drawing or GPU-allocation capability. See
 `#88C0D055`.
 
 Kitty graphics supports bounded direct APC-G transfers for RGB, RGBA, PNG,
-APNG, and GIF, including inline images from `kitten icat` and Chafa on GTK/WGPU.
+APNG, and GIF, including inline images from `kitten icat` and Chafa.
 Negative z-index images render behind selection and text. Zero and positive z-index images
 render after glyphs and before the cursor. Its exact parser, lifecycle, limits,
 decoder/cache ownership, fixture, and composition boundary are in
@@ -443,6 +371,6 @@ decoder/cache ownership, fixture, and composition boundary are in
 
 ## Deliberate limits
 
-M2 implements Unicode 17 EGCs, deterministic width, combining-mark handling, HarfBuzz shaping, Fontconfig fallback, terminal-local palette/default/cursor colour state with OSC 4/10/11/12/104/110/111/112 plus bounded, transactional Kitty OSC 21 numeric-palette/foreground/background/cursor updates, queries, and resets. OSC 21 deliberately rejects dynamic empty assignments and selection-colour keys. It also implements bounded OSC 22 CSS pointer-name state, primary-screen width reflow, read-only xterm text-area/cell geometry replies, documented classic/UTF-8/URXVT/SGR-cell/SGR-pixel mouse plus focus reporting, and a configured XTSHIFTESCAPE-aware primary-button Shift selection override. GTK maps the declared OSC 22 names through its native cursor theme; GLFW maps each to its available standard cursor set, so diagonal and move shapes are an intentional approximation. M4 adds GLFW/GTK clipboard copy/paste, X11 pointer-primary selection and [GTK Wayland PRIMARY](evidence/2026-10-26-gtk-wayland-primary.md), bounded asynchronous middle-button paste, bounded literal/regex scrollback search, vi navigation/selection, keyboard URL hints with destination previews, safe OSC 8 hyperlinks, and explicit bounded OSC 52 writes plus a static opt-in read-query policy; it has no per-request prompt, GLFW Wayland primary selection, rich formats, automatic synchronization, full-text indexing, fetched-page previews, or file/custom-scheme link activation. M6 currently adds bounded OSC 7/133 metadata, opaque command lifecycles, bounded row associations, primary-history region navigation, current-host OSC 7 working-directory inheritance for fresh sessions, automatic initial-shell injection for Bash/Zsh/fish/Nushell with manual switched-shell assets, an explicit remote-terminfo SSH helper, and bounded Kitty image composition. It also has a bounded Linux AT-SPI provider and macOS NSAccessibility element for the active pane, with [bounded Orca reading-command validation](evidence/2026-10-27-orca.md) on GTK/X11; audible speech, braille, flat review and VoiceOver remain unqualified. Kiwi’s shell metadata still excludes durable cross-session persistence, path access, execution, command output summarization and arbitrary command-palette execution. Kiwi does not implement bidi, Unicode line breaking, COLRv1/OpenType SVG rendering, a multipage glyph atlas, touch/gesture/locator mouse protocols, arbitrary image transforms or editing, video, exhaustive reset semantics and SGR rendering coverage, or full xterm/VT100 certification. Primary Kitty placement anchors are released on a width reflow because their fixed cell geometry is not yet reflow-aware; decoded image data remains cached. Unsupported OSC/DCS/APC/PM/SOS data is consumed safely rather than rendered as text, with documented APC exceptions for bounded Kitty graphics and Kiwi result tables. OSC 52 remains disabled unless explicitly configured; its policy is in [ADR 0020](adr/0020-clipboard-and-osc52-security-policy.md). Unknown-sequence counts and bounded, structured samples are available through F4 diagnostics. The precise text contract is in [docs/TEXT.md](TEXT.md).
+M2 implements Unicode 17 EGCs, deterministic width, combining-mark handling, HarfBuzz shaping, Fontconfig fallback, terminal-local palette/default/cursor colour state with OSC 4/10/11/12/104/110/111/112 plus bounded, transactional Kitty OSC 21 numeric-palette/foreground/background/cursor updates, queries, and resets. OSC 21 deliberately rejects dynamic empty assignments and selection-colour keys. It also implements bounded OSC 22 CSS pointer-name state, primary-screen width reflow, read-only xterm text-area/cell geometry replies, documented classic/UTF-8/URXVT/SGR-cell/SGR-pixel mouse plus focus reporting, and a configured XTSHIFTESCAPE-aware primary-button Shift selection override. GLFW maps each OSC 22 name to its available standard cursor set, so diagonal and move shapes are an intentional approximation. M4 adds clipboard copy/paste, bounded literal/regex scrollback search, vi navigation/selection, keyboard URL hints with destination previews, safe OSC 8 hyperlinks, and explicit bounded OSC 52 writes plus a static opt-in read-query policy; it has no per-request prompt, rich formats, automatic synchronization, full-text indexing, fetched-page previews, or file/custom-scheme link activation. M6 currently adds bounded OSC 7/133 metadata, opaque command lifecycles, bounded row associations, primary-history region navigation, current-host OSC 7 working-directory inheritance for fresh sessions, automatic initial-shell injection for Bash/Zsh/fish/Nushell with manual switched-shell assets, an explicit remote-terminfo SSH helper, and bounded Kitty image composition. It also has a bounded NSAccessibility element for the active pane; VoiceOver speech and braille remain unqualified. Kiwi’s shell metadata still excludes durable cross-session persistence, path access, execution, command output summarization and arbitrary command-palette execution. Kiwi does not implement bidi, Unicode line breaking, COLRv1/OpenType SVG rendering, a multipage glyph atlas, touch/gesture/locator mouse protocols, arbitrary image transforms or editing, video, exhaustive reset semantics and SGR rendering coverage, or full xterm/VT100 certification. Primary Kitty placement anchors are released on a width reflow because their fixed cell geometry is not yet reflow-aware; decoded image data remains cached. Unsupported OSC/DCS/APC/PM/SOS data is consumed safely rather than rendered as text, with documented APC exceptions for bounded Kitty graphics and Kiwi result tables. OSC 52 remains disabled unless explicitly configured; its policy is in [ADR 0020](adr/0020-clipboard-and-osc52-security-policy.md). Unknown-sequence counts and bounded, structured samples are available through F4 diagnostics. The precise text contract is in [docs/TEXT.md](TEXT.md).
 
 The renderer remains structured: terminal cells and damage feed background, selection, search, hyperlink-aware glyph, and cursor GPU passes; it does not parse escape sequences or render a terminal bitmap. See [docs/ARCHITECTURE.md](ARCHITECTURE.md), [docs/BENCHMARKS.md](BENCHMARKS.md), [docs/ROADMAP.md](ROADMAP.md), and [docs/adr](adr).

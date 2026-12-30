@@ -29,7 +29,7 @@ PTY master <---------------- terminal responses (DSR/DA)
 text/layout.lua -> HarfBuzz glyph IDs -> bounded alpha atlas
                                              |
                                              v
-workspace layout -> one shared frame compositor -> pane viewport/scissor -> renderer: background -> negative-z images -> selection -> search -> shaped glyph + hyperlink underline -> zero/positive-z images -> cursor -> wgpu-native -> Vulkan (Linux) / Metal (macOS)
+workspace layout -> one shared frame compositor -> pane viewport/scissor -> renderer: background -> negative-z images -> selection -> search -> shaped glyph + hyperlink underline -> zero/positive-z images -> cursor -> wgpu-native -> Metal
 ```
 
 The parser recognizes syntax only. Callback mode emits semantic print, execute, ESC, CSI, OSC, and ignored-string action tables; it remains the conformance and syntax-test boundary. The production state sink receives print codepoints directly while all non-print semantics remain actions, avoiding one transient action table per glyph without allowing the renderer to depend on parser state. `terminal/state.lua` is the only component that mutates screen cells or decides sequence semantics. The renderer consumes the same renderer-facing interface as M0: `columns`, `rows`, `cells`, `cursor`, `damage`, `position`, and `mark_all_dirty`.
@@ -55,8 +55,8 @@ Shutdown signals go to the shell and its terminal's foreground job. The final
 application exit waits for the bounded grace periods. Utilities can invoke the
 same queue synchronously.
 
-Kiwi builds the child environment before the fork. Linux uses `execvpe` and
-macOS searches the child-only `PATH` before calling `execve`. Live children
+Kiwi builds the child environment before the fork. It
+searches the child-only `PATH` before calling `execve`. Live children
 receive `TERM=xterm-kiwi`, the source or installed `TERMINFO`, and
 `COLORTERM=truecolor`. The default command is an absolute `$SHELL` or `/bin/sh`.
 `-- command args...` supplies the child command directly.
@@ -95,7 +95,7 @@ so panes cannot erase one another. Pointer presses hit-test this same cell
 layout before selecting a pane and translating coordinates to its local grid.
 
 `app/product_action_dispatcher.lua` owns the application-level product action
-contract. Cocoa and GTK menus, the searchable palette, Cocoa's bounded
+contract. Cocoa menus, the searchable palette, Cocoa's bounded
 Apple-event actions, and the bounded local
 keybinding trie dispatch the same named intent through a host-neutral context
 for workspace mutation, window/session ownership, configuration reload, and
@@ -103,24 +103,23 @@ the text-configuration opener. It returns both whether an action was handled
 and whether it changed persisted workspace topology, so a host cannot mark
 layout state dirty merely because it displayed a palette or opened Settings.
 The dispatcher imports no terminal, renderer, or native-window implementation.
-The macOS adapter exposes fixed window/layout/configuration actions. Linux
-workspace control uses the same dispatcher for opening windows and tabs,
+The AppleScript adapter exposes fixed window/layout/configuration actions.
+Workspace control uses the same dispatcher for opening windows and tabs,
 splitting, and closing panes. The live controller exposes read-only workspace
 data and explicit pane focus and title operations to the control adapter.
 
-On GTK/WGPU the session picker uses the native searchable palette for host and
+The session picker uses the native searchable palette for host and
 session selection. One bounded discovery PTY per window participates in the
 readiness loop, with a deadline and an output cap. Discovery sends a fixed
 listing command to the selected local or SSH host. The picker rechecks the
 server and session IDs before opening a tab. The child attaches to that session
 only, so a disappeared session cannot turn into a new shell with the same name.
 
-An explicitly named Linux instance owns a local Unix sequenced-packet socket
-in the user's private runtime directory. The client and server verify the
-peer's user ID. GLib wakes the application for socket activity and queues
-bounded requests. The window manager executes those requests between event
+An explicitly named instance owns a local Unix stream socket in
+`/tmp/kiwi-control-<uid>`, a directory with mode `0700`. The client and server
+verify the peer's user ID and queue bounded requests. The window manager executes those requests between event
 dispatch and window-controller execution. Each request and reply is one
-versioned JSON packet. A 256-event history carries pane closure and paired
+versioned JSON message. A 256-event history carries pane closure and paired
 shell command completion metadata. Lua clients run in their own process and
 poll for events by cursor.
 
@@ -157,7 +156,7 @@ one byte allowance (16 KiB by default) across its panes, using chunks of at most
 PTY retains priority across pane reordering; a closed PTY does not leave a stale
 array cursor. Input flushes precede output parsing, and deferred output requests
 an immediate next event-loop turn. The time target cannot preempt a single parser
-chunk. GTK GL pages use the same service within their existing per-page lifecycle.
+chunk.
 Kitty image transfers retain their separate bounded fast path.
 
 Retained history cells use dense array storage behind named field access. Active
@@ -205,21 +204,16 @@ deadline scheduler and are neither run nor caught up while minimized.
 
 ## Input, output, and responses
 
-GLFW codepoints are UTF-8 encoded for the active pane's PTY unless `input/search.lua` owns an active `Ctrl+Shift+F` title-bar query. `Enter` submits it, `Escape` clears it, and `Ctrl+Shift+G/R` moves the bounded exact-match set forward/backward; all four actions remain local under Kitty keyboard disambiguation. `Ctrl+Shift+T` creates a tab, `Ctrl+Tab` switches tabs, `Ctrl+Shift+Enter` and `Ctrl+Shift+J` create vertical and horizontal splits, and `Ctrl+Shift+W` closes the active pane or its final-pane tab. These workspace bindings are disabled when Kitty keyboard mode owns application-reserved input. `Ctrl+Shift+C/V` are likewise reserved explicit local copy/paste actions; the former reconstructs the visible normalized selection and the latter validates the GLFW clipboard before enqueuing exact or bracketed input. `Ctrl+Shift+O` and `Ctrl+primary-click` are explicit local OSC 8 actions, which revalidate the cursor/pointer target then pass allowed URI schemes as one argv element to detached `xdg-open`; they never send terminal input. `Ctrl+Alt+P/C/O` and Shift-forward variants navigate resolved prompt/command/output positions through primary history only; they remain local and report gated/no-target states when search editing, Kitty keyboard mode, alternate screen, or retention prevents a move. Other physical keys encode CR, DEL, TAB, ESC, Ctrl-letter controls, normal/application arrows, navigation keys, and Alt-letter escape prefixes. Pointer callbacks hit-test the active workspace rectangle, then map GLFW logical coordinates through current content scale and that pane's local cell dimensions. With application mouse tracking enabled, `input/mouse.lua` retains only supported button/cell state and emits bounded reports for the child; SGR-Pixels derives 1-origin physical coordinates from the same pane-local point and clamps them to the pane's clipped physical viewport, while GLFW horizontal scroll becomes xterm wheel button 6/7. With no application mouse tracking, `input/scrollback_wheel.lua` maps primary-screen vertical deltas to bounded local history moves and xterm alternate-scroll sends a bounded normal Up/Down control only on the alternate screen. The wheel policy keeps a per-session fractional remainder, resets it on a mode or direction change, and activates an inactive custom-workspace pane before it can scroll. Otherwise `input/selection_pointer.lua` owns primary-button drag, double-click word, and triple-click row gestures, passing grapheme-safe gaps to terminal state and requesting a selection-only redraw when that range changes. `renderer/selection.lua` and `renderer/search.lua` map their ranges into the current viewport; their alpha passes sit between background and glyph rendering, while `renderer/hyperlink.lua` publishes only a bounded visible-cell count and underline color for the glyph pass. Scroll and focus callbacks continue through the mouse boundary. `Shift+PageUp/Down` is terminal-local history navigation unless the negotiated keyboard mode owns that key. Parser output feeds terminal state; pending DSR/DA and keyboard-query response bytes are queued back to the PTY in the same nonblocking write path.
+GLFW codepoints are UTF-8 encoded for the active pane's PTY unless `input/search.lua` owns an active `Ctrl+Shift+F` title-bar query. `Enter` submits it, `Escape` clears it, and `Ctrl+Shift+G/R` moves the bounded exact-match set forward/backward; all four actions remain local under Kitty keyboard disambiguation. `Ctrl+Shift+T` creates a tab, `Ctrl+Tab` switches tabs, `Ctrl+Shift+Enter` and `Ctrl+Shift+J` create vertical and horizontal splits, and `Ctrl+Shift+W` closes the active pane or its final-pane tab. These workspace bindings are disabled when Kitty keyboard mode owns application-reserved input. `Ctrl+Shift+C/V` are likewise reserved explicit local copy/paste actions; the former reconstructs the visible normalized selection and the latter validates the GLFW clipboard before enqueuing exact or bracketed input. `Ctrl+Shift+O` and `Ctrl+primary-click` are explicit local OSC 8 actions, which revalidate the cursor/pointer target then pass allowed URI schemes as one argv element to detached `open`; they never send terminal input. `Ctrl+Alt+P/C/O` and Shift-forward variants navigate resolved prompt/command/output positions through primary history only; they remain local and report gated/no-target states when search editing, Kitty keyboard mode, alternate screen, or retention prevents a move. Other physical keys encode CR, DEL, TAB, ESC, Ctrl-letter controls, normal/application arrows, navigation keys, and Alt-letter escape prefixes. Pointer callbacks hit-test the active workspace rectangle, then map GLFW logical coordinates through current content scale and that pane's local cell dimensions. With application mouse tracking enabled, `input/mouse.lua` retains only supported button/cell state and emits bounded reports for the child; SGR-Pixels derives 1-origin physical coordinates from the same pane-local point and clamps them to the pane's clipped physical viewport, while GLFW horizontal scroll becomes xterm wheel button 6/7. With no application mouse tracking, `input/scrollback_wheel.lua` maps primary-screen vertical deltas to bounded local history moves and xterm alternate-scroll sends a bounded normal Up/Down control only on the alternate screen. The wheel policy keeps a per-session fractional remainder, resets it on a mode or direction change, and activates an inactive custom-workspace pane before it can scroll. Otherwise `input/selection_pointer.lua` owns primary-button drag, double-click word, and triple-click row gestures, passing grapheme-safe gaps to terminal state and requesting a selection-only redraw when that range changes. `renderer/selection.lua` and `renderer/search.lua` map their ranges into the current viewport; their alpha passes sit between background and glyph rendering, while `renderer/hyperlink.lua` publishes only a bounded visible-cell count and underline color for the glyph pass. Scroll and focus callbacks continue through the mouse boundary. `Shift+PageUp/Down` is terminal-local history navigation unless the negotiated keyboard mode owns that key. Parser output feeds terminal state; pending DSR/DA and keyboard-query response bytes are queued back to the PTY in the same nonblocking write path.
 
 `input/composition.lua` promotes the bounded preedit/commit/done state machine
-into both host adapters. On the default GLFW Cocoa route, an
+into the host adapter. An
 `NSTextInputClient` overlay remains the first responder over GLFW's Cocoa view,
 forwards non-text keys back to GLFW, routes commits through the existing PTY
 input boundary, and keeps preedit transient: it is shaped and underlined by
 `text/layout.lua` without changing terminal cells, replay, clipboard, or
 diagnostics. The active pane's logical cursor is converted to a Cocoa screen
-rectangle for AppKit's candidate window. The separate GTK4 host attaches a
-`GtkIMMulticontext` to its terminal widget and supplies the equivalent bounded
-preedit/commit, focus-reset, and cursor-rectangle boundary. The default GLFW
-Linux route still has no Wayland text-input lifecycle. See
-[ADR 0025](adr/0025-wayland-ime-and-window-stack.md) for that GLFW-specific
-limitation and [NATIVE_HOSTS.md](NATIVE_HOSTS.md) for the host matrix.
+rectangle for AppKit's candidate window. See [NATIVE_HOSTS.md](NATIVE_HOSTS.md).
 
 ## Unicode grid, shaping, and glyph fallback
 
@@ -230,19 +224,15 @@ The parser remains syntax-only and the state remains the sole mutator, but state
 `accessibility/model.lua` is a detached terminal-semantic observer. It exports
 a bounded current viewport, stable line-ID and cell-gap caret/selection ranges,
 and ordered change events without pixel scraping, native handles, shell
-metadata, or full-scrollback materialization. Linux `native/accessibility.c`
-uses that contract to export one AT-SPI Application root and one Text terminal
-child for the active pane through the dedicated accessibility bus.
-`native/accessibility_macos.m` instead attaches one bounded read-only
+metadata, or full-scrollback materialization.
+`native/accessibility_macos.m` attaches one bounded read-only
 NSAccessibility text area to GLFW's Cocoa content view, translating scalar
-offsets into NSString UTF-16 ranges for caret and selection. Both leave terminal
-state platform neutral. The Linux bridge is protocol-tested and the macOS
-adapter has a real-Cocoa contract smoke; neither adapter has an end-to-end
-screen-reader result. Windows still needs an adapter.
+offsets into NSString UTF-16 ranges for caret and selection. It leaves terminal
+state platform neutral. The adapter has a real-Cocoa contract smoke but no
+end-to-end screen-reader result.
 
-The native bridge shares WGPU and POSIX PTY operations, then chooses a platform
-surface and backend at the boundary: GLFW Wayland/X11 with Vulkan on Linux, or
-GLFW Cocoa's `NSView` with a main-thread `CAMetalLayer` and Metal on macOS. A
+The native bridge provides WGPU and POSIX PTY operations and a surface built
+from GLFW Cocoa's `NSView` with a main-thread `CAMetalLayer` and Metal. A
 Windows route needs a separate HWND DX12 surface implementation and a
 ConPTY-backed process-session adapter rather than conditionally compiling those
 APIs into terminal state. The scoped seam and unverified native test matrix are
@@ -252,8 +242,7 @@ evidence and remaining gaps are in [ADR 0039](adr/0039-macos-native-feasibility.
 The legacy `KiwiGlyphInstance` remains a 40-byte cell/background record for M0/M1.5 code. M2 adds a separate 48-byte `KiwiTextGlyphInstance` for glyph geometry/UVs/color/glyph ID/cluster column. GPU bindings keep background cells, shaped glyphs, alpha atlas texture, sampler, and frame data distinct. Selection and the current search result use fixed-size viewport-relative ranges in the frame uniform; neither allocates text or a per-cell buffer. `terminal.search` also exposes all bounded visible match descriptors as plain data for semantic consumers, without query text. `terminal.hyperlinks` exposes only active state, RGBA underline color, and bounded visible-cell count: never targets, IDs, text, or native opener state. `terminal.scrollbar` is a similarly plain primary-screen history descriptor: active state, normalized thumb geometry, viewport/history counts, and RGBA presentation colour only. It contains no retained rows, terminal text, host handles, or input state. All of these passes remain semantic presentation, rather than part of a terminal bitmap.
 
 `native/kiwi_render_model.h` and `renderer/render_model.lua` define the v2
-byte layout for those packed records. WGPU and the experimental GTK
-`GtkGLArea` consumer use the same layout. The header is internal and versioned
+byte layout for those packed records. The header is internal and versioned
 for coordinated source changes; it does not guarantee binary compatibility.
 
 M3's versioned semantic pass/resource ABI is recorded in [ADR 0016](adr/0016-semantic-render-pass-resource-abi.md). The built-in order is background, optional images, selection, search, optional command regions, glyphs, optional images, cursor, then the alpha-blended scrollbar overlay. The overlay reads only `terminal.scrollbar`, `frame.viewport`, and `frame.timing`; it does not expose native WGPU handles to Lua passes.

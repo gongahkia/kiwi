@@ -32,14 +32,14 @@ The policy does not add a terminfo capability, environment advertisement, remote
 ## References
 
 X11 pointer selection and asynchronous middle-button paste were subsequently
-added under [ADR 0043](0043-x11-primary-selection.md). They keep PRIMARY separate
+added under ADR 0043. They keep PRIMARY separate
 from this ADR's ordinary clipboard/OSC 52 policy; OSC 52 selector aliases are
 unchanged. The earlier M4 scope statement above records the original increment.
 
 GTK later added direct OSC 5522 MIME transfers. It reuses the explicit
 read and write grants, allows format enumeration independently, and keeps
 asynchronous clipboard requests attached to the originating PTY. See the
-[OSC 5522 validation](../evidence/2026-12-05-gtk-mime-clipboard.md) for bounds and verification.
+OSC 5522 validation for bounds and verification.
 
 GTK/WGPU also supports the Kitty paste-event mode. An explicit local paste
 while the application has enabled DEC mode 5522 sends the selected
@@ -48,7 +48,7 @@ The token authorizes a single bounded read from the same selection and
 owner within five seconds. Focus loss, pane or screen switches, command
 completion, and terminal or mode reset revoke it. The existing static
 policy governs independent reads and writes. See the
-[paste-event validation](../evidence/2026-12-07-gtk-paste-events.md).
+paste-event validation.
 
 - [XTerm Control Sequences: OSC 52 selection data](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - [GLFW clipboard input and output](https://www.glfw.org/docs/latest/input)

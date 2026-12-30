@@ -32,8 +32,8 @@ the intervening commit changed documentation only.
 
 Raw reports: [macOS before](2026-10-26-macos-reload-retention.json),
 [macOS after](2026-10-26-macos-compact-cells.json),
-[Linux before](2026-10-26-linux-reload-retention.json),
-[Linux after](2026-10-26-linux-compact-cells.json).
+Linux before,
+Linux after.
 
 Memory falls consistently; timing does not establish a reliable improvement.
 An earlier [exploratory macOS run](2026-10-26-macos-compact-cells-exploratory.json)
@@ -101,8 +101,8 @@ assertions. Authenticated loopback SSH shell/editor/tmux and disconnect/HUP
 checks pass too. Reports:
 [macOS applications](2026-10-26-macos-cell-applications.json),
 [macOS SSH](2026-10-26-macos-cell-ssh.json),
-[Linux applications](2026-10-26-linux-cell-applications.json),
-[Linux SSH](2026-10-26-linux-cell-ssh.json).
+Linux applications,
+Linux SSH.
 
 The first macOS application run failed because Fish was absent. Homebrew had no
 compatible bottle. Qualification instead uses the binary from the official

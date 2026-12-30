@@ -16,8 +16,8 @@ because its original gates passed, but this instrumented experiment must not be
 used as ordinary no-forced-GC latency qualification or as a relative baseline.
 The wrapper changed collection timing. No old failure was relabelled.
 
-The [report](2026-10-27-native-retention-diagnostic-180.json) and
-[native log](2026-10-27-native-retention-diagnostic-180.log) came from clean
+The report and
+native log came from clean
 `73f18bb` in the owned Ubuntu 24.04 container, two CPUs / 4 GiB, private Xvfb,
 GTK/WGPU and Mesa llvmpipe Vulkan. The 72×22 workload used styled Unicode and
 full-screen history scrolling, 40 measured inputs and six warmups over a
@@ -71,7 +71,7 @@ was followed by another successful interactive-harness run.
 
 ## Explicit retained-mode ten-minute qualification
 
-The [native 600-second report](2026-10-27-native-retained-heap-600.json) at clean
+The native 600-second report at clean
 `34d4bed` used `--heap-measurement retained` directly, without the external
 launcher, profiler or trace callbacks. The runner, GTK/WGPU, software Vulkan
 adapter, grid, styled-Unicode traffic and 10,000-row history were otherwise the

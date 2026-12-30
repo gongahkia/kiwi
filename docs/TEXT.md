@@ -83,9 +83,9 @@ Rasterization is by **glyph ID**, not the first Unicode scalar. The shared grays
 
 The cache remembers bounded permanent rasterization failures. Capacity failures are temporary and never enter that negative cache. If the simultaneous pinned working set exceeds available space, Kiwi uses the existing `?` fallback or omits the glyph and records a capacity failure. Affected rows retry after space is released. Unsupported bitmap formats, missing fonts and glyph-instance overflow also retain bounded fallback behavior. Tests cover entry/page exhaustion, stable pixels across panes, released owners, repeated churn and recovery after clearing a large output stream.
 
-The GPU has separate cell/background, shaped-glyph, dynamic RGBA-atlas, sampler, and frame bindings. `KiwiGlyphInstance` remains the 40-byte legacy cell record for M0/M1.5 measurements. `KiwiTextGlyphInstance` is a separate, asserted 48-byte record carrying float glyph geometry, UVs, color/flags, glyph ID, and terminal cluster column. A fixed selection range in the frame uniform clips stable row-ID endpoints to the current viewport; it is alpha-blended after background and before glyphs, so it does not change shaping or cluster ownership. A primary-history scrollbar descriptor adds only normalized thumb geometry and RGBA colour to that fixed uniform; WGPU and the experimental GTK GL consumer render it after the cursor. The terminal is not a precomposed bitmap.
+The GPU has separate cell/background, shaped-glyph, dynamic RGBA-atlas, sampler, and frame bindings. `KiwiGlyphInstance` remains the 40-byte legacy cell record for M0/M1.5 measurements. `KiwiTextGlyphInstance` is a separate, asserted 48-byte record carrying float glyph geometry, UVs, color/flags, glyph ID, and terminal cluster column. A fixed selection range in the frame uniform clips stable row-ID endpoints to the current viewport; it is alpha-blended after background and before glyphs, so it does not change shaping or cluster ownership. A primary-history scrollbar descriptor adds only normalized thumb geometry and RGBA colour to that fixed uniform; the renderer draws it after the cursor. The terminal is not a precomposed bitmap.
 
-FreeType BGRA bitmaps now render through both WGPU and GTK GL. This covers
+FreeType BGRA bitmaps render through WGPU. This covers
 bitmap colour emoji, including Apple Color Emoji's sbix and Noto Color Emoji's
 CBDT/CBLC fonts. Bitmap-only faces select their nearest available strike when
 the requested size is unavailable, then bilinearly resample the premultiplied
@@ -98,8 +98,7 @@ The atlas keeps grayscale coverage in R and premultiplied sRGB RGBA for colour
 ink. Glyph flag `0x20000000` selects colour sampling; colour artwork ignores the
 foreground tint and reverse-video colour swap, but respects concealment and dim.
 WGPU unpremultiplies before its surface-dependent sRGB conversion and applies
-alpha blending once. GTK GL uses its existing encoded-colour target. The
-renderer-neutral model is version 3; GTK GL's bridge ABI is version 4. The
+alpha blending once. The renderer-neutral model is version 3. The
 historical semantic resource name `text.alpha_atlas` remains, with its descriptor
 now reporting `rgba8unorm`. No native pointers are exposed to extensions.
 

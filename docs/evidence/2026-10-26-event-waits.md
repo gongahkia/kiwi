@@ -86,7 +86,7 @@ Raw reports:
 - [macOS baseline](2026-10-26-idle-macos-baseline.json)
 - [macOS repeat 1](2026-10-26-idle-macos-1.json), [repeat 2](2026-10-26-idle-macos-2.json), [repeat 3](2026-10-26-idle-macos-3.json)
 - [macOS outlier](2026-10-26-idle-macos-outlier.json)
-- [Linux GLFW](2026-10-26-idle-linux-glfw.json), [Linux GTK](2026-10-26-idle-linux-gtk.json)
+- Linux GLFW, Linux GTK
 
 Actual desktop screen readers, IMEs, monitor/suspend behavior, energy, displayed
 latency and sustained resource budgets remain separate qualification gates.

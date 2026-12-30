@@ -78,8 +78,10 @@ can be sent while a transfer is in progress. Stock `icat` passthrough works
 in tmux. Stock Yazi 26.9.1 selects cropped tiles directly in Kiwi and does
 not yet auto-select Unicode placeholders through tmux. An optional Yazi
 source patch enables automatic selection after a successful placeholder
-capability probe. [Patch and build commands](../integrations/yazi/README.md) ·
-[Linux app verification](evidence/2026-12-07-terminal-image-apps.md)
+capability probe. [Patch and build commands](../integrations/yazi/README.md)
+
+The tmux and Yazi runs were on Linux, before
+[ADR 0052](adr/0052-macos-only.md); they have not been repeated on macOS.
 
 ## Explicit HTTPS URL helper
 
@@ -98,7 +100,7 @@ From a source checkout, run this inside a Kiwi shell:
 ./script/kiwi-image https://images.example/kiwi.gif
 ```
 
-The release artifact and Nix package install the same helper as `kiwi-image`.
+The release artifact installs the same helper as `kiwi-image`.
 Use `--file path.png`, `--file path.apng`, or `--file path.gif` for a local
 direct-image transfer, `--columns N` and
 `--rows N` to set the terminal-cell rectangle, and `--z N` to choose its
@@ -256,7 +258,8 @@ GIF/APNG playback client. On an adapter with timestamp-query support both report
 Kitty image pass samples; then run `make conformance-evidence` to record/replay
 the static stream alongside the other native conformance probes. The
 [real-client runs](evidence/2026-12-07-kitty-graphics-clients.md) cover
-stock `kitten icat` and Chafa on Linux.
+stock `kitten icat` and Chafa. They were made on Linux, before
+[ADR 0052](adr/0052-macos-only.md).
 
 `make kitty-framebuffer-smoke` is the stronger visual complement: it enables
 an opt-in, 32 MiB-bounded GPU surface readback queue, then asserts pixels from

@@ -89,7 +89,7 @@ display, Ctrl+Plus and Ctrl+wheel up each changed the first Bash grid from
 vertical divider changed the right split from 28×48 to 28×34. Measurements
 are PTY rows by columns. The external output and macOS were unavailable.
 The GTK Wayland IME smoke failed before preedit. System libpinyin reported
-the same Lua error as the [earlier laptop run](2026-11-21-laptop/ime-initial-failure.log).
+the same Lua error as the earlier laptop run.
 
 To repeat the pointer checks, launch `make gtk-run` in a private GTK desktop.
 Print two URLs, press Ctrl+Shift+U, click the second badge, and copy its

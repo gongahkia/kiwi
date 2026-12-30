@@ -7,24 +7,17 @@ exercise internal models, native boundaries and user-visible behavior.
 | --- | --- | --- |
 | `make test-core` | LuaJIT, standard shell utilities | Headless core suites plus CLI help/version/error paths. The runner disables `ffi.load` so installed graphics libraries cannot hide an accidental dependency. |
 | `make check` | Documented native build dependencies and C compiler | Complete Lua suite, seeded parser fuzzing, real PTYs, C readiness watcher, terminfo contract, CLI behavior and syntax of every Lua file. |
-| `make desktop-transition-smoke` | Linux GTK, Sway, wtype, D-Bus, Vulkan/GL drivers | Isolated virtual-output scaling/movement/removal/power and process-resume checks on WGPU and GL, with real keyboard/PTY and acknowledged frame geometry. Does not simulate physical hotplug or system sleep. |
-| `./script/suspend-smoke --host glfw --report /tmp/suspend.json` | Linux, the laptop's live Wayland session and user-initiated system sleep | Opens a real WGPU window, acknowledges a fixed PTY token, waits for the user to suspend and resume the laptop, then requires a fresh PTY reply/presentation with matching child/grid/drawable/font geometry within two seconds of the observer noticing resume. Add `--host gtk` for GTK/WGPU. Uses the CLOCK_BOOTTIME minus CLOCK_MONOTONIC change to distinguish system sleep from a process pause. It never initiates sleep; no sleep before the deadline is a failure. Excludes panel readback and external monitors. |
-| `./script/gtk-atspi-smoke --report /tmp/atspi.json` | Linux GTK, Sway, wtype, Python GI/AT-SPI and D-Bus | External text/range/caret/selection queries, event behavior, keyboard input and command-palette focus. Add `--presenter gl` for the GL path. |
-| `./script/gtk-ime-wayland-smoke --report /tmp/ime.json` | Linux GTK, Sway, wtype, IBus/libpinyin and D-Bus | Real composition/commit/cancel, Kitty encoding, Find and focus-return checks with exact PTY bytes. Add `--presenter gl` for GL. Uses the unmodified system engine resource, owns its service process group and cleans up only its private portal mounts. |
-| `./script/gtk-atspi-smoke --backend x11 --orca --report /tmp/orca.json` | Above Python/native dependencies, Orca 46 or 51, Xvfb, xauth, Openbox and xdotool | Real Orca reading commands and generated speech for a Unicode terminal line, palette focus and exact vi selection, on a private X11 desktop. Detects the supported Orca CLI and configures a private profile. Add `--presenter gl` for GL. Excludes audio, braille, flat-review geometry and physical keyboard qualification. |
 | `make test-applications` | Native build, Python 3, Bash, Zsh, fish, Vim, Neovim, tmux, less, system top | Eleven real-program workflows, independent saved-file assertions, job control, resize, parser diagnostics and chunk-invariant replay. Optional explicit Nushell case; no display is needed. |
 | `make test-popular-applications` | Native build, Python 3, and any of htop, btop, fzf, git (delta optional), man, Neovim, starship, Emacs, Helix, lazygit and yazi | Eleven workflows with popular terminal applications, each used as a person would: open, act, resize where relevant, save or select, then quit. Every escape sequence Kiwi does not understand is named; any not explained in `src/kiwi/compatibility/popular_known_gaps.lua` fails the case. Missing programs are reported as skipped, or fail with `KIWI_POPULAR_REQUIRE=1`. No display is needed. |
-| `KIWI_FRESH_INSTALL=1 ./script/readme-install-test` | A disposable machine or container: clean Fedora 43, or macOS with Homebrew | Follows the README install recipe for the platform exactly as written, then launches Kiwi with `make run` and requires the shell inside it to run. Refuses to run without `KIWI_FRESH_INSTALL=1` because it installs system packages. |
+| `KIWI_FRESH_INSTALL=1 ./script/readme-install-test` | A disposable machine or container: macOS with Homebrew | Follows the README install recipe exactly as written, then launches Kiwi with `make run` and requires the shell inside it to run. Refuses to run without `KIWI_FRESH_INSTALL=1` because it installs packages. |
 | `make test-ssh-applications` | Native build, Python 3, OpenSSH client/server/keygen, Bash, Neovim, tmux, less | Real authenticated loopback SSH, remote shell/editor input, resize through SSH/tmux, disconnect/HUP cleanup, replay, and reattachment to the same shell through `kiwi-ssh --no-terminfo --session`. |
 | `make test-pty` | Native build, terminfo, Python 3, Bash/Zsh/fish/Nushell and tmux/Zellij optional | Real PTY lifecycle, resize, terminal replies, command editing and output capture. Verifies shell state on reattach with installed multiplexers. On macOS, a headless PTY verifies rich paste through a private Cocoa pasteboard. |
 | `make test-cocoa-pasteboard` | macOS, Objective-C compiler and AppKit | Private pasteboard format mapping, binary bytes, change counts and transfer bounds. Opens no windows. |
 | `make test-cocoa-control` | macOS, native build, Python 3 | Real CLI and local control listener, packet bounds, incomplete-client timeout, duplicate names and socket cleanup. Opens no windows. |
-| `./script/gtk-command-output-e2e --events-and-hooks` | GTK/WGPU build, terminfo, Bash, Sway, wtype, D-Bus | A live GTK window on private headless Sway: waiting event reads, subscriptions, user variables, Lua hooks, a `lua:` key binding, directory, command, pane, process-exit and window-focus events, OSC 7501 program status and OSC 9;4 progress, pane zoom, directional focus and resize by ID, a key mode entered and left by key, and undo close by key and by API. Needs no screenshots or OCR; Linux CI runs it. |
-| `make test-control-events` | Linux or macOS, native build, Python 3 | Real control socket and CLI: API description, schema rejection, waiting event reads, deadline expiry, `subscribe`, the waiting-client cap and a client leaving while it waits. Opens no windows. |
+| `make test-control-events` | Native build, Python 3 | Real control socket and CLI: API description, schema rejection, waiting event reads, deadline expiry, `subscribe`, the waiting-client cap and a client leaving while it waits. Opens no windows. |
 | `make test-cocoa-pane-gesture` | C17 compiler | Drag threshold, reversal, cancellation and release. Opens no windows. |
 | `./script/cocoa-qualification --output DIR` | macOS, prerequisites for `make check` | Runs the headless gate and writes its log, source revision, architecture, and macOS version. Add `--compatibility` for headless application and loopback SSH workflows, or `--desktop` for the live workflows. Use `--plan` to print the commands. |
 | `make command-tools-smoke` | Native WGPU host and desktop | Presents the inline block browser, result table and editor through the GPU renderer. Also exercises command-output search and return to the original pane. Reports first presentation and teardown timing. |
-| `./script/gtk-command-output-e2e` | GTK/WGPU build, terminfo, Bash, Sway, wtype, D-Bus, grim, Tesseract with English data, wl-clipboard | Exercises native Compose insert, run and cancel, streaming Result Table filtering and copy, scrollback Find and regex, and command block selection. Checks the command pager through resize and exact full-output copy using an 840-line Bash log on private Wayland workspace 5. |
 | `make desktop-workflow-smoke` | macOS GUI session, Python 3, native build | AppKit Find and Command Output with a live split and PTYs, native composer and tables, pane swap/cancel and divider input, live tab detach and reattach, palette dispatch, and relaunch into two tab groups and a detached window. Saves programmatic resize and presentation evidence under `.build/desktop-workflow`. |
 | `make cocoa-command-tools-e2e` | macOS GUI session, Python 3, native build | Drives AppKit controls with live split PTYs. Verifies multiline Compose insertion and execution, block and streaming result tables, private clipboard feedback and reload, and reopening a saved split template in a fresh Kiwi process. |
 | `make cocoa-parity-e2e` | macOS GUI session, Python 3, tmux, native build | Drives AppKit pane controls, an isolated tmux reconnect and named profile, rich one-use paste through a real PTY, AppKit tab reorder and detach/reattach, and moving a live split pane into its own window. |
@@ -54,8 +47,8 @@ is a fast subset; image decoding, font shaping and native hosts still require
 the complete suite.
 
 Shell-script and PTY tests report explicit skips for missing optional shells.
-Linux CI requires Bash, Zsh and fish through `KIWI_REQUIRE_SHELLS`, and both
-Linux and Apple Silicon CI require tmux and Zellij through
+CI requires shells through `KIWI_REQUIRE_SHELLS`, and Apple Silicon CI requires
+tmux and Zellij through
 `KIWI_REQUIRE_MULTIPLEXERS`; `script/install-ci-zellij` installs the pinned
 Zellij release. Both macOS
 jobs also require Nushell, run the bracketed-paste test with Homebrew Bash, and
@@ -131,15 +124,8 @@ The configuration-reload smoke owns temporary configuration/theme files and
 drives automatic save, error/recovery and opt-out/manual-retry paths through a
 real WGPU window, retaining the child output across reflow.
 
-Linux graphical checks are in the existing self-hosted desktop qualification
-workflow. Adding those gates is not evidence that they have run. The macOS
-workflow includes interaction and host-wake gates on Intel and Apple Silicon.
-
-Ubuntu 24.04 CI builds checksum-pinned GLFW 3.4 in a private prefix, with both
-X11 and Wayland enabled. Its `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` are shared
-by subsequent build/test/package steps. The distribution's GLFW 3.3 cannot
-provide Kiwi's runtime platform-selection API. The README describes the same
-setup for local builds; the helper does not upgrade the system library.
+The macOS workflow includes interaction and host-wake gates on Intel and Apple
+Silicon.
 
 ## Interactive application regression gate
 
@@ -163,8 +149,7 @@ because privileged curses ignores the project-local terminfo directory.
 Special keys and paste pass through the application's encoders. Readiness is observed
 from terminal output, saved files and foreground process groups, with bounded
 deadlines. Vim runs in normal Vim mode (`-N`) with user configuration disabled.
-Its version must identify Vim: on Linux the runner selects `vim.basic` if the
-system `vim` alternative invokes another editor. Set `KIWI_INTERACTIVE_VIM` to
+Its version must identify Vim: set `KIWI_INTERACTIVE_VIM` to
 an explicit executable when needed. Substituting Neovim fails the Vim case.
 The explicit `nu` case exercises the same shell workflow with Nushell. The
 foreground job uses `/bin/sleep` so shells with different builtin sleep syntax
@@ -201,13 +186,13 @@ cursor/attribute preservation has deterministic split-boundary tests. Other
 parser errors, ignored strings and unknown controls fail the gate. See the
 [Vim probe source](https://github.com/vim/vim/blob/v9.1.1752/src/term.c#L4148).
 
-CI installs the applications, runs the gate on Linux and both macOS
+CI installs the applications, runs the gate on both macOS
 architectures, and uploads reports and controlled recordings even on failure.
 Captures contain only these test sessions; they may include timestamps, process
 IDs and temporary paths. This does not exercise physical keyboard layouts,
 native input routing, IME, clipboard ownership or visual rendering. Those remain
 independent qualification requirements. Nushell is required in macOS CI; it
-must be explicitly selected and installed for a local or Linux run.
+must be explicitly selected and installed for a local run.
 
 `make test-ssh-applications` adds six workflows using a real OpenSSH server
 bound to `127.0.0.1` on an ephemeral port. It creates temporary host/client
@@ -257,11 +242,9 @@ program fails there.
 `script/readme-install-test` reads the install recipe from `README.md` at run
 time and runs it verbatim on a disposable machine. The only additions are
 harness preparation a person at a desktop would not need, and the script prints
-them: answering dnf's confirmation prompt and, without a desktop session, a
-virtual X display. It then launches Kiwi through the recipe's own `make run`,
+them. It then launches Kiwi through the recipe's own `make run`,
 bounded by `KIWI_MAX_SECONDS`, and requires a shell command inside Kiwi to run.
-Linux CI runs it in a clean `fedora:43` container and macOS CI on a fresh
-Apple Silicon runner.
+macOS CI runs it on a fresh Apple Silicon runner.
 
 ## Daily-use soak
 
@@ -339,16 +322,14 @@ Host: Intel x86_64, macOS 15.7.7 (24G720), LuaJIT, GLFW/Cocoa/Metal.
 
 See the [daily-driver ledger](DAILY_DRIVER_COMPATIBILITY.md) for unresolved
 application compatibility and manual desktop requirements. These checks do not
-prove Windows support, screen-reader usability, Linux graphics qualification,
-or performance superiority to another terminal.
+prove screen-reader usability or performance superiority to another terminal.
 
 ## Incremental search regression gates
 
 `make check` includes the bounded POSIX oracle. `make search-smoke` needs a
 WGPU graphical session and checks live Find input isolation with a raw PTY,
 Unicode regex, yielding, error feedback, cancellation and held-key handling.
-Linux CI runs it with Xvfb/software Vulkan; macOS CI uses the native window.
+macOS CI runs it in a native window.
 `make bench-search SEARCH_HISTORY=10000` checks per-slice work, temporary heap,
 result bounds and cancellation while reporting CPU/model timings. See the
-[search evidence](evidence/2026-10-25-search.md) for measured results and the
-intentional difference in oracle coverage between Linux and macOS.
+[search evidence](evidence/2026-10-25-search.md) for measured results.
