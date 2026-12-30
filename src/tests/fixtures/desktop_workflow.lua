@@ -10,7 +10,7 @@ local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
-local titles, inks = {}, {}
+local titles, inks, cursors, carets = {}, {}, {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
@@ -46,6 +46,21 @@ end
 function Pty:enqueue(bytes)
   input_bytes = input_bytes + #bytes
   return enqueue(self, bytes)
+end
+
+-- GLFW reads the real mouse for a button press or wheel turn; answer with the
+-- place of the last event sent here instead.
+local cursor_position = Window.cursor_position
+function Window:cursor_position()
+  local at = cursors[self]
+  if at then return at.x, at.y end
+  return cursor_position(self)
+end
+
+local set_caret = Host.set_text_input_caret
+function Host.set_text_input_caret(window, x, y, width, height)
+  carets[window] = { x = x, y = y, width = width, height = height }
+  return set_caret(window, x, y, width, height)
 end
 
 local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
@@ -123,10 +138,12 @@ local function forget_closed()
       windows[id] = nil
       handlers[window], frames[window], resize_requests[window] = nil, nil, nil
       bars[window], clipboard[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil
+      cursors[window], carets[window] = nil, nil
     end
   end
 end
 
+local responder_class
 local function status(manager)
   forget_closed()
   local result = { windows = {}, lua_heap_kib = lua_heap_kib }
@@ -137,7 +154,8 @@ local function status(manager)
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
         local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
-        local bracketed, table_rows, hint_ids, cell_heights = {}, {}, {}, {}
+        local bracketed, table_rows, hint_ids, cell_heights, panes = {}, {}, {}, {}, {}
+        local scale = window:content_scale()
         local rich_paste = false
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
@@ -148,6 +166,11 @@ local function status(manager)
             end
             preview[row + 1] = table.concat(glyphs)
           end
+          local view_at = entry.viewport
+          if model.selection_text and model.cell_width then panes[#panes + 1] = { x = view_at.x / scale, y = view_at.y / scale, width = view_at.width / scale,
+            height = view_at.height / scale, cell_width = model.cell_width / scale, cell_height = model.cell_height / scale,
+            columns = model.columns, rows = model.rows, selection = model:selection_text(65536) or "",
+            preedit = model.ime_preedit and model.ime_preedit.text or "", cursor = { model.cursor.column, model.cursor.row } } end -- tool panels have no cell size
           labels[entry_index], details[entry_index] = preview[1], preview[2] or ""
           previews[entry_index] = preview
           bracketed[entry_index] = not not model.modes.bracketed_paste
@@ -168,7 +191,7 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
-          cell_heights = cell_heights, title = titles[window], ink = inks[window],
+          cell_heights = cell_heights, title = titles[window], ink = inks[window], panes = panes, caret = carets[window], responder = responder_class(window),
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -183,12 +206,14 @@ local function key(window, code, modifiers)
   window.on_key(code, keys.release, modifiers or 0)
 end
 
--- A real key press through NSApplication, so AppKit's menus and GLFW's view
--- handle it as they would a typed one. Modifiers are NSEventModifierFlags.
-local function appkit_key(window, code, modifiers, characters)
+local function objc()
   local ffi = require("ffi")
   pcall(ffi.cdef, [[
     typedef struct { double x, y; } KiwiTestPoint;
+    typedef struct { unsigned long location, length; } KiwiTestRange;
+    void* CGEventCreateScrollWheelEvent2(void* source, uint32_t units, uint32_t wheels, int32_t first, int32_t second, int32_t third);
+    void CGEventSetFlags(void* event, uint64_t flags);
+    void* CGEventCreateKeyboardEvent(void* source, uint16_t code, bool down);
     void* objc_getClass(const char* name);
     void* sel_registerName(const char* name);
     void* objc_msgSend(void);
@@ -197,20 +222,108 @@ local function appkit_key(window, code, modifiers, characters)
   local function selector(name) return ffi.C.sel_registerName(name) end
   local message = ffi.cast("void* (*)(void*, void*)", ffi.C.objc_msgSend)
   local with_pointer = ffi.cast("void* (*)(void*, void*, const void*)", ffi.C.objc_msgSend)
+  return ffi, class, selector, message, with_pointer
+end
+jit.off(objc)
+
+-- A real key press through NSApplication, so AppKit's menus and GLFW's view
+-- handle it as they would a typed one. Modifiers are NSEventModifierFlags.
+-- Kinds are NSEventType; 12 is a modifier key on its own.
+local function appkit_key(window, code, modifiers, characters, kinds, repeats)
+  local ffi, class, selector, message, with_pointer = objc()
   local key_event = ffi.cast("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, void*, void*, bool, unsigned short)",
     ffi.C.objc_msgSend)
   local application = message(class("NSApplication"), selector("sharedApplication"))
   local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", characters))
   local number = assert(window:cocoa_desktop_probe().window_number)
-  for _, kind in ipairs({ 10, 11 }) do -- NSEventTypeKeyDown, NSEventTypeKeyUp
+  for _, kind in ipairs(kinds or { 10, 11 }) do -- NSEventTypeKeyDown, NSEventTypeKeyUp
     local event = key_event(class("NSEvent"),
       selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-      kind, ffi.new("KiwiTestPoint"), modifiers, window:time(), number, nil, text, text, false, code)
+      kind, ffi.new("KiwiTestPoint"), modifiers, window:time(), number, nil, text, text, repeats == true, code)
     assert(event ~= nil, "AppKit rejected the key event")
     with_pointer(application, selector("sendEvent:"), event)
   end
 end
 jit.off(appkit_key)
+
+-- A mouse event through NSApplication at a point in the content, in points from
+-- its top left: AppKit picks the view, as for a physical click.
+local mouse_kinds = { down = 1, up = 2, move = 5, drag = 6 }
+local function appkit_mouse(window, phase, x, y, modifiers, clicks)
+  local ffi, class, selector, message, with_pointer = objc()
+  local mouse_event = ffi.cast("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, long, long, float)",
+    ffi.C.objc_msgSend)
+  local probe = assert(window:cocoa_desktop_probe())
+  cursors[window] = { x = x, y = y }
+  local event = mouse_event(class("NSEvent"),
+    selector("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+    assert(mouse_kinds[phase]), ffi.new("KiwiTestPoint", x, probe.height - y), modifiers, window:time(), probe.window_number, nil, 0, clicks, 1)
+  assert(event ~= nil, "AppKit rejected the mouse event")
+  with_pointer(message(class("NSApplication"), selector("sharedApplication")), selector("sendEvent:"), event)
+end
+jit.off(appkit_mouse)
+
+local function native_window(window)
+  local ffi, class, selector, message = objc()
+  local by_number = ffi.cast("void* (*)(void*, void*, long)", ffi.C.objc_msgSend)
+  return assert(by_number(message(class("NSApplication"), selector("sharedApplication")), selector("windowWithWindowNumber:"),
+    assert(window:cocoa_desktop_probe()).window_number))
+end
+jit.off(native_window)
+
+-- A key as the keyboard driver reports it, so macOS works out the character from
+-- the current layout, accents included. Handed to the focused view.
+local function layout_key(window, code, modifiers)
+  local ffi, class, selector, message, with_pointer = objc()
+  local responder = message(native_window(window), selector("firstResponder"))
+  for _, phase in ipairs({ "keyDown:", "keyUp:" }) do
+    local key_event = ffi.C.CGEventCreateKeyboardEvent(nil, code, phase == "keyDown:")
+    assert(key_event ~= nil, "macOS returned no key event")
+    ffi.C.CGEventSetFlags(key_event, modifiers)
+    with_pointer(responder, selector(phase), with_pointer(class("NSEvent"), selector("eventWithCGEvent:"), key_event))
+  end
+end
+jit.off(layout_key)
+
+-- The class of the view that receives typing.
+function responder_class(window)
+  local ffi, _, selector, message = objc()
+  local view = message(native_window(window), selector("firstResponder"))
+  return view ~= nil and ffi.string(ffi.cast("const char*", message(message(view, selector("className")), selector("UTF8String")))) or ""
+end
+jit.off(responder_class)
+
+-- A wheel turn delivered to the terminal view, with its modifier key pressed
+-- and released around it.
+local function appkit_wheel(window, x, y, lines, modifiers)
+  local ffi, class, selector, message, with_pointer = objc()
+  cursors[window] = { x = x, y = y }
+  if modifiers ~= 0 then appkit_key(window, 55, modifiers, "", { 12 }) end
+  local wheel = ffi.C.CGEventCreateScrollWheelEvent2(nil, 1, 1, lines, 0, 0)
+  assert(wheel ~= nil, "macOS returned no wheel event")
+  ffi.C.CGEventSetFlags(wheel, modifiers)
+  local event = with_pointer(class("NSEvent"), selector("eventWithCGEvent:"), wheel)
+  with_pointer(message(native_window(window), selector("contentView")), selector("scrollWheel:"), event)
+  if modifiers ~= 0 then appkit_key(window, 55, 0, "", { 12 }) end
+end
+jit.off(appkit_wheel)
+
+-- What an input method sends the focused view: marked text, then the result.
+local function input_method(window, operation, value)
+  local ffi, class, selector, message, with_pointer = objc()
+  local responder = message(native_window(window), selector("firstResponder"))
+  local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", value))
+  local none = ffi.new("KiwiTestRange", 0x7fffffffffffffffULL, 0)
+  if operation == "mark" then
+    local length = tonumber(ffi.cast("unsigned long (*)(void*, void*)", ffi.C.objc_msgSend)(text, selector("length")))
+    ffi.cast("void (*)(void*, void*, void*, KiwiTestRange, KiwiTestRange)", ffi.C.objc_msgSend)(responder,
+      selector("setMarkedText:selectedRange:replacementRange:"), text, ffi.new("KiwiTestRange", length, 0), none)
+  else
+    ffi.cast("void (*)(void*, void*, void*, KiwiTestRange)", ffi.C.objc_msgSend)(responder,
+      selector("insertText:replacementRange:"), text, none)
+  end
+end
+jit.off(input_method)
 
 -- Count the text pixels macOS shows for a window: those unlike the background in
 -- the left half of its first three rows. The renderer's own readback cannot tell
@@ -336,7 +449,30 @@ local function dispatch(line)
       modifiers = keys.mod_super, time = window:time() })
   elseif verb == "appkit-key" then
     local code, modifiers, characters = value:match("^(%d+) (%d+) (%S+)$")
-    appkit_key(window, tonumber(code), tonumber(modifiers), characters == "escape" and "\27" or characters)
+    appkit_key(window, tonumber(code), tonumber(modifiers), characters == "escape" and "\27" or characters == "dead" and "" or characters == "return" and "\r" or characters)
+  elseif verb == "layout-key" then
+    local code, modifiers = value:match("^(%d+) (%d+)$")
+    layout_key(window, tonumber(code), tonumber(modifiers))
+  elseif verb == "hold-key" then
+    local code, times, characters = value:match("^(%d+) (%d+) (%S+)$")
+    appkit_key(window, tonumber(code), 0, characters, { 10 })
+    for _ = 1, tonumber(times) do appkit_key(window, tonumber(code), 0, characters, { 10 }, true) end
+    appkit_key(window, tonumber(code), 0, characters, { 11 })
+  elseif verb == "mouse" then
+    local phase, x, y, modifiers = value:match("^(%a+) ([%d.]+) ([%d.]+) (%d+)$")
+    appkit_mouse(window, phase, tonumber(x), tonumber(y), tonumber(modifiers), 1)
+  elseif verb == "click" then
+    local count, x, y, modifiers = value:match("^(%d) ([%d.]+) ([%d.]+) (%d+)$")
+    for click = 1, tonumber(count) do
+      appkit_mouse(window, "down", tonumber(x), tonumber(y), tonumber(modifiers), click)
+      appkit_mouse(window, "up", tonumber(x), tonumber(y), tonumber(modifiers), click)
+    end
+  elseif verb == "wheel" then
+    local lines, x, y, modifiers = value:match("^(-?%d+) ([%d.]+) ([%d.]+) (%d+)$")
+    appkit_wheel(window, tonumber(x), tonumber(y), tonumber(lines), tonumber(modifiers))
+  elseif verb == "input-method" then
+    local operation, text = value:match("^(%a+) ?(.*)$")
+    input_method(window, operation, text)
   elseif verb == "escape" then key(window, keys.key_escape)
   elseif verb == "action" then assert(handlers[window](value))
   elseif verb == "menu" then assert(Host.invoke_product_action_smoke(window, value))

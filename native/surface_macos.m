@@ -1209,7 +1209,10 @@ int kiwi_cocoa_output_bar_input_smoke(GLFWwindow *window, const char *verb, cons
     NSString *text = [NSString stringWithUTF8String:value];
     BOOL shown = bar != nil && bar.superview != nil;
     NSTextView *editor = shown ? (NSTextView *)bar->entry.currentEditor : nil;
-    if ([operation isEqualToString:@"terminal-focus"]) return owner.firstResponder == owner.contentView;
+    if ([operation isEqualToString:@"terminal-focus"]) {
+      NSResponder *responder = owner.firstResponder;
+      return responder == owner.contentView || [responder isKindOfClass:NSClassFromString(@"KiwiCocoaTextInputView")];
+    }
     if ([operation isEqualToString:@"ax-group"]) {
       return shown && [owner.contentView.accessibilityChildren containsObject:bar] &&
         [bar.accessibilityRole isEqualToString:NSAccessibilityGroupRole] &&

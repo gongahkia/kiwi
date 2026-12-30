@@ -1072,6 +1072,252 @@ def exercise_marks_modes_and_undo(kiwi):
     kiwi.until(1, lambda v: "group" not in v and v.get("appkit", {}).get("key"), "original window focused again")
 
 
+def exercise_native_input(kiwi):
+    """Mouse, wheel, keys and composition through AppKit's own event routing."""
+    failures = []
+
+    def check(name, step):
+        try:
+            step()
+            print(f"  ok      {name}", flush=True)
+        except AssertionError as error:
+            failures.append(f"{name}: {error}")
+            print(f"  FAILED  {name}: {str(error)[:600]}", flush=True)
+            kiwi.shot(1, "input-" + name.replace(" ", "-"))
+            kiwi.send(1, f"appkit-key 8 {CONTROL} c")
+            time.sleep(0.3)
+
+    def view():
+        return kiwi.send(0, "status")["1"]
+
+    def at(column, row, pane=0):
+        shown = view()["panes"][pane]
+        return (round(shown["x"] + (column + 0.5) * shown["cell_width"], 1),
+                round(shown["y"] + (row + 0.5) * shown["cell_height"], 1))
+
+    def key(code, modifiers, characters):
+        kiwi.send(1, f"appkit-key {code} {modifiers} {characters}")
+
+    def drag(start, end, modifiers=0):
+        middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        kiwi.send(1, f"mouse down {start[0]} {start[1]} {modifiers}")
+        for x, y in (middle, end):
+            kiwi.send(1, f"mouse drag {x:.1f} {y:.1f} {modifiers}")
+        kiwi.send(1, f"mouse up {end[0]} {end[1]} {modifiers}")
+
+    def click(place, count=1, modifiers=0):
+        kiwi.send(1, f"click {count} {place[0]} {place[1]} {modifiers}")
+
+    def selected(expected, pane=0):
+        kiwi.until(1, lambda v: v["panes"][pane]["selection"] == expected, f"selection {expected!r}", seconds=3)
+
+    def screen(text, pane=0):
+        kiwi.until(1, lambda v: any(text in line for line in v["previews"][pane]), f"{text!r} on screen", seconds=4)
+
+    def clear(*lines):
+        shown = "\\n".join(lines)
+        kiwi.send(1, f"shell printf '\\033[H\\033[2J\\033[3J{shown}\\n'")
+        kiwi.until(1, lambda v: v["previews"][0][0].startswith(lines[0]) and any("❯" in line for line in v["previews"][0]), "fixture text")
+
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("appkit", {}).get("key"), "input window ready")
+    clear("alpha beta gamma", "second row", "日本語 wide")
+
+    def compose():
+        clear("compose")
+        sent = view()["input_bytes"]
+        kiwi.send(1, "input-method mark にほん")
+        shown = kiwi.until(1, lambda v: v["panes"][0]["preedit"] == "にほん", "marked text shown", seconds=3)
+        pane, caret = shown["panes"][0], shown["caret"]
+        assert abs(caret["x"] - pane["x"] - pane["cursor"][0] * pane["cell_width"]) < 1, (pane, caret)
+        assert abs(caret["y"] - pane["y"] - pane["cursor"][1] * pane["cell_height"]) < 1, (pane, caret)
+        assert shown["input_bytes"] == sent, "marked text reached the shell"
+        kiwi.shot(1, "13-composition")
+        kiwi.send(1, "input-method commit 日本")
+        kiwi.until(1, lambda v: v["panes"][0]["preedit"] == "", "marked text cleared", seconds=3)
+        screen("日")
+        key(32, CONTROL, "u")
+    def dead_key():
+        clear("dead")
+        kiwi.send(1, f"layout-key 14 {OPTION}")
+        kiwi.until(1, lambda v: v["panes"][0]["preedit"], "Option-E started an accent", seconds=3)
+        kiwi.send(1, "layout-key 14 0")
+        screen("é")
+        key(32, CONTROL, "u")
+
+    def input_view(description):
+        kiwi.until(1, lambda v: v["responder"] == "KiwiCocoaTextInputView", description, seconds=2)
+    check("composition", compose)
+    check("dead key", dead_key)
+    clear("alpha beta gamma", "second row", "日本語 wide")
+
+    def drag_selects():
+        drag(at(6, 0), at(9, 0))
+        selected("beta")
+        key(8, COMMAND, "c")
+        kiwi.until(1, lambda v: v.get("clipboard") == "beta", "Command-C copied the drag")
+        drag(at(6, 1), at(6, 0))
+        selected("beta gamma\nsecond ")
+        click(at(30, 1))
+        selected("")
+    check("drag selection and copy", drag_selects)
+    check("a click keeps the input method", lambda: input_view("the input view after a click"))
+
+    def click_selects():
+        click(at(7, 0), 2)
+        selected("beta")
+        time.sleep(0.5)
+        click(at(7, 0), 3)
+        selected("alpha beta gamma")
+        time.sleep(0.5)
+        drag(at(0, 2), at(2, 2))
+        selected("日本")
+        key(0, COMMAND, "a")
+        kiwi.until(1, lambda v: "second row" in v["panes"][0]["selection"], "Command-A selected the screen")
+        time.sleep(0.5)
+        click(at(30, 1))
+        selected("")
+    check("word, line, wide and full selection", click_selects)
+
+    def paste():
+        kiwi.send(1, "clipboard printf pasted > ~/pasted")
+        key(9, COMMAND, "v")
+        screen("printf pasted")
+        key(36, 0, "return")
+        kiwi.file("pasted", "pasted")
+    check("Command-V paste", paste)
+
+    height = view()["cell_heights"][0]
+
+    def wheel_zoom():
+        x, y = at(10, 4)
+        kiwi.send(1, f"wheel 2 {x} {y} {COMMAND}")
+        kiwi.until(1, lambda v: v["cell_heights"][0] > height, "Command-wheel zoomed in", seconds=3)
+        kiwi.send(1, f"wheel -4 {x} {y} {COMMAND}")
+        kiwi.until(1, lambda v: v["cell_heights"][0] <= height, "Command-wheel zoomed out", seconds=3)
+        key(29, COMMAND, "0")
+        kiwi.until(1, lambda v: v["cell_heights"] == [height], "Command-0 reset the zoom", seconds=3)
+    check("Command-wheel zoom", wheel_zoom)
+
+    def wheel_scroll():
+        kiwi.send(1, "shell seq 1 200")
+        kiwi.until(1, lambda v: v["history_depth"][0] > 100, "history to scroll")
+        x, y = at(10, 4)
+        kiwi.send(1, f"wheel 5 {x} {y} 0")
+        kiwi.until(1, lambda v: v["history"][0] > 0, "a plain wheel scrolled history", seconds=3)
+        assert view()["cell_heights"] == [height], "a plain wheel zoomed"
+        kiwi.send(1, "action scroll-to-bottom")
+        kiwi.until(1, lambda v: v["history"] == [0], "back to live output")
+    check("plain wheel scrolls", wheel_scroll)
+
+    def scroll_bar():
+        kiwi.send(1, f"wheel 1 {at(10, 4)[0]} {at(10, 4)[1]} 0")
+        pane = view()["panes"][0]
+        x = pane["x"] + pane["width"] - 6
+        bottom, middle = pane["y"] + pane["height"] - 12, pane["y"] + pane["height"] / 2
+        drag((x, round(bottom, 1)), (x, round(middle, 1)))
+        kiwi.until(1, lambda v: v["history"][0] > 40, "dragging the thumb scrolled history", seconds=3)
+        assert view()["panes"][0]["selection"] == "", "the thumb drag selected text"
+        kiwi.send(1, "action scroll-to-bottom")
+        kiwi.until(1, lambda v: v["history"] == [0], "back to live output")
+    check("scroll bar drag", scroll_bar)
+
+    # Splits: a click focuses a pane, typing follows, and the divider drags.
+    clear("left pane")
+    kiwi.send(1, "action split-right")
+    kiwi.until(1, lambda v: v["bracketed"] == [True, True], "split shells ready")
+
+    def click_focus():
+        for pane, name in ((0, "left"), (1, "right"), (0, "left-again")):
+            click(at(5, 5, pane))
+            for code, character in ((31, "o"), (40, "k")):
+                key(code, 0, character)
+            kiwi.until(1, lambda v: any("ok" in line for line in v["previews"][pane]), f"typing reached the {name} pane", seconds=3)
+            key(32, CONTROL, "u")
+            kiwi.until(1, lambda v: not any("ok" in line for line in v["previews"][pane]), f"{name} line cleared", seconds=3)
+    check("click focuses a pane", click_focus)
+
+    def divider():
+        before = view()
+        first, second = before["panes"]
+        x = round(second["x"] - second["cell_width"] / 2, 1)
+        y = round(first["y"] + first["height"] / 2, 1)
+        drag((x, y), (x + 80, y))
+        kiwi.until(1, lambda v: v["tree"]["ratio"] > before["tree"]["ratio"] + 0.05, "the divider moved", seconds=3)
+        assert not any(pane["selection"] for pane in view()["panes"]), "the divider drag selected text"
+    check("divider drag", divider)
+
+    def pane_drag():
+        left, right = pane_identity(view()["tree"])
+        drag(at(12, 14), at(12, 14, 1), COMMAND | OPTION)
+        kiwi.until(1, lambda v: pane_identity(v["tree"]) == [right, left], "Command-Option-drag swapped the panes", seconds=3)
+        assert not any(pane["selection"] for pane in view()["panes"]), "the pane drag selected text"
+    check("pane drag", pane_drag)
+
+    def find_focus():
+        key(3, COMMAND, "f")
+        kiwi.until(1, lambda v: v.get("bar"), "Command-F opened Find")
+        for _ in range(2):
+            key(53, 0, "escape")
+        kiwi.until(1, lambda v: not v.get("bar") and v["appkit"]["terminal_responder"], "Escape gave the keyboard back", seconds=3)
+        before = view()["input_bytes"]
+        key(31, 0, "o")
+        kiwi.until(1, lambda v: v["input_bytes"] > before, "typing after Find", seconds=3)
+        key(32, CONTROL, "u")
+    check("keyboard returns after Find", find_focus)
+    check("Find gives the input method back", lambda: input_view("the input view after Find"))
+
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf" and v["bracketed"] == [True], "one pane left")
+
+    check("composition after clicks and Find", compose)
+    check("dead key after clicks and Find", dead_key)
+
+    def held_key():
+        clear("held")
+        kiwi.send(1, "hold-key 38 6 j")
+        screen("jjjjjjj")
+        key(32, CONTROL, "u")
+    check("held key repeats", held_key)
+
+    def mode_composition():
+        clear("mode")
+        key(46, CONTROL | OPTION, "m")
+        kiwi.until(1, lambda v: (v.get("title") or "").startswith("[panes] "), "key mode entered", seconds=3)
+        kiwi.send(1, "hold-key 7 6 x")
+        assert not any("x" in line for line in view()["previews"][0]), "a held key typed in a key mode"
+        key(53, 0, "escape")
+        kiwi.until(1, lambda v: not (v.get("title") or "").startswith("["), "key mode left", seconds=3)
+    check("held key in a key mode", mode_composition)
+
+    def tab_keys():
+        key(17, COMMAND, "t")
+        second = kiwi.until(2, lambda v: v.get("count") == 2 and v.get("selected") and v.get("appkit", {}).get("key"), "Command-T opened a tab")
+        assert second["index"] == 2
+        kiwi.send(2, f"appkit-key 18 {COMMAND} 1")
+        kiwi.until(1, lambda v: v.get("selected") and v["appkit"]["key"], "Command-1 selected the first tab", seconds=3)
+        for code, character, target in ((30, "}", 2), (33, "{", 1)):
+            source = 3 - target
+            kiwi.send(source, f"appkit-key {code} {COMMAND | SHIFT} {character}")
+            kiwi.until(target, lambda v: v.get("selected") and v["appkit"]["key"] and v["appkit"]["terminal_responder"], f"Command-{character} selected tab {target}", seconds=3)
+        key(45, COMMAND, "n")
+        kiwi.until(3, lambda v: "group" not in v and v.get("appkit", {}).get("key"), "Command-N opened a separate window")
+        kiwi.send(3, f"appkit-key 13 {COMMAND} w")
+        kiwi.until(1, lambda v: v["appkit"]["key"] or v.get("selected"), "the tab group stayed open")
+    check("tab and window keys", tab_keys)
+    assert not failures, "; ".join(failures)
+
+
+def run_native_input(root, work, report):
+    with (work / "kiwi.conf").open("a") as config:
+        config.write("keybind = ctrl+alt+m = enter-mode:panes\nkeybind = panes/l = focus-pane-right\n")
+    with Kiwi(root, work, report.parent, "native-input") as kiwi:
+        exercise_native_input(kiwi)
+        kiwi.quit()
+    report.write_text(json.dumps({"status": "passed"}) + "\n")
+    print("AppKit input passed: selection, clipboard, wheel, scroll bar, divider, focus, composition, held keys and tab keys.")
+
+
 def run_native_workspace(root, work, report):
     imported = work / "workspace-settings.conf"
     policy = "restore-scrollback = true\nrestore-command-blocks = true\nhint-regex = copy | KIWI-[0-9]+\n"
@@ -1168,6 +1414,9 @@ finally:
         if args.native_parity_only:
             run_native_parity(root, work, report)
             return
+        if args.native_input_only:
+            run_native_input(root, work, report)
+            return
         if args.native_workspace_only:
             run_native_workspace(root, work, report)
             return
@@ -1210,6 +1459,7 @@ def main():
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
+    modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("the Cocoa desktop workflow requires macOS")

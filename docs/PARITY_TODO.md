@@ -8,13 +8,13 @@ when deciding whether to adopt implementation changes by default.
 
 In suggested order.
 
-1. **Unchecked desktop behavior.** Pane controls, modifier-wheel zoom,
-   selection and keyboard focus; then input methods, clipboard, tab groups and
-   physical multi-display use.
-2. **Scroll bar and key modes by hand.** Drag and hover the scroll bar thumb,
-   try a light theme, and change the system scroll bar setting while Kiwi is
-   open ([notes](evidence/2026-12-30-macos-scroll-bar.md)). Try held keys and
-   an input method inside a key mode.
+1. **Desktop behavior that needs a person.** A real Chinese, Japanese or Korean
+   input method, trackpad gestures, and moving windows between two displays.
+   The rest is covered by `make cocoa-input-e2e` ([notes](evidence/2026-12-30-macos-input.md)).
+2. **Scroll bar and key modes by hand.** Hover the scroll bar thumb, try a
+   light theme, and change the system scroll bar setting while Kiwi is open
+   ([notes](evidence/2026-12-30-macos-scroll-bar.md)). Try an input method
+   inside a key mode.
 3. **Accessibility.** The external client needs an existing Accessibility
    grant, and VoiceOver needs a person. Commands are under
    [MacBook verification](#macbook-verification-on-resume).
@@ -142,7 +142,8 @@ Deferred unless asked: a native Windows build, and Linux.
   Apple's native window tabs, which only appear at the top, so tabs stay
   at the top (2026-12-15).
 - [x] Port interactive URL badges, the scrollback scrollbar and split dividers.
-- [ ] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live.
+- [x] Verify Cocoa pane controls, modifier-wheel zoom, selection, and keyboard focus live
+  with `make cocoa-input-e2e` ([notes](evidence/2026-12-30-macos-input.md)).
 - [x] Port the session and profile pickers to the AppKit palette.
 - [x] Add the same-user control socket and connect workspace automation to AppKit tab actions.
 - [x] Verify native automation, font zoom, configuration imports, regex hints,
@@ -153,9 +154,9 @@ Deferred unless asked: a native Windows build, and Linux.
 - [x] Verify the paste action in a live AppKit window with `make cocoa-parity-e2e`.
 - [x] Verify Kitty graphics through Metal with `make cocoa-graphics-e2e`. Stock
   `kitten icat` and `chafa` were not installed and were skipped.
-- [ ] Run the corresponding live workflows on a MacBook, including Cocoa
-  keyboard input, input methods, clipboard, tab groups, splits and physical
-  multi-display behavior. Record results by feature and host.
+- [x] Run the live workflows on a MacBook for Cocoa keyboard input, clipboard,
+  tab groups and splits ([notes](evidence/2026-12-30-macos-input.md)).
+- [ ] Try a real input method and physical multi-display behavior by hand.
 
 ## MacBook verification on resume
 

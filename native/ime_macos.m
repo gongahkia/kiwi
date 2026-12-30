@@ -1,5 +1,6 @@
 #define GLFW_EXPOSE_NATIVE_COCOA
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
@@ -226,6 +227,19 @@ static void kiwi_emit_text(KiwiCocoaTextInputCallback callback, void *userdata, 
 
 @end
 
+static char text_input_key;
+
+/* A click, or closing Find or a panel, gives the keyboard to GLFW's view, which
+   knows nothing of Kiwi's composition or key filter. Send that focus on to the
+   text-input view for as long as the window has one. */
+static BOOL kiwi_make_first_responder(id self, SEL command, NSResponder *responder) {
+  NSWindow *window = self;
+  NSView *input = objc_getAssociatedObject(window, &text_input_key);
+  if (input != nil && responder != nil && responder == window.contentView) responder = input;
+  typedef BOOL (*MakeFirstResponder)(id, SEL, NSResponder *);
+  return ((MakeFirstResponder)class_getMethodImplementation(NSWindow.class, command))(self, command, responder);
+}
+
 KiwiCocoaTextInput *kiwi_cocoa_text_input_new(void *opaque_window, KiwiCocoaTextInputCallback preedit,
                                                KiwiCocoaTextInputCallback commit, void *userdata) {
   @autoreleasepool {
@@ -261,6 +275,11 @@ KiwiCocoaTextInput *kiwi_cocoa_text_input_new(void *opaque_window, KiwiCocoaText
       kiwi_text_set_error("Cocoa window rejected the text-input responder");
       return NULL;
     }
+    Class window_class = objc_getClass("GLFWWindow");
+    if (window_class != Nil && [view.window isKindOfClass:window_class])
+      class_addMethod(window_class, @selector(makeFirstResponder:), (IMP)kiwi_make_first_responder,
+        method_getTypeEncoding(class_getInstanceMethod(NSWindow.class, @selector(makeFirstResponder:))));
+    objc_setAssociatedObject(view.window, &text_input_key, adapter->input, OBJC_ASSOCIATION_ASSIGN);
     return adapter;
   }
 }
@@ -277,6 +296,7 @@ void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput *adapter) {
       [context discardMarkedText];
       [context deactivate];
       NSWindow *window = adapter->input.window;
+      objc_setAssociatedObject(adapter->view.window, &text_input_key, nil, OBJC_ASSOCIATION_ASSIGN);
       if (window.firstResponder == adapter->input) [window makeFirstResponder:adapter->view];
       [adapter->input removeFromSuperview];
       [adapter->input release];

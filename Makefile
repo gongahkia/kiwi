@@ -59,12 +59,15 @@ daily-use-soak: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: cocoa-parity-e2e cocoa-workspace-e2e cocoa-graphics-e2e
+.PHONY: cocoa-parity-e2e cocoa-workspace-e2e cocoa-input-e2e cocoa-graphics-e2e
 cocoa-parity-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-parity-only --report .build/cocoa-parity-e2e/report.json
 
 cocoa-workspace-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-workspace-only --report .build/cocoa-workspace-e2e/report.json
+
+cocoa-input-e2e: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-input-only --report .build/cocoa-input-e2e/report.json
 
 cocoa-graphics-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/cocoa-graphics-e2e
