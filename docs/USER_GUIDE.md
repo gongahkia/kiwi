@@ -416,7 +416,7 @@ resolving each `win.*` action against the active window, and opens the palette
 in a searchable GTK dialog. Press Enter or click a result to run it. Press
 Escape to dismiss the dialog, or click outside when the search is empty or
 has no matches. The palette shows current keyboard shortcuts and matches
-title and description text case-insensitively. It accepts up to 64
+title and description text case-insensitively. It accepts up to 80
 total entries after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
