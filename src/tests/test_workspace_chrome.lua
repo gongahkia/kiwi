@@ -44,6 +44,18 @@ return {
 
     chrome:sync(spec, callback)
     Assert.equal(#frames, 1)
+    -- A bar that stays visible sits in the gutter: at the window edge, or
+    -- before the divider of a pane with a neighbour to its right.
+    spec.gutter, spec.width = 28, 440
+    chrome:sync(spec, callback)
+    Assert.equal(frames[2][1].x, 206)
+    spec.layouts = { [7] = { viewport = viewport, rows = 10, scrollbar_right = 400 } }
+    chrome:sync(spec, callback)
+    Assert.equal(frames[3][1].x, 186)
+    spec.gutter = 0
+    chrome:sync(spec, callback)
+    Assert.equal(frames[4][1].x, 176)
+    frames = { frames[1] }
     font.content_scale = 1
     chrome:sync(spec, callback)
     Assert.equal(frames[2][1].height, 340)
@@ -52,5 +64,18 @@ return {
     Assert.equal(#frames[3], 0)
     chrome:sync(spec, callback)
     Assert.equal(#frames, 3)
+  end,
+
+  panes_keep_text_clear_of_a_scroll_bar_that_stays_visible = function()
+    local font = { cell_width = 17, cell_height = 37, content_scale = 2 }
+    local gutter = PaneLayout.scrollbar_width * 2
+    local left, right = { x = 0, y = 0, width = 50, height = 30 }, { x = 50, y = 0, width = 50, height = 30 }
+    local plain, pane = PaneLayout.project(left, font, 100, 30, 12, 12), PaneLayout.project(left, font, 100, 30, 12, 12, gutter)
+    Assert.equal(pane.columns, plain.columns - 2)
+    Assert.truthy(pane.viewport.x + pane.viewport.width <= pane.scrollbar_right - gutter)
+    Assert.equal(pane.scrollbar_right, plain.viewport.x + plain.viewport.width)
+    -- The grid itself leaves room at the window's right edge.
+    Assert.equal(PaneLayout.project(right, font, 100, 30, 12, 12, gutter).columns, plain.columns)
+    Assert.equal(PaneLayout.project({ x = 0, y = 0, width = 2, height = 30 }, font, 100, 30, 12, 12, gutter).columns, 1)
   end,
 }

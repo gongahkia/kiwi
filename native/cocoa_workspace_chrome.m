@@ -86,6 +86,11 @@ enum { MAX_CONTROLS = 512 };
 - (void)mouseUp:(NSEvent *)event { if (self.dragging) [self route:event phase:RELEASE]; }
 @end
 
+// 1 when the system keeps scroll bars visible, so text must not sit under them.
+int kiwi_cocoa_scrollers_stay_visible(void) {
+  return NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy;
+}
+
 @interface KiwiCocoaScrollback : NSScroller
 @property(nonatomic, assign) int controlID;
 @property(nonatomic, assign) double maximum;
@@ -106,6 +111,33 @@ enum { MAX_CONTROLS = 512 };
 // position changes or the pointer is over it and then fades, as in NSScrollView.
 - (BOOL)overlay { return NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay; }
 
+// An overlay bar lies over text, so it draws only a thumb, in a gray that shows
+// on light and dark terminals. Outside an NSScrollView, AppKit would fill the
+// track with an opaque color and draw the thumb for the window's appearance.
+- (BOOL)isOpaque { return !self.overlay && [super isOpaque]; }
+- (void)drawRect:(NSRect)rect {
+  if (!self.overlay) {
+    [super drawRect:rect];
+    return;
+  }
+  NSRect knob = [self rectForPart:NSScrollerKnob];
+  if (NSIsEmptyRect(knob)) return;
+  const CGFloat width = hovering || self.dragging ? 9 : 6;
+  knob = NSMakeRect(NSMaxX(self.bounds) - width - 2, NSMinY(knob) + 1, width, fmax(width, NSHeight(knob) - 2));
+  [[NSColor colorWithWhite:0.55 alpha:0.75] setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:knob xRadius:width / 2 yRadius:width / 2] fill];
+}
+
+// AppKit repaints only where its own, narrower thumb was.
+- (void)setDoubleValue:(double)value {
+  [super setDoubleValue:value];
+  self.needsDisplay = YES;
+}
+- (void)setKnobProportion:(CGFloat)proportion {
+  [super setKnobProportion:proportion];
+  self.needsDisplay = YES;
+}
+
 - (void)applyPreferredStyle {
   [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fade) object:nil];
   self.scrollerStyle = NSScroller.preferredScrollerStyle;
@@ -115,6 +147,7 @@ enum { MAX_CONTROLS = 512 };
 - (void)preferredStyleChanged:(NSNotification *)notification {
   (void)notification;
   [self applyPreferredStyle];
+  glfwPostEmptyEvent();  // the grid reserves room for bars that stay visible
 }
 
 - (void)reveal {
@@ -148,12 +181,14 @@ enum { MAX_CONTROLS = 512 };
 - (void)mouseEntered:(NSEvent *)event {
   (void)event;
   hovering = YES;
+  self.needsDisplay = YES;
   [self reveal];
 }
 
 - (void)mouseExited:(NSEvent *)event {
   (void)event;
   hovering = NO;
+  self.needsDisplay = YES;
   [self reveal];
 }
 

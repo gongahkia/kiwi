@@ -84,6 +84,7 @@ void kiwi_cocoa_clipboard_toast(void* window, int kind);
 int kiwi_cocoa_clipboard_toast_test_kind(void* window);
 typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
 typedef struct { int kind, id, x, y, width, height; double value, upper, page; const char* label; } KiwiCocoaChromeItem;
+int kiwi_cocoa_scrollers_stay_visible(void);
 void kiwi_cocoa_workspace_chrome(void* window, const KiwiCocoaChromeItem* items, size_t count, KiwiCocoaChromeAction callback);
 int kiwi_cocoa_palette_test_select(void* window, const char* label, int invoke);
 int kiwi_cocoa_tab_test_reorder(void* window, unsigned int index);
@@ -1087,6 +1088,10 @@ int kiwi_cocoa_drop_read(const char* mime, size_t maximum, KiwiCocoaPasteboardDa
 
   function Window:cocoa_enable_private_test_pasteboard()
     self.cocoa_test_pasteboard = require("kiwi.platform.cocoa_clipboard").private_for_test(native)
+  end
+
+  function Window:scrollers_stay_visible()
+    return native.kiwi_cocoa_scrollers_stay_visible() ~= 0
   end
 
   function Window:sync_workspace_chrome(items, handler)

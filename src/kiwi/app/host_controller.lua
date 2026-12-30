@@ -50,8 +50,10 @@ local function dimensions(window, font, configuration)
     y = reservation
   end
   local inset = PaneLayout.inset(width, height, font)
-  return math.max(1, math.floor((width - 2 * inset) / font.cell_width)),
-    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), x + inset, y + inset
+  local gutter = configuration.scrollbar == "always" and window.scrollers_stay_visible and window:scrollers_stay_visible()
+    and math.ceil(PaneLayout.scrollbar_width * (font.content_scale or 1)) or 0
+  return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
+    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), x + inset, y + inset, gutter
 end
 
 local function content_scale(window)
@@ -279,7 +281,7 @@ function Controller.run(window, host, options)
     local pane_gesture, hover_divider, consume_pane_release
     font = new_font(window, configuration)
     if lifecycle then lifecycle:mark("font-ready") end
-    local columns, rows, inset, inset_y = dimensions(window, font, configuration)
+    local columns, rows, inset, inset_y, gutter = dimensions(window, font, configuration)
     assert(columns ~= nil, "window has no drawable size")
     if options.startup_template then
       workspace = Workspace.restore(options.startup_template.workspace, function() return {} end)
@@ -390,7 +392,7 @@ function Controller.run(window, host, options)
       if workspace then
         for _, grid in ipairs(workspace:layout(columns, rows)) do
           if grid.active then
-            local pane = PaneLayout.project(grid, font, columns, rows, inset, inset_y)
+            local pane = PaneLayout.project(grid, font, columns, rows, inset, inset_y, gutter)
             first_columns, first_rows = pane.columns, pane.rows
             break
           end
@@ -567,10 +569,10 @@ function Controller.run(window, host, options)
     end
 
     local function refresh_workspace_layout(allow_previous_geometry)
-      local columns, rows, padding, padding_y = dimensions(window, font, configuration)
+      local columns, rows, padding, padding_y, reserved = dimensions(window, font, configuration)
       if columns == nil then
         if not allow_previous_geometry then return nil, "zero-sized drawable" end
-        columns, rows, padding, padding_y = workspace_columns, workspace_rows, inset, inset_y
+        columns, rows, padding, padding_y, reserved = workspace_columns, workspace_rows, inset, inset_y, gutter
       end
       workspace_columns = columns
       workspace_rows = rows
@@ -580,14 +582,14 @@ function Controller.run(window, host, options)
       local layout, reason, splits = workspace:layout(columns, rows)
       if layout == nil then return nil, reason end
       if pane_gesture then pane_gesture, consume_pane_release = nil, true end
-      inset, inset_y, dividers = padding, padding_y, splits or {}
+      inset, inset_y, gutter, dividers = padding, padding_y, reserved, splits or {}
       pane_entries = {}
       pane_layouts = {}
       for _, placement in ipairs(layout) do
         local pane = assert(workspace.panes[placement.pane_id], "workspace layout references an unknown pane")
         local session = pane.session
         local session_state = Terminal.state(session.terminal)
-        local projected = PaneLayout.project(placement, font, columns, rows, inset, inset_y)
+        local projected = PaneLayout.project(placement, font, columns, rows, inset, inset_y, gutter)
         local metrics_changed = session_state.cell_width ~= font.cell_width or session_state.cell_height ~= font.cell_height
         local grid_changed = session_state.columns ~= projected.columns or session_state.rows ~= projected.rows
         session.terminal:set_cell_metrics(font.cell_width, font.cell_height)
@@ -671,7 +673,7 @@ function Controller.run(window, host, options)
           local pane = workspace.panes[grid.pane_id]
           if pane.session ~= active_session then
             local launch = options.startup_template.launches[pane.id]
-            local projected = PaneLayout.project(grid, font, columns, rows, inset, inset_y)
+            local projected = PaneLayout.project(grid, font, columns, rows, inset, inset_y, gutter)
             pane.session = new_session(projected.columns, projected.rows, launch.command or false, launch.directory,
               launch_profile(launch.profile))
           end
@@ -758,7 +760,7 @@ function Controller.run(window, host, options)
       if recorder then return nil, "splits are unavailable while --record is active" end
       local fits, fit_reason, grid = workspace:can_split(direction, workspace_columns, workspace_rows)
       if not fits then return nil, fit_reason end
-      local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset, inset_y)
+      local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset, inset_y, gutter)
       local session = new_session(child.columns, child.rows, nil, cwd, profile)
       local pane, reason = workspace:split(direction, session)
       if pane == nil then
@@ -1474,8 +1476,8 @@ function Controller.run(window, host, options)
         force_font = force_font, renderer_options = candidate_options,
         dimensions = function(candidate_font) return dimensions(window, candidate_font, reloaded) end,
         pane_dimensions = function(placement, candidate_font, columns, rows)
-          local _, _, padding, padding_y = dimensions(window, candidate_font, reloaded)
-          local projected = PaneLayout.project(placement, candidate_font, columns, rows, padding, padding_y)
+          local _, _, padding, padding_y, reserved = dimensions(window, candidate_font, reloaded)
+          local projected = PaneLayout.project(placement, candidate_font, columns, rows, padding, padding_y, reserved)
           return projected.columns, projected.rows
         end,
         new_font = function(candidate) return new_font(window, candidate) end,
@@ -1503,13 +1505,13 @@ function Controller.run(window, host, options)
       product_actions, render_options = candidate_actions, candidate_options
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       workspace_columns, workspace_rows = plan.columns, plan.rows
-      local _, _, padding, padding_y = dimensions(window, font, configuration)
+      local _, _, padding, padding_y, reserved = dimensions(window, font, configuration)
       local _, _, splits = workspace:layout(workspace_columns, workspace_rows)
-      inset, inset_y, dividers = padding, padding_y, splits or {}
+      inset, inset_y, gutter, dividers = padding, padding_y, reserved, splits or {}
       pane_entries, pane_layouts = {}, {}
       for _, placement in ipairs(plan.layout) do
         local pane = workspace.panes[placement.pane_id]
-        local projected = PaneLayout.project(placement, font, workspace_columns, workspace_rows, inset, inset_y)
+        local projected = PaneLayout.project(placement, font, workspace_columns, workspace_rows, inset, inset_y, gutter)
         pane_layouts[pane.id] = projected
         pane_entries[#pane_entries + 1] = {
           model = Terminal.state(pane.session.terminal), renderer = pane.session.renderer, viewport = projected.viewport,
@@ -2776,14 +2778,14 @@ function Controller.run(window, host, options)
             end
           end
         end
-        local new_columns, new_rows, padding, padding_y = dimensions(window, font, configuration)
+        local new_columns, new_rows, padding, padding_y, reserved = dimensions(window, font, configuration)
         if (window.resized or surface_size_changed) and not context:configure_surface() then
           if previous_font then
             previous_font:destroy()
             previous_font = nil
           end
         elseif new_columns and (scale_changed or renderer == nil or new_columns ~= workspace_columns or new_rows ~= workspace_rows
-          or inset ~= padding or inset_y ~= padding_y) then
+          or inset ~= padding or inset_y ~= padding_y or gutter ~= reserved) then
           local started = trace and trace.clock()
           assert(refresh_workspace_layout())
           if trace then trace:record("terminal-layout", trace_window, started, new_columns, new_rows) end
@@ -3030,7 +3032,7 @@ function Controller.run(window, host, options)
       sync_text_input_caret()
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = pane_layouts, font = font,
-          dividers = dividers, inset = inset, inset_y = inset_y, scrollbar = configuration.scrollbar,
+          dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end
 

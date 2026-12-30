@@ -109,7 +109,8 @@ Kiwi on macOS follows these AppKit conventions:
   taken the mouse.
 - **Scroll bar.** The scrollback bar follows the system "Show scroll bars"
   setting. As an overlay it appears while you scroll and fades afterwards; the
-  fade is instant with Reduce Motion.
+  fade is instant with Reduce Motion. When the setting keeps bars visible, each
+  pane leaves room for its bar, so text never sits under it.
 - **Find bar.** The Find bar uses textured buttons and has a Done button.
 - **Command palette.** The palette is a translucent panel in the upper third
   of the window. It shows "No Matching Commands" when nothing matches and

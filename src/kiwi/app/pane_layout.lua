@@ -1,4 +1,4 @@
-local Layout = {}
+local Layout = { scrollbar_width = 14 } -- logical pixels
 
 function Layout.inset(width, height, font)
   return math.max(0, math.min(math.floor(6 * (font.content_scale or 1) + 0.5),
@@ -10,14 +10,23 @@ function Layout.tab_bar_extent(height, scale)
   return math.max(1, math.min(44, math.floor(height / scale / 3)))
 end
 
-function Layout.project(grid, font, columns, rows, inset_x, inset_y)
+-- `gutter` is the width in pixels kept clear for a scroll bar that stays
+-- visible, or 0. Panes at the right edge of the grid need nothing here: the
+-- grid already leaves that much beside them.
+function Layout.project(grid, font, columns, rows, inset_x, inset_y, gutter)
   local cw, ch = font.cell_width, font.cell_height
   local bounds = { x = inset_x + grid.x * cw, y = (inset_y or inset_x) + grid.y * ch,
     width = grid.width * cw, height = grid.height * ch }
   local horizontal = grid.width > 2 and (grid.x > 0 or grid.x + grid.width < columns)
   local vertical = grid.height > 2 and (grid.y > 0 or grid.y + grid.height < rows)
   local content_columns, content_rows = grid.width - (horizontal and 1 or 0), grid.height - (vertical and 1 or 0)
+  local scrollbar_right
+  if (gutter or 0) > 0 and grid.x + grid.width < columns then
+    scrollbar_right = bounds.x + math.floor(cw / 2) + content_columns * cw
+    content_columns = math.max(1, content_columns - math.ceil(gutter / cw))
+  end
   return {
+    scrollbar_right = scrollbar_right,
     grid = grid, bounds = bounds, columns = content_columns, rows = content_rows,
     viewport = {
       x = bounds.x + (horizontal and math.floor(cw / 2) or 0),

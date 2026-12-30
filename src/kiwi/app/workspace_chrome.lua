@@ -1,3 +1,4 @@
+local PaneLayout = require("kiwi.app.pane_layout")
 local Terminal = require("kiwi.session.terminal")
 
 local Chrome = { scrollbar = 1, vertical = 2, horizontal = 3, hint = 4 }
@@ -12,7 +13,7 @@ function Chrome:sync(spec, handler)
   local revision, scale = state.hints.revision, font.content_scale or 1
   local changed = self.layouts ~= layouts or self.state ~= state or self.revision ~= revision
     or self.visible ~= spec.visible or self.scrollbar_policy ~= spec.scrollbar
-    or self.scale ~= scale or self.font ~= font or self.dividers ~= spec.dividers
+    or self.width ~= spec.width or self.gutter ~= spec.gutter or self.scale ~= scale or self.font ~= font or self.dividers ~= spec.dividers
   if not spec.visible then
     if self.visible then self.window:sync_workspace_chrome({}, handler) end
     self.visible = false
@@ -21,6 +22,7 @@ function Chrome:sync(spec, handler)
   self.visible, self.layouts, self.state = true, layouts, state
   self.revision, self.scrollbar_policy = revision, spec.scrollbar
   self.scale, self.font, self.dividers = scale, font, spec.dividers
+  self.width, self.gutter = spec.width, spec.gutter
   for id in pairs(self.scrollbars) do
     if not layouts[id] then self.scrollbars[id] = nil; changed = true end
   end
@@ -48,8 +50,10 @@ function Chrome:sync(spec, handler)
   for id, layout in pairs(layouts) do
     local bar, viewport = self.scrollbars[id], layout.viewport
     if bar.size > 0 then
-      local width = 14 * scale
-      local item = add(Chrome.scrollbar, id, viewport.x + viewport.width - width, viewport.y, width, viewport.height)
+      local width = PaneLayout.scrollbar_width * scale
+      -- Beside the text when the grid keeps a gutter for it, over it otherwise.
+      local right = (spec.gutter or 0) > 0 and (layout.scrollbar_right or spec.width) or viewport.x + viewport.width
+      local item = add(Chrome.scrollbar, id, right - width, viewport.y, width, viewport.height)
       item.value, item.upper, item.page = bar.size - bar.offset, bar.size + layout.rows, layout.rows
     end
   end
