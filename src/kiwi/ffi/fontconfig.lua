@@ -31,7 +31,7 @@ FcBool FcCharSetHasChar(const FcCharSet *fcs, FcChar32 ucs4);
 
 local ok, fontconfig = pcall(require("kiwi.ffi.library").load, "fontconfig", "fontconfig")
 if not ok then
-  error("Unable to load Fontconfig. Install fontconfig-devel (Fedora): " .. tostring(fontconfig))
+  error("Unable to load Fontconfig. Run brew install fontconfig: " .. tostring(fontconfig))
 end
 
 return {

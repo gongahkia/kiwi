@@ -17,8 +17,7 @@ function Template.capture(workspace)
     local child = session.pty
     local model = Terminal.state(session.terminal)
     local launch = { id = node.pane_id,
-      directory = Pty.local_working_directory(model.shell.current_directory)
-        or Pty.process_directory(child.pid) or child.startup_directory }
+      directory = Pty.local_working_directory(model.shell.current_directory) or child.startup_directory }
     if session.profile then launch.profile = session.profile.name
     else launch.command = child.startup_command end
     launches[#launches + 1] = launch

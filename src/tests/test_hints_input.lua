@@ -28,7 +28,7 @@ return {
     })
     state.shell.current_directory = { host = "localhost", path = "/tmp/project%20demo" }
     local rules = { { action = "open-path", program = assert(require("kiwi.input.regex").compile("a\\.test")) } }
-    Assert.truthy(Interaction.terminal("regex-hints", state, nil, nil, nil, nil, rules))
+    Assert.truthy(Interaction.terminal("regex-hints", state, nil, nil, rules))
     while state:hints_pending() do state:hints_step() end
     Assert.truthy(Input.commit(state, "a"))
     Assert.equal(target, nil)

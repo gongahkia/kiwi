@@ -1,12 +1,11 @@
 -- Benchmark-only hooks on the live WGPU controller.
 local Metrics = require("kiwi.bench.process_metrics")
-local gtk = os.getenv("KIWI_HOST") == "gtk"
-local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
+local Host = require("kiwi.app.glfw_host")
+local Window = require("kiwi.platform.window")
 local Compositor = require("kiwi.renderer.compositor")
 local Json = require("kiwi.bench.json")
 local ScrollView = require("kiwi.renderer.scroll_view")
-local workload, config, bash, rcfile, clock, launch, refresh, trace_library, trace_output = unpack(arg)
+local workload, config, bash, rcfile, clock, launch, refresh = unpack(arg)
 assert(Metrics.clock_name() == clock)
 local now = Metrics.monotonic_seconds
 launch, refresh = assert(tonumber(launch)), assert(tonumber(refresh))
@@ -53,56 +52,11 @@ if os.getenv("KIWI_BENCH_PROFILE_RESIZE") == "1" then
   time_method(Compositor, "update_models", "update_models")
   time_method(Compositor, "render", "render")
 end
-local trace, trace_api, trace_pointer, trace_frames
-if trace_library then
-  local ffi = require("ffi")
-  ffi.cdef[[
-    struct kiwi_trace;
-    struct kiwi_trace_frame { uint64_t nanoseconds, sequence; uint32_t refresh_ns, flags; };
-    struct kiwi_trace *kiwi_trace_create(void *window, const char *output_name);
-    void kiwi_trace_destroy(struct kiwi_trace *);
-    int kiwi_trace_request(struct kiwi_trace *);
-    size_t kiwi_trace_frames(struct kiwi_trace *, const struct kiwi_trace_frame **);
-  ]]
-  trace_api = ffi.load(trace_library)
-  trace_pointer = ffi.new("const struct kiwi_trace_frame *[1]")
-  trace_frames = {}
-end
-
-local new_window, destroy_window, set_input_handlers = Window.new, Window.destroy, Window.set_input_handlers
+local new_window, set_input_handlers = Window.new, Window.set_input_handlers
 function Window.new(width, height, _, options)
   options = options or {}
   options.focused = false
-  local window = new_window(width, height, "Kiwi desktop timing", options)
-  if trace_api then
-    trace = trace_api.kiwi_trace_create(window.handle, trace_output)
-    if trace == nil then
-      window:destroy()
-      error("Wayland presentation feedback unavailable for " .. trace_output .. " on the monotonic clock")
-    end
-  end
-  return window
-end
-
-function Window:destroy()
-  if trace then
-    local count = tonumber(trace_api.kiwi_trace_frames(trace, trace_pointer))
-    local first_at = workload == "lifecycle" and launch or start
-    if first_at and close then
-      for index = 0, count - 1 do
-        local frame = trace_pointer[0][index]
-        local seconds = tonumber(frame.nanoseconds) / 1e9
-        if seconds >= first_at and seconds < close then
-          trace_frames[#trace_frames + 1] = { present_ms = (seconds - launch) * 1000,
-            sequence = string.format("%.0f", tonumber(frame.sequence)),
-            refresh_ns = tonumber(frame.refresh_ns), flags = tonumber(frame.flags) }
-        end
-      end
-    end
-    trace_api.kiwi_trace_destroy(trace)
-    trace = nil
-  end
-  return destroy_window(self)
+  return new_window(width, height, "Kiwi desktop timing", options)
 end
 
 function Window:set_input_handlers(on_text, on_key, on_pointer, on_focus)
@@ -139,7 +93,6 @@ end
 
 local render = Compositor.render
 function Compositor:render(entries, ...)
-  if trace then assert(trace_api.kiwi_trace_request(trace) ~= 0, "failed to request Wayland presentation feedback") end
   local rendered, reason = render(self, entries, ...)
   if not rendered then return rendered, reason end
   local at = now()
@@ -155,7 +108,7 @@ function Compositor:render(entries, ...)
   local width, height = self.context.width, self.context.height
   local size_changed = geometry and (width ~= geometry[1] or height ~= geometry[2])
   if not start and size_changed and ready then
-    -- Reset the settle time for Wayland's initial configure.
+    -- reset the settle time after an initial size change.
     settled = at + 0.5
   end
   geometry = { width, height }
@@ -260,5 +213,5 @@ print("KIWI_DESKTOP_TIMING " .. Json.encode({ first_frame_ms = (first_frame - la
   shell_prompt_ms = (ready - launch) * 1000, close_requested_ms = (close - launch) * 1000,
   requested = requests, scheduled = workload == "lifecycle" and 0 or frame_count,
   observed = presented, resize_frames = workload == "resize" and resize_frames or nil,
-  initial_drawable = first_geometry, wayland_presentations = trace_frames,
+  initial_drawable = first_geometry,
   cocoa_display = display_report, resize_profile_ms = resize_profile }))

@@ -63,6 +63,21 @@ return {
     Assert.truthy(action("clear-scrollback"))
     Assert.equal(state.scrollback:size(), 0)
   end,
+  interaction_paste_sends_a_paste_event_only_when_the_program_asked_for_one = function()
+    local state = Terminal.state(Terminal.new({ columns = 8, rows = 2 }))
+    local events, sent = 0, nil
+    local clipboard = { paste = function() return "text" end }
+    local function paste()
+      return Interaction.terminal("paste", state, clipboard, function(bytes) sent = bytes end, nil, function() events = events + 1; return true end)
+    end
+    Assert.truthy(paste())
+    Assert.equal(events, 0)
+    Assert.equal(sent, "text")
+    state.modes.clipboard_paste_events, sent = true, nil
+    Assert.truthy(paste())
+    Assert.equal(events, 1)
+    Assert.equal(sent, nil)
+  end,
   interaction_actions_resize_focus_and_bound_font_zoom = function()
     local workspace = Workspace.new()
     local first = workspace:new_tab("one")

@@ -5,7 +5,6 @@ local PtyWatch = require("kiwi.process.pty_watch")
 
 ffi.cdef[[
 size_t strnlen(const char* text, size_t maximum);
-const char* kiwi_surface_primary_display(void);
 double kiwi_surface_prepare_events(double timeout);
 void kiwi_surface_dispatch_events(void);
 void kiwi_surface_destroy_event_watch(void);
@@ -109,8 +108,7 @@ const char* kiwi_surface_last_error(void);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
-local library_extension = ffi.os == "OSX" and ".dylib" or ".so"
-local native_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface" .. library_extension
+local native_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib"
 local native_ok, native = pcall(ffi.load, native_path)
 if not native_ok then error("Unable to load Kiwi native bridge at " .. native_path .. "; run make native: " .. tostring(native)) end
 
@@ -276,7 +274,7 @@ function Window.new(width, height, title, options)
     if self.on_pointer then
       local x, y = self:cursor_position()
       local points
-      if ffi.os == "OSX" and native_ok then
+      if native_ok then
         self.precise_scroll_delta = self.precise_scroll_delta or ffi.new("double[1]")
         if native.kiwi_cocoa_precise_scroll_delta(self.handle, self.precise_scroll_delta) ~= 0 then
           points = tonumber(self.precise_scroll_delta[0])
@@ -384,23 +382,7 @@ function Window:clipboard_write(text)
   return true
 end
 
-function Window:primary_supported()
-  return ffi.os == "Linux" and glfw.lib.glfwGetPlatform() == 0x00060004
-end
-function Window:primary_write(text)
-  if not self:primary_supported() then return false, "unavailable" end
-  assert(type(text) == "string" and #text <= 1024 * 1024 and not text:find("\0", 1, true))
-  glfw.lib.glfwGetError(nil)
-  glfw.lib.glfwSetX11SelectionString(text)
-  return glfw.lib.glfwGetError(nil) == 0, "platform-error"
-end
-function Window:primary_read(maximum_bytes)
-  if not self:primary_supported() then return nil, "unavailable" end
-  return require("kiwi.platform.primary_read").new(native.kiwi_surface_primary_display(), maximum_bytes)
-end
-
 function Window:cocoa_private_clipboard_round_trip(text)
-  if ffi.os ~= "OSX" then return nil, "Cocoa pasteboard checks are unavailable on this platform" end
   assert(type(text) == "string" and #text > 0 and not text:find("\0", 1, true), "Cocoa pasteboard text must be a non-empty NUL-free string")
   if native.kiwi_cocoa_private_pasteboard_round_trip(text, #text) == 0 then
     return false, ffi.string(native.kiwi_surface_last_error())
@@ -409,7 +391,6 @@ function Window:cocoa_private_clipboard_round_trip(text)
 end
 
 function Window:cocoa_accessibility_round_trip()
-  if ffi.os ~= "OSX" then return nil, "Cocoa accessibility checks are unavailable on this platform" end
   if native.kiwi_cocoa_accessibility_round_trip(self.handle) == 0 then
     return false, ffi.string(native.kiwi_surface_last_error())
   end
@@ -417,7 +398,6 @@ function Window:cocoa_accessibility_round_trip()
 end
 
 function Window:cocoa_text_input_round_trip()
-  if ffi.os ~= "OSX" then return nil, "Cocoa text-input checks are unavailable on this platform" end
   if native.kiwi_cocoa_text_input_round_trip(self.handle) == 0 then
     return false, ffi.string(native.kiwi_surface_last_error())
   end
@@ -456,7 +436,6 @@ function Window:filter_key(code, modifiers, phase)
 end
 
 function Window:enable_cocoa_text_input(on_preedit, on_commit)
-  if ffi.os ~= "OSX" then return nil, "Cocoa text input is unavailable on this platform" end
   assert(type(on_preedit) == "function" and type(on_commit) == "function", "Cocoa text input needs preedit and commit callbacks")
   if self.cocoa_text_input ~= nil then return true end
   self.callbacks.cocoa_preedit = ffi.cast("KiwiCocoaTextInputCallback", function(_, text, text_bytes, selection_start, selection_end)
@@ -499,7 +478,6 @@ function Window:cocoa_text_input_inject_smoke()
 end
 
 function Window:system_appearance()
-  if ffi.os ~= "OSX" then return nil end
   local value = native.kiwi_cocoa_system_appearance(self.handle)
   if value == 1 then return "dark" end
   if value == 0 then return "light" end
@@ -507,7 +485,7 @@ function Window:system_appearance()
 end
 
 function Window:cocoa_key_variants(scancode, key)
-  if ffi.os ~= "OSX" or scancode < 0 then return nil end
+  if scancode < 0 then return nil end
   local base_key = pc101_base_key(key)
   if base_key == nil then return nil end
   local layout_key = ffi.new("uint32_t[1]")
@@ -521,7 +499,6 @@ function Window:cocoa_key_variants(scancode, key)
 end
 
 function Window:enable_cocoa_menu(handler)
-  if ffi.os ~= "OSX" then return nil, "Cocoa menus are unavailable on this platform" end
   assert(type(handler) == "function", "Cocoa menu needs an action handler")
   self.callbacks.cocoa_menu = ffi.cast("KiwiCocoaMenuCallback", function(_, action)
     local name = cocoa_menu_actions[tonumber(action)]
@@ -537,18 +514,15 @@ end
 
 -- Install the toolbar and fit the frame to the screen before the terminal sizes its grid.
 function Window:cocoa_prepare_window()
-  if ffi.os ~= "OSX" then return nil, "Cocoa windows are unavailable on this platform" end
   return native.kiwi_cocoa_prepare_window(self.handle) ~= 0
 end
 
 function Window:ring_cocoa_bell(audible, seen)
-  if ffi.os ~= "OSX" then return nil end
   return native.kiwi_cocoa_bell(self.handle, audible and 1 or 0, seen and 1 or 0) ~= 0
 end
 
 -- Show the context menu for ContextMenu.items() and return the chosen action name.
 function Window:show_cocoa_context_menu(items)
-  if ffi.os ~= "OSX" then return nil end
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
   local chosen = native.kiwi_cocoa_context_menu(self.handle, spec)
   return cocoa_menu_actions[tonumber(chosen)]
@@ -557,7 +531,6 @@ end
 -- Open the context menu and choose the item at a zero-based menu index from inside
 -- menu tracking. Used by the Cocoa smoke.
 function Window:cocoa_context_menu_smoke(items, index)
-  if ffi.os ~= "OSX" then return nil end
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
   return cocoa_menu_actions[tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index))]
 end
@@ -565,7 +538,6 @@ end
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,
 -- and nil when the platform has no native alert (callers then close as before).
 function Window:confirm_close(message, informative, button)
-  if ffi.os ~= "OSX" then return nil end
   local answer = native.kiwi_cocoa_confirm_close(self.handle, message, informative, button)
   if answer < 0 then return nil end
   return answer == 1
@@ -573,7 +545,6 @@ end
 
 -- The same question for the whole application, as an application-modal alert.
 function Window.confirm_application_close(message, informative, button)
-  if ffi.os ~= "OSX" then return nil end
   local answer = native.kiwi_cocoa_confirm_close(nil, message, informative, button)
   if answer < 0 then return nil end
   return answer == 1
@@ -585,7 +556,6 @@ end
 
 -- Show the given shortcuts, from Actions:menu_shortcuts(), as menu key equivalents.
 function Window:set_cocoa_menu_shortcuts(shortcuts)
-  if ffi.os ~= "OSX" then return nil, "Cocoa menus are unavailable on this platform" end
   assert(type(shortcuts) == "table", "Cocoa menu shortcuts must be a table")
   for identifier, name in pairs(cocoa_menu_actions) do
     local shortcut = shortcuts[name]
@@ -595,7 +565,6 @@ function Window:set_cocoa_menu_shortcuts(shortcuts)
 end
 
 function Window:cocoa_menu_shortcut(action)
-  if ffi.os ~= "OSX" then return nil end
   local identifier = cocoa_menu_action_ids[action]
   if identifier == nil then return nil end
   local buffer = ffi.new("char[16]")
@@ -605,7 +574,6 @@ function Window:cocoa_menu_shortcut(action)
 end
 
 function Window:cocoa_menu_invoke_smoke(action)
-  if ffi.os ~= "OSX" then return nil, "Cocoa menus are unavailable on this platform" end
   local identifier = cocoa_menu_action_ids[action]
   if identifier == nil then return nil, "Cocoa menu smoke names an unknown action" end
   if native.kiwi_cocoa_menu_invoke_smoke(self.handle, identifier) ~= 0 then return true end
@@ -613,7 +581,6 @@ function Window:cocoa_menu_invoke_smoke(action)
 end
 
 function Window:cocoa_toolbar_invoke_smoke(action)
-  if ffi.os ~= "OSX" then return nil, "Cocoa toolbars are unavailable on this platform" end
   local identifier = cocoa_menu_action_ids[action]
   if identifier == nil then return nil, "Cocoa toolbar smoke names an unknown action" end
   if native.kiwi_cocoa_toolbar_invoke_smoke(self.handle, identifier) ~= 0 then return true end
@@ -621,27 +588,23 @@ function Window:cocoa_toolbar_invoke_smoke(action)
 end
 
 function Window:cocoa_set_represented_directory(uri)
-  if ffi.os ~= "OSX" then return nil, "Cocoa proxy URLs are unavailable on this platform" end
   assert(uri == nil or (type(uri) == "string" and #uri <= 2048), "Cocoa proxy URL needs a bounded URI")
   if native.kiwi_cocoa_window_set_represented_directory(self.handle, uri) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_directory_round_trip()
-  if ffi.os ~= "OSX" then return nil, "Cocoa proxy URLs are unavailable on this platform" end
   if native.kiwi_cocoa_window_directory_round_trip(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_represented_directory_matches(path)
-  if ffi.os ~= "OSX" then return nil, "Cocoa proxy URLs are unavailable on this platform" end
   assert(path == nil or (type(path) == "string" and path:sub(1, 1) == "/"), "Cocoa proxy URL matching needs an absolute path")
   if native.kiwi_cocoa_window_represented_directory_matches(self.handle, path) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:enable_cocoa_automation(handler)
-  if ffi.os ~= "OSX" then return nil, "Cocoa automation is unavailable on this platform" end
   assert(type(handler) == "function", "Cocoa automation needs an action handler")
   self:disable_cocoa_automation()
   local callback = ffi.cast("KiwiCocoaAutomationCallback", function(_, action)
@@ -663,7 +626,6 @@ function Window:enable_cocoa_automation(handler)
 end
 
 function Window:disable_cocoa_automation()
-  if ffi.os ~= "OSX" then return end
   if self.handle ~= nil then native.kiwi_cocoa_automation_remove(self.handle) end
   if self.callbacks.cocoa_automation ~= nil then
     self.callbacks.cocoa_automation:free()
@@ -672,7 +634,6 @@ function Window:disable_cocoa_automation()
 end
 
 function Window:cocoa_automation_invoke_smoke(action)
-  if ffi.os ~= "OSX" then return nil, "Cocoa automation is unavailable on this platform" end
   local identifier = cocoa_menu_action_ids[action]
   if identifier == nil then return nil, "Cocoa automation smoke names an unknown action" end
   if native.kiwi_cocoa_automation_invoke_smoke(self.handle, identifier) ~= 0 then return true end
@@ -680,31 +641,28 @@ function Window:cocoa_automation_invoke_smoke(action)
 end
 
 function Window:cocoa_window_tabs_round_trip(peer)
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if type(peer) ~= "table" or peer.handle == nil then return nil, "Cocoa window-tab smoke needs a live peer window" end
   if native.kiwi_cocoa_window_tabs_round_trip(self.handle, peer.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_present(source, tabs_enabled)
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if native.kiwi_cocoa_window_present(self.handle, source and source.handle, tabs_enabled and 1 or 0) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_window_is_standalone()
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if native.kiwi_cocoa_window_is_standalone(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_detach_tab()
-  assert(ffi.os == "OSX" and self.handle ~= nil, "detaching a tab needs a live Cocoa window")
+  assert(self.handle ~= nil, "detaching a tab needs a live Cocoa window")
   return native.kiwi_cocoa_window_detach_tab(self.handle) ~= 0
 end
 
 function Window:cocoa_tab_membership()
-  if ffi.os ~= "OSX" or self.handle == nil then return nil end
+  if self.handle == nil then return nil end
   if not self.tab_probe then
     self.tab_probe = { index = ffi.new("unsigned int[1]"), count = ffi.new("unsigned int[1]"), selected = ffi.new("int[1]") }
   end
@@ -714,52 +672,49 @@ function Window:cocoa_tab_membership()
   return tostring(id), tonumber(probe.index[0]), tonumber(probe.count[0]), probe.selected[0] ~= 0
 end
 
-if ffi.os == "OSX" then
-  local pane_drag_phases = { [0] = "prepare", "motion", "leave", "drop" }
+local pane_drag_phases = { [0] = "prepare", "motion", "leave", "drop" }
 
-  function Window:enable_pane_drag(id, handler)
-    if self.callbacks.pane_drag then self:disable_pane_drag() end
-    local callback = ffi.cast("KiwiCocoaPaneDrag", function(phase, source, pane, x, y)
-      local ok, result = pcall(handler, pane_drag_phases[phase], source, pane, x, y)
-      if ok then return result or 0 end
-      io.stderr:write("Kiwi Cocoa pane drag failed: ", tostring(result), "\n")
-      return 0
-    end)
-    native.kiwi_cocoa_set_pane_drag(self.handle, id, callback)
-    self.callbacks.pane_drag = callback
-  end
-
-  function Window:disable_pane_drag()
-    local callback = self.callbacks.pane_drag
-    if not callback then return end
-    native.kiwi_cocoa_set_pane_drag(self.handle, 0, nil)
-    callback:free()
-    self.callbacks.pane_drag = nil
-  end
-  jit.off(Window.disable_pane_drag)
-
-  function Window:cocoa_pane_drag_test(phase, x, y)
-    return native.kiwi_cocoa_pane_drag_test(self.handle, phase, x, y) ~= 0
-  end
-  jit.off(Window.cocoa_pane_drag_test)
-
-  function Window:request_focus()
-    native.kiwi_cocoa_focus_window(self.handle)
-  end
-  jit.off(Window.request_focus)
-
-  function Window:move_cocoa_tab(target, anchored, before)
-    return native.kiwi_cocoa_window_move_tab(self.handle, target.handle, anchored and 1 or 0, before and 1 or 0) ~= 0
-  end
-  jit.off(Window.move_cocoa_tab)
+function Window:enable_pane_drag(id, handler)
+  if self.callbacks.pane_drag then self:disable_pane_drag() end
+  local callback = ffi.cast("KiwiCocoaPaneDrag", function(phase, source, pane, x, y)
+    local ok, result = pcall(handler, pane_drag_phases[phase], source, pane, x, y)
+    if ok then return result or 0 end
+    io.stderr:write("Kiwi Cocoa pane drag failed: ", tostring(result), "\n")
+    return 0
+  end)
+  native.kiwi_cocoa_set_pane_drag(self.handle, id, callback)
+  self.callbacks.pane_drag = callback
 end
+
+function Window:disable_pane_drag()
+  local callback = self.callbacks.pane_drag
+  if not callback then return end
+  native.kiwi_cocoa_set_pane_drag(self.handle, 0, nil)
+  callback:free()
+  self.callbacks.pane_drag = nil
+end
+jit.off(Window.disable_pane_drag)
+
+function Window:cocoa_pane_drag_test(phase, x, y)
+  return native.kiwi_cocoa_pane_drag_test(self.handle, phase, x, y) ~= 0
+end
+jit.off(Window.cocoa_pane_drag_test)
+
+function Window:request_focus()
+  native.kiwi_cocoa_focus_window(self.handle)
+end
+jit.off(Window.request_focus)
+
+function Window:move_cocoa_tab(target, anchored, before)
+  return native.kiwi_cocoa_window_move_tab(self.handle, target.handle, anchored and 1 or 0, before and 1 or 0) ~= 0
+end
+jit.off(Window.move_cocoa_tab)
 
 function Window:has_transparent_framebuffer()
   return glfw.lib.glfwGetWindowAttrib(self.handle, glfw.constants.transparent_framebuffer) ~= 0
 end
 
 function Window:cocoa_select_window_tab(index)
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   assert(type(index) == "number" and index >= 1 and index <= 16 and index % 1 == 0, "tab index must be 1 through 16")
   local selected = native.kiwi_cocoa_window_select_tab(self.handle, index)
   if selected < 0 then return nil, ffi.string(native.kiwi_surface_last_error()) end
@@ -767,13 +722,11 @@ function Window:cocoa_select_window_tab(index)
 end
 
 function Window:cocoa_select_next_window_tab()
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if native.kiwi_cocoa_window_select_next_tab(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_select_previous_window_tab()
-  if ffi.os ~= "OSX" then return nil, "Cocoa window tabs are unavailable on this platform" end
   if native.kiwi_cocoa_window_select_previous_tab(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
@@ -794,7 +747,6 @@ local function command_palette_entries(entries)
 end
 
 function Window:show_cocoa_command_palette(entries, handler, heading)
-  if ffi.os ~= "OSX" then return nil, "Cocoa command palettes are unavailable on this platform" end
   assert(type(handler) == "function", "Cocoa command palette needs an action handler")
   local values = command_palette_entries(entries)
   if self.callbacks.cocoa_command_palette == nil then
@@ -813,30 +765,25 @@ function Window:show_cocoa_command_palette(entries, handler, heading)
 end
 
 function Window:cocoa_command_palette_invoke_smoke()
-  if ffi.os ~= "OSX" then return nil, "Cocoa command palettes are unavailable on this platform" end
   if native.kiwi_cocoa_command_palette_invoke_smoke(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 function Window:cocoa_prepare_notifications()
-  if ffi.os ~= "OSX" then return nil, "Cocoa notifications are unavailable on this platform" end
   if native.kiwi_cocoa_notification_prepare() ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
 -- True once after the user clicked a notification this window posted.
 function Window:cocoa_take_notification_click()
-  if ffi.os ~= "OSX" then return false end
   return native.kiwi_cocoa_notification_take_click(self.handle) ~= 0
 end
 
 function Window:cocoa_notification_click_smoke()
-  if ffi.os ~= "OSX" then return nil end
   return native.kiwi_cocoa_notification_click_smoke(self.handle) ~= 0
 end
 
 function Window:cocoa_notify(title, body)
-  if ffi.os ~= "OSX" then return nil, "Cocoa notifications are unavailable on this platform" end
   assert(type(title) == "string" and #title > 0 and #title <= 128
     and not title:find("\0", 1, true) and not title:find("\r", 1, true) and not title:find("\n", 1, true),
     "Cocoa notification title must be bounded NUL-free single-line text")
@@ -848,7 +795,6 @@ function Window:cocoa_notify(title, body)
 end
 
 function Window:cocoa_set_progress(progress, state)
-  if ffi.os ~= "OSX" then return nil, "Cocoa progress is unavailable on this platform" end
   assert(type(progress) == "number" and progress % 1 == 0 and progress >= 0 and progress <= 100, "Cocoa progress must be an integer from 0 through 100")
   assert(type(state) == "number" and state % 1 == 0 and state >= 0 and state <= 4, "Cocoa progress state must be an integer from 0 through 4")
   if native.kiwi_cocoa_progress_set(self.handle, progress, state) ~= 0 then return true end
@@ -856,7 +802,6 @@ function Window:cocoa_set_progress(progress, state)
 end
 
 function Window:cocoa_progress_round_trip()
-  if ffi.os ~= "OSX" then return nil, "Cocoa progress is unavailable on this platform" end
   if native.kiwi_cocoa_progress_round_trip(self.handle) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
@@ -939,27 +884,20 @@ local function flush_input_correlations(windows)
   for _, window in ipairs(windows) do
     if window.handle ~= nil then window.input_correlation:flush() end
   end
-  local primary_reads = package.loaded["kiwi.platform.primary_read"]
-  if primary_reads then primary_reads.reap() end
 end
 
 function Window.poll_events_for(windows)
   assert(type(windows) == "table", "event polling needs a window list")
   glfw.lib.glfwPollEvents()
-  if ffi.os == "Linux" then native.kiwi_surface_dispatch_events() end
   flush_input_correlations(windows)
 end
 
 function Window.wait_events_for(timeout, windows)
   assert(type(timeout) == "number" and timeout >= 0, "event wait timeout must be non-negative")
   assert(type(windows) == "table", "event waiting needs a window list")
-  local primary_reads = package.loaded["kiwi.platform.primary_read"]
-  if primary_reads then timeout = primary_reads.wait_timeout(timeout) end
-  if ffi.os == "Linux" then timeout = native.kiwi_surface_prepare_events(timeout) end
   if timeout == 0 then glfw.lib.glfwPollEvents()
   elseif timeout == math.huge then glfw.lib.glfwWaitEvents()
   else glfw.lib.glfwWaitEventsTimeout(timeout) end
-  if ffi.os == "Linux" then native.kiwi_surface_dispatch_events() end
   flush_input_correlations(windows)
 end
 
@@ -986,236 +924,234 @@ function Window:watch_files(paths)
   return self.file_watch
 end
 
-if ffi.os == "OSX" then
-  local pasteboard = require("kiwi.platform.cocoa_clipboard").new(native)
+local pasteboard = require("kiwi.platform.cocoa_clipboard").new(native)
 
-  function Window:clipboard_mime_types(primary)
-    if primary then return nil, "ENOSYS" end
-    return (self.cocoa_test_pasteboard or pasteboard):types()
-  end
+function Window:clipboard_mime_types(primary)
+  if primary then return nil, "ENOSYS" end
+  return (self.cocoa_test_pasteboard or pasteboard):types()
+end
 
-  function Window:clipboard_mime_revision(primary)
-    if not primary then return (self.cocoa_test_pasteboard or pasteboard):revision() end
-  end
+function Window:clipboard_mime_revision(primary)
+  if not primary then return (self.cocoa_test_pasteboard or pasteboard):revision() end
+end
 
-  function Window:clipboard_mime_read(primary, mime, maximum)
-    if primary then return nil, "ENOSYS" end
-    local bytes, reason = (self.cocoa_test_pasteboard or pasteboard):read(mime, maximum)
-    if not bytes then return nil, reason end
-    -- The shared Kitty state machine also accepts asynchronously fulfilled GDK reads.
-    return { poll = function() return bytes end, destroy = function() end }
-  end
+function Window:clipboard_mime_read(primary, mime, maximum)
+  if primary then return nil, "ENOSYS" end
+  local bytes, reason = (self.cocoa_test_pasteboard or pasteboard):read(mime, maximum)
+  if not bytes then return nil, reason end
+  -- The shared Kitty state machine also accepts asynchronously fulfilled GDK reads.
+  return { poll = function() return bytes end, destroy = function() end }
+end
 
-  function Window:clipboard_mime_write(primary, items)
-    if primary then return nil, "ENOSYS" end
-    return (self.cocoa_test_pasteboard or pasteboard):write(items)
-  end
+function Window:clipboard_mime_write(primary, items)
+  if primary then return nil, "ENOSYS" end
+  return (self.cocoa_test_pasteboard or pasteboard):write(items)
+end
 
-  pcall(ffi.cdef, [[
+pcall(ffi.cdef, [[
 typedef int (*KiwiCocoaDropCallback)(void* userdata, int kind, double x, double y, int operations, const char* mimes);
 int kiwi_cocoa_drop_install(void* window, KiwiCocoaDropCallback callback, void* userdata);
 void kiwi_cocoa_drop_remove(void* window);
 int kiwi_cocoa_drop_read(const char* mime, size_t maximum, KiwiCocoaPasteboardData* output);
 ]])
-  local drop_kinds = { "move", "drop", "leave" }
-  local drop_errors = { [0] = "ENOENT", [-1] = "EPERM", [-2] = "EFBIG", [-3] = "EIO", [-4] = "EINVAL" }
+local drop_kinds = { "move", "drop", "leave" }
+local drop_errors = { [0] = "ENOENT", [-1] = "EPERM", [-2] = "EFBIG", [-3] = "EIO", [-4] = "EINVAL" }
 
-  -- Report drags over the window: handler(kind, x, y, operations, mimes), with
-  -- kind "move", "drop" or "leave" and x, y in window points from the top
-  -- left. It returns 0 to refuse, 1 copy, 2 move, or nil to leave the drag to
-  -- the ordinary file-drop handler.
-  function Window:enable_drop_events(handler)
-    assert(type(handler) == "function", "drop events need a handler")
-    if self.callbacks.cocoa_drop then return true end
-    self.callbacks.cocoa_drop = ffi.cast("KiwiCocoaDropCallback", function(_, kind, x, y, operations, mimes)
-      local ok, result = pcall(handler, drop_kinds[kind], x, y, operations, mimes ~= nil and ffi.string(mimes) or "")
-      if not ok then
-        io.stderr:write("Kiwi drag and drop failed: ", tostring(result), "\n")
-        return -1
-      end
-      return result == nil and -1 or result
+-- Report drags over the window: handler(kind, x, y, operations, mimes), with
+-- kind "move", "drop" or "leave" and x, y in window points from the top
+-- left. It returns 0 to refuse, 1 copy, 2 move, or nil to leave the drag to
+-- the ordinary file-drop handler.
+function Window:enable_drop_events(handler)
+  assert(type(handler) == "function", "drop events need a handler")
+  if self.callbacks.cocoa_drop then return true end
+  self.callbacks.cocoa_drop = ffi.cast("KiwiCocoaDropCallback", function(_, kind, x, y, operations, mimes)
+    local ok, result = pcall(handler, drop_kinds[kind], x, y, operations, mimes ~= nil and ffi.string(mimes) or "")
+    if not ok then
+      io.stderr:write("Kiwi drag and drop failed: ", tostring(result), "\n")
+      return -1
+    end
+    return result == nil and -1 or result
+  end)
+  if native.kiwi_cocoa_drop_install(self.handle, self.callbacks.cocoa_drop, nil) == 1 then return true end
+  self.callbacks.cocoa_drop:free()
+  self.callbacks.cocoa_drop = nil
+  return false
+end
+
+-- The dropped data for a MIME type; valid only while a "drop" is handled.
+function Window:drop_read(mime, maximum)
+  local data = ffi.new("KiwiCocoaPasteboardData[1]")
+  local status = native.kiwi_cocoa_drop_read(mime, maximum, data)
+  if status ~= 1 then return nil, drop_errors[status] or "EIO" end
+  local bytes = ffi.string(data[0].bytes, tonumber(data[0].length))
+  native.kiwi_cocoa_pasteboard_release(data)
+  return bytes
+end
+
+function Window:cocoa_desktop_probe()
+  local value = ffi.new("KiwiCocoaDesktopProbe[1]")
+  if native.kiwi_cocoa_desktop_probe(self.handle, value) == 0 then return nil end
+  local view = value[0]
+  return { window_number = view.window_number, key = view.key ~= 0, active = view.active ~= 0,
+    visible = view.visible ~= 0, terminal_responder = view.terminal_responder ~= 0,
+    width = view.content_width, height = view.content_height, backing_width = view.backing_width,
+    backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height,
+    app_windows = view.app_windows, hidden_windows = view.hidden_windows,
+    frame_width = view.frame_width, frame_height = view.frame_height, tab_bar_visible = view.tab_bar_visible ~= 0 }
+end
+
+function Window:cocoa_display_timing()
+  local value = ffi.new("KiwiCocoaDisplayTiming[1]")
+  if native.kiwi_cocoa_display_timing(self.handle, value) == 0 then return nil end
+  local mode = value[0]
+  return { display = mode.display, pixel_width = mode.pixel_width, pixel_height = mode.pixel_height,
+    scale = mode.scale, mode_hz = mode.mode_hz, maximum_hz = mode.maximum_hz }
+end
+
+function Window:cocoa_palette_test_select(title, invoke)
+  return native.kiwi_cocoa_palette_test_select(self.handle, title, invoke and 1 or 0) ~= 0
+end
+jit.off(Window.cocoa_palette_test_select)
+
+function Window:cocoa_tab_test_reorder(index)
+  return native.kiwi_cocoa_tab_test_reorder(self.handle, index) ~= 0
+end
+jit.off(Window.cocoa_tab_test_reorder)
+
+function Window:cocoa_chrome_test_input(kind, id, invoke, x, y)
+  return native.kiwi_cocoa_chrome_test_input(self.handle, kind, id, invoke and 1 or 0, x or 0, y or 0) ~= 0
+end
+jit.off(Window.cocoa_chrome_test_input)
+
+function Window:cocoa_enable_private_test_pasteboard()
+  self.cocoa_test_pasteboard = require("kiwi.platform.cocoa_clipboard").private_for_test(native)
+end
+
+function Window:scrollers_stay_visible()
+  return native.kiwi_cocoa_scrollers_stay_visible() ~= 0
+end
+
+function Window:sync_workspace_chrome(items, handler)
+  if not self.callbacks.chrome then
+    self.callbacks.chrome = ffi.cast("KiwiCocoaChromeAction", function(kind, id, action, x, y)
+      local ok, result = pcall(self.chrome_handler, kind, id, action, x, y)
+      if not ok then io.stderr:write("Kiwi Cocoa pane control failed: ", tostring(result), "\n") end
+      return ok and result and 1 or 0
     end)
-    if native.kiwi_cocoa_drop_install(self.handle, self.callbacks.cocoa_drop, nil) == 1 then return true end
-    self.callbacks.cocoa_drop:free()
-    self.callbacks.cocoa_drop = nil
-    return false
   end
-
-  -- The dropped data for a MIME type; valid only while a "drop" is handled.
-  function Window:drop_read(mime, maximum)
-    local data = ffi.new("KiwiCocoaPasteboardData[1]")
-    local status = native.kiwi_cocoa_drop_read(mime, maximum, data)
-    if status ~= 1 then return nil, drop_errors[status] or "EIO" end
-    local bytes = ffi.string(data[0].bytes, tonumber(data[0].length))
-    native.kiwi_cocoa_pasteboard_release(data)
-    return bytes
+  self.chrome_handler = handler
+  local entries = #items > 0 and ffi.new("KiwiCocoaChromeItem[?]", #items) or nil
+  for index, item in ipairs(items) do
+    local entry = entries[index - 1]
+    entry.kind, entry.id = item.kind, item.id
+    entry.x, entry.y, entry.width, entry.height = item.x, item.y, item.width, item.height
+    entry.value, entry.upper, entry.page, entry.label = item.value or 0, item.upper or 0, item.page or 0, item.label
   end
+  native.kiwi_cocoa_workspace_chrome(self.handle, entries, #items, self.callbacks.chrome)
+end
+-- Removing a divider can synchronously cancel its active drag.
+jit.off(Window.sync_workspace_chrome)
 
-  function Window:cocoa_desktop_probe()
-    local value = ffi.new("KiwiCocoaDesktopProbe[1]")
-    if native.kiwi_cocoa_desktop_probe(self.handle, value) == 0 then return nil end
-    local view = value[0]
-    return { window_number = view.window_number, key = view.key ~= 0, active = view.active ~= 0,
-      visible = view.visible ~= 0, terminal_responder = view.terminal_responder ~= 0,
-      width = view.content_width, height = view.content_height, backing_width = view.backing_width,
-      backing_height = view.backing_height, display_width = view.display_width, display_height = view.display_height,
-      app_windows = view.app_windows, hidden_windows = view.hidden_windows,
-      frame_width = view.frame_width, frame_height = view.frame_height, tab_bar_visible = view.tab_bar_visible ~= 0 }
+function Window:clipboard_toast(kind)
+  native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
+end
+
+function Window:cocoa_clipboard_toast_test_kind()
+  return native.kiwi_cocoa_clipboard_toast_test_kind(self.handle)
+end
+
+local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
+
+function Window:show_command_tools(view, handler)
+  self.tools_handler = handler
+  if not self.callbacks.command_tools then
+    self.callbacks.command_tools = ffi.cast("KiwiCocoaToolsAction", function(action, row, column, value, bytes)
+      local ok, reason = pcall(self.tools_handler, tools_actions[tonumber(action)], tonumber(row), tonumber(column),
+        value ~= nil and ffi.string(value, tonumber(bytes)) or nil)
+      if not ok then io.stderr:write("Kiwi Cocoa command tools action failed: ", tostring(reason), "\n") end
+    end)
   end
-
-  function Window:cocoa_display_timing()
-    local value = ffi.new("KiwiCocoaDisplayTiming[1]")
-    if native.kiwi_cocoa_display_timing(self.handle, value) == 0 then return nil end
-    local mode = value[0]
-    return { display = mode.display, pixel_width = mode.pixel_width, pixel_height = mode.pixel_height,
-      scale = mode.scale, mode_hz = mode.mode_hz, maximum_hz = mode.maximum_hz }
+  if view.template then
+    local fields = ffi.new("const char *[2]", { view.template.preview, view.template.path })
+    return native.kiwi_cocoa_tools_show(self.handle, 4, fields, 2, self.callbacks.command_tools) ~= 0
   end
-
-  function Window:cocoa_palette_test_select(title, invoke)
-    return native.kiwi_cocoa_palette_test_select(self.handle, title, invoke and 1 or 0) ~= 0
+  local result = view.result
+  local count = result and #result.columns or 0
+  local columns = result and ffi.new("const char *[?]", count) or nil
+  if columns then
+    for index, title in ipairs(result.columns) do columns[index - 1] = title end
   end
-  jit.off(Window.cocoa_palette_test_select)
+  local kind = not result and 1 or result.region_ids and 2 or 3
+  return native.kiwi_cocoa_tools_show(self.handle, kind, columns, count, self.callbacks.command_tools) ~= 0
+end
 
-  function Window:cocoa_tab_test_reorder(index)
-    return native.kiwi_cocoa_tab_test_reorder(self.handle, index) ~= 0
-  end
-  jit.off(Window.cocoa_tab_test_reorder)
-
-  function Window:cocoa_chrome_test_input(kind, id, invoke, x, y)
-    return native.kiwi_cocoa_chrome_test_input(self.handle, kind, id, invoke and 1 or 0, x or 0, y or 0) ~= 0
-  end
-  jit.off(Window.cocoa_chrome_test_input)
-
-  function Window:cocoa_enable_private_test_pasteboard()
-    self.cocoa_test_pasteboard = require("kiwi.platform.cocoa_clipboard").private_for_test(native)
-  end
-
-  function Window:scrollers_stay_visible()
-    return native.kiwi_cocoa_scrollers_stay_visible() ~= 0
-  end
-
-  function Window:sync_workspace_chrome(items, handler)
-    if not self.callbacks.chrome then
-      self.callbacks.chrome = ffi.cast("KiwiCocoaChromeAction", function(kind, id, action, x, y)
-        local ok, result = pcall(self.chrome_handler, kind, id, action, x, y)
-        if not ok then io.stderr:write("Kiwi Cocoa pane control failed: ", tostring(result), "\n") end
-        return ok and result and 1 or 0
-      end)
+function Window:update_command_tools(result, offset)
+  local total, width = #result.rows, #result.columns
+  local cells = total > offset and ffi.new("const char *[?]", (total - offset) * width) or nil
+  for row = offset + 1, total do
+    for column = 1, width do
+      cells[(row - offset - 1) * width + column - 1] = result.rows[row][column]
     end
-    self.chrome_handler = handler
-    local entries = #items > 0 and ffi.new("KiwiCocoaChromeItem[?]", #items) or nil
-    for index, item in ipairs(items) do
-      local entry = entries[index - 1]
-      entry.kind, entry.id = item.kind, item.id
-      entry.x, entry.y, entry.width, entry.height = item.x, item.y, item.width, item.height
-      entry.value, entry.upper, entry.page, entry.label = item.value or 0, item.upper or 0, item.page or 0, item.label
-    end
-    native.kiwi_cocoa_workspace_chrome(self.handle, entries, #items, self.callbacks.chrome)
   end
-  -- Removing a divider can synchronously cancel its active drag.
-  jit.off(Window.sync_workspace_chrome)
+  native.kiwi_cocoa_tools_rows(self.handle, cells, total - offset,
+    result.finished and 1 or 0, result.truncated and 1 or 0)
+end
 
-  function Window:clipboard_toast(kind)
-    native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
+function Window:command_tools_status(message)
+  native.kiwi_cocoa_tools_status(self.handle, message)
+end
+
+function Window:close_command_tools()
+  native.kiwi_cocoa_tools_close(self.handle)
+  self.tools_handler = nil
+end
+
+function Window:cocoa_tools_test_input(operation, payload)
+  return native.kiwi_cocoa_tools_test_input(self.handle, operation, payload or "") ~= 0
+end
+jit.off(Window.cocoa_tools_test_input)
+
+local output_actions = {
+  "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit",
+}
+
+function Window:place_output_bar(x, y, width, height, handler, scrollback)
+  self.output_bar_handler = handler
+  if self.callbacks.output_bar == nil then
+    self.callbacks.output_bar = ffi.cast("KiwiCocoaOutputAction", function(action, query, bytes)
+      local name = output_actions[tonumber(action)]
+      local ok, reason = pcall(self.output_bar_handler, name, query ~= nil and ffi.string(query, tonumber(bytes)) or nil)
+      if not ok then io.stderr:write("Kiwi Cocoa Find action failed: ", tostring(reason), "\n") end
+    end)
   end
+  return native.kiwi_cocoa_output_bar_place(self.handle, x, y, width, height,
+    scrollback and 1 or 0, self.callbacks.output_bar)
+end
 
-  function Window:cocoa_clipboard_toast_test_kind()
-    return native.kiwi_cocoa_clipboard_toast_test_kind(self.handle)
-  end
+function Window:update_output_bar(command, query, status, filter)
+  native.kiwi_cocoa_output_bar_update(self.handle, command, query, status, filter and 1 or 0)
+end
 
-  local tools_actions = { "close", "insert", "run", "open-block", "copy-field", "copy-row", "save-template" }
+function Window:output_bar_height()
+  return native.kiwi_cocoa_output_bar_height(self.handle)
+end
 
-  function Window:show_command_tools(view, handler)
-    self.tools_handler = handler
-    if not self.callbacks.command_tools then
-      self.callbacks.command_tools = ffi.cast("KiwiCocoaToolsAction", function(action, row, column, value, bytes)
-        local ok, reason = pcall(self.tools_handler, tools_actions[tonumber(action)], tonumber(row), tonumber(column),
-          value ~= nil and ffi.string(value, tonumber(bytes)) or nil)
-        if not ok then io.stderr:write("Kiwi Cocoa command tools action failed: ", tostring(reason), "\n") end
-      end)
-    end
-    if view.template then
-      local fields = ffi.new("const char *[2]", { view.template.preview, view.template.path })
-      return native.kiwi_cocoa_tools_show(self.handle, 4, fields, 2, self.callbacks.command_tools) ~= 0
-    end
-    local result = view.result
-    local count = result and #result.columns or 0
-    local columns = result and ffi.new("const char *[?]", count) or nil
-    if columns then
-      for index, title in ipairs(result.columns) do columns[index - 1] = title end
-    end
-    local kind = not result and 1 or result.region_ids and 2 or 3
-    return native.kiwi_cocoa_tools_show(self.handle, kind, columns, count, self.callbacks.command_tools) ~= 0
-  end
+function Window:focus_output_bar(entry)
+  native.kiwi_cocoa_output_bar_focus(self.handle, entry and 1 or 0)
+end
 
-  function Window:update_command_tools(result, offset)
-    local total, width = #result.rows, #result.columns
-    local cells = total > offset and ffi.new("const char *[?]", (total - offset) * width) or nil
-    for row = offset + 1, total do
-      for column = 1, width do
-        cells[(row - offset - 1) * width + column - 1] = result.rows[row][column]
-      end
-    end
-    native.kiwi_cocoa_tools_rows(self.handle, cells, total - offset,
-      result.finished and 1 or 0, result.truncated and 1 or 0)
-  end
+function Window:cocoa_output_bar_input_smoke(verb, value)
+  return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
+end
+jit.off(Window.cocoa_output_bar_input_smoke)
 
-  function Window:command_tools_status(message)
-    native.kiwi_cocoa_tools_status(self.handle, message)
-  end
+function Window:output_bar_has_focus()
+  return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0
+end
 
-  function Window:close_command_tools()
-    native.kiwi_cocoa_tools_close(self.handle)
-    self.tools_handler = nil
-  end
-
-  function Window:cocoa_tools_test_input(operation, payload)
-    return native.kiwi_cocoa_tools_test_input(self.handle, operation, payload or "") ~= 0
-  end
-  jit.off(Window.cocoa_tools_test_input)
-
-  local output_actions = {
-    "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit",
-  }
-
-  function Window:place_output_bar(x, y, width, height, handler, scrollback)
-    self.output_bar_handler = handler
-    if self.callbacks.output_bar == nil then
-      self.callbacks.output_bar = ffi.cast("KiwiCocoaOutputAction", function(action, query, bytes)
-        local name = output_actions[tonumber(action)]
-        local ok, reason = pcall(self.output_bar_handler, name, query ~= nil and ffi.string(query, tonumber(bytes)) or nil)
-        if not ok then io.stderr:write("Kiwi Cocoa Find action failed: ", tostring(reason), "\n") end
-      end)
-    end
-    return native.kiwi_cocoa_output_bar_place(self.handle, x, y, width, height,
-      scrollback and 1 or 0, self.callbacks.output_bar)
-  end
-
-  function Window:update_output_bar(command, query, status, filter)
-    native.kiwi_cocoa_output_bar_update(self.handle, command, query, status, filter and 1 or 0)
-  end
-
-  function Window:output_bar_height()
-    return native.kiwi_cocoa_output_bar_height(self.handle)
-  end
-
-  function Window:focus_output_bar(entry)
-    native.kiwi_cocoa_output_bar_focus(self.handle, entry and 1 or 0)
-  end
-
-  function Window:cocoa_output_bar_input_smoke(verb, value)
-    return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
-  end
-  jit.off(Window.cocoa_output_bar_input_smoke)
-
-  function Window:output_bar_has_focus()
-    return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0
-  end
-
-  function Window:hide_output_bar()
-    native.kiwi_cocoa_output_bar_hide(self.handle)
-    self.output_bar_handler = nil
-  end
+function Window:hide_output_bar()
+  native.kiwi_cocoa_output_bar_hide(self.handle)
+  self.output_bar_handler = nil
 end
 
 function Window:destroy()
@@ -1235,16 +1171,14 @@ function Window:destroy()
       glfw.lib.glfwDestroyCursor(cursor)
       self.cursors[shape] = nil
     end
-    if ffi.os == "OSX" then native.kiwi_cocoa_notification_remove_bridge(self.handle) end
-    if ffi.os == "OSX" then native.kiwi_cocoa_progress_remove_bridge(self.handle) end
-    if ffi.os == "OSX" then
-      self:hide_output_bar()
-      native.kiwi_cocoa_workspace_chrome(self.handle, nil, 0, nil)
-      self:clipboard_toast()
-      self:close_command_tools()
-      native.kiwi_cocoa_command_palette_remove(self.handle)
-    end
-    if ffi.os == "OSX" then native.kiwi_cocoa_menu_remove(self.handle) end
+    native.kiwi_cocoa_notification_remove_bridge(self.handle)
+    native.kiwi_cocoa_progress_remove_bridge(self.handle)
+    self:hide_output_bar()
+    native.kiwi_cocoa_workspace_chrome(self.handle, nil, 0, nil)
+    self:clipboard_toast()
+    self:close_command_tools()
+    native.kiwi_cocoa_command_palette_remove(self.handle)
+    native.kiwi_cocoa_menu_remove(self.handle)
     -- A LuaJIT callback slot is a limited, process-wide resource, and it keeps
     -- its Lua closure alive until freed.
     if self.callbacks.cocoa_menu ~= nil then self.callbacks.cocoa_menu:free(); self.callbacks.cocoa_menu = nil end
@@ -1253,7 +1187,7 @@ function Window:destroy()
       self.callbacks.cocoa_drop:free()
       self.callbacks.cocoa_drop = nil
     end
-    if ffi.os == "OSX" then self:disable_cocoa_automation() end
+    self:disable_cocoa_automation()
     if self.cocoa_test_pasteboard then
       self.cocoa_test_pasteboard:close_private_test_board()
       self.cocoa_test_pasteboard = nil
@@ -1263,7 +1197,6 @@ function Window:destroy()
     live_windows = live_windows - 1
     assert(live_windows >= 0, "GLFW window lifetime underflow")
     if live_windows == 0 then
-      if ffi.os == "Linux" then native.kiwi_surface_destroy_event_watch() end
       glfw.lib.glfwTerminate()
     end
   end

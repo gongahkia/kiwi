@@ -47,7 +47,6 @@ typedef struct GifFileType {
 GifFileType *DGifOpenFileHandle(int FileHandle, int *Error);
 int DGifSlurp(GifFileType *GifFile);
 int DGifCloseFile(GifFileType *GifFile, int *Error);
-int memfd_create(const char *name, unsigned int flags);
 int mkstemp(char *template);
 int unlink(const char *path);
 long write(int fd, const void *buffer, unsigned long count);
@@ -55,15 +54,14 @@ long lseek(int fd, long offset, int whence);
 int close(int fd);
 ]]
 
-local loaded, library = pcall(require("kiwi.ffi.library").load, { "gif", "libgif.so.7" }, "giflib")
+local loaded, library = pcall(require("kiwi.ffi.library").load, "gif", "giflib")
 if not loaded then
-  error("Unable to load giflib. Install giflib-devel (Fedora): " .. tostring(library))
+  error("Unable to load giflib. Run brew install giflib: " .. tostring(library))
 end
 
 local Gif = {}
 
 local function temporary_descriptor()
-  if ffi.os ~= "OSX" then return ffi.C.memfd_create("kiwi-gif", 1) end
   local template = ffi.new("char[?]", #"/tmp/kiwi-gif-XXXXXX" + 1)
   ffi.copy(template, "/tmp/kiwi-gif-XXXXXX")
   local descriptor = ffi.C.mkstemp(template)

@@ -90,8 +90,7 @@ def main():
     report = {"mode": "desktop" if args.desktop else "headless", "status": "running", "steps": [],
               "macos": platform.mac_ver()[0], "architecture": platform.machine(),
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()}
-    environment = dict(os.environ, LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_ROOT=str(ROOT), LUAJIT=lua,
-                       KIWI_HOST="glfw")
+    environment = dict(os.environ, LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_ROOT=str(ROOT), LUAJIT=lua)
 
     def save():
         pending = directory / "report.new"

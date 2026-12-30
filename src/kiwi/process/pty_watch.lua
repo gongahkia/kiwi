@@ -3,7 +3,6 @@ local ffi = require("ffi")
 ffi.cdef[[
 typedef struct KiwiPtyWatch KiwiPtyWatch;
 KiwiPtyWatch *kiwi_surface_create_pty_watch(void);
-KiwiPtyWatch *kiwi_gtk_host_create_pty_watch(void);
 int kiwi_pty_watch_update(KiwiPtyWatch *watch, const int *fds, size_t count);
 int kiwi_pty_watch_update_events(KiwiPtyWatch *watch, const int *fds, const uint8_t *interests, size_t count);
 void kiwi_pty_watch_destroy(KiwiPtyWatch *watch);

@@ -154,7 +154,7 @@ def main():
     artifacts = Path(os.environ.get("KIWI_INTERACTIVE_ARTIFACTS", ROOT / ".build/ssh-application-evidence")).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     account = pwd.getpwuid(os.getuid())
-    # StrictModes checks ancestors of AuthorizedKeysFile. Linux rejects /tmp
+    # StrictModes checks ancestors of AuthorizedKeysFile. It can reject /tmp
     # even when mkdtemp itself is private; stop that walk at the real home.
     with tempfile.TemporaryDirectory(prefix=".kiwi-ssh-applications-", dir=account.pw_dir) as temporary:
         work = Path(temporary)

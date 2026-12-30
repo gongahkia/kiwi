@@ -48,10 +48,8 @@ local ok, message = xpcall(function()
         return
       end
     until window:time() >= deadline
-    if jit.os == "OSX" then
-      -- Uploaded with the Intel compatibility evidence, to show what covered the window.
-      os.execute("mkdir -p .build/application-evidence && screencapture -x .build/application-evidence/scroll-smoke-timeout.png")
-    end
+    -- Uploaded with the Intel compatibility evidence, to show what covered the window.
+    os.execute("mkdir -p .build/application-evidence && screencapture -x .build/application-evidence/scroll-smoke-timeout.png")
     error(string.format("scroll framebuffer readback timed out after %d renders (last: %s, frame %d, %d samples)",
       attempts, tostring(last_result), compositor.frame, #context.framebuffer_samples))
   end

@@ -62,12 +62,10 @@ parser.add_argument("--max-heap-growth-mib", type=float, default=16)
 parser.add_argument("--heap-measurement", choices=("sampled", "retained"), default="sampled",
                     help="sampled quarter medians (default), or full-GC endpoints outside timed inputs")
 parser.add_argument("--max-rss-mib", type=float, default=1024)
-parser.add_argument("--keep-visible", action="store_true", help="float the owned benchmark window above normal windows (macOS GLFW only)")
+parser.add_argument("--keep-visible", action="store_true", help="float the owned benchmark window above normal windows")
 args = parser.parse_args()
 if args.heap_measurement == "retained" and not args.soak_seconds:
     parser.error("retained heap measurement requires a sustained duration")
-if args.keep_visible and (sys.platform != "darwin" or os.environ.get("KIWI_HOST") == "gtk"):
-    parser.error("--keep-visible requires the macOS GLFW host")
 if not (1 <= args.trials <= 10 and 1 <= args.samples <= 256 and 0 <= args.warmup <= 32
         and 0 <= args.interval_ms <= 1000 and 1 <= args.read_budget <= 1024 * 1024):
     parser.error("counts/interval exceed supported bounds")
@@ -128,7 +126,7 @@ with tempfile.TemporaryDirectory(prefix="kiwi-interactive-bench-") as temporary:
     config = temporary / "config"
     config.write_text(f"theme = kiwi\nfont-size = 18\nscrollback-limit = {args.scrollback_limit}\nlive-config-reload = false\n")
     # Prevent unrelated diagnostic knobs from contaminating a comparison.
-    keep = {"KIWI_HOST", "KIWI_GTK_PRESENTER", "KIWI_SURFACE_LIB", "KIWI_WGPU_LIB", "KIWI_BENCH_DISPLAY_SCOPE",
+    keep = {"KIWI_SURFACE_LIB", "KIWI_WGPU_LIB", "KIWI_BENCH_DISPLAY_SCOPE",
             "KIWI_BENCH_INPUT_SCOPE", "KIWI_WGPU_PRESENT_MODE"}
     base = {key: value for key, value in os.environ.items() if not key.startswith("KIWI_") or key in keep}
     base.update(KIWI_ROOT=str(root), LUA_PATH="src/?.lua;src/?/init.lua;;", KIWI_LAYOUT_PERSISTENCE="0",

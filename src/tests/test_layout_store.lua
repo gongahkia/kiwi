@@ -95,8 +95,8 @@ return {
   end,
   named_workspaces_isolate_saved_topology_and_validate_explicit_startup_tabs = function()
     local environment = function(key) if key == "HOME" then return "/tmp/kiwi-test" end end
-    Assert.equal(Store.named_path("project-one", environment, "Linux"), "/tmp/kiwi-test/.local/state/kiwi/workspaces/project-one.json")
-    Assert.equal(pcall(Store.named_path, "../escape", environment, "Linux"), false)
+    Assert.equal(Store.named_path("project-one", environment), "/tmp/kiwi-test/Library/Application Support/io.github.gongahkia.kiwi/workspaces/project-one.json")
+    Assert.equal(pcall(Store.named_path, "../escape", environment), false)
     local path = os.tmpname()
     local function load(text)
       local file = assert(io.open(path, "wb"))
@@ -207,9 +207,7 @@ return {
   end,
   layout_store_uses_platform_state_paths = function()
     local environment = function(name) return name == "HOME" and "/home/kiwi" or name == "XDG_STATE_HOME" and "/state" or nil end
-    Assert.equal(Store.path(environment, "Linux"), "/state/kiwi/workspace-v2.json")
-    Assert.equal(Store.path(environment, "OSX"), "/home/kiwi/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json")
-    Assert.equal(Store.legacy_path(environment, "Linux"), "/state/kiwi/workspace-v1.json")
-    Assert.equal(Store.legacy_path(environment, "OSX"), "/home/kiwi/Library/Application Support/io.github.gongahkia.kiwi/workspace-v1.json")
+    Assert.equal(Store.path(environment), "/home/kiwi/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json")
+    Assert.equal(Store.legacy_path(environment), "/home/kiwi/Library/Application Support/io.github.gongahkia.kiwi/workspace-v1.json")
   end,
 }

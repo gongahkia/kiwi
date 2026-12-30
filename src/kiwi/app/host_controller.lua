@@ -1,13 +1,12 @@
 -- Internal terminal/session/renderer controller shared by native hosts.
 local Context = require("kiwi.gpu.context")
-local AtspiProjection = require("kiwi.accessibility.atspi")
+local AccessibilityProjection = require("kiwi.accessibility.projection")
 local ProductActions = require("kiwi.app.actions")
 local Interaction = require("kiwi.app.interaction_actions")
 local bit = require("bit")
 local Recovery = require("kiwi.gpu.recovery")
 local FontSystem = require("kiwi.font.system")
 local Clipboard = require("kiwi.input.clipboard")
-local PrimarySelection = require("kiwi.input.primary_selection")
 local Composition = require("kiwi.input.composition")
 local Config = require("kiwi.config")
 local Hyperlink = require("kiwi.input.hyperlink")
@@ -42,18 +41,11 @@ local function dimensions(window, font, configuration)
   if width <= 0 or height <= 0 then
     return nil
   end
-  local x, y = 0, 0
-  if window.sync_workspace_tabs then
-    local scale = font.content_scale or 1
-    local reservation = math.floor(PaneLayout.tab_bar_extent(height, scale) * scale + 0.5)
-    height = height - reservation
-    y = reservation
-  end
   local inset = PaneLayout.inset(width, height, font)
-  local gutter = configuration.scrollbar == "always" and window.scrollers_stay_visible and window:scrollers_stay_visible()
+  local gutter = configuration.scrollbar == "always" and window:scrollers_stay_visible()
     and math.ceil(PaneLayout.scrollbar_width * (font.content_scale or 1)) or 0
   return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
-    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), x + inset, y + inset, gutter
+    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), inset, inset, gutter
 end
 
 local function content_scale(window)
@@ -205,10 +197,7 @@ end
 
 function Controller.run(window, host, options)
   if options.lifecycle then options.lifecycle:mark("native-window-created") end
-  if host.presentation_backend == "gtk-gl" then
-    return require("kiwi.app.gtk_gl_controller").run(window, host, options)
-  end
-  local default_title = require("kiwi.app.window_title").fallback(host.platform, nil, nil)
+  local default_title = require("kiwi.app.window_title").fallback(nil, nil)
   local glfw = host.keymap
   local system_appearance = host.system_appearance and host.system_appearance(window) or nil
   local configuration_source = { dependencies = {} }
@@ -247,7 +236,6 @@ function Controller.run(window, host, options)
   local panel = {}
   local find = {}
   local destroy_session
-  local primary_selection = PrimarySelection.new(window)
   local ok, result = xpcall(function()
     local function launch_profile(name)
       if name then return assert(Config.find_profile(configuration, name)) end
@@ -523,7 +511,7 @@ function Controller.run(window, host, options)
       local shape = hover_divider and (hover_divider.vertical and "col-resize" or "row-resize")
         or state and state.pointer_shape or "default"
       -- Mac terminals show the I-beam over text unless an application has taken the mouse.
-      if shape == "default" and host.platform == "OSX" and state and state.modes.mouse_tracking == "none" then
+      if shape == "default" and state and state.modes.mouse_tracking == "none" then
         shape = "text"
       end
       if shape == last_pointer_shape then return end
@@ -537,7 +525,6 @@ function Controller.run(window, host, options)
 
     local function bind_active_session(session)
       if active_session ~= session then
-        primary_selection:cancel()
         active_session.terminal:cancel_paste_event()
       end
       if composition ~= nil and state ~= nil and state ~= Terminal.state(session.terminal) then
@@ -548,7 +535,6 @@ function Controller.run(window, host, options)
       active_session = session
       terminal = session.terminal
       state = Terminal.state(terminal)
-      primary_selection:focus(state)
       pty = session.pty
       renderer = session.renderer
       metrics = session.metrics
@@ -1015,48 +1001,6 @@ function Controller.run(window, host, options)
       destroy_session = destroy_session,
       new_session = function() return new_session(1, 1, false, active_working_directory()) end,
       restore_transfer = restore_transfer,
-      live_tab = window.sync_workspace_tabs and function(id)
-        if recorder or pending_transfer or window:should_close() then return nil, "tab-transfer-unavailable" end
-        return workspace:live_tab(id)
-      end or nil,
-      accept_live_tab = window.sync_workspace_tabs and function(live, target, before, replace)
-        if recorder or pending_transfer or window:should_close() or panel.view then return nil, "tab-transfer-unavailable" end
-        local columns, rows = dimensions(window, font, configuration)
-        if not columns then return nil, "zero-sized-drawable" end
-        local previous_tab = workspace.active_tab_id
-        local placeholder = replace and workspace:active_pane()
-        local tab, reason = workspace:adopt_live_tab(live, target, before, columns, rows, placeholder and placeholder.tab_id)
-        if not tab then return nil, reason end
-        local ok, failure = pcall(function()
-          for _, session in pairs(live.sessions) do rebind_session_to_this_window(session) end
-          assert(refresh_workspace_layout())
-          assert(activate_pane(tab.active_pane_id))
-        end)
-        if not ok then
-          assert(workspace:close_tab(tab.id, true))
-          if placeholder then assert(workspace:new_tab(placeholder.session))
-          else assert(workspace:focus_tab(previous_tab)) end
-          local recovered, problem = pcall(refresh_workspace_layout, true)
-          if not recovered then io.stderr:write("Kiwi could not refresh the target after a rejected tab: ", tostring(problem), "\n") end
-          return nil, failure, true
-        end
-        if placeholder then destroy_session(placeholder.session) end
-        return tab.id
-      end or nil,
-      recover_live_tab = window.sync_workspace_tabs and function(live)
-        for _, session in pairs(live.sessions) do rebind_session_to_this_window(session) end
-        assert(refresh_workspace_layout(true))
-      end or nil,
-      release_live_tab = window.sync_workspace_tabs and function(id)
-        assert(workspace:close_tab(id, true))
-        if workspace:tab_count() == 0 then
-          assert(options.application:unregister_controller(options.controller_id))
-          window:request_close()
-        else
-          assert(refresh_workspace_layout(true))
-          activate_pane(workspace:active_pane().id)
-        end
-      end or nil,
       snapshot = function()
         return { geometry = window:geometry(), workspace = workspace:snapshot() }
       end,
@@ -1091,13 +1035,6 @@ function Controller.run(window, host, options)
         close_window = function()
           if window:should_close() then return nil, "window-closing" end
           window:request_close()
-          return true
-        end,
-        reorder_tab = function(id, target, before)
-          if window:should_close() then return nil, "window-closing" end
-          local moved, reason = workspace:move_tab(id, target, before)
-          if moved == nil then return nil, reason end
-          if moved then options.application:mark_layout_dirty() end
           return true
         end,
         describe_pane = function(session)
@@ -1184,16 +1121,14 @@ function Controller.run(window, host, options)
       end
     end
 
-    local accessibility_projection = AtspiProjection.new()
+    local accessibility_projection = AccessibilityProjection.new()
     local window_focused = true
     -- What the control socket last reported: unknown at first, so a window
     -- that opens focused still announces it.
     local reported_focus
     local mode_focus
     local function report_window_focus(focused)
-      -- A key mode ends when the window loses focus. GTK's terminal widget
-      -- focus also flaps when a new keyboard device appears, so hosts that can
-      -- say whether the window is active decide this here.
+      -- A key mode ends when the window loses focus.
       if focused ~= mode_focus then
         if not focused then product_actions:exit_mode() end
         mode_focus = focused
@@ -1455,7 +1390,6 @@ function Controller.run(window, host, options)
         panel.view.native = window:show_command_tools(panel.view, panel.native_action)
         panel.view.native_count = 0
       end
-      primary_selection:cancel()
       state.ime_preedit = nil
       return true
     end
@@ -1573,8 +1507,8 @@ function Controller.run(window, host, options)
       if trace then trace:record("input-queued", trace_window, trace.clock(), #bytes) end
     end
 
-    function panel.paste_event(primary)
-      local sent, status = terminal:paste_event(window, pty, window:time(), primary)
+    function panel.paste_event()
+      local sent, status = terminal:paste_event(window, pty, window:time(), false)
       if sent then
         if pacing then pacing:input(window:time()) end
         if power then power:input(false) end
@@ -1693,13 +1627,13 @@ function Controller.run(window, host, options)
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
-        or require("kiwi.app.window_title").fallback(host.platform, active_working_directory(), os.getenv("HOME"))
+        or require("kiwi.app.window_title").fallback(active_working_directory(), os.getenv("HOME"))
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
       if product_actions.mode then title = "[" .. product_actions.mode .. "] " .. title end
-      if configuration.activity_indicators and not window.sync_workspace_tabs then
-        -- Without a tab strip (each AppKit tab is a window), the window title
+      if configuration.activity_indicators then
+        -- Each AppKit tab is a window, so the window title
         -- carries what this window's panes report.
         local states = {}
         for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
@@ -1765,7 +1699,7 @@ function Controller.run(window, host, options)
 
     local zoom_wheel = require("kiwi.input.scrollback_wheel").new()
     local zoom_modes = { mouse_tracking = "none" }
-    local zoom_modifier = host.platform == "OSX" and glfw.mod_super or glfw.mod_control
+    local zoom_modifier = glfw.mod_super
     local function zoom_from_wheel(event)
       local modifiers = bit.band(event.modifiers or 0, glfw.mod_shift + glfw.mod_control + glfw.mod_super + glfw.mod_alt)
       if modifiers ~= zoom_modifier or math.abs(event.horizontal_delta or 0) > math.abs(event.delta or 0) then
@@ -1823,8 +1757,7 @@ function Controller.run(window, host, options)
           panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
           return true
         end
-        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, primary_selection,
-          configuration.primary_selection, configuration.hint_regexes, panel.paste_event)
+        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, configuration.hint_regexes, panel.paste_event)
         if changed then renderer:invalidate("terminal") end
         return changed, reason
       end,
@@ -1860,7 +1793,7 @@ function Controller.run(window, host, options)
         if action == glfw.press and state.modes.clipboard_paste_events then
           local paste = product_actions:lookup(key, modifiers, window:time())
           product_actions:reset_sequence()
-          if paste == "paste" or paste == "paste-primary" then return handle_product_action(paste) end
+          if paste == "paste" then return handle_product_action(paste) end
         end
         return false
       end
@@ -1874,26 +1807,6 @@ function Controller.run(window, host, options)
       local handled, layout_changed = handle_product_action(product_action)
       if handled and layout_changed then options.application:mark_layout_dirty() end
       return handled
-    end
-
-    if window.sync_workspace_tabs then
-      local tabs = require("kiwi.app.gtk_workspace_tabs").new(window, workspace, options.controller_id,
-          function(action, id, target, before, source)
-        if action == "transfer" then
-          return options.application:move_live_tab(source, id, options.controller_id, target ~= 0 and target or nil, before)
-        end
-        if action == "detach" then
-          return options.application:move_live_tab(options.controller_id, id)
-        end
-        if action == "reordered" then
-          options.application:mark_layout_dirty()
-          return
-        end
-        if action == "new" then handle_native_product_action("new-tab"); return end
-        if action == "select" then return panel.select_tab(id) end
-        if action == "close" then return panel.close_tab(id) end
-      end)
-      function panel.sync_tabs() tabs:sync(workspace, configuration.activity_indicators) end
     end
 
     local product_action_handler_enabled = false
@@ -2013,7 +1926,7 @@ function Controller.run(window, host, options)
     if options.palette_smoke then
       assert(host.show_command_palette and host.invoke_command_palette_smoke, "--palette-smoke needs the native command-palette bridge")
       local tabs_before = native_tabs and options.application:window_count() or workspace:tab_count()
-      local palette_modifiers = (host.platform == "OSX" and glfw.mod_super or glfw.mod_control) + glfw.mod_shift
+      local palette_modifiers = glfw.mod_super + glfw.mod_shift
       local palette_action = product_actions:lookup(string.byte("P"), palette_modifiers)
       assert(palette_action == "command-palette", "default palette shortcut is unavailable")
       local palette_handled = handle_product_action(palette_action)
@@ -2254,7 +2167,7 @@ function Controller.run(window, host, options)
         pane_gesture = { divider = divider, ratio = divider.node.ratio, origin = divider.vertical and x or y }
         return true
       end
-      local modifier = bit.bor(glfw.mod_alt, host.platform == "OSX" and glfw.mod_super or glfw.mod_control)
+      local modifier = bit.bor(glfw.mod_alt, glfw.mod_super)
       if left and event.action == "press" and bit.band(event.modifiers or 0, modifier) == modifier then
         local pane = pane_at_pixels(x, y)
         if pane and window.enable_pane_drag and not recorder then consume_pane_release = true; return true end
@@ -2392,7 +2305,7 @@ function Controller.run(window, host, options)
         if not copied then report_clipboard_failure("copy", status) end
       elseif encoded.local_action == "paste" then
         if state.modes.clipboard_paste_events then modal_input:claim(key) end
-        local pasted, status = Interaction.terminal("paste", state, clipboard, enqueue_input, nil, nil, nil, panel.paste_event)
+        local pasted, status = Interaction.terminal("paste", state, clipboard, enqueue_input, nil, panel.paste_event)
         if not pasted and status ~= "empty" then report_clipboard_failure("paste", status) end
       elseif encoded.local_action == "search_begin" then
         state:search_begin("forward")
@@ -2466,13 +2379,8 @@ function Controller.run(window, host, options)
       event.column = event.selection_column + 1
       event.row = event.selection_row + 1
       if ModalInput.pointer(state, event) then
-        primary_selection:cancel()
         renderer:invalidate("selection")
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
-        return
-      end
-      if primary_selection:button(event, state, configuration.primary_selection, configuration.mouse_shift_capture, panel.paste_event) then
-        if event.action == "release" then pointer_pane_id = nil end
         return
       end
       local scrollbar_handled, scrollbar_changed = scrollback_wheel.scrollbar_pointer:handle(event, state, renderer:scrollbar_descriptor(state))
@@ -2498,7 +2406,6 @@ function Controller.run(window, host, options)
       local selection_handled, selection_changed = false, false
       if not scrollbar_handled and not hyperlink_handled then selection_handled, selection_changed = selection_pointer:handle(event, state, state.modes, configuration.mouse_shift_capture) end
       if selection_changed then renderer:invalidate("selection") end
-      primary_selection:selection(event, state, selection_handled, configuration.primary_selection)
       local encoded
       if not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "button" then
         encoded = mouse:button(event, state:input_modes())
@@ -2528,14 +2435,12 @@ function Controller.run(window, host, options)
       -- from that in the loop; terminal focus can lag it for a new window.
       if not window.is_active then report_window_focus(focused) end
       window_focused = focused
-      if focused then primary_selection:focus(state) end
       if not focused then
         terminal:cancel_paste_event()
         if pane_gesture then consume_pane_release = true end
         pane_gesture, hover_divider, pointer_pane_id, find_pointer = nil, nil, nil, nil
         last_pointer_shape = false
         sync_pointer_shape()
-        primary_selection:cancel()
         if window.is_active then product_actions:reset_sequence() else product_actions:exit_mode() end
         selection_pointer:reset()
         scrollback_wheel:reset()
@@ -2678,7 +2583,6 @@ function Controller.run(window, host, options)
         requested_wait = math.min(requested_wait, math.max(0, configuration_status.deadline - now))
       end
       if #pending_navigation > 0 and not window.minimized then requested_wait = math.min(requested_wait, 0.001) end
-      if primary_selection.request then requested_wait = math.min(requested_wait, 0.001) end
       local power_wait_started = power and window:time() or nil
       local power_wait_state = power and (window.minimized and "minimized" or compositor:needs_render(pane_entries, now) and "active" or "idle") or nil
       host.await_events(options.application, window, requested_wait)
@@ -2693,9 +2597,6 @@ function Controller.run(window, host, options)
         notified_pane_id = nil
       end
       if panel.session_picker then panel.session_picker:step(window:time()) end
-      local primary_bytes, _, primary_query_changed = primary_selection:poll(state, configuration.primary_selection)
-      if primary_bytes then enqueue_input(primary_bytes) end
-      if primary_query_changed then renderer:invalidate("search") end
       capture_geometry_change()
       local window_visible = not window.minimized and last_tab_selected ~= false
       for _, pane in pairs(workspace.panes) do
@@ -3019,7 +2920,6 @@ function Controller.run(window, host, options)
         end
       end
       if window_focused then
-        primary_selection:sync_keyboard(state, configuration.primary_selection)
         -- Finished or failed work in the pane being looked at is no longer news.
         if state.program_status:mark_seen() and options.application.control then
           options.application.control:publish("program-status-changed", options.controller_id, active_session,
@@ -3027,7 +2927,6 @@ function Controller.run(window, host, options)
         end
       end
       update_search_title()
-      if panel.sync_tabs and window_visible then panel.sync_tabs() end
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
@@ -3239,7 +3138,6 @@ function Controller.run(window, host, options)
   if font then font:destroy() end
   if compositor then compositor:destroy() end
   if context then context:destroy() end
-  primary_selection:destroy()
   window:destroy()
   if lifecycle and lifecycle.stages["first-present"] and not lifecycle.reported then
     lifecycle.reported = true

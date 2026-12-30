@@ -10,9 +10,8 @@ KIWI_RELEASE_ALLOW_DIRTY=1 KIWI_RELEASE_DIST="$WORK/second" "$ROOT/script/releas
 
 readonly VERSION=$(<"$ROOT/VERSION")
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) readonly TARGET=linux-x86_64; readonly LIBRARY_EXTENSION=so ;;
-  Darwin-arm64) readonly TARGET=macos-arm64; readonly LIBRARY_EXTENSION=dylib ;;
-  Darwin-x86_64) readonly TARGET=macos-x86_64; readonly LIBRARY_EXTENSION=dylib ;;
+  Darwin-arm64) readonly TARGET=macos-arm64 ;;
+  Darwin-x86_64) readonly TARGET=macos-x86_64 ;;
   *) print -u2 "release checks require a supported Kiwi target"; exit 1 ;;
 esac
 readonly NAME="kiwi-$VERSION-$TARGET"
@@ -30,39 +29,35 @@ quick_output=$("$WORK/$NAME/bin/kiwi" --quick-terminal 2>&1) || quick_status=$?
 [[ "$quick_status" == 2 && "$quick_output" == "Kiwi: the quick terminal is disabled on all platforms" ]]
 [[ -f "$WORK/$NAME/metadata.json" ]]
 [[ -d "$WORK/$NAME/share/terminfo" ]]
-[[ -f "$WORK/$NAME/lib/libkiwi_surface.$LIBRARY_EXTENSION" ]]
-if [[ "$TARGET" == linux-x86_64 ]]; then
-  [[ -f "$WORK/$NAME/share/applications/kiwi.desktop" ]]
-else
-  [[ -x "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" ]]
-  plutil -lint "$WORK/$NAME/Kiwi.app/Contents/Info.plist" >/dev/null
-  [[ "$(plutil -extract NSAppleScriptEnabled raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "true" ]]
-  [[ "$(plutil -extract OSAScriptingDefinition raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "Kiwi.sdef" ]]
-  [[ -f "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef" ]]
-  sdp -fh -o "$WORK/Kiwi.h" "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef"
-  rg -q 'newTerminalWindow' "$WORK/Kiwi.h"
-  otool -l "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" | rg -q 'LC_UUID'
-  app_executable="$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi"
-  KIWI_MAX_FRAMES=0 /usr/bin/open -n "$WORK/$NAME/Kiwi.app"
-  app_pid=''
-  for _ in {1..50}; do
-    app_pid=$(pgrep -f "$app_executable" || true)
-    [[ "$app_pid" == <-> ]] && break
-    sleep 0.1
-  done
-  [[ "$app_pid" == <-> ]]
-  kill -0 "$app_pid"
-  kill "$app_pid"
-  for _ in {1..50}; do
-    pgrep -f "$app_executable" >/dev/null || break
-    sleep 0.1
-  done
-  ! pgrep -f "$app_executable" >/dev/null
-fi
+[[ -f "$WORK/$NAME/lib/libkiwi_surface.dylib" ]]
+[[ -x "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" ]]
+plutil -lint "$WORK/$NAME/Kiwi.app/Contents/Info.plist" >/dev/null
+[[ "$(plutil -extract NSAppleScriptEnabled raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "true" ]]
+[[ "$(plutil -extract OSAScriptingDefinition raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "Kiwi.sdef" ]]
+[[ -f "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef" ]]
+sdp -fh -o "$WORK/Kiwi.h" "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef"
+rg -q 'newTerminalWindow' "$WORK/Kiwi.h"
+otool -l "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" | rg -q 'LC_UUID'
+app_executable="$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi"
+KIWI_MAX_FRAMES=0 /usr/bin/open -n "$WORK/$NAME/Kiwi.app"
+app_pid=''
+for _ in {1..50}; do
+  app_pid=$(pgrep -f "$app_executable" || true)
+  [[ "$app_pid" == <-> ]] && break
+  sleep 0.1
+done
+[[ "$app_pid" == <-> ]]
+kill -0 "$app_pid"
+kill "$app_pid"
+for _ in {1..50}; do
+  pgrep -f "$app_executable" >/dev/null || break
+  sleep 0.1
+done
+! pgrep -f "$app_executable" >/dev/null
 [[ -f "$WORK/$NAME/share/doc/kiwi/README.md" ]]
 [[ -x "$WORK/$NAME/bin/kiwi-image" ]]
 [[ -x "$WORK/$NAME/bin/kiwi-ssh" ]]
-for document in ACCESSIBILITY AUR CONFORMANCE MACOS NIX RENDERER_API SHELL_INTEGRATION SUPPORT TEXT USER_GUIDE; do
+for document in ACCESSIBILITY CONFORMANCE MACOS RENDERER_API SHELL_INTEGRATION SUPPORT TEXT USER_GUIDE; do
   [[ -f "$WORK/$NAME/share/doc/kiwi/docs/$document.md" ]]
 done
 [[ -f "$WORK/$NAME/share/kiwi/integrations/v1/kiwi.bash" ]]

@@ -4,10 +4,8 @@ local Config = require("kiwi.config")
 local Color = require("kiwi.terminal.color")
 local Dispatcher = require("kiwi.app.product_action_dispatcher")
 local Terminal = require("kiwi.session.terminal")
-local gtk = os.getenv("KIWI_HOST") == "gtk"
-local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
-assert(Host.presentation_backend ~= "gtk-gl", "configuration smoke requires the WGPU application path")
+local Host = require("kiwi.app.glfw_host")
+local Window = require("kiwi.platform.window")
 
 local Context = require("kiwi.gpu.context")
 local context_new, context, working_effect = Context.new

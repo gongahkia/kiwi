@@ -68,7 +68,7 @@ try:
         config = directory / 'config'
         config.write_text('live-config-reload = false\nfont-size = 18\n')
         environment = {k: v for k, v in os.environ.items() if not k.startswith('KIWI_')}
-        environment.update(KIWI_ROOT=str(root), LUA_PATH='src/?.lua;src/?/init.lua;;', KIWI_HOST='glfw',
+        environment.update(KIWI_ROOT=str(root), LUA_PATH='src/?.lua;src/?/init.lua;;',
                            KIWI_LAYOUT_PERSISTENCE='0', KIWI_MAX_SECONDS='45', KIWI_MAX_FRAMES='0',
                            KIWI_AX_FIXTURE_LIB=str(library), KIWI_ACCESSIBILITY_DIAGNOSTICS='1', HOME=str(directory))
         with (logs / 'application.log').open('w') as app_log:

@@ -13,8 +13,7 @@ local function abbreviate(path, home)
 end
 
 -- macOS terminals title an untitled window by its working directory, abbreviated with ~.
-function WindowTitle.fallback(platform, directory, home)
-  if platform ~= "OSX" then return "Kiwi M2 terminal" end
+function WindowTitle.fallback(directory, home)
   if type(directory) ~= "string" or directory:sub(1, 1) ~= "/" or directory:find("%c") then
     return WindowTitle.application
   end

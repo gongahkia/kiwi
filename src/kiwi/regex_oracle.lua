@@ -17,11 +17,7 @@ local function pattern(depth)
   return pattern(depth - 1) .. pattern(depth - 1)
 end
 local cases, maximum_steps, total_steps = {}, 0, 0
--- glibc's POSIX matcher stalls on deeply nested repetition, even for ten
--- input characters; musl also disagrees with Darwin and explicit endpoint
--- checks on some nested bounded repeats. Linux uses shallow generated cases.
--- Both platforms retain the same separate adversarial NFA work/heap gates.
-local maximum_depth = require("jit").os == "Linux" and 1 or 3
+local maximum_depth = 3
 for _ = 1, 5000 do
   local text = {}
   for _ = 1, random(60) - 1 do local index = random(4); text[#text + 1] = string.sub("abcz", index, index) end

@@ -224,7 +224,7 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
   configuration_uses_mac_application_support_after_xdg = function()
     local paths = Config.default_paths(function(name)
       return ({ XDG_CONFIG_HOME = "/tmp/xdg", HOME = "/tmp/home" })[name]
-    end, "OSX")
+    end)
     Assert.equal(paths[1], "/tmp/xdg/kiwi/config")
     Assert.equal(paths[2], "/tmp/home/Library/Application Support/io.github.gongahkia.kiwi/config")
   end,
@@ -232,11 +232,10 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     local environment = function(name)
       return ({ XDG_CONFIG_HOME = "/tmp/xdg", HOME = "/tmp/home" })[name]
     end
-    Assert.equal(Config.edit_path(nil, "/tmp/loaded", environment, "OSX"), "/tmp/loaded")
-    Assert.equal(Config.edit_path("relative-config", nil, environment, "OSX"), "relative-config")
-    Assert.equal(Config.edit_path(nil, nil, environment, "Linux"), "/tmp/xdg/kiwi/config")
-    Assert.equal(Config.edit_path(nil, nil, environment, "OSX"), "/tmp/home/Library/Application Support/io.github.gongahkia.kiwi/config")
-    Assert.equal(Config.edit_path(nil, nil, function() return nil end, "Linux"), nil)
+    Assert.equal(Config.edit_path(nil, "/tmp/loaded", environment), "/tmp/loaded")
+    Assert.equal(Config.edit_path("relative-config", nil, environment), "relative-config")
+    Assert.equal(Config.edit_path(nil, nil, environment), "/tmp/home/Library/Application Support/io.github.gongahkia.kiwi/config")
+    Assert.equal(Config.edit_path(nil, nil, function() return nil end), nil)
   end,
   configuration_edit_template_is_parseable_and_comment_only = function()
     Assert.equal(Config.edit_template:sub(1, 1), "#")

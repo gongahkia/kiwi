@@ -10,7 +10,7 @@ local native
 local function library()
   if native ~= nil then return native end
   local root = os.getenv("KIWI_ROOT") or "."
-  local path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface" .. (ffi.os == "OSX" and ".dylib" or ".so")
+  local path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib"
   local ok, value = pcall(ffi.load, path)
   native = ok and value or false
   return native

@@ -26,8 +26,8 @@ end
 
 local errno_exists = 17
 local open_write_only = 1
-local open_create = ffi.os == "OSX" and 0x0200 or 0x0040
-local open_exclusive = ffi.os == "OSX" and 0x0800 or 0x0080
+local open_create = 0x0200
+local open_exclusive = 0x0800
 local file_mode_user_read_write = ffi.new("int", 0x180)
 
 local function valid_path(path)

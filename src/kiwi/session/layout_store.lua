@@ -176,25 +176,21 @@ function Store.migrate(snapshot)
   return migrated, true
 end
 
-function Store.path(environment, platform)
+function Store.path(environment)
   environment = environment or os.getenv
-  platform = platform or ffi.os
   local home = environment("HOME") or "."
-  if platform == "OSX" then return home .. "/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json" end
-  return (environment("XDG_STATE_HOME") or home .. "/.local/state") .. "/kiwi/workspace-v2.json"
+  return home .. "/Library/Application Support/io.github.gongahkia.kiwi/workspace-v2.json"
 end
 
-function Store.legacy_path(environment, platform)
+function Store.legacy_path(environment)
   environment = environment or os.getenv
-  platform = platform or ffi.os
   local home = environment("HOME") or "."
-  if platform == "OSX" then return home .. "/Library/Application Support/io.github.gongahkia.kiwi/workspace-v1.json" end
-  return (environment("XDG_STATE_HOME") or home .. "/.local/state") .. "/kiwi/workspace-v1.json"
+  return home .. "/Library/Application Support/io.github.gongahkia.kiwi/workspace-v1.json"
 end
 
-function Store.named_path(name, environment, platform)
+function Store.named_path(name, environment)
   assert(type(name) == "string" and #name <= 64 and name:match("^[A-Za-z0-9][A-Za-z0-9_-]*$"), "invalid workspace name")
-  local directory = assert(Store.path(environment, platform):match("^(.+)/[^/]+$"))
+  local directory = assert(Store.path(environment):match("^(.+)/[^/]+$"))
   return directory .. "/workspaces/" .. name .. ".json"
 end
 

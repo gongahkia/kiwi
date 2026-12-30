@@ -1,4 +1,4 @@
-local Window = require(os.getenv("KIWI_HOST") == "gtk" and "kiwi.platform.gtk_window" or "kiwi.platform.window")
+local Window = require("kiwi.platform.window")
 local Pty = require("kiwi.process.pty")
 local wait_seconds = os.getenv("KIWI_WAKE_WAIT") == "indefinite" and math.huge or 2
 local wait_description = wait_seconds == math.huge and "an indefinite host wait" or "a 2000 ms host timeout"

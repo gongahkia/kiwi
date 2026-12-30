@@ -39,7 +39,7 @@ class Kiwi:
         env = dict(os.environ, KIWI_ROOT=str(root), KIWI_DESKTOP_WORKFLOW=str(work),
                    KIWI_LAYOUT_PATH=str(work / "layout.json"), KIWI_LAYOUT_PERSISTENCE="1",
                    KIWI_LAYOUT_RESTORE="1", KIWI_MAX_SECONDS=str(max_seconds), KIWI_MAX_FRAMES="0",
-                   KIWI_HOST="glfw", LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/zsh",
+                   LUA_PATH="src/?.lua;src/?/init.lua;;", SHELL="/bin/zsh",
                    HOME=str(work), ZDOTDIR=str(work), XDG_CONFIG_HOME=str(work),
                    XDG_STATE_HOME=str(work))
         env.pop("KIWI_DESKTOP_WORKFLOW_PARITY", None)

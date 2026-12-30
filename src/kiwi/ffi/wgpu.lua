@@ -180,14 +180,13 @@ const char* kiwi_native_backend_name(void);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
-local library_extension = ffi.os == "OSX" and ".dylib" or ".so"
-local library_path = os.getenv("KIWI_WGPU_LIB") or root .. "/.deps/wgpu-native-v29.0.1.1/lib/libwgpu_native" .. library_extension
+local library_path = os.getenv("KIWI_WGPU_LIB") or root .. "/.deps/wgpu-native-v29.0.1.1/lib/libwgpu_native.dylib"
 local ok, library = pcall(ffi.load, library_path, true)
 if not ok then
   error("Unable to load pinned wgpu-native v29.0.1.1 at " .. library_path .. "; run make bootstrap: " .. tostring(library))
 end
 
-local surface_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface" .. library_extension
+local surface_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib"
 local surface_ok, surface = pcall(ffi.load, surface_path)
 if not surface_ok then
   error("Unable to load Kiwi's GLFW surface bridge at " .. surface_path .. "; run make native: " .. tostring(surface))

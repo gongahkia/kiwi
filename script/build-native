@@ -7,23 +7,6 @@ readonly WGPU="$ROOT/.deps/wgpu-native-v29.0.1.1"
 source "$ROOT/script/homebrew-env"
 
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64)
-    readonly OUTPUT="$ROOT/.build/native/libkiwi_surface.so"
-    [[ -f "$WGPU/include/webgpu/webgpu.h" && -f "$WGPU/lib/libwgpu_native.so" ]] || {
-      echo >&2 "wgpu-native v29.0.1.1 is missing; run make bootstrap first."
-      exit 1
-    }
-    mkdir -p "$(dirname "$OUTPUT")"
-    cc -std=c17 -pthread -fPIC -shared -Wall -Wextra -Werror \
-      -I"$WGPU/include" \
-      $(pkg-config --cflags glfw3) \
-      $(pkg-config --cflags gio-2.0 x11) \
-      "$ROOT/native/surface.c" "$ROOT/native/accessibility.c" "$ROOT/native/main_context_watch.c" "$ROOT/native/pty_watch.c" "$ROOT/native/child_watch.c" "$ROOT/native/file_watch.c" "$ROOT/native/process_metrics.c" "$ROOT/native/primary_selection.c" \
-      -L"$WGPU/lib" -lwgpu_native \
-      $(pkg-config --libs glfw3 gio-2.0 x11) \
-      -Wl,-rpath,'$ORIGIN/../../.deps/wgpu-native-v29.0.1.1/lib' -Wl,-rpath,'$ORIGIN' \
-      -o "$OUTPUT"
-    ;;
   Darwin-arm64|Darwin-x86_64)
     readonly OUTPUT="$ROOT/.build/native/libkiwi_surface.dylib"
     [[ -f "$WGPU/include/webgpu/webgpu.h" && -f "$WGPU/lib/libwgpu_native.dylib" ]] || {
@@ -65,19 +48,17 @@ case "$(uname -s)-$(uname -m)" in
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/process_metrics.c" -o "$ROOT/.build/native/process_metrics.o"
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
-      "$ROOT/native/primary_selection.c" -o "$ROOT/.build/native/primary_selection.o"
-    cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/control_socket_macos.c" -o "$ROOT/.build/native/control_socket_macos.o"
     cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
       "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" \
-      "$ROOT/.build/native/primary_selection.o" "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
+      "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$WGPU/lib" -lwgpu_native $(pkg-config --libs glfw3) \
       -framework AppKit -framework Carbon -framework CoreGraphics -framework QuartzCore -framework UserNotifications \
       -Wl,-rpath,@loader_path/../../.deps/wgpu-native-v29.0.1.1/lib -Wl,-rpath,@loader_path \
       -o "$OUTPUT"
     ;;
   *)
-    echo >&2 "native build supports Linux x86_64, macOS arm64, and macOS x86_64; found $(uname -s) $(uname -m)."
+    echo >&2 "native build supports macOS arm64 and macOS x86_64; found $(uname -s) $(uname -m)."
     exit 1
     ;;
 esac

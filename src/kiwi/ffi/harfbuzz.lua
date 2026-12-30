@@ -49,7 +49,7 @@ const char *hb_version_string(void);
 
 local ok, harfbuzz = pcall(require("kiwi.ffi.library").load, "harfbuzz", "harfbuzz")
 if not ok then
-  error("Unable to load HarfBuzz. Install harfbuzz-devel (Fedora): " .. tostring(harfbuzz))
+  error("Unable to load HarfBuzz. Run brew install harfbuzz: " .. tostring(harfbuzz))
 end
 
 return {

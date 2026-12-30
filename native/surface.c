@@ -1,19 +1,7 @@
-#define _GNU_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#if !defined(__APPLE__)
-#define GLFW_EXPOSE_NATIVE_WAYLAND
-#define GLFW_EXPOSE_NATIVE_X11
-#endif
 #include <GLFW/glfw3.h>
-#if !defined(__APPLE__)
-#include <GLFW/glfw3native.h>
-#endif
 #include <webgpu/webgpu.h>
 #include "kiwi_render_model.h"
 #include "pty_watch.h"
-#if defined(__linux__)
-#include "main_context_watch.h"
-#endif
 
 static void kiwi_glfw_pty_ready(void *userdata) {
   (void)userdata;
@@ -23,25 +11,6 @@ static void kiwi_glfw_pty_ready(void *userdata) {
 KiwiPtyWatch *kiwi_surface_create_pty_watch(void) {
   return kiwi_pty_watch_create(kiwi_glfw_pty_ready, NULL);
 }
-
-#if defined(__linux__)
-static KiwiMainContextWatch *kiwi_glfw_main_context;
-
-double kiwi_surface_prepare_events(double timeout) {
-  if (kiwi_glfw_main_context == NULL)
-    kiwi_glfw_main_context = kiwi_main_context_watch_new(g_main_context_default(), kiwi_glfw_pty_ready, NULL);
-  return kiwi_main_context_watch_prepare(kiwi_glfw_main_context, timeout);
-}
-
-void kiwi_surface_dispatch_events(void) {
-  kiwi_main_context_watch_dispatch(kiwi_glfw_main_context);
-}
-
-void kiwi_surface_destroy_event_watch(void) {
-  kiwi_main_context_watch_destroy(kiwi_glfw_main_context);
-  kiwi_glfw_main_context = NULL;
-}
-#endif
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -57,13 +26,6 @@ void kiwi_surface_destroy_event_watch(void) {
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-const char *kiwi_surface_primary_display(void) {
-#if defined(__linux__)
-  if (glfwGetPlatform() == GLFW_PLATFORM_X11) return DisplayString(glfwGetX11Display());
-#endif
-  return NULL;
-}
 
 static char kiwi_surface_error[2048];
 
@@ -296,63 +258,14 @@ void kiwi_surface_clear_error(void) {
   kiwi_surface_error[0] = '\0';
 }
 
-#if !defined(__APPLE__)
-WGPUSurface kiwi_surface_from_glfw(WGPUInstance instance, GLFWwindow *window) {
-  WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
-  int platform = glfwGetPlatform();
 
-  kiwi_surface_error[0] = '\0';
-  if (platform == GLFW_PLATFORM_WAYLAND) {
-    WGPUSurfaceSourceWaylandSurface source = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
-    source.display = glfwGetWaylandDisplay();
-    source.surface = glfwGetWaylandWindow(window);
-    descriptor.nextInChain = (WGPUChainedStruct *)&source;
-    return wgpuInstanceCreateSurface(instance, &descriptor);
-  }
-  if (platform == GLFW_PLATFORM_X11) {
-    WGPUSurfaceSourceXlibWindow source = WGPU_SURFACE_SOURCE_XLIB_WINDOW_INIT;
-    source.display = glfwGetX11Display();
-    source.window = glfwGetX11Window(window);
-    descriptor.nextInChain = (WGPUChainedStruct *)&source;
-    return wgpuInstanceCreateSurface(instance, &descriptor);
-  }
-
-  snprintf(kiwi_surface_error, sizeof(kiwi_surface_error),
-           "GLFW platform %d has no Kiwi M0 wgpu-native surface binding", platform);
-  return NULL;
-}
-#endif
-
-#if !defined(__APPLE__)
-int kiwi_surface_set_drawable_size(GLFWwindow *window, uint32_t width, uint32_t height) {
-  (void)window;
-  (void)width;
-  (void)height;
-  return 1;
-}
-
-int kiwi_cocoa_private_pasteboard_round_trip(const char *text, size_t text_bytes) {
-  (void)text;
-  (void)text_bytes;
-  errno = ENOTSUP;
-  return 0;
-}
-#endif
 
 uint32_t kiwi_native_backend_type(void) {
-#if defined(__APPLE__)
   return WGPUBackendType_Metal;
-#else
-  return WGPUBackendType_Vulkan;
-#endif
 }
 
 const char *kiwi_native_backend_name(void) {
-#if defined(__APPLE__)
   return "Metal";
-#else
-  return "Vulkan";
-#endif
 }
 
 WGPUAdapter kiwi_request_adapter_sync(WGPUInstance instance, WGPUSurface surface) {
@@ -1210,7 +1123,6 @@ void kiwi_pty_reader_destroy(KiwiPtyReader *reader) {
   free(reader);
 }
 
-#if defined(__APPLE__)
 static const char *kiwi_environment_value(char *const envp[], const char *name) {
   const size_t name_length = strlen(name);
   for (size_t index = 0; envp != NULL && envp[index] != NULL; ++index) {
@@ -1220,12 +1132,8 @@ static const char *kiwi_environment_value(char *const envp[], const char *name) 
   }
   return NULL;
 }
-#endif
 
 int kiwi_execvpe(const char *file, char *const argv[], char *const envp[]) {
-#if !defined(__APPLE__)
-  return execvpe(file, argv, envp);
-#else
   if (file == NULL || file[0] == '\0') {
     errno = ENOENT;
     return -1;
@@ -1262,7 +1170,6 @@ int kiwi_execvpe(const char *file, char *const argv[], char *const envp[]) {
   }
   errno = saved_error;
   return -1;
-#endif
 }
 
 static int kiwi_open_detached(const char *application, const char *option, const char *argument) {
@@ -1283,13 +1190,8 @@ static int kiwi_open_detached(const char *application, const char *option, const
       (void)dup2(null_fd, STDERR_FILENO);
       if (null_fd > STDERR_FILENO) (void)close(null_fd);
     }
-#if defined(__APPLE__)
     if (option == NULL) execlp(application, application, argument, (char *)NULL);
     else execlp(application, application, option, argument, (char *)NULL);
-#else
-    if (option == NULL) execlp(application, application, argument, (char *)NULL);
-    else execlp(application, application, option, argument, (char *)NULL);
-#endif
     _exit(127);
   }
   int status;
@@ -1308,11 +1210,7 @@ int kiwi_open_uri(const char *uri) {
     errno = EINVAL;
     return -1;
   }
-#if defined(__APPLE__)
   return kiwi_open_detached("open", NULL, uri);
-#else
-  return kiwi_open_detached("xdg-open", NULL, uri);
-#endif
 }
 
 int kiwi_open_text_file(const char *path) {
@@ -1320,9 +1218,5 @@ int kiwi_open_text_file(const char *path) {
     errno = EINVAL;
     return -1;
   }
-#if defined(__APPLE__)
   return kiwi_open_detached("open", "-t", path);
-#else
-  return kiwi_open_detached("xdg-open", NULL, path);
-#endif
 }

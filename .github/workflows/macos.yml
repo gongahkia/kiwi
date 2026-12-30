@@ -31,6 +31,12 @@ jobs:
         run: |
           export PATH="$(brew --prefix bash)/bin:$PATH"
           make check test-applications test-ssh-applications
+      - name: core tests, readiness watcher memory and concurrency
+        timeout-minutes: 6
+        run: |
+          make test-core test-regex-oracle test-interactive-bench test-interactive-budget
+          CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-pty-watch test-child-watch test-file-watch test-process-metrics
+          CFLAGS='-fsanitize=thread -fno-omit-frame-pointer' make test-pty-watch
       - name: Cocoa smoke checks
         timeout-minutes: 6
         run: make cocoa-smoke
@@ -130,7 +136,7 @@ jobs:
         timeout-minutes: 6
         run: |
           mkdir -p artifacts
-          make daily-driver-compatibility COMPAT_ARGS='--require-desktop --report artifacts/macos-intel-compatibility.json'
+          make daily-driver-compatibility COMPAT_ARGS='--report artifacts/macos-intel-compatibility.json'
       - name: exercise acknowledged input while output is saturated
         run: |
           ./script/bench-interactive --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing.json

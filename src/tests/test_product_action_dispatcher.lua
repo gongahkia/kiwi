@@ -46,7 +46,7 @@ local function dispatcher(options)
     end,
   }
   local host = {
-    platform = "Linux",
+    platform = "OSX",
     open_text_file = function(_, path)
       state.opened_paths[#state.opened_paths + 1] = path
       return options.open_text_file ~= false, options.open_text_file_reason

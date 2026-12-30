@@ -43,7 +43,6 @@ Config.edit_template = [[# Kiwi configuration
 # restore-command-blocks = false
 # scrollbar = always
 # mouse-shift-capture = false
-# primary-selection = true
 # osc52-read = deny
 # osc52-write = false
 # shell-integration = auto
@@ -250,7 +249,6 @@ local function defaults()
     profiles = {},
     hint_regexes = {},
     mouse_shift_capture = false,
-    primary_selection = true,
     osc52_read = "deny",
     osc52_write = false,
     osc9_notifications = "off",
@@ -543,8 +541,6 @@ local function apply_value(config, key, raw, line)
     config.color_overrides.command_region_color = config.command_region_color
   elseif key == "command-regions" then
     config.command_regions = parse_boolean(raw, line)
-  elseif key == "primary-selection" then
-    config.primary_selection = parse_boolean(raw, line)
   elseif key == "mouse-shift-capture" then
     config.mouse_shift_capture = parse_mouse_shift_capture(raw, line)
   elseif key == "keybind" then
@@ -708,9 +704,8 @@ function Config.parse(text, source, base, options)
   return config
 end
 
-function Config.default_paths(environment, platform)
+function Config.default_paths(environment)
   environment = environment or os.getenv
-  platform = platform or (jit and jit.os) or ""
   local paths = {}
   local xdg = environment("XDG_CONFIG_HOME")
   local home = environment("HOME")
@@ -719,17 +714,17 @@ function Config.default_paths(environment, platform)
   elseif type(home) == "string" and #home > 0 then
     paths[#paths + 1] = home .. "/.config/kiwi/config"
   end
-  if platform == "OSX" and type(home) == "string" and #home > 0 then
+  if type(home) == "string" and #home > 0 then
     paths[#paths + 1] = home .. "/Library/Application Support/io.github.gongahkia.kiwi/config"
   end
   return paths
 end
 
-function Config.default_path(environment, platform)
-  return Config.default_paths(environment, platform)[1]
+function Config.default_path(environment)
+  return Config.default_paths(environment)[1]
 end
 
-function Config.edit_path(explicit_path, loaded_path, environment, platform)
+function Config.edit_path(explicit_path, loaded_path, environment)
   if loaded_path ~= nil then
     assert(type(loaded_path) == "string" and #loaded_path > 0 and not loaded_path:find("\0", 1, true), "loaded configuration path must be non-empty and NUL-free")
     return loaded_path
@@ -738,7 +733,7 @@ function Config.edit_path(explicit_path, loaded_path, environment, platform)
     assert(type(explicit_path) == "string" and #explicit_path > 0 and not explicit_path:find("\0", 1, true), "explicit configuration path must be non-empty and NUL-free")
     return explicit_path
   end
-  local paths = Config.default_paths(environment, platform)
+  local paths = Config.default_paths(environment)
   return paths[#paths]
 end
 
@@ -759,7 +754,6 @@ function Config.apply_environment(config, environment)
     ["command-region-color"] = environment("KIWI_COMMAND_REGION_COLOR"),
     ["command-regions"] = environment("KIWI_COMMAND_REGIONS") == "1" and "true" or environment("KIWI_COMMAND_REGIONS") == "0" and "false" or nil,
     ["mouse-shift-capture"] = environment("KIWI_MOUSE_SHIFT_CAPTURE"),
-    ["primary-selection"] = environment("KIWI_PRIMARY_SELECTION"),
     ["osc52-read"] = environment("KIWI_OSC52_READ"),
     ["osc52-write"] = environment("KIWI_OSC52_WRITE") == "1" and "true" or environment("KIWI_OSC52_WRITE") == "0" and "false" or nil,
     ["notify-on-command-finish"] = environment("KIWI_NOTIFY_ON_COMMAND_FINISH"),

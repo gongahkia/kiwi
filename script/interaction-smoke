@@ -1,10 +1,6 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(dirname "$0")/.."
-if [ "$(uname -s)" != Darwin ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
-  echo "Interaction smoke requires a graphical session." >&2
-  exit 2
-fi
 log=$(mktemp "${TMPDIR:-/tmp}/kiwi-interactions.XXXXXX")
 trap 'rm -f "$log"' EXIT HUP INT TERM
 export LUA_PATH='src/?.lua;src/?/init.lua;;'

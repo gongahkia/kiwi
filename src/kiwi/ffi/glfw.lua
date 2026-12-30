@@ -53,13 +53,12 @@ const char* glfwGetClipboardString(GLFWwindow* window);
 double glfwGetTime(void);
 int glfwGetKeyScancode(int key);
 int glfwGetPlatform(void);
-void glfwSetX11SelectionString(const char* text);
 int glfwGetError(const char** description);
 ]]
 
 local ok, glfw = pcall(require("kiwi.ffi.library").load, "glfw", "glfw")
 if not ok then
-  error("Unable to load GLFW. Install glfw-devel (Fedora) and run make bootstrap: " .. tostring(glfw))
+  error("Unable to load GLFW. Run brew install glfw, then make bootstrap: " .. tostring(glfw))
 end
 
 return {

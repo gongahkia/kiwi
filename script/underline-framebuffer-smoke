@@ -2,10 +2,6 @@
 set -euo pipefail
 
 readonly ROOT=${0:A:h:h}
-if [[ "$(uname -s)" != Darwin && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-  print 'SKIP underline framebuffer smoke: no graphical session is available.'
-  exit 0
-fi
 export LUA_PATH="$ROOT/src/?.lua;$ROOT/src/?/init.lua;;"
 export KIWI_ROOT="$ROOT"
 output=$(KIWI_FRAMEBUFFER_CAPTURE=1 KIWI_FRAMEBUFFER_CAPTURE_REPORT=1 KIWI_FRAMEBUFFER_EXPECT_RGB=18,171,52 \

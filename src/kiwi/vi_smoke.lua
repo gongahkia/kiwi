@@ -4,10 +4,8 @@ local Dispatcher = require("kiwi.app.product_action_dispatcher")
 local Terminal = require("kiwi.session.terminal")
 local Clipboard = require("kiwi.input.clipboard")
 local Utf8 = require("kiwi.terminal.utf8")
-local gtk = os.getenv("KIWI_HOST") == "gtk"
-local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
-assert(Host.presentation_backend ~= "gtk-gl", "this fixture requires the WGPU controller")
+local Host = require("kiwi.app.glfw_host")
+local Window = require("kiwi.platform.window")
 local keys = Host.keymap
 local capture, config = os.tmpname(), os.tmpname()
 local file = assert(io.open(config, "w")); file:write("scrollback-limit = 2000\nlive-config-reload = false\n"); file:close()
@@ -29,8 +27,7 @@ local function received()
   local stream = assert(io.open(capture, "rb")); local bytes = stream:read("*a"); stream:close(); return bytes
 end
 local function key(window, value, action, modifiers)
-  if not gtk then window.callbacks.key(window.handle, value, 0, action, modifiers or 0)
-  else assert(window.on_key(value, action, modifiers or 0)) end
+  window.callbacks.key(window.handle, value, 0, action, modifiers or 0)
 end
 local function text(window, value)
   local points = {}
@@ -91,11 +88,9 @@ Host.await_events = function(application, window, timeout)
       assert(not state.vi.active)
       -- A subsequent character must reach the child after owned key releases.
       live:write("\27[<u")
-      if not gtk then
-        key(window, string.byte("X"), keys.press)
-        window.callbacks.character(window.handle, 120)
-        key(window, string.byte("X"), keys.release)
-      else window.on_text({ 120 }) end
+      key(window, string.byte("X"), keys.press)
+      window.callbacks.character(window.handle, 120)
+      key(window, string.byte("X"), keys.release)
       stage = 3
     end
   elseif stage == 3 and #received() > 0 then

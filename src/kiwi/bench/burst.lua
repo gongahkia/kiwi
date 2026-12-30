@@ -199,7 +199,7 @@ function Burst.main(options)
   metadata.methodology = {
     clock = clock_description,
     scope = "real nonblocking PTY reads, terminal parsing/state updates, terminal-response writes, and bounded live-loop service turns; GPU submission and presentation are excluded",
-    memory = "Lua heap retained delta in KiB after an explicit collection; RSS delta is best-effort and unavailable outside Linux /proc",
+    memory = "Lua heap retained delta in KiB after an explicit collection; RSS delta is best-effort",
   }
   local report = {
     schema_version = 4,

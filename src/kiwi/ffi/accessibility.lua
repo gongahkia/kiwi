@@ -12,8 +12,7 @@ const char *kiwi_accessibility_last_error(void);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
-local library_extension = ffi.os == "OSX" and ".dylib" or ".so"
-local library_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface" .. library_extension
+local library_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib"
 local loaded, library = pcall(ffi.load, library_path)
 
 local Accessibility = {}

@@ -43,14 +43,6 @@ local function default_path_exists(path)
   return false
 end
 
-local function session_kind(getenv)
-  local jit_runtime = rawget(_G, "jit") or {}
-  if jit_runtime.os == "OSX" then return "cocoa" end
-  if getenv("WAYLAND_DISPLAY") then return "wayland" end
-  if getenv("DISPLAY") then return "x11" end
-  return "unavailable"
-end
-
 local function configuration(getenv)
   return {
     extensions = {
@@ -77,11 +69,7 @@ local function configuration(getenv)
   }
 end
 
-local function default_gpu_probe(getenv)
-  if session_kind(getenv) == "unavailable" then
-    return unavailable("no supported graphical display is available")
-  end
-
+local function default_gpu_probe()
   local window
   local context
   local ok, result = xpcall(function()
@@ -120,7 +108,6 @@ function Doctor.collect(options)
   local path_exists = options.path_exists or default_path_exists
   local gpu_probe = options.gpu_probe or default_gpu_probe
   local root = options.root or getenv("KIWI_ROOT") or "."
-  local session = session_kind(getenv)
   local terminfo_available = path_exists(root .. "/.build/terminfo") or path_exists(root .. "/share/terminfo")
   local jit = rawget(_G, "jit") or {}
 
@@ -136,7 +123,7 @@ function Doctor.collect(options)
       kernel = command("uname -sr") or "unavailable",
       lua = bounded(jit.version or _VERSION),
       operating_system = bounded(jit.os or "unavailable"),
-      session = session,
+      session = "cocoa",
     },
     gpu = gpu_probe(getenv),
     privacy = {
@@ -156,9 +143,7 @@ function Doctor.collect(options)
     terminal = {
       feature_state = unavailable("no live terminal session is attached"),
       known_features = {
-        accessibility_adapter = unavailable((jit.os == "OSX")
-          and "macOS NSAccessibility is optional and doctor does not attach to a live accessibility client"
-          or "Linux AT-SPI is optional and doctor does not attach to a live accessibility bus; Windows adapters are unimplemented"),
+        accessibility_adapter = unavailable("NSAccessibility is optional and doctor does not attach to a live accessibility client"),
         clipboard = { maximum_bytes = 1024 * 1024, status = "available" },
         kitty_graphics = { status = "available" },
         shell_integration = { status = "available" },

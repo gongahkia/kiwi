@@ -3,87 +3,13 @@ LUAJIT ?= luajit
 export LUA_PATH := src/?.lua;src/?/init.lua;;
 export KIWI_ROOT := $(CURDIR)
 
-.PHONY: bootstrap native gtk-host gtk-host-check gtk-gl-renderer-check gtk-run gtk-gl-run gtk-wayland-smoke gtk-wayland-multi-window-smoke gtk-x11-smoke gtk-x11-multi-window-smoke gtk-gl-wayland-smoke gtk-gl-x11-smoke gtk-gl-native-tabs-wayland-smoke gtk-gl-native-tabs-x11-smoke gtk-gl-native-tabs-close-wayland-smoke gtk-gl-native-tabs-close-x11-smoke gtk-accessibility-smoke gtk-input-smoke gtk-input-wayland-smoke gtk-input-x11-smoke gtk-gl-area-smoke gtk-menu-smoke gtk-palette-smoke gtk-session-target-smoke gtk-progress-smoke terminfo release release-check compatibility daily-driver-compatibility doctor run demo kiwi-ssh text-demo text-corpus-demo text-lab text-lab-demo slug-feasibility timestamp-probe gpu-timing-smoke kitty-graphics-smoke kitty-animation-smoke kitty-framebuffer-smoke truecolour-framebuffer-smoke workspace-smoke key-sequence-smoke same-process-window-smoke new-window-smoke session-move-smoke layout-restore-smoke cocoa-menu-smoke cocoa-toolbar-smoke cocoa-cwd-smoke cocoa-palette-smoke cocoa-automation-smoke budget-smoke pacing pacing-compare pacing-budget power-smoke device-soak device-soak-native device-loss-sim replay vttest conformance-evidence accessibility-smoke accessibility-provider-smoke voiceover-validation cocoa-smoke test test-fuzz fuzz test-unicode generate-unicode test-pty smoke bench bench-burst bench-text bench-longrun bench-longrun-budget bench-write profile-text bench-compare check clean
+.PHONY: bootstrap native terminfo release release-check compatibility daily-driver-compatibility doctor run demo kiwi-ssh text-demo text-corpus-demo text-lab text-lab-demo slug-feasibility timestamp-probe gpu-timing-smoke kitty-graphics-smoke kitty-animation-smoke kitty-framebuffer-smoke truecolour-framebuffer-smoke workspace-smoke key-sequence-smoke same-process-window-smoke new-window-smoke session-move-smoke layout-restore-smoke cocoa-menu-smoke cocoa-toolbar-smoke cocoa-cwd-smoke cocoa-palette-smoke cocoa-automation-smoke budget-smoke pacing pacing-compare pacing-budget power-smoke device-soak device-soak-native device-loss-sim replay vttest conformance-evidence accessibility-smoke voiceover-validation cocoa-smoke test test-fuzz fuzz test-unicode generate-unicode test-pty smoke bench bench-burst bench-text bench-longrun bench-longrun-budget bench-write profile-text bench-compare check clean
 
 bootstrap:
 	./script/bootstrap
 
 native: bootstrap
 	./script/build-native
-
-gtk-host: bootstrap
-	./script/build-gtk-host
-
-gtk-host-check: gtk-host
-	$(LUAJIT) src/kiwi/gtk_host_check.lua
-
-gtk-gl-renderer-check: bootstrap
-	@pkg-config --exists gtk4 libadwaita-1 epoxy || { echo "GTK4, libadwaita, and libepoxy development files are required." >&2; exit 2; }
-	cc -std=c17 -Wall -Wextra -Werror -fsyntax-only -Inative $$(pkg-config --cflags gtk4 libadwaita-1 epoxy) native/gtk_gl_renderer.c
-	cc -std=c17 -Wall -Wextra -Werror -fsyntax-only -Inative -Inative/protocols -I.deps/wgpu-native-v29.0.1.1/include $$(pkg-config --cflags gtk4 libadwaita-1 epoxy) native/gtk_host.c
-
-gtk-run: gtk-host native terminfo
-	KIWI_HOST=gtk $(LUAJIT) src/kiwi/app/main.lua $(ARGS)
-
-gtk-gl-run: gtk-host native terminfo
-	KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl $(LUAJIT) src/kiwi/app/main.lua $(ARGS)
-
-gtk-wayland-smoke: gtk-host native terminfo
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK Wayland smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-wayland-multi-window-smoke: gtk-host native terminfo
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK Wayland multi-window smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-8} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --multi-window-smoke -- /usr/bin/yes; fi
-
-gtk-x11-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK X11 smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-x11-multi-window-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK X11 multi-window smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-8} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --multi-window-smoke -- /usr/bin/yes; fi
-
-gtk-gl-wayland-smoke: gtk-host native terminfo
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK GL Wayland smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_GL_REPORT=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-gl-x11-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK GL X11 smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_GL_REPORT=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-gl-native-tabs-wayland-smoke: gtk-host native terminfo
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK GL native-tab Wayland smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1 KIWI_GTK_NATIVE_TABS_SMOKE=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-gl-native-tabs-x11-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK GL native-tab X11 smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1 KIWI_GTK_NATIVE_TABS_SMOKE=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-gl-native-tabs-close-wayland-smoke: gtk-host native terminfo
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK GL native-tab close Wayland smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1 KIWI_GTK_NATIVE_TABS_SMOKE=1 KIWI_GTK_NATIVE_TABS_CLOSE_SMOKE=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-gl-native-tabs-close-x11-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK GL native-tab close X11 smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 KIWI_HOST=gtk KIWI_GTK_PRESENTER=gl KIWI_GTK_NATIVE_TABS=1 KIWI_GTK_NATIVE_TABS_SMOKE=1 KIWI_GTK_NATIVE_TABS_CLOSE_SMOKE=1 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions -- /usr/bin/yes; fi
-
-gtk-accessibility-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK accessibility smoke: no graphical session is available."; else $(LUAJIT) src/kiwi/gtk_accessibility_smoke.lua; fi
-
-gtk-input-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK input smoke: no graphical session is available."; else $(LUAJIT) src/kiwi/gtk_input_smoke.lua; fi
-
-gtk-input-wayland-smoke: gtk-host
-	@if [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK Wayland input smoke: WAYLAND_DISPLAY is unavailable."; else GDK_BACKEND=wayland $(LUAJIT) src/kiwi/gtk_input_smoke.lua; fi
-
-gtk-input-x11-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ]; then echo "SKIP GTK X11 input smoke: DISPLAY is unavailable."; else GDK_BACKEND=x11 $(LUAJIT) src/kiwi/gtk_input_smoke.lua; fi
-
-gtk-gl-area-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK GL area smoke: no graphical session is available."; else $(LUAJIT) src/kiwi/gtk_gl_area_smoke.lua; fi
-
-gtk-progress-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK progress smoke: no graphical session is available."; else $(LUAJIT) src/kiwi/gtk_progress_smoke.lua; fi
-
-gtk-menu-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK product-menu smoke: no graphical session is available."; else KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} KIWI_MAX_SECONDS=$${KIWI_MAX_SECONDS:-3} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --menu-smoke -- /usr/bin/yes; fi
-
-gtk-palette-smoke: gtk-host native terminfo
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK command-palette smoke: no graphical session is available."; else KIWI_HOST=gtk KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} KIWI_MAX_SECONDS=$${KIWI_MAX_SECONDS:-3} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --palette-smoke -- /usr/bin/yes; fi
-
-gtk-session-target-smoke: gtk-host
-	@if [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP GTK session-target smoke: no graphical session is available."; else $(LUAJIT) src/kiwi/gtk_session_target_smoke.lua; fi
 
 terminfo: bootstrap
 	./script/build-terminfo
@@ -179,17 +105,17 @@ truecolour-framebuffer-smoke: native terminfo
 	./script/truecolour-framebuffer-smoke
 
 workspace-smoke: native terminfo
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP workspace smoke: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --workspace-smoke -- /usr/bin/yes; fi
+	KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --workspace-smoke -- /usr/bin/yes
 
 .PHONY: interaction-smoke
 interaction-smoke: native terminfo
 	@./script/interaction-smoke
 
 key-sequence-smoke: native terminfo
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP key-sequence smoke: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} KIWI_MAX_SECONDS=$${KIWI_MAX_SECONDS:-3} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --config src/tests/fixtures/key-sequence.conf --key-sequence-smoke -- /usr/bin/yes; fi
+	KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} KIWI_MAX_SECONDS=$${KIWI_MAX_SECONDS:-3} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --config src/tests/fixtures/key-sequence.conf --key-sequence-smoke -- /usr/bin/yes
 
 same-process-window-smoke: native terminfo
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP same-process window smoke: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --multi-window-smoke -- /usr/bin/yes; fi
+	KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-2} $(LUAJIT) src/kiwi/app/main.lua --no-extensions --multi-window-smoke -- /usr/bin/yes
 
 new-window-smoke:
 	./script/new-window-smoke
@@ -220,7 +146,7 @@ budget-smoke: native terminfo
 
 pacing: native terminfo
 	mkdir -p bench/results
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP pacing measurement: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_PACING_REPORT=1 KIWI_PACING_SAMPLES=$${KIWI_PACING_SAMPLES:-240} KIWI_PACING_WARMUP_FRAMES=$${KIWI_PACING_WARMUP_FRAMES:-30} KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-150} $(LUAJIT) src/kiwi/app/main.lua -- ./script/pacing-child; fi
+	KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_PACING_REPORT=1 KIWI_PACING_SAMPLES=$${KIWI_PACING_SAMPLES:-240} KIWI_PACING_WARMUP_FRAMES=$${KIWI_PACING_WARMUP_FRAMES:-30} KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-150} $(LUAJIT) src/kiwi/app/main.lua -- ./script/pacing-child
 
 .PHONY: bench-interactive
 bench-interactive: native terminfo
@@ -239,7 +165,7 @@ test-cocoa-pasteboard:
 	./script/test-cocoa-pasteboard
 
 test-cocoa-control: native
-	@if [ "$$(uname -s)" = Darwin ]; then LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/cocoa_control_transport.py; else echo 'SKIP Cocoa control fixture: macOS only.'; fi
+	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/cocoa_control_transport.py
 
 .PHONY: test-control-events
 test-control-events: native
@@ -271,16 +197,16 @@ pacing-budget:
 
 power-smoke: native terminfo
 	mkdir -p bench/results
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP power scheduling measurement: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_POWER_REPORT=1 KIWI_POWER_SYNTHETIC_INPUT=1 KIWI_DEVICE_SOAK_SECONDS=$${KIWI_DEVICE_SOAK_SECONDS:-6} KIWI_EXTENSION_MAX_ANIMATION_HZ=10 KIWI_RENDER_EXTENSIONS=tests.fixture_power_extension $(LUAJIT) src/kiwi/app/main.lua -- ./script/power-child; fi
+	KIWI_POWER_REPORT=1 KIWI_POWER_SYNTHETIC_INPUT=1 KIWI_DEVICE_SOAK_SECONDS=$${KIWI_DEVICE_SOAK_SECONDS:-6} KIWI_EXTENSION_MAX_ANIMATION_HZ=10 KIWI_RENDER_EXTENSIONS=tests.fixture_power_extension $(LUAJIT) src/kiwi/app/main.lua -- ./script/power-child
 
 device-soak:
 	$(LUAJIT) src/kiwi/bench/device_soak.lua
 
 device-soak-native: native terminfo
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP native device soak: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_DEVICE_SOAK_SECONDS=$${KIWI_DEVICE_SOAK_SECONDS:-10} KIWI_RENDER_EXTENSIONS=tests.fixture_soak_extension $(LUAJIT) src/kiwi/app/main.lua -- /usr/bin/yes; fi
+	KIWI_DEVICE_SOAK_SECONDS=$${KIWI_DEVICE_SOAK_SECONDS:-10} KIWI_RENDER_EXTENSIONS=tests.fixture_soak_extension $(LUAJIT) src/kiwi/app/main.lua -- /usr/bin/yes
 
 device-loss-sim: native terminfo
-	@if [ "$$(uname -s)" != Darwin ] && [ -z "$$DISPLAY" ] && [ -z "$$WAYLAND_DISPLAY" ]; then echo "SKIP device-loss simulation: neither DISPLAY nor WAYLAND_DISPLAY is available."; else KIWI_SIMULATE_DEVICE_LOSS_FRAME=$${KIWI_SIMULATE_DEVICE_LOSS_FRAME:-5} KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua -- /usr/bin/yes; fi
+	KIWI_SIMULATE_DEVICE_LOSS_FRAME=$${KIWI_SIMULATE_DEVICE_LOSS_FRAME:-5} KIWI_MAX_FRAMES=$${KIWI_MAX_FRAMES:-12} $(LUAJIT) src/kiwi/app/main.lua -- /usr/bin/yes
 
 replay:
 	$(LUAJIT) src/kiwi/replay.lua $(REPLAY_ARGS) $(REPLAY)
@@ -295,9 +221,6 @@ conformance-evidence: native terminfo
 accessibility-smoke: native
 	./script/accessibility-smoke
 
-accessibility-provider-smoke: native terminfo
-	./script/accessibility-provider-smoke
-
 voiceover-validation: native
 	./script/voiceover-validation
 
@@ -308,30 +231,6 @@ test: native
 	$(LUAJIT) src/kiwi/test.lua
 
 .PHONY: test-core
-.PHONY: test-primary-selection
-test-primary-selection:
-	./script/test-primary-selection
-
-.PHONY: test-gtk-primary gtk-primary-wayland-smoke gtk-clipboard-mime-smoke gtk-split-drag-x11-smoke
-test-gtk-primary:
-	./script/test-gtk-primary
-
-gtk-primary-wayland-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-primary-wayland-smoke
-
-gtk-clipboard-mime-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-clipboard-mime-smoke $(ARGS)
-
-gtk-split-drag-x11-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-split-drag-x11-smoke $(ARGS)
-
-.PHONY: gtk-ime-wayland-smoke
-gtk-ime-wayland-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-ime-wayland-smoke
-
-.PHONY: primary-selection-smoke
-primary-selection-smoke: native terminfo
-	./script/primary-selection-smoke
 
 test-core:
 	$(LUAJIT) src/kiwi/test.lua --core
@@ -455,10 +354,6 @@ test-file-watch:
 configuration-reload-smoke: native terminfo
 	./script/configuration-reload-smoke
 
-.PHONY: gtk-configuration-reload-smoke
-gtk-configuration-reload-smoke: native gtk-host terminfo
-	LUAJIT="$(LUAJIT)" ./script/gtk-configuration-reload-smoke
-
 pty-wake-smoke: native
 	LUAJIT="$(LUAJIT)" ./script/pty-wake-smoke
 
@@ -466,17 +361,9 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-fuzz test-pty test-pty-watch test-child-watch test-main-context-watch test-file-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
-
-.PHONY: test-main-context-watch
-test-main-context-watch:
-	./script/test-main-context-watch
-
-.PHONY: main-context-wake-smoke
-main-context-wake-smoke: native
-	./script/main-context-wake-smoke
 
 clean:
 	./script/clean
@@ -534,8 +421,3 @@ search-smoke: native terminfo
 .PHONY: bench-search
 bench-search: native
 	@$(LUAJIT) src/kiwi/bench/search.lua $(SEARCH_HISTORY)
-
-.PHONY: desktop-transition-smoke
-desktop-transition-smoke: gtk-host native terminfo
-	./script/desktop-transition-smoke --report .build/desktop-transition-evidence/wgpu.json
-	./script/desktop-transition-smoke --presenter gl --report .build/desktop-transition-evidence/gl.json

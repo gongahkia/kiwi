@@ -32,7 +32,7 @@ local function sample(x, y, t)
 end
 
 local fps = 30
-local CLOCK_MONOTONIC = ffi.os == "OSX" and 6 or 1
+local CLOCK_MONOTONIC = 6
 local timespec = ffi.new("plasma_timespec[1]")
 local function now()
   ffi.C.clock_gettime(CLOCK_MONOTONIC, timespec)

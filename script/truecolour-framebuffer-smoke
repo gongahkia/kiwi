@@ -6,11 +6,6 @@ readonly EXPECTED_RGB='18,171,52'
 readonly MAX_FRAMES=${KIWI_MAX_FRAMES:-120}
 readonly MINIMUM_EXPECTED_PIXELS=${KIWI_TRUECOLOUR_MINIMUM_PIXELS:-512}
 
-if [[ "$(uname -s)" != Darwin && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-  print 'SKIP truecolour framebuffer smoke: no graphical session is available.'
-  exit 0
-fi
-
 set +e
 output=$(KIWI_FRAMEBUFFER_CAPTURE=1 KIWI_FRAMEBUFFER_CAPTURE_REPORT=1 KIWI_FRAMEBUFFER_EXPECT_RGB="$EXPECTED_RGB" \
   KIWI_LAYOUT_PERSISTENCE=0 KIWI_LAYOUT_RESTORE=0 KIWI_MAX_FRAMES="$MAX_FRAMES" \

@@ -20,9 +20,9 @@ int png_image_finish_read(png_image *image, const void *background, void *buffer
 void png_image_free(png_image *image);
 ]]
 
-local ok, libpng = pcall(require("kiwi.ffi.library").load, { "png16", "png" }, "libpng")
+local ok, libpng = pcall(require("kiwi.ffi.library").load, "png16", "libpng")
 if not ok then
-  error("Unable to load libpng. Install libpng-devel (Fedora): " .. tostring(libpng))
+  error("Unable to load libpng. Run brew install libpng: " .. tostring(libpng))
 end
 
 local Png = {}

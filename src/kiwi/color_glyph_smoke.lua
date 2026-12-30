@@ -1,10 +1,8 @@
 local ffi = require("ffi")
 local Font = require("kiwi.font.system")
 local Terminal = require("kiwi.session.terminal")
-local PreparedFrame = require("kiwi.renderer.prepared_frame")
-local Host = require(os.getenv("KIWI_HOST") == "gtk" and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local gl = Host.presentation_backend == "gtk-gl"
-local window, context, font, renderer, prepared
+local Host = require("kiwi.app.glfw_host")
+local window, context, font, renderer
 local ok, message = xpcall(function()
   window = Host.new({ width = 480, height = 240 }, "Kiwi colour glyph readback")
   for _ = 1, 100 do
@@ -12,11 +10,7 @@ local ok, message = xpcall(function()
     if width > 0 and height > 0 then break end
     window:wait_events(0.01)
   end
-  if gl then
-    assert(window:enable_gl_area_probe())
-  else
-    context = require("kiwi.gpu.context").new(Host, window, { framebuffer_capture = true })
-  end
+  context = require("kiwi.gpu.context").new(Host, window, { framebuffer_capture = true })
   font = Font.new({ pixel_height = 23, atlas = { width = 128, height = 128 } })
   local terminal = Terminal.new({ columns = 12, rows = 3 })
   local state = Terminal.state(terminal)
@@ -33,54 +27,28 @@ local ok, message = xpcall(function()
       buffer = pixels, pixel_mode = color and 7 or 2, top = 8, left = 0 }
   end
   terminal:write("\27[?25l\27[48;2;0;0;0m\27[38;2;0;255;0m\27[2JA")
-  local compositor
-  if gl then prepared = PreparedFrame.new(font, state, { scrollbar_policy = "never" })
-  else
-    renderer = require("kiwi.renderer.renderer").new(context, font, state, { scrollbar_policy = "never" })
-    compositor = require("kiwi.renderer.compositor").new(context)
-  end
-  local revision = 10
+  renderer = require("kiwi.renderer.renderer").new(context, font, state, { scrollbar_policy = "never" })
+  local compositor = require("kiwi.renderer.compositor").new(context)
   local function capture(red, green, blue)
-    local after = compositor and compositor.frame or 0
-    if context then
-      context.framebuffer_samples = {}
-      -- preserve the probe when acquisition recreates capture buffers on resize.
-      context.framebuffer_expected_rgb = { red = red, green = green, blue = blue, tolerance = 4 }
-      assert(context.native.surface.kiwi_framebuffer_capture_set_expected_rgb(context.framebuffer_capture, red, green, blue, 4) ~= 0)
-    end
-    revision = revision + 1
+    local after = compositor.frame
+    context.framebuffer_samples = {}
+    -- preserve the probe when acquisition recreates capture buffers on resize.
+    context.framebuffer_expected_rgb = { red = red, green = green, blue = blue, tolerance = 4 }
+    assert(context.native.surface.kiwi_framebuffer_capture_set_expected_rgb(context.framebuffer_capture, red, green, blue, 4) ~= 0)
     local deadline = window:time() + 5
     repeat
       window:poll_events()
-      if gl then
-        local plan = prepared:prepare_model(state)
-        local frame = prepared:prepare_frame(state, window:time(), false, false)
-        local snapshot = prepared:complete_snapshot(plan, frame)
-        snapshot.revision = revision
-        assert(window:submit_gl_area_snapshot(snapshot))
-        prepared:commit_model(plan)
-      else
-        renderer:update_model(state)
-        compositor:render({ { renderer = renderer, model = state,
-          viewport = { x = 0, y = 0, width = context.width, height = context.height } } }, window:time())
-      end
+      renderer:update_model(state)
+      compositor:render({ { renderer = renderer, model = state,
+        viewport = { x = 0, y = 0, width = context.width, height = context.height } } }, window:time())
       window:wait_events(0.01)
-      if gl then
-        local status = assert(window:gl_area_state())
-        if status.rendered_revision == revision then
-          local count, reason = window:gl_area_count_rgb(red, green, blue, 4)
-          if count then return count end
-          assert(reason == "pending", reason)
-        end
-      else
-        context:poll_framebuffer_capture()
-        local sample = context.framebuffer_samples[#context.framebuffer_samples]
-        if sample and sample.frame > after then return sample.expected_rgb_pixels end
-      end
+      context:poll_framebuffer_capture()
+      local sample = context.framebuffer_samples[#context.framebuffer_samples]
+      if sample and sample.frame > after then return sample.expected_rgb_pixels end
     until window:time() >= deadline
     error("colour glyph framebuffer readback timed out")
   end
-  local half = context and context.surface_is_srgb and 188 or 128
+  local half = context.surface_is_srgb and 188 or 128
   local red_pixels = capture(half, 0, 0)
   assert(red_pixels > 100, "BGRA swizzle, colour/foreground separation or alpha blending failed: " .. red_pixels)
   terminal:write("\27[2J\27[H\27[8mA")
@@ -108,9 +76,8 @@ local ok, message = xpcall(function()
   local emoji_pixels = capture(unpack(best))
   assert(emoji_pixels >= 8, "native emoji colour did not reach the framebuffer: " .. emoji_pixels)
   print(string.format("Colour glyph GPU smoke passed (%s): red alpha=%d, gray alpha=%d, native emoji=%d pixels; concealment passed; font=%s",
-    gl and "GTK GL" or "WGPU", red_pixels, gray_pixels, emoji_pixels, face.family))
+    "WGPU", red_pixels, gray_pixels, emoji_pixels, face.family))
 end, debug.traceback)
-if prepared then prepared:destroy() end
 if renderer then renderer:destroy() end
 if font then font:destroy() end
 if context then context:destroy() end

@@ -6,7 +6,7 @@ local function fixture(options)
   local values = options.values or {}
   return Doctor.collect({
     build = { release_mode = false, revision = "revision", version = "0.1.0" },
-    command = function() return "Linux 6.16" end,
+    command = function() return "Darwin 25.5.0" end,
     getenv = function(name) return values[name] end,
     gpu_probe = options.gpu_probe or function()
       return { status = "available", adapter = { backend = "Vulkan", device = "bounded adapter", vendor = "bounded vendor" }, capabilities = { timestamp_query = { enabled = false, reason = "disabled by configuration" } } }

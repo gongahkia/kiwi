@@ -229,21 +229,10 @@ function Control:tab_action(request)
   if before ~= nil and (type(before) ~= "boolean" or anchor == nil) then
     return nil, "before requires a target tab and a boolean value"
   end
-  if source.move_native_tab then
-    if not target.move_native_tab then return nil, "target does not use AppKit tabs" end
-    local moved, reason = source.move_native_tab(target_controller.window, anchor ~= nil, before == true)
-    if not moved then return nil, reason end
-    return { window_id = source_id, tab_id = tab_id }
-  end
-  if target_id == source_id then
-    local tabs = target.workspace().tabs
-    local reordered, reason = target.reorder_tab(tab_id, anchor or tabs[#tabs].id, before)
-    if not reordered then return nil, reason end
-    return { window_id = target_id, tab_id = tab_id }
-  end
-  local moved, new_tab = self.manager:move_live_tab(source_id, tab_id, target_id, anchor, before)
-  if not moved then return nil, new_tab end
-  return { window_id = target_id, tab_id = new_tab }
+  if not source.move_native_tab or not target.move_native_tab then return nil, "window does not use AppKit tabs" end
+  local moved, reason = source.move_native_tab(target_controller.window, anchor ~= nil, before == true)
+  if not moved then return nil, reason end
+  return { window_id = source_id, tab_id = tab_id }
 end
 
 function Control:handle(request)

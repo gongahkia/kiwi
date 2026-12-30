@@ -16,29 +16,20 @@ sha256_file() {
 }
 
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64)
-    readonly TARGET=linux-x86_64
-    readonly LIBRARY_EXTENSION=so
-    readonly WGPU_SHA256='95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a'
-    readonly WGPU_URL="https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU_VERSION/wgpu-linux-x86_64-release.zip"
-    readonly RUNTIME_DEPENDENCIES='["curl","luajit","glib2","glfw","gtk4","libadwaita","libepoxy","freetype","harfbuzz","fontconfig","giflib","libpng","vulkan-loader","zsh","openssh-clients"]'
-    ;;
   Darwin-arm64)
     readonly TARGET=macos-arm64
-    readonly LIBRARY_EXTENSION=dylib
     readonly WGPU_SHA256='a5797a37b1adf720bcd5dcffb291edbbd5b7b14be0a3874c28e6393a655a7a3e'
     readonly WGPU_URL="https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU_VERSION/wgpu-macos-aarch64-release.zip"
     readonly RUNTIME_DEPENDENCIES='["curl","luajit","glfw","freetype","harfbuzz","fontconfig","giflib","libpng","zsh","openssh"]'
     ;;
   Darwin-x86_64)
     readonly TARGET=macos-x86_64
-    readonly LIBRARY_EXTENSION=dylib
     readonly WGPU_SHA256='8e2f7378548ddd0e2cf21e7d864dda46e953f0af724855a33778b85ead206d41'
     readonly WGPU_URL="https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU_VERSION/wgpu-macos-x86_64-release.zip"
     readonly RUNTIME_DEPENDENCIES='["curl","luajit","glfw","freetype","harfbuzz","fontconfig","giflib","libpng","zsh","openssh"]'
     ;;
   *)
-    print -u2 "Kiwi release artifacts support Linux x86_64, macOS arm64, and macOS x86_64; found $(uname -s) $(uname -m)."
+    print -u2 "Kiwi release artifacts support macOS arm64 and macOS x86_64; found $(uname -s) $(uname -m)."
     exit 1
     ;;
 esac
@@ -69,9 +60,6 @@ else
 fi
 
 "$ROOT/script/build-native"
-if [[ "$TARGET" == linux-x86_64 ]]; then
-  "$ROOT/script/build-gtk-host"
-fi
 "$ROOT/script/build-terminfo"
 
 readonly NAME="kiwi-$VERSION-$TARGET"
@@ -84,20 +72,13 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/share/kiwi/lua" "$STAGE/share/terminfo" "$STAGE/share/doc/kiwi"
 cp -R "$ROOT/src/kiwi" "$STAGE/share/kiwi/lua/kiwi"
 cp -R "$ROOT/integrations" "$STAGE/share/kiwi/integrations"
-cp "$ROOT/.build/native/libkiwi_surface.$LIBRARY_EXTENSION" "$STAGE/lib/libkiwi_surface.$LIBRARY_EXTENSION"
-if [[ "$TARGET" == linux-x86_64 ]]; then
-  cp "$ROOT/.build/native/libkiwi_gtk_host.so" "$STAGE/lib/libkiwi_gtk_host.so"
-fi
-cp "$WGPU/lib/libwgpu_native.$LIBRARY_EXTENSION" "$STAGE/lib/libwgpu_native.$LIBRARY_EXTENSION"
+cp "$ROOT/.build/native/libkiwi_surface.dylib" "$STAGE/lib/libkiwi_surface.dylib"
+cp "$WGPU/lib/libwgpu_native.dylib" "$STAGE/lib/libwgpu_native.dylib"
 cp "$ROOT/VERSION" "$STAGE/VERSION"
 print -r -- "$revision" > "$STAGE/BUILD_REVISION"
 cp "$ROOT/script/kiwi-image" "$STAGE/bin/kiwi-image"
 cp "$ROOT/script/kiwi-ssh" "$STAGE/bin/kiwi-ssh"
 chmod 755 "$STAGE/bin/kiwi-image" "$STAGE/bin/kiwi-ssh"
-if [[ "$TARGET" == linux-x86_64 ]]; then
-  mkdir -p "$STAGE/share/applications"
-  cp "$ROOT/packaging/linux/kiwi.desktop" "$STAGE/share/applications/kiwi.desktop"
-fi
 cp "$ROOT/README.md" "$STAGE/share/doc/kiwi/README.md"
 cp "$ROOT/docs/REFERENCE.md" "$STAGE/share/doc/kiwi/REFERENCE.md"
 cp -R "$ROOT/docs" "$STAGE/share/doc/kiwi/docs"
@@ -107,11 +88,8 @@ print '#!/usr/bin/env zsh' > "$STAGE/bin/kiwi"
 print 'set -euo pipefail' >> "$STAGE/bin/kiwi"
 print 'readonly KIWI_INSTALL_ROOT=${0:A:h:h}' >> "$STAGE/bin/kiwi"
 print 'export KIWI_ROOT="$KIWI_INSTALL_ROOT"' >> "$STAGE/bin/kiwi"
-print "export KIWI_WGPU_LIB=\"\$KIWI_INSTALL_ROOT/lib/libwgpu_native.$LIBRARY_EXTENSION\"" >> "$STAGE/bin/kiwi"
-print "export KIWI_SURFACE_LIB=\"\$KIWI_INSTALL_ROOT/lib/libkiwi_surface.$LIBRARY_EXTENSION\"" >> "$STAGE/bin/kiwi"
-if [[ "$TARGET" == linux-x86_64 ]]; then
-  print 'export KIWI_GTK_HOST_LIB="$KIWI_INSTALL_ROOT/lib/libkiwi_gtk_host.so"' >> "$STAGE/bin/kiwi"
-fi
+print "export KIWI_WGPU_LIB=\"\$KIWI_INSTALL_ROOT/lib/libwgpu_native.dylib\"" >> "$STAGE/bin/kiwi"
+print "export KIWI_SURFACE_LIB=\"\$KIWI_INSTALL_ROOT/lib/libkiwi_surface.dylib\"" >> "$STAGE/bin/kiwi"
 print 'export KIWI_RELEASE=1' >> "$STAGE/bin/kiwi"
 print 'export TERMINFO="$KIWI_INSTALL_ROOT/share/terminfo"' >> "$STAGE/bin/kiwi"
 print 'export KIWI_TERMINFO="$KIWI_INSTALL_ROOT/share/terminfo"' >> "$STAGE/bin/kiwi"
@@ -123,38 +101,32 @@ print 'if [[ ${1:-} == doctor ]]; then shift; exec "${LUAJIT:-luajit}" "$KIWI_IN
 print 'exec "${LUAJIT:-luajit}" "$KIWI_INSTALL_ROOT/share/kiwi/lua/kiwi/app/main.lua" "$@"' >> "$STAGE/bin/kiwi"
 chmod 755 "$STAGE/bin/kiwi"
 
-if [[ "$TARGET" == macos-* ]]; then
-  mkdir -p "$STAGE/Kiwi.app/Contents/MacOS" "$STAGE/Kiwi.app/Contents/Resources"
-  cp "$ROOT/packaging/macos/Info.plist" "$STAGE/Kiwi.app/Contents/Info.plist"
-  plutil -insert CFBundleShortVersionString -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
-  plutil -insert CFBundleVersion -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
-  cp "$ROOT/packaging/macos/Kiwi.sdef" "$STAGE/Kiwi.app/Contents/Resources/Kiwi.sdef"
-  cc -std=c17 -Wall -Wextra -Werror "$ROOT/native/macos_macho_uuid.c" -o "$ROOT/.build/macos-macho-uuid"
-  cc -std=c17 -Wall -Wextra -Werror -Wl,-no_adhoc_codesign \
-    -DKIWI_APP_LUA_ROOT_RELATIVE='"share/kiwi/lua"' \
-    -DKIWI_APP_TERMINFO_RELATIVE='"share/terminfo"' \
-    -DKIWI_APP_WGPU_LIBRARY_RELATIVE='"lib/libwgpu_native.dylib"' \
-    -DKIWI_APP_SURFACE_LIBRARY_RELATIVE='"lib/libkiwi_surface.dylib"' \
-    -DKIWI_APP_INTEGRATION_RELATIVE='"share/kiwi/integrations/v1"' \
-    -DKIWI_APP_RELEASE=1 \
-    -DKIWI_APP_PID_FILE_RELATIVE='""' \
-    -DKIWI_APP_ROOT_PARENT_COMPONENTS=1 \
-    "$ROOT/native/macos_app_host.c" -o "$STAGE/Kiwi.app/Contents/MacOS/Kiwi"
-  launcher_uuid=$(print -rn -- "$revision" | shasum -a 256 | awk '{print substr($1, 1, 32)}')
-  "$ROOT/.build/macos-macho-uuid" "$STAGE/Kiwi.app/Contents/MacOS/Kiwi" "$launcher_uuid"
-  codesign --force --sign - --identifier io.github.gongahkia.kiwi "$STAGE/Kiwi.app/Contents/MacOS/Kiwi"
-fi
+mkdir -p "$STAGE/Kiwi.app/Contents/MacOS" "$STAGE/Kiwi.app/Contents/Resources"
+cp "$ROOT/packaging/macos/Info.plist" "$STAGE/Kiwi.app/Contents/Info.plist"
+plutil -insert CFBundleShortVersionString -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
+plutil -insert CFBundleVersion -string "$(<"$ROOT/VERSION")" "$STAGE/Kiwi.app/Contents/Info.plist"
+cp "$ROOT/packaging/macos/Kiwi.sdef" "$STAGE/Kiwi.app/Contents/Resources/Kiwi.sdef"
+cc -std=c17 -Wall -Wextra -Werror "$ROOT/native/macos_macho_uuid.c" -o "$ROOT/.build/macos-macho-uuid"
+cc -std=c17 -Wall -Wextra -Werror -Wl,-no_adhoc_codesign \
+  -DKIWI_APP_LUA_ROOT_RELATIVE='"share/kiwi/lua"' \
+  -DKIWI_APP_TERMINFO_RELATIVE='"share/terminfo"' \
+  -DKIWI_APP_WGPU_LIBRARY_RELATIVE='"lib/libwgpu_native.dylib"' \
+  -DKIWI_APP_SURFACE_LIBRARY_RELATIVE='"lib/libkiwi_surface.dylib"' \
+  -DKIWI_APP_INTEGRATION_RELATIVE='"share/kiwi/integrations/v1"' \
+  -DKIWI_APP_RELEASE=1 \
+  -DKIWI_APP_PID_FILE_RELATIVE='""' \
+  -DKIWI_APP_ROOT_PARENT_COMPONENTS=1 \
+  "$ROOT/native/macos_app_host.c" -o "$STAGE/Kiwi.app/Contents/MacOS/Kiwi"
+launcher_uuid=$(print -rn -- "$revision" | shasum -a 256 | awk '{print substr($1, 1, 32)}')
+"$ROOT/.build/macos-macho-uuid" "$STAGE/Kiwi.app/Contents/MacOS/Kiwi" "$launcher_uuid"
+codesign --force --sign - --identifier io.github.gongahkia.kiwi "$STAGE/Kiwi.app/Contents/MacOS/Kiwi"
 
 print -r -- "{\"schema_version\":1,\"name\":\"kiwi\",\"version\":\"$VERSION\",\"revision\":\"$revision\",\"source_date_epoch\":$source_date_epoch,\"source_tree\":\"$tree_state\",\"target\":\"$TARGET\",\"release_mode\":true,\"wgpu_native\":{\"version\":\"$WGPU_VERSION\",\"archive_sha256\":\"$WGPU_SHA256\",\"url\":\"$WGPU_URL\"},\"runtime_dependencies\":$RUNTIME_DEPENDENCIES}" > "$STAGE/metadata.json"
 
 rm -f "$ARCHIVE" "$CHECKSUM"
-if [[ "$(uname -s)" == Darwin ]]; then
-  archive_time=$(date -r "$source_date_epoch" '+%Y%m%d%H%M.%S')
-  find "$STAGE" -exec touch -h -t "$archive_time" {} +
-  COPYFILE_DISABLE=1 tar -C "$DIST" --format ustar --uid 0 --gid 0 --numeric-owner -cf - "$NAME" | gzip -n > "$ARCHIVE"
-else
-  tar -C "$DIST" --sort=name --mtime="@$source_date_epoch" --owner=0 --group=0 --numeric-owner -cf - "$NAME" | gzip -n > "$ARCHIVE"
-fi
+archive_time=$(date -r "$source_date_epoch" '+%Y%m%d%H%M.%S')
+find "$STAGE" -exec touch -h -t "$archive_time" {} +
+COPYFILE_DISABLE=1 tar -C "$DIST" --format ustar --uid 0 --gid 0 --numeric-owner -cf - "$NAME" | gzip -n > "$ARCHIVE"
 print "$(sha256_file "$ARCHIVE")  ${ARCHIVE:t}" > "$CHECKSUM"
 
 print "Kiwi release artifact: $ARCHIVE"

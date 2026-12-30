@@ -100,25 +100,7 @@ else
   local HostController = require("kiwi.app.host_controller")
   local LayoutStore = require("kiwi.session.layout_store")
   local LiveWindowManager = require("kiwi.app.window_manager")
-  local requested_host = os.getenv("KIWI_HOST") or "glfw"
-  local Host
-  if requested_host == "glfw" then
-    Host = require("kiwi.app.glfw_host")
-  elseif requested_host == "gtk" then
-    Host = require("kiwi.app.gtk_host")
-  else
-    error("KIWI_HOST must be glfw or gtk")
-  end
-  if Host.presentation_backend == "gtk-gl" then
-    if options.workspace_name or options.workspace_file then error("workspace launches require the WGPU presenter") end
-    if options.profile_name then error("profile launches require the WGPU presenter") end
-    if options.attach_session_name then error("--attach-session requires the WGPU presenter") end
-    if options.control_name then error("--control requires the WGPU presenter") end
-    -- The experimental GtkGLArea path is one terminal surface. It must not
-    -- restore or overwrite the multi-pane WGPU workspace snapshot.
-    options.layout_persistence = false
-    options.layout_restore = false
-  end
+  local Host = require("kiwi.app.glfw_host")
   if options.workspace_file then
     local tabs, reason = LayoutStore.load_template(options.workspace_file)
     if not tabs then io.stderr:write("Kiwi workspace: ", reason, "\n"); os.exit(2) end
@@ -132,7 +114,7 @@ else
     end
   end
   local manager = LiveWindowManager.new(function(controller_options)
-    return Host.run(controller_options, require("kiwi.app.window_title").fallback(require("ffi").os == "OSX" and "OSX" or nil, nil, nil), HostController.run)
+    return Host.run(controller_options, require("kiwi.app.window_title").fallback(nil, nil), HostController.run)
   end, options, {
     legacy_layout_path = not options.workspace_name and not os.getenv("KIWI_LAYOUT_PATH") and LayoutStore.legacy_path() or nil,
     layout_path = options.workspace_name and LayoutStore.named_path(options.workspace_name) or os.getenv("KIWI_LAYOUT_PATH") or LayoutStore.path(),

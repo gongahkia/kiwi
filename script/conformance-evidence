@@ -20,10 +20,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-native_session_available() {
-  [[ "$(uname -s)" == Darwin || -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]
-}
-
 cd "$ROOT"
 
 recorded_output() {
@@ -48,7 +44,7 @@ if ! print -r -- "$terminfo_output" | grep -Eq '(^|[[:space:]])RGB([,[:space:]]|
 fi
 
 print "terminfo: name=xterm-kiwi colors=256 RGB/Tc/setrgbf/setrgbb present"
-print "platform: $(uname -srmo)"
+print "platform: $(uname -srm)"
 
 if command -v tmux >/dev/null; then
   env TERM=xterm-kiwi COLORTERM=truecolor TERMINFO="$TERMINFO_DIR" tmux -L "$TMUX_SOCKET" new-session -d -s kiwi-evidence '/bin/sh -c '"'"'printf "term=%s colorterm=%s colors=" "$TERM" "${COLORTERM-unset}"; tput colors; printf "\\033[38;2;12;34;56mkiwi-tmux\\033[0m"; sleep 30'"'"''
@@ -59,40 +55,29 @@ if command -v tmux >/dev/null; then
     print -u2 "tmux did not preserve the Kiwi nested TERM and colour environment contract."
     exit 1
   }
-  if native_session_available; then
-    KIWI_MAX_SECONDS="${KIWI_CONFORMANCE_TMUX_SECONDS:-1}" make run ARGS="--record $TMUX_RECORDING -- tmux -L $TMUX_SOCKET attach-session -t kiwi-evidence"
-    tmux_bytes=$(recorded_output "$TMUX_RECORDING")
-    [[ "$tmux_bytes" == *$'\e[38;2;12;34;56m'* && "$tmux_bytes" == *"kiwi-tmux"* ]] || {
-      print -u2 "native tmux recording did not preserve the bounded direct-RGB marker."
-      exit 1
-    }
-    make replay REPLAY_ARGS=--chunk-invariant REPLAY="$TMUX_RECORDING" >/dev/null 2>"$REPLAY_LOG"
-    tmux_replay=$(<"$REPLAY_LOG")
-    print "native-tmux: direct-RGB marker captured; ${tmux_replay//$'\n'/; }"
-    [[ "$tmux_replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
-      print -u2 "native tmux recording contains unsupported terminal controls; see tmux-client-queries."
-      exit 1
-    }
-  else
-    print "native-tmux: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-  fi
+  KIWI_MAX_SECONDS="${KIWI_CONFORMANCE_TMUX_SECONDS:-1}" make run ARGS="--record $TMUX_RECORDING -- tmux -L $TMUX_SOCKET attach-session -t kiwi-evidence"
+  tmux_bytes=$(recorded_output "$TMUX_RECORDING")
+  [[ "$tmux_bytes" == *$'\e[38;2;12;34;56m'* && "$tmux_bytes" == *"kiwi-tmux"* ]] || {
+    print -u2 "native tmux recording did not preserve the bounded direct-RGB marker."
+    exit 1
+  }
+  make replay REPLAY_ARGS=--chunk-invariant REPLAY="$TMUX_RECORDING" >/dev/null 2>"$REPLAY_LOG"
+  tmux_replay=$(<"$REPLAY_LOG")
+  print "native-tmux: direct-RGB marker captured; ${tmux_replay//$'\n'/; }"
+  [[ "$tmux_replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
+    print -u2 "native tmux recording contains unsupported terminal controls; see tmux-client-queries."
+    exit 1
+  }
 else
   print "tmux: No access (not installed)"
 fi
 
-if ! native_session_available; then
-  print "native-top: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-elif ! command -v top >/dev/null; then
+if ! command -v top >/dev/null; then
   print "native-top: No access (top is not installed)"
 else
   top_command=$(command -v top)
-  if [[ "$(uname -s)" == Darwin ]]; then
-    top_arguments="$top_command -l 1 -s 0"
-    top_version=$($top_command -h 2>&1 | sed -n '1p')
-  else
-    top_arguments="$top_command -n 1 -d 0.1"
-    top_version=$($top_command --version 2>&1 | sed -n '1p')
-  fi
+  top_arguments="$top_command -l 1 -s 0"
+  top_version=$($top_command -h 2>&1 | sed -n '1p')
   KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--record $TOP_RECORDING -- $top_arguments"
   make replay REPLAY_ARGS=--chunk-invariant REPLAY="$TOP_RECORDING" >/dev/null 2>"$REPLAY_LOG"
   replay=$(<"$REPLAY_LOG")
@@ -103,63 +88,45 @@ else
   }
 fi
 
-if ! native_session_available; then
-  print "native-vt-exercise: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-else
-  KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--record $VT_RECORDING -- $ROOT/script/vttest-style-child"
-  make replay REPLAY_ARGS=--chunk-invariant REPLAY="$VT_RECORDING" >/dev/null 2>"$REPLAY_LOG"
-  replay=$(<"$REPLAY_LOG")
-  print "native-vt-exercise: ${replay//$'\n'/; }"
-  [[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
-    print -u2 "native VT exercise contains parser errors, ignored actions, or unknown terminal controls."
+KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--record $VT_RECORDING -- $ROOT/script/vttest-style-child"
+make replay REPLAY_ARGS=--chunk-invariant REPLAY="$VT_RECORDING" >/dev/null 2>"$REPLAY_LOG"
+replay=$(<"$REPLAY_LOG")
+print "native-vt-exercise: ${replay//$'\n'/; }"
+[[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
+  print -u2 "native VT exercise contains parser errors, ignored actions, or unknown terminal controls."
+  exit 1
+}
+
+graphics_output=$(KIWI_GPU_TIMESTAMPS=1 KIWI_GPU_TIMESTAMPS_REPORT=1 KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--no-extensions --record $KITTY_GRAPHICS_RECORDING -- $ROOT/script/kitty-image-demo-child" 2>&1)
+make replay REPLAY_ARGS=--chunk-invariant REPLAY="$KITTY_GRAPHICS_RECORDING" >/dev/null 2>"$REPLAY_LOG"
+replay=$(<"$REPLAY_LOG")
+[[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
+  print -u2 "native Kitty graphics fixture did not preserve its protocol stream through replay."
+  exit 1
+}
+if [[ "$graphics_output" == *"Kiwi GPU timing: enabled=true status=supported"* ]]; then
+  [[ "$graphics_output" == *"pass=terminal/kitty_images_under"* && "$graphics_output" == *"pass=terminal/kitty_images_over"* ]] || {
+    print -u2 "native Kitty graphics fixture did not dispatch both image composition passes."
     exit 1
   }
-fi
-
-if ! native_session_available; then
-  print "native-kitty-graphics: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
+  print "native-kitty-graphics: ${replay//$'\n'/; }; renderer timestamps observed both image passes"
 else
-  graphics_output=$(KIWI_GPU_TIMESTAMPS=1 KIWI_GPU_TIMESTAMPS_REPORT=1 KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--no-extensions --record $KITTY_GRAPHICS_RECORDING -- $ROOT/script/kitty-image-demo-child" 2>&1)
-  make replay REPLAY_ARGS=--chunk-invariant REPLAY="$KITTY_GRAPHICS_RECORDING" >/dev/null 2>"$REPLAY_LOG"
-  replay=$(<"$REPLAY_LOG")
-  [[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* ]] || {
-    print -u2 "native Kitty graphics fixture did not preserve its protocol stream through replay."
-    exit 1
-  }
-  if [[ "$graphics_output" == *"Kiwi GPU timing: enabled=true status=supported"* ]]; then
-    [[ "$graphics_output" == *"pass=terminal/kitty_images_under"* && "$graphics_output" == *"pass=terminal/kitty_images_over"* ]] || {
-      print -u2 "native Kitty graphics fixture did not dispatch both image composition passes."
-      exit 1
-    }
-    print "native-kitty-graphics: ${replay//$'\n'/; }; renderer timestamps observed both image passes"
-  else
-    print "native-kitty-graphics: ${replay//$'\n'/; }; renderer timestamp evidence unavailable"
-  fi
+  print "native-kitty-graphics: ${replay//$'\n'/; }; renderer timestamp evidence unavailable"
 fi
 
-if ! native_session_available; then
-  print "native-truecolour-contract: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-else
-  KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--record $TRUECOLOUR_RECORDING -- $ROOT/script/truecolour-contract-child"
-  make replay REPLAY_ARGS=--chunk-invariant REPLAY="$TRUECOLOUR_RECORDING" >/dev/null 2>"$REPLAY_LOG"
-  replay=$(<"$REPLAY_LOG")
-  truecolour_output=$(recorded_output "$TRUECOLOUR_RECORDING")
-  print "native-truecolour-contract: ${replay//$'\n'/; }"
-  [[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* && "$truecolour_output" == *"TERM=xterm-kiwi COLORTERM=truecolor colors=256"* && "$truecolour_output" == *$'\e[38:2:1:2:3m'* ]] || {
-    print -u2 "native truecolour contract did not retain the advertised terminfo output."
-    exit 1
-  }
-fi
+KIWI_MAX_FRAMES="${KIWI_CONFORMANCE_MAX_FRAMES:-120}" make run ARGS="--record $TRUECOLOUR_RECORDING -- $ROOT/script/truecolour-contract-child"
+make replay REPLAY_ARGS=--chunk-invariant REPLAY="$TRUECOLOUR_RECORDING" >/dev/null 2>"$REPLAY_LOG"
+replay=$(<"$REPLAY_LOG")
+truecolour_output=$(recorded_output "$TRUECOLOUR_RECORDING")
+print "native-truecolour-contract: ${replay//$'\n'/; }"
+[[ "$replay" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"* && "$truecolour_output" == *"TERM=xterm-kiwi COLORTERM=truecolor colors=256"* && "$truecolour_output" == *$'\e[38:2:1:2:3m'* ]] || {
+  print -u2 "native truecolour contract did not retain the advertised terminfo output."
+  exit 1
+}
 
-if [[ "$(uname -s)" == Darwin || -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
-  make truecolour-framebuffer-smoke
-else
-  print "native-truecolour-framebuffer: No access (neither DISPLAY nor WAYLAND_DISPLAY is available)"
-fi
+make truecolour-framebuffer-smoke
 
-if ! native_session_available; then
-  print "native-nvim-keyboard: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-elif ! command -v nvim >/dev/null; then
+if ! command -v nvim >/dev/null; then
   print "native-nvim-keyboard: No access (nvim is not installed)"
 else
   nvim_command=$(command -v nvim)
@@ -176,9 +143,7 @@ else
   }
 fi
 
-if ! native_session_available; then
-  print "native-vim-mouse: No access (neither DISPLAY nor WAYLAND_DISPLAY is available on Linux)"
-elif ! command -v vim >/dev/null; then
+if ! command -v vim >/dev/null; then
   print "native-vim-mouse: No access (vim is not installed)"
 else
   vim_command=$(command -v vim)

@@ -80,23 +80,18 @@ end
 
 function Environment.collect(timestamp, iterations, warmup)
   local revision = Environment.revision()
-  local macos = jit.os == "OSX"
   return {
     timestamp_utc = timestamp,
     revision = revision,
     system = {
       architecture = jit.arch,
-      cpu_model = macos and command_output("sysctl -n machdep.cpu.brand_string 2>/dev/null") or command_output("sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -n 1"),
-      cpu_affinity = macos and "unavailable" or command_output("taskset -pc $$ | sed 's/.*: //'"),
-      cpu_governor = macos and "unavailable" or file_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
-      cgroup_cpu_limit = macos and "not applicable" or file_text("/sys/fs/cgroup/cpu.max"),
-      cgroup_memory_limit = macos and "not applicable" or file_text("/sys/fs/cgroup/memory.max"),
-      gl_renderer = command_output("glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p' | head -n 1"),
-      gl_version = command_output("glxinfo -B 2>/dev/null | sed -n 's/^OpenGL core profile version string: //p' | head -n 1"),
+      cpu_model = command_output("sysctl -n machdep.cpu.brand_string 2>/dev/null"),
+      cpu_affinity = "unavailable",
+      cpu_governor = "unavailable",
+      cgroup_cpu_limit = "not applicable",
+      cgroup_memory_limit = "not applicable",
       kernel = command_output("uname -srm"),
       operating_system = jit.os,
-      vulkan_gpu0 = command_output("vulkaninfo --summary 2>/dev/null | sed -n 's/^[[:space:]]*deviceName[[:space:]]*=[[:space:]]*//p' | head -n 1"),
-      vulkan_gpu0_driver = command_output("vulkaninfo --summary 2>/dev/null | sed -n 's/^[[:space:]]*driverInfo[[:space:]]*=[[:space:]]*//p' | head -n 1"),
     },
     runtime = {
       compiler_flags = os.getenv("CFLAGS") or "not provided",
@@ -120,7 +115,6 @@ end
 
 function Environment.collect_pacing(timestamp, measurement)
   local environment = Environment.collect(timestamp, measurement.sample_limit, measurement.warmup_frames)
-  local session = jit.os == "OSX" and "cocoa" or os.getenv("WAYLAND_DISPLAY") and "wayland" or os.getenv("DISPLAY") and "x11" or "unavailable"
   environment.configuration = {
     sample_limit = measurement.sample_limit,
     warmup_frames = measurement.warmup_frames,
@@ -132,9 +126,9 @@ function Environment.collect_pacing(timestamp, measurement)
     scope = "terminal PTY event to successful Renderer:render return; no GPU execution, compositor, or panel latency claim",
     samples = "bounded aggregate summaries; event payloads are not retained",
   }
-  environment.system.display_session = session
-  environment.system.display_refresh_hz = command_output("xrandr --current 2>/dev/null | awk '/\\*/ { for (i = 1; i <= NF; ++i) if ($i ~ /\\*$/) { sub(/\\*$/, \"\", $i); print $i; exit } }'")
-  environment.system.power_profile = command_output("powerprofilesctl get 2>/dev/null | head -n 1")
+  environment.system.display_session = "cocoa"
+  environment.system.display_refresh_hz = "unavailable"
+  environment.system.power_profile = "unavailable"
   environment.system.scheduler_nice = command_output("ps -o ni= -p $$ | tr -d ' '")
   return environment
 end

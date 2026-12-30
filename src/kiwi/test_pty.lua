@@ -239,7 +239,7 @@ test("pty_reports_pixel_dimensions_at_launch_and_after_font_resize", function()
   local child = [[
 local ffi = require("ffi")
 ffi.cdef("int ioctl(int fd, unsigned long request, ...);")
-local query = ffi.os == "OSX" and 0x40087468 or 0x5413
+local query = 0x40087468
 local function report()
   local size = ffi.new("unsigned short[4]")
   assert(ffi.C.ioctl(0, query, size) == 0)
@@ -578,7 +578,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       -- "insecure directories" question on some hosted runners.
       skip_global_compinit = "1",
       BASH_SILENCE_DEPRECATION_WARNING = "1", LESS = false, LESSOPEN = false, LESSCLOSE = false, LESSHISTFILE = "-",
-      LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }) do environment[name] = value end
+      LC_ALL = "en_US.UTF-8" }) do environment[name] = value end
     local command, additions, reason = Integration.prepare({ executable }, root .. "/integrations/v1", function(name) return environment[name] end)
     assert(additions.KIWI_SHELL_INTEGRATION, reason)
     for name, value in pairs(additions) do environment[name] = value end
@@ -687,7 +687,7 @@ for _, shell in ipairs({ "bash", "zsh", "fish", "nu" }) do
   if path then
     local legacy_bash = shell == "bash" and has_legacy_readline(path)
     test_composer(shell, path, legacy_bash)
-    if shell == "bash" and not legacy_bash and ffi.os == "OSX" and has_legacy_readline("/bin/bash") then
+    if shell == "bash" and not legacy_bash and has_legacy_readline("/bin/bash") then
       test_composer(shell, "/bin/bash", true)
     end
   elseif required_shells[shell] then error("required PTY shell is unavailable: " .. shell)
@@ -964,7 +964,7 @@ if zellij_path then
       ZELLIJ_CONFIG_FILE = false, ZELLIJ = false, ZELLIJ_SESSION_NAME = false,
       ZELLIJ_PANE_ID = false, TERM = "xterm-kiwi", SHELL = "/bin/sh", ENV = false,
       TERMINFO = assert(os.getenv("KIWI_ROOT")) .. "/.build/terminfo",
-      LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8" }
+      LC_ALL = "en_US.UTF-8" }
     local function write(name, contents)
       local file = assert(io.open(work .. "/" .. name, "w"))
       assert(file:write(contents)); assert(file:close())
@@ -1167,63 +1167,61 @@ else
   io.stdout:write("SKIP named Zellij session PTY test (zellij unavailable).\n")
 end
 
-if ffi.os == "OSX" then
-  test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", function()
-    local Terminal = require("kiwi.session.terminal")
-    local Clipboard = require("kiwi.platform.cocoa_clipboard")
-    local surface = require("kiwi.ffi.wgpu").surface
-    local board = Clipboard.private_for_test(surface)
-    local temporary = assert(io.popen("mktemp -d /tmp/kiwi-rich-paste.XXXXXX"))
-    local directory = assert(temporary:read("*l"))
-    temporary:close()
-    local bridge = {
-      clipboard_mime_types = function() return board:types() end,
-      clipboard_mime_revision = function() return board:revision() end,
-      clipboard_mime_write = function(_, _, items) return board:write(items) end,
-      clipboard_mime_read = function(_, _, mime, maximum)
-        local bytes, reason = board:read(mime, maximum)
-        if not bytes then return nil, reason end
-        return { poll = function() return bytes end, destroy = function() end }
-      end,
-    }
-    local terminal = Terminal.new({
-      columns = 80, rows = 24, clipboard_mime_supported = true, clipboard_paste_supported = true,
-      state_options = { osc52_read = false, osc52_write = true },
-    })
-    local child
-    local ok, message = xpcall(function()
-      child = Pty.spawn({ assert(command_path("python3")), "src/tests/fixtures/cocoa_rich_paste.py", directory },
-        80, 24, { TERM = "xterm-256color" })
-      local deadline = Metrics.monotonic_seconds() + 12
-      local granted, exit = false, nil
-      repeat
-        terminal:write(child:read_available(4096))
-        for _, response in ipairs(terminal:pop_responses()) do child:enqueue(response) end
-        local now = Metrics.monotonic_seconds()
-        if not granted and Terminal.state(terminal).modes.clipboard_paste_events then
-          Assert.truthy(terminal:paste_event(bridge, child, now, false))
-          granted = true
-        end
-        terminal:poll_clipboard(bridge, child, now)
-        child:flush()
-        exit = child:poll_exit()
-        if exit and child.eof then break end
-        ffi.C.usleep(1000)
-      until Metrics.monotonic_seconds() >= deadline
-      Assert.truthy(granted, "PTY did not negotiate a private paste event")
-      Assert.truthy(exit and exit.kind == "exit" and exit.code == 0, "rich paste client did not complete")
-      local evidence = assert(io.open(directory .. "/rich-result", "r"))
-      Assert.equal(evidence:read("*a"), "passed")
-      evidence:close()
-    end, debug.traceback)
-    if child then child:shutdown() end
-    terminal:close()
-    board:close_private_test_board()
-    os.remove(directory .. "/rich-result")
-    os.remove(directory .. "/rich-ready")
-    os.remove(directory)
-    assert(ok, message)
-  end)
-end
+test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", function()
+  local Terminal = require("kiwi.session.terminal")
+  local Clipboard = require("kiwi.platform.cocoa_clipboard")
+  local surface = require("kiwi.ffi.wgpu").surface
+  local board = Clipboard.private_for_test(surface)
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-rich-paste.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local bridge = {
+    clipboard_mime_types = function() return board:types() end,
+    clipboard_mime_revision = function() return board:revision() end,
+    clipboard_mime_write = function(_, _, items) return board:write(items) end,
+    clipboard_mime_read = function(_, _, mime, maximum)
+      local bytes, reason = board:read(mime, maximum)
+      if not bytes then return nil, reason end
+      return { poll = function() return bytes end, destroy = function() end }
+    end,
+  }
+  local terminal = Terminal.new({
+    columns = 80, rows = 24, clipboard_mime_supported = true, clipboard_paste_supported = true,
+    state_options = { osc52_read = false, osc52_write = true },
+  })
+  local child
+  local ok, message = xpcall(function()
+    child = Pty.spawn({ assert(command_path("python3")), "src/tests/fixtures/cocoa_rich_paste.py", directory },
+      80, 24, { TERM = "xterm-256color" })
+    local deadline = Metrics.monotonic_seconds() + 12
+    local granted, exit = false, nil
+    repeat
+      terminal:write(child:read_available(4096))
+      for _, response in ipairs(terminal:pop_responses()) do child:enqueue(response) end
+      local now = Metrics.monotonic_seconds()
+      if not granted and Terminal.state(terminal).modes.clipboard_paste_events then
+        Assert.truthy(terminal:paste_event(bridge, child, now, false))
+        granted = true
+      end
+      terminal:poll_clipboard(bridge, child, now)
+      child:flush()
+      exit = child:poll_exit()
+      if exit and child.eof then break end
+      ffi.C.usleep(1000)
+    until Metrics.monotonic_seconds() >= deadline
+    Assert.truthy(granted, "PTY did not negotiate a private paste event")
+    Assert.truthy(exit and exit.kind == "exit" and exit.code == 0, "rich paste client did not complete")
+    local evidence = assert(io.open(directory .. "/rich-result", "r"))
+    Assert.equal(evidence:read("*a"), "passed")
+    evidence:close()
+  end, debug.traceback)
+  if child then child:shutdown() end
+  terminal:close()
+  board:close_private_test_board()
+  os.remove(directory .. "/rich-result")
+  os.remove(directory .. "/rich-ready")
+  os.remove(directory)
+  assert(ok, message)
+end)
 
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))

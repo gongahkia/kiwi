@@ -27,7 +27,7 @@ local Compatibility = {
   partial = {
     "xterm-private-mode-surface",
     "terminfo-256-colour-and-direct-rgb-contract",
-    "kitty-keyboard-flag-4-macos-and-gtk",
+    "kitty-keyboard-flag-4-macos",
     "osc52-read-query-host-policy",
     "macos-nsaccessibility-active-pane-projection",
   },

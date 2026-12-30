@@ -29,22 +29,15 @@ int kiwi_execvpe(const char* file, char* const argv[], char* const envp[]);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
-local library_extension = ffi.os == "OSX" and ".dylib" or ".so"
-local native_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface" .. library_extension
+local native_path = os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib"
 local native_ok, native = pcall(ffi.load, native_path)
 if not native_ok then
   error("Unable to load Kiwi native bridge at " .. native_path .. "; run make native: " .. tostring(native))
 end
 
-local util_ok, util
-if ffi.os == "OSX" then
-  util_ok, util = pcall(ffi.load, "System")
-else
-  util_ok, util = pcall(ffi.load, "util")
-  if not util_ok then util_ok, util = pcall(ffi.load, "libutil.so.1") end
-end
+local util_ok, util = pcall(ffi.load, "System")
 if not util_ok then
-  error("Unable to load libutil for forkpty: " .. tostring(util))
+  error("Unable to load libSystem for forkpty: " .. tostring(util))
 end
 
 local Pty = {}
@@ -52,7 +45,7 @@ Pty.__index = Pty
 Pty.maximum_working_directory_bytes = 2048
 
 local constants = {
-  eagain = ffi.os == "OSX" and 35 or 11,
+  eagain = 35,
   eintr = 4,
   eio = 5,
   echild = 10,
@@ -213,16 +206,6 @@ Pty.local_hostname = LocalDirectory.hostname
 
 function Pty.local_working_directory(directory)
   return LocalDirectory.path(directory)
-end
-
-function Pty.process_directory(pid)
-  if ffi.os ~= "Linux" then return nil end
-  local capacity = Pty.maximum_working_directory_bytes + 1
-  local buffer = ffi.new("char[?]", capacity)
-  local bytes = ffi.C.readlink("/proc/" .. (pid or "self") .. "/cwd", buffer, capacity)
-  if bytes <= 0 or bytes >= capacity then return nil end
-  local path = ffi.string(buffer, bytes)
-  if path:sub(1, 1) == "/" and not path:match(" %(deleted%)$") and not path:find("%c") then return path end
 end
 
 function Pty:start_reader()

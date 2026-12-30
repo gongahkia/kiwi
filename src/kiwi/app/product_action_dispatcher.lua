@@ -163,7 +163,7 @@ function Dispatcher:handle(action)
       report(context, "Kiwi configuration opener unavailable: this host has no text-file opener")
       return true, false
     end
-    local path = Config.edit_path(context.explicit_configuration_path, configuration_path(), nil, host.platform)
+    local path = Config.edit_path(context.explicit_configuration_path, configuration_path())
     if path == nil then
       report(context, "Kiwi configuration opener unavailable: no default configuration path")
       return true, false

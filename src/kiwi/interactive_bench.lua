@@ -11,15 +11,13 @@ local Pty = require("kiwi.process.pty")
 local ChildShutdown = require("kiwi.process.child_shutdown")
 local OutputService = require("kiwi.process.output_service")
 local Compositor = require("kiwi.renderer.compositor")
-local gtk = os.getenv("KIWI_HOST") == "gtk"
 local scroll_mode = os.getenv("KIWI_INTERACTIVE_BENCH_SCROLL_MODE") or "region"
 assert(scroll_mode == "region" or scroll_mode == "history")
 local history = { pushed = 0, evicted = 0, peak_retained = 0 }
 local history_started = false
 local keep_visible = os.getenv("KIWI_INTERACTIVE_BENCH_KEEP_VISIBLE") == "1"
-local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-local Window = require(gtk and "kiwi.platform.gtk_window" or "kiwi.platform.window")
-assert(Host.presentation_backend ~= "gtk-gl", "interactive benchmark currently requires WGPU presentation")
+local Host = require("kiwi.app.glfw_host")
+local Window = require("kiwi.platform.window")
 
 local mode = assert(os.getenv("KIWI_INTERACTIVE_BENCH_MODE"))
 assert(mode == "idle" or mode == "saturated", "invalid interactive workload")
@@ -139,11 +137,10 @@ Window.new = function(_, _, title, options)
   for key, value in pairs(options or {}) do benchmark_options[key] = value end
   -- Callback timing does not need keyboard focus. Keep the visible test window
   -- from taking the user's keystrokes when GLFW honors this creation hint.
-  if not gtk then benchmark_options.focused = false end
+  benchmark_options.focused = false
   window = originals.new_window(800, 480, title, benchmark_options)
   if keep_visible then
     local ffi = require("ffi")
-    assert(not gtk and ffi.os == "OSX", "floating benchmark requires macOS GLFW")
     ffi.cdef[[void glfwSetWindowAttrib(GLFWwindow* window, int attrib, int value);]]
     local glfw = require("kiwi.ffi.glfw")
     local floating = 0x00020007 -- GLFW_FLOATING, GLFW 3.4 public header.
@@ -357,11 +354,11 @@ metadata.configuration = { samples = measurement.samples, warmup_inputs = measur
   native_input_scope = os.getenv("KIWI_BENCH_INPUT_SCOPE") or "host event callbacks guarded",
   history_counter_scope = "first input, with initial retained rows recorded separately",
   external_input_guard = true,
-  initial_focus_requested = gtk,
+  initial_focus_requested = false,
   clock = Metrics.clock_name(),
   heap_measurement = heap_measurement,
   requested_window_points = { width = 800, height = 480 },
-  geometry = geometry, primary_font_path = font_path, host = gtk and "gtk" or "glfw", presenter = "wgpu", workload = mode,
+  geometry = geometry, primary_font_path = font_path, host = "glfw", presenter = "wgpu", workload = mode,
   traffic = os.getenv("KIWI_INTERACTIVE_BENCH_TRAFFIC") or "ascii", soak_seconds = soak_seconds, trial_timeout_seconds = trial_timeout,
   floating_window = keep_visible, scroll_mode = scroll_mode,
   scrollback_limit = tonumber(os.getenv("KIWI_INTERACTIVE_BENCH_SCROLLBACK_LIMIT")) or 2000 }

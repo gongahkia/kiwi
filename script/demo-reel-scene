@@ -37,7 +37,7 @@ KIWI_IMAGE_ID=7 KIWI_IMAGE_COLUMNS=16 KIWI_IMAGE_ROWS=8 \
   "$ROOT/script/kiwi-image" --no-cursor-advance --file "$ROOT/asset/logo/kiwi.png"
 print -rn -- "${esc}[2;20H"; type_out "Kiwi" 90
 print -rn -- "${esc}[3;20H"; type_out "a GPU-accelerated terminal written in LuaJIT" 120
-print -rn -- "${esc}[5;20H${esc}[2m"; print -r -- "WGPU · Metal · Vulkan · GLFW · GTK · HarfBuzz${esc}[0m"
+print -rn -- "${esc}[5;20H${esc}[2m"; print -r -- "WGPU · Metal · GLFW · AppKit · HarfBuzz${esc}[0m"
 print -rn -- "${esc}[6;20H${esc}[2m"; print -r -- "inspired by Ghostty and Mitchell Hashimoto${esc}[0m"
 print -rn -- "${esc}[10;1H"
 sleep 1

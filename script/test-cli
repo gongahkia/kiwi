@@ -4,9 +4,9 @@ cd "$(dirname "$0")/.."
 export LUA_PATH='src/?.lua;src/?/init.lua;;'
 log=$(mktemp "${TMPDIR:-/tmp}/kiwi-cli.XXXXXX")
 trap 'rm -f "$log"' EXIT HUP INT TERM
-# Missing native libraries and an invalid host must not prevent informational
+# Missing native libraries must not prevent informational
 # commands or argument errors from working on headless machines.
-export KIWI_HOST=invalid KIWI_SURFACE_LIB=/kiwi-missing-native-library
+export KIWI_SURFACE_LIB=/kiwi-missing-native-library
 # Runtime initialization must preserve an explicit interpreter-only request
 # and the existing optimization flags in either execution mode.
 for mode in -jon -joff; do
@@ -26,7 +26,7 @@ grep -q '^Kiwi ' "$log"
 # --report works without a window and, before any opted-in session, explains
 # how to opt in. It reads from an empty home so a real report is never shown.
 report_home=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-report.XXXXXX")
-HOME="$report_home" XDG_STATE_HOME="$report_home/state" "${LUAJIT:-luajit}" src/kiwi/app/main.lua --report >"$log"
+HOME="$report_home" "${LUAJIT:-luajit}" src/kiwi/app/main.lua --report >"$log"
 rmdir "$report_home"
 grep -q '^Kiwi diagnostics report' "$log"
 grep -q 'diagnostics-report = true' "$log"
@@ -39,13 +39,8 @@ status=0
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua -- >"$log" 2>&1 || status=$?
 test "$status" = 2
 grep -q -- '-- needs a command' "$log"
-for host in glfw gtk; do
-  for presenter in wgpu gl; do
-    status=0
-    KIWI_HOST="$host" KIWI_GTK_PRESENTER="$presenter" \
-      "${LUAJIT:-luajit}" src/kiwi/app/main.lua --quick-terminal=show --quick-terminal-monitor HDMI-A-1 >"$log" 2>&1 || status=$?
-    test "$status" = 2
-    grep -qx 'Kiwi: the quick terminal is disabled on all platforms' "$log"
-  done
-done
+status=0
+"${LUAJIT:-luajit}" src/kiwi/app/main.lua --quick-terminal=show --quick-terminal-monitor HDMI-A-1 >"$log" 2>&1 || status=$?
+test "$status" = 2
+grep -qx 'Kiwi: the quick terminal is disabled on all platforms' "$log"
 echo 'CLI tests passed: runtime execution modes, help, version, argument validation without native loading.'

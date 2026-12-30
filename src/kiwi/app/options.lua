@@ -11,7 +11,7 @@ Use --profile NAME with list, new-window, new-tab, or split. Launch actions also
 events as JSON lines as they happen. `api list`, `api describe NAME` and `api call ACTION JSON`
 describe and call every action.
 
-Kiwi is an experimental GPU-accelerated terminal for Linux and macOS.
+Kiwi is an experimental GPU-accelerated terminal for macOS.
 Without a command, Kiwi starts your default shell.
 
   -h, --help                  Show this help without opening a window

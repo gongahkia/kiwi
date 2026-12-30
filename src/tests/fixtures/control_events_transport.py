@@ -1,5 +1,5 @@
 """Exercise waiting event reads, subscriptions and the API description over the
-real control socket and CLI, on Linux and macOS, without opening a window."""
+real control socket and CLI, without opening a window."""
 
 import json
 import os
@@ -19,12 +19,6 @@ local Socket = require('kiwi.platform.control_socket')
 local Control = require('kiwi.app.workspace_control')
 local server = assert(Socket.listen(os.getenv('KIWI_TEST_CONTROL')))
 local control = Control.new({ controllers = {}, controller = function() end }, server)
-local glib
-if ffi.os == 'Linux' then
-  -- The Linux listener uses GLib sources; iterate the default context like the app's loop does.
-  ffi.cdef[[int g_main_context_iteration(void *context, int may_block);]]
-  glib = ffi.load('libglib-2.0.so.0')
-end
 local directory = os.getenv('KIWI_TEST_DIR')
 local function take(name)
   local path = directory .. '/' .. name
@@ -33,7 +27,6 @@ local function take(name)
 end
 io.stdout:write('ready\\n'); io.stdout:flush()
 while true do
-  if glib then while glib.g_main_context_iteration(nil, 0) ~= 0 do end end
   control:drain()
   if take('focus') then control:publish_window('window-focused', 1) end
   if take('blur') then control:publish_window('window-blurred', 1) end
@@ -133,8 +126,6 @@ with tempfile.TemporaryDirectory(prefix="kiwi-control-events-") as name:
     runtime = directory / "runtime"
     runtime.mkdir(mode=0o700)
     os.environ.setdefault("XDG_RUNTIME_DIR", str(runtime))
-    if os.uname().sysname == "Linux":
-        os.environ["XDG_RUNTIME_DIR"] = str(runtime)
     env = dict(os.environ, KIWI_TEST_CONTROL=NAME, KIWI_TEST_DIR=str(directory))
     with subprocess.Popen([LUA, "-e", SERVER], env=env, stdout=subprocess.PIPE, text=True) as child:
         try:

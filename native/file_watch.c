@@ -1,7 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#ifdef __APPLE__
 #define _DARWIN_C_SOURCE
-#endif
 #include "file_watch.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -10,11 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifdef __APPLE__
 #include <sys/event.h>
-#else
-#include <sys/inotify.h>
-#endif
 
 #define PATH_BYTES 4096
 #define MAX_SYMLINKS 40
@@ -28,9 +22,7 @@ typedef struct {
 struct KiwiFileWatch {
   int fd, watches[MAX_WATCHES];
   size_t watch_count, count;
-#ifdef __APPLE__
   uint64_t devices[MAX_WATCHES], inodes[MAX_WATCHES];
-#endif
   char paths[KIWI_FILE_WATCH_PATHS][PATH_BYTES + 1];
   FileStamp stamps[KIWI_FILE_WATCH_PATHS];
   int pending;
@@ -43,17 +35,10 @@ static FileStamp stamp(const char *path) {
   result.device = info.st_dev;
   result.inode = info.st_ino;
   result.bytes = info.st_size;
-#ifdef __APPLE__
   result.modified_seconds = info.st_mtimespec.tv_sec;
   result.modified_nanoseconds = info.st_mtimespec.tv_nsec;
   result.changed_seconds = info.st_ctimespec.tv_sec;
   result.changed_nanoseconds = info.st_ctimespec.tv_nsec;
-#else
-  result.modified_seconds = info.st_mtim.tv_sec;
-  result.modified_nanoseconds = info.st_mtim.tv_nsec;
-  result.changed_seconds = info.st_ctim.tv_sec;
-  result.changed_nanoseconds = info.st_ctim.tv_nsec;
-#endif
   return result;
 }
 
@@ -66,17 +51,12 @@ static int same_stamp(const FileStamp *a, const FileStamp *b) {
 
 static void clear_watches(KiwiFileWatch *watch) {
   for (size_t i = 0; i < watch->watch_count; ++i) {
-#ifdef __APPLE__
     close(watch->watches[i]);
-#else
-    inotify_rm_watch(watch->fd, watch->watches[i]);
-#endif
   }
   watch->watch_count = 0;
 }
 
 static int add_watch(KiwiFileWatch *watch, const char *path) {
-#ifdef __APPLE__
   int fd = open(path, O_EVTONLY | O_CLOEXEC);
   if (fd < 0) return 0;
   struct stat info;
@@ -92,15 +72,6 @@ static int add_watch(KiwiFileWatch *watch, const char *path) {
   watch->devices[watch->watch_count] = info.st_dev;
   watch->inodes[watch->watch_count] = info.st_ino;
   watch->watches[watch->watch_count++] = fd;
-#else
-  int id = inotify_add_watch(watch->fd, path,
-    IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
-    IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT);
-  if (id < 0) return 0;
-  for (size_t i = 0; i < watch->watch_count; ++i) if (watch->watches[i] == id) return 1;
-  if (watch->watch_count == MAX_WATCHES) { inotify_rm_watch(watch->fd, id); return 0; }
-  watch->watches[watch->watch_count++] = id;
-#endif
   return 1;
 }
 
@@ -194,12 +165,8 @@ int kiwi_file_watch_update(KiwiFileWatch *watch, const char *const *paths, size_
 KiwiFileWatch *kiwi_file_watch_create(const char *const *paths, size_t count) {
   KiwiFileWatch *watch = calloc(1, sizeof(*watch));
   if (!watch) return NULL;
-#ifdef __APPLE__
   watch->fd = kqueue();
   if (watch->fd >= 0 && fcntl(watch->fd, F_SETFD, FD_CLOEXEC) < 0) { close(watch->fd); watch->fd = -1; }
-#else
-  watch->fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-#endif
   if (watch->fd < 0 || !kiwi_file_watch_update(watch, paths, count)) {
     kiwi_file_watch_destroy(watch); return NULL;
   }
@@ -213,25 +180,12 @@ int kiwi_file_watch_take_changes(KiwiFileWatch *watch) {
   int event_seen = 0;
   // Bounded drain so a busy containing directory cannot monopolize the UI.
   for (int batch = 0; batch < 8; ++batch) {
-#ifdef __APPLE__
     struct kevent events[32];
     struct timespec timeout = {0, 0};
     int count = kevent(watch->fd, NULL, 0, events, 32, &timeout);
     if (count < 0) { if (errno == EINTR) continue; return -1; }
     if (!count) break;
     event_seen = 1;
-#else
-    union { struct inotify_event aligned; char bytes[8192]; } buffer;
-    ssize_t count = read(watch->fd, buffer.bytes, sizeof(buffer.bytes));
-    if (count < 0) { if (errno == EINTR) continue; if (errno == EAGAIN) break; return -1; }
-    if (!count) break;
-    size_t offset = 0;
-    while (offset + sizeof(struct inotify_event) <= (size_t)count) {
-      const struct inotify_event *event = (const struct inotify_event *)(buffer.bytes + offset);
-      if (event->mask & ~IN_IGNORED) event_seen = 1;
-      offset += sizeof(*event) + event->len;
-    }
-#endif
   }
   int changed = watch->pending;
   watch->pending = 0;

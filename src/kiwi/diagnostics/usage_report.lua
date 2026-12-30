@@ -77,12 +77,9 @@ function Report.record_crash(message, home)
   session.crash = Report.crash_summary(message, home or os.getenv("HOME"))
 end
 
-function Report.path(environment, platform)
-  environment = environment or os.getenv
-  platform = platform or ffi.os
-  local home = environment("HOME") or "."
-  if platform == "OSX" then return home .. "/Library/Application Support/io.github.gongahkia.kiwi/diagnostics.json" end
-  return (environment("XDG_STATE_HOME") or home .. "/.local/state") .. "/kiwi/diagnostics.json"
+function Report.path(environment)
+  local home = (environment or os.getenv)("HOME") or "."
+  return home .. "/Library/Application Support/io.github.gongahkia.kiwi/diagnostics.json"
 end
 
 local function empty()

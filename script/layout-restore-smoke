@@ -2,11 +2,6 @@
 set -euo pipefail
 
 readonly ROOT=${0:A:h:h}
-if [[ "$(uname -s)" != Darwin && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-  print "SKIP native layout-restore smoke: neither DISPLAY nor WAYLAND_DISPLAY is available."
-  exit 0
-fi
-
 export LUA_PATH="$ROOT/src/?.lua;$ROOT/src/?/init.lua;;"
 make -C "$ROOT" native terminfo
 layout_root=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-layout.XXXXXX")

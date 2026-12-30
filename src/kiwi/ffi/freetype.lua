@@ -69,7 +69,7 @@ FT_UInt FT_Get_Char_Index(FT_Face face, FT_ULong charcode);
 
 local ok, freetype = pcall(require("kiwi.ffi.library").load, "freetype", "freetype")
 if not ok then
-  error("Unable to load FreeType. Install freetype-devel (Fedora): " .. tostring(freetype))
+  error("Unable to load FreeType. Run brew install freetype: " .. tostring(freetype))
 end
 
 return {

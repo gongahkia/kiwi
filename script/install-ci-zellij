@@ -6,9 +6,6 @@ set -eu
 version=0.45.1
 destination=${1:?usage: install-ci-zellij DIRECTORY}
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64)
-    target=x86_64-unknown-linux-musl
-    digest=d7bda1e18c30a688833ae7627f1d6a253bbba5349a4bc48e4f0ec008aaf75ed1 ;;
   Darwin-arm64)
     target=aarch64-apple-darwin
     digest=78eb322772b92f0fe94c2dbd70477575959f0de0da5913176d49ec70639f79e0 ;;

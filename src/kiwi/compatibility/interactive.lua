@@ -85,7 +85,7 @@ function Session.new(name, command)
       -- cursors (runtime/lua/vim/_core/mcursor.lua) and carries on without a
       -- reply. Kiwi has no multiple cursors, so it stays silent.
       negative_probes.csi = negative_probes.csi + 1
-    elseif ffi.os == "OSX" and active_application.name == "top" and family == "csi"
+    elseif active_application.name == "top" and family == "csi"
       and type(detail) == "table" and detail.private == "?" and detail.intermediates == "" and detail.final == "h"
       and not detail.colon and #detail.parameters == 1 and detail.parameters[1] == 1034 then
       -- the system xterm entry requests 8-bit Meta mode once at startup.
@@ -107,7 +107,7 @@ function Session.new(name, command)
     XDG_STATE_HOME = work, XDG_CACHE_HOME = work, HISTFILE = "/dev/null",
     INPUTRC = "/dev/null", ENV = false, BASH_ENV = false, VIMINIT = false, EXINIT = false,
     TMUX = false, TMUX_PANE = false, PS1 = "KIWI> ", PROMPT = "KIWI> ", PS2 = "MORE> ",
-    LC_ALL = ffi.os == "OSX" and "en_US.UTF-8" or "C.UTF-8", BASH_SILENCE_DEPRECATION_WARNING = "1", LESS = "", LESSOPEN = false, LESSCLOSE = false,
+    LC_ALL = "en_US.UTF-8", BASH_SILENCE_DEPRECATION_WARNING = "1", LESS = "", LESSOPEN = false, LESSCLOSE = false,
     LESSHISTFILE = "-", LESSCHARSET = "utf-8", NVIM = false, NVIM_LISTEN_ADDRESS = false,
   }) do environment[name] = value end
   local ok, pty = pcall(Pty.spawn, command, 80, 24, environment, { cwd = work })
@@ -283,12 +283,6 @@ end
 
 local vim_command = os.getenv("KIWI_INTERACTIVE_VIM") or "vim"
 local vim_version = first_line(quote(vim_command) .. " --version")
-if not os.getenv("KIWI_INTERACTIVE_VIM") and not vim_version:match("^VIM ") and ffi.os == "Linux" then
-  -- Debian alternatives may make `vim` invoke Neovim after installation.
-  -- Qualify both editors, even when that alternative is the system default.
-  local basic_version = first_line("vim.basic --version")
-  if basic_version:match("^VIM ") then vim_command, vim_version = "vim.basic", basic_version end
-end
 
 local function workflow(s, multiplexed, include_vim)
   if include_vim then assert(vim_version:match("^VIM "), "workflow requires actual Vim") end
@@ -582,16 +576,13 @@ for name in applications:gmatch("[^,]+") do
       s:command("exit"); s:exited()
     end, function() os.execute("tmux -S " .. quote(socket) .. " kill-server >/dev/null 2>&1") end)
   elseif name == "top" then
-    local command = "exec top -p $$ -d 0.2"
-    if ffi.os == "OSX" then
-      -- setuid top's curses omits user-provided terminfo directories.
-      command = [[
-        if [ -u /usr/bin/top ]; then
-          export TERM=xterm-256color
-        fi
-        exec /usr/bin/top -pid $$ -s 1
-      ]]
-    end
+    -- setuid top's curses omits user-provided terminfo directories.
+    local command = [[
+      if [ -u /usr/bin/top ]; then
+        export TERM=xterm-256color
+      fi
+      exec /usr/bin/top -pid $$ -s 1
+    ]]
     run(name, { "/bin/sh", "-c", command }, function(s)
       -- macOS top samples every process before its first screen; on the Intel
       -- runner that took 4.6 seconds once and more than 8 another time.

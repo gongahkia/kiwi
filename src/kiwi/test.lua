@@ -16,9 +16,7 @@ local suites = {
   "tests.test_library",
   "tests.test_config",
   "tests.test_configuration_reload",
-  "tests.test_gtk_configuration_reload",
   "tests.test_configuration_watch",
-  "tests.test_configuration_runtime",
   "tests.test_reload_bench",
   "tests.test_filesystem",
   "tests.test_app_options",
@@ -62,7 +60,7 @@ local suites = {
   "tests.test_text_backend",
   "tests.test_text_lab",
   "tests.test_accessibility",
-  "tests.test_atspi_projection",
+  "tests.test_accessibility_projection",
   "tests.test_harfbuzz_diff",
   "tests.test_parser",
   "tests.test_kitty_graphics",
@@ -101,7 +99,6 @@ local suites = {
   "tests.test_selection_pointer",
   "tests.test_selection_renderer",
   "tests.test_clipboard",
-  "tests.test_primary_selection",
   "tests.test_hyperlink",
   "tests.test_shell_integration",
   "tests.test_shell_scripts",
@@ -140,9 +137,6 @@ local suites = {
   "tests.test_packing",
   "tests.test_render_model",
   "tests.test_prepared_frame",
-  "tests.test_gtk_gl_consumer",
-  "tests.test_gtk_gl_controller",
-  "tests.test_gtk_native_tab_group",
   "tests.test_pass_registry",
   "tests.test_pass_api",
   "tests.test_extensions",
@@ -165,13 +159,13 @@ local suites = {
 -- These suites exercise the product model without loading graphics, fonts or
 -- the native PTY bridge. Keep the full suite as the release gate.
 local core_names = [[
-damage paths library config cell cluster_pool shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload gtk_configuration_reload configuration_watch configuration_runtime app_options interaction_actions product_action_dispatcher
+damage paths library config cell cluster_pool shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload configuration_watch app_options interaction_actions product_action_dispatcher
 host_effects compatibility workspace window_manager layout_store terminal utf8
 unicode state terminal_session text_state text_fixtures parser reflow kitty_clipboard
 fuzz poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
-selection history_actions selection_pointer clipboard primary_selection shell_integration
+selection history_actions selection_pointer clipboard shell_integration
 command_regions command_region_retention compositor command_region_navigation command_panel
-search search_input vi vi_input hints hints_input regex packing render_model gtk_native_tab_group pass_registry pass_api
+search search_input vi vi_input hints hints_input regex packing render_model pass_registry pass_api
 extensions pass_metrics pass_budgets invalidation gpu_timing gpu_recovery
 color json stats atlas glyph_cache color_bitmap pty_watch application_protocols underline decoration
 ]]

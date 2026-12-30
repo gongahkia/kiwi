@@ -3,7 +3,7 @@ local Qualification = require("kiwi.compatibility.qualification")
 
 local function doctor()
   return {
-    environment = { architecture = "x64", kernel = "Linux 1", operating_system = "Linux", session = "wayland" },
+    environment = { architecture = "x64", kernel = "Darwin 1", operating_system = "OSX", session = "cocoa" },
     gpu = { status = "available" },
     privacy = { clipboard_content = "excluded", terminal_content = "excluded" },
   }

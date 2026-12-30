@@ -195,7 +195,7 @@ return {
     Assert.equal(Actions.lua_action("lua:"), nil)
     Assert.equal(Actions.lua_action("deploy"), nil)
     local glfw = require("kiwi.ffi.glfw").constants
-    local map = Actions.new({ binding }, glfw, "Linux")
+    local map = Actions.new({ binding }, glfw, "OSX")
     Assert.equal(map:lookup(string.byte("X"), glfw.mod_control + glfw.mod_shift), "lua:deploy")
     Assert.equal(pcall(Actions.parse, "ctrl+x = lua:bad name", 1), false)
     local entry = Actions.parse_palette_entry("title: Deploy, action: lua:deploy", 1)

@@ -1,7 +1,7 @@
 local Model = require("kiwi.accessibility.model")
 
-local Atspi = {}
-Atspi.__index = Atspi
+local Projection = {}
+Projection.__index = Projection
 
 local function codepoint_count(value)
   -- ASCII cells (including viewport padding) need no pattern iterator. A full
@@ -23,20 +23,20 @@ local function endpoint_offset(lines, endpoint)
   return line.start + (line.columns_to_offsets[column] or line.characters)
 end
 
-function Atspi.new(options)
+function Projection.new(options)
   options = options or {}
   local max_rows = options.max_rows or 256
   local max_bytes = options.max_bytes or 64 * 1024
-  assert(type(max_rows) == "number" and max_rows >= 1 and max_rows % 1 == 0, "AT-SPI max_rows must be a positive integer")
-  assert(type(max_bytes) == "number" and max_bytes >= max_rows and max_bytes % 1 == 0, "AT-SPI max_bytes must leave one byte per row")
+  assert(type(max_rows) == "number" and max_rows >= 1 and max_rows % 1 == 0, "projection max_rows must be a positive integer")
+  assert(type(max_bytes) == "number" and max_bytes >= max_rows and max_bytes % 1 == 0, "projection max_bytes must leave one byte per row")
   return setmetatable({
     max_bytes = max_bytes,
     max_rows = max_rows,
     model = Model.new({ max_rows = max_rows, max_bytes = max_bytes - max_rows }),
-  }, Atspi)
+  }, Projection)
 end
 
-function Atspi:project(state)
+function Projection:project(state)
   local viewport = self.model:viewport(state)
   local lines = {}
   local parts = {}
@@ -90,4 +90,4 @@ function Atspi:project(state)
   }
 end
 
-return Atspi
+return Projection

@@ -1,7 +1,5 @@
 -- measure a quiet interval after native startup allocation has settled.
-local gtk = os.getenv("KIWI_HOST") == "gtk"
-local Host = require(gtk and "kiwi.app.gtk_host" or "kiwi.app.glfw_host")
-assert(Host.presentation_backend ~= "gtk-gl", "idle wake fixture requires WGPU")
+local Host = require("kiwi.app.glfw_host")
 local Power = require("kiwi.bench.power")
 local Pty = require("kiwi.process.pty")
 local Compositor = require("kiwi.renderer.compositor")
