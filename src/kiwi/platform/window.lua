@@ -29,6 +29,7 @@ int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
 int kiwi_cocoa_system_appearance(void* window);
 void kiwi_cocoa_wait(double seconds);
 void kiwi_cocoa_set_appearance(void* window, int dark);
+void kiwi_cocoa_name_app(void);
 int kiwi_cocoa_restore_position(GLFWwindow* window, int x, int y);
 int kiwi_cocoa_menu_install(void* window, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_menu_remove(void* window);
@@ -228,6 +229,7 @@ function Window.new(width, height, title, options)
     -- GLFW otherwise changes the process directory to Contents/Resources in an app bundle,
     -- and every shell would start there.
     glfw.lib.glfwInitHint(glfw.constants.cocoa_chdir_resources, glfw.constants.no)
+    native.kiwi_cocoa_name_app()
   end
   if not initialized and glfw.lib.glfwInit() == 0 then
     error("Unable to initialize GLFW: " .. glfw_error())

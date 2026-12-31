@@ -502,6 +502,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     [_panel standardWindowButton:button].hidden = YES;
   }
   _panel.hidesOnDeactivate = YES;
+  _panel.appearance = window.effectiveAppearance; // the window's theme can differ from the system's
   _panel.releasedWhenClosed = NO;
   _panel.delegate = self;
   NSVisualEffectView *content = [[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 520.0, 340.0)] autorelease];
@@ -657,7 +658,10 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
   }
   NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
   cell.textField.stringValue = [entry objectForKey:@"title"];
-  ((NSTextField *)[cell viewWithTag:9001]).stringValue = [entry objectForKey:@"description"];
+  NSTextField *detail = [cell viewWithTag:9001];
+  detail.stringValue = [entry objectForKey:@"description"];
+  const BOOL path = [detail.stringValue hasPrefix:@"/"] || [detail.stringValue hasPrefix:@"~"];
+  detail.lineBreakMode = path ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
   ((NSTextField *)[cell viewWithTag:9002]).stringValue = [entry objectForKey:@"shortcut"];
   return cell;
 }
@@ -2765,6 +2769,14 @@ void kiwi_cocoa_wait(double seconds) {
       if (left <= 0 || CFRunLoopRunInMode(kCFRunLoopDefaultMode, left, true) == kCFRunLoopRunTimedOut) break;
     }
     kiwi_cocoa_was_woken = NO;
+  }
+}
+
+// Call before AppKit starts. Without an app bundle the menu bar would show the name of the Lua binary.
+void kiwi_cocoa_name_app(void) {
+  @autoreleasepool {
+    NSMutableDictionary *information = (NSMutableDictionary *)NSBundle.mainBundle.infoDictionary;
+    if (information[@"CFBundleName"] == nil && [information isKindOfClass:NSMutableDictionary.class]) information[@"CFBundleName"] = @"Kiwi";
   }
 }
 
