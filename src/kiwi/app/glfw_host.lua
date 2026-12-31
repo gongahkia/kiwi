@@ -142,6 +142,10 @@ function Host.ring_bell(window, audible, seen)
   return window:ring_cocoa_bell(audible, seen)
 end
 
+function Host.set_option_as_alt(window, value)
+  window:set_option_as_alt(value)
+end
+
 function Host.set_attention(window, count)
   window:set_attention(count)
 end

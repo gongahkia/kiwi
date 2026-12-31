@@ -16,6 +16,34 @@ return {
     Assert.equal(Keyboard.key(glfw.key_backspace, glfw.press, 0, { backarrow = true }, glfw).bytes, "\b")
     Assert.equal(Keyboard.key(string.byte("C"), glfw.press, glfw.mod_control, {}, glfw).bytes, "\003")
   end,
+  keyboard_sends_option_as_alt_only_when_the_key_was_typed_as_alt = function()
+    local alt, control, shift = glfw.mod_alt, glfw.mod_control, glfw.mod_shift
+    local function bytes(key, modifiers, modes, variants)
+      variants = variants or {}
+      variants.option_as_alt = true
+      local result = Keyboard.key(key, glfw.press, modifiers, modes or {}, glfw, variants)
+      return result and result.bytes, result and result.suppress_text
+    end
+    local text, suppressed = bytes(string.byte("B"), alt)
+    Assert.equal(text, "\27b")
+    Assert.truthy(suppressed)
+    Assert.equal(bytes(string.byte("B"), alt + shift), "\27B")
+    Assert.equal(bytes(string.byte("."), alt, {}, { layout_key = 46, shifted_key = 62 }), "\27.")
+    Assert.equal(bytes(string.byte("."), alt + shift, {}, { layout_key = 46, shifted_key = 62 }), "\27>")
+    Assert.equal(bytes(string.byte("3"), alt), "\0273")
+    Assert.equal(bytes(string.byte("Q"), alt, {}, { layout_key = 97, shifted_key = 65 }), "\27a") -- the layout's letter
+    Assert.equal(bytes(string.byte("F"), alt + control), "\27\6")
+    Assert.equal(bytes(glfw.key_backspace, alt), "\27\127")
+    Assert.equal(bytes(glfw.key_enter, alt), "\27\r")
+    Assert.equal(bytes(glfw.key_left, alt, { application_cursor = true }), "\27[1;3D")
+    Assert.equal(bytes(string.byte("A"), alt, { keyboard_flags = 1 }), "\27[97;3u")
+    Assert.equal(bytes(string.byte("A"), alt, { modify_other_keys = 1 }), "\27[27;3;97~")
+    local all = { keyboard_flags = 24 }
+    Assert.equal(Keyboard.should_defer_text(string.byte("A"), glfw.press, alt, all, glfw, { option_as_alt = true }), false)
+    Assert.equal(bytes(string.byte("A"), alt, all), "\27[97;3u")
+    Assert.equal(Keyboard.key(string.byte("A"), glfw.press, alt, {}, glfw), nil)
+    Assert.equal(Keyboard.key(glfw.key_backspace, glfw.press, alt, {}, glfw).bytes, "\127")
+  end,
   keyboard_encodes_xterm_modify_other_keys_without_duplicate_text = function()
     local level_one = { modify_other_keys = 1 }
     local level_two = { modify_other_keys = 2 }

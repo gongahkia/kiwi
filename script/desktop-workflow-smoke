@@ -1281,6 +1281,30 @@ def exercise_native_input(kiwi):
     check("composition after clicks and Find", compose)
     check("dead key after clicks and Find", dead_key)
 
+    def option_as_alt():
+        # The low bits say which Option key is down, as real keyboards report it.
+        left, right = OPTION | 0x20, OPTION | 0x40
+        config = kiwi.work / "kiwi.conf"
+        previous = config.read_text()
+
+        def typed(name, value, expected):
+            config.write_text(previous + f"macos-option-as-alt = {value}\n")
+            kiwi.send(1, "action reload-config")
+            time.sleep(0.5)
+            kiwi.send(1, f"shell (stty raw -echo; dd bs=1 count={len(expected.encode())} 2>/dev/null; stty sane) > ~/{name}")
+            time.sleep(0.8)
+            key(11, left, "∫")
+            key(11, right, "∫")
+            kiwi.file(name, expected)
+        typed("option-off", "false", "∫∫")
+        typed("option-both", "true", "\x1bb\x1bb")
+        typed("option-left", "left", "\x1bb∫")
+        typed("option-right", "right", "∫\x1bb")
+        config.write_text(previous)
+        kiwi.send(1, "action reload-config")
+    check("Option as Alt", option_as_alt)
+    check("dead key with Option left alone", dead_key)
+
     def held_key():
         clear("held")
         kiwi.send(1, "hold-key 38 6 j")
@@ -1323,7 +1347,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, clipboard, wheel, scroll bar, divider, focus, composition, held keys and tab keys.")
+    print("AppKit input passed: selection, clipboard, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):

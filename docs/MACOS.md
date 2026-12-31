@@ -106,6 +106,12 @@ Kiwi on macOS follows these AppKit conventions:
 - **Links and pointer.** Command-click opens a link. Control-click is left for
   the context menu. The pointer is an I-beam over text unless a program has
   taken the mouse.
+- **Option key.** Option types accents and symbols, as in other Mac apps. Set
+  `macos-option-as-alt` to `true`, `left` or `right` to make both Option keys
+  or one of them act as Alt instead: Option-B then sends Escape and `b`, which
+  shells and Emacs read as Meta-B. Programs that use the Kitty or
+  modifyOtherKeys keyboard modes receive Alt in their own encoding. Kiwi
+  shortcuts that use Option still work.
 - **Scroll bar.** The scrollback bar follows the system "Show scroll bars"
   setting. As an overlay it appears while you scroll and fades afterwards; the
   fade is instant with Reduce Motion. When the setting keeps bars visible, each

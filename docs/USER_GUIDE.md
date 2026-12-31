@@ -143,6 +143,7 @@ dock-badge = true
 notify-on-program-status = never
 program-status-sound = false
 undo-close-seconds = 10
+macos-option-as-alt = false
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
 # keybind = ctrl+alt+t = new-tab

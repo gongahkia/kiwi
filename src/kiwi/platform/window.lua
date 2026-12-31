@@ -21,6 +21,8 @@ KiwiCocoaTextInput* kiwi_cocoa_text_input_new(void* window, KiwiCocoaTextInputCa
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput* adapter);
 typedef int (*KiwiCocoaKeyFilter)(void* userdata, uint32_t key_code, uint32_t modifiers, int phase);
 void kiwi_cocoa_text_input_set_key_filter(KiwiCocoaTextInput* adapter, KiwiCocoaKeyFilter filter);
+void kiwi_cocoa_text_input_set_option_as_alt(KiwiCocoaTextInput* adapter, int option_as_alt);
+int kiwi_cocoa_text_input_sending_alt(KiwiCocoaTextInput* adapter);
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, double y, double width, double height);
 int kiwi_cocoa_text_input_round_trip(void* window);
 int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
@@ -231,6 +233,10 @@ function Window.new(width, height, title, options)
     self.input_correlation:flush()
     self.modifiers = modifiers
     local variants = self:cocoa_key_variants(scancode, key)
+    if self.cocoa_text_input ~= nil and native.kiwi_cocoa_text_input_sending_alt(self.cocoa_text_input) ~= 0 then
+      variants = variants or {}
+      variants.option_as_alt = true
+    end
     local input = self.on_key and self.on_key(key, action, modifiers, variants)
     -- Suppression belongs to this physical key event, including handled
     -- releases; a shortcut without a character callback must not eat the
@@ -459,6 +465,13 @@ function Window:enable_cocoa_text_input(on_preedit, on_commit)
   end)
   native.kiwi_cocoa_text_input_set_key_filter(self.cocoa_text_input, self.callbacks.cocoa_key_filter)
   return true
+end
+
+local option_as_alt = { [false] = 0, [true] = 1, left = 2, right = 3 }
+
+function Window:set_option_as_alt(value)
+  if self.cocoa_text_input == nil then return end
+  native.kiwi_cocoa_text_input_set_option_as_alt(self.cocoa_text_input, assert(option_as_alt[value], "unknown Option setting"))
 end
 
 function Window:set_cocoa_text_input_caret(x, y, width, height)

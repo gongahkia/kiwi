@@ -1,5 +1,6 @@
 #define GLFW_EXPOSE_NATIVE_COCOA
 #import <AppKit/AppKit.h>
+#import <IOKit/hidsystem/IOLLEvent.h>
 #import <objc/runtime.h>
 
 #include <GLFW/glfw3.h>
@@ -33,6 +34,8 @@ typedef int (*KiwiCocoaKeyFilter)(void *userdata, uint32_t key_code, uint32_t mo
   NSEvent *current_key_event;
   BOOL handled_text;
   BOOL forwarded_command;
+  int option_as_alt; /* 0 never, 1 either Option key, 2 left, 3 right */
+  BOOL sending_alt;
 }
 - (id)initWithFrame:(NSRect)frame target:(NSView *)target preedit:(KiwiCocoaTextInputCallback)preedit
               commit:(KiwiCocoaTextInputCallback)commit userdata:(void *)userdata;
@@ -135,9 +138,21 @@ static void kiwi_emit_text(KiwiCocoaTextInputCallback callback, void *userdata, 
   return key_filter(callback_userdata, event.keyCode, modifiers, phase) != 0;
 }
 
+- (BOOL)optionIsAlt:(NSEventModifierFlags)flags {
+  if (option_as_alt == 0 || !(flags & NSEventModifierFlagOption) || (flags & NSEventModifierFlagCommand)) return NO;
+  return option_as_alt == 1 || (option_as_alt == 2 && (flags & NX_DEVICELALTKEYMASK)) || (option_as_alt == 3 && (flags & NX_DEVICERALTKEYMASK));
+}
+
 - (void)keyDown:(NSEvent *)event {
   /* A composition owns its keys; otherwise shortcuts come before text. */
   if (marked_text.length == 0 && [self filterKey:event phase:event.isARepeat ? 1 : 0]) return;
+  if (marked_text.length == 0 && [self optionIsAlt:event.modifierFlags]) {
+    /* Skip the input method, which would turn Option into an accent or symbol. */
+    sending_alt = YES;
+    if (forward_target != nil) [forward_target keyDown:event];
+    sending_alt = NO;
+    return;
+  }
   current_key_event = event;
   handled_text = NO;
   forwarded_command = NO;
@@ -310,6 +325,15 @@ void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput *adapter) {
 
 void kiwi_cocoa_text_input_set_key_filter(KiwiCocoaTextInput *adapter, KiwiCocoaKeyFilter filter) {
   if (adapter != NULL && adapter->input != nil) adapter->input->key_filter = filter;
+}
+
+void kiwi_cocoa_text_input_set_option_as_alt(KiwiCocoaTextInput *adapter, int option_as_alt) {
+  if (adapter != NULL && adapter->input != nil) adapter->input->option_as_alt = option_as_alt;
+}
+
+/* Whether the key now being delivered was typed with an Option key that means Alt. */
+int kiwi_cocoa_text_input_sending_alt(KiwiCocoaTextInput *adapter) {
+  return adapter != NULL && adapter->input != nil && adapter->input->sending_alt;
 }
 
 void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput *adapter, double x, double y, double width, double height) {

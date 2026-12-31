@@ -235,6 +235,7 @@ function Keyboard.text(codepoint, modes)
 end
 
 function Keyboard.should_defer_text(key, action, modifiers, modes, glfw, options)
+  if options and options.option_as_alt then return false end -- Alt+key has no text of its own
   return kitty_flag(modes, 8) and kitty_flag(modes, 16)
     and (action == glfw.press or action == glfw.repeat_action)
     and printable_key_code(key, glfw, options) ~= nil
@@ -273,6 +274,19 @@ function Keyboard.key(key, action, modifiers, modes, glfw, options)
   if should_encode_modify_other_key(key, modifiers, modes, glfw, options) then
     return { bytes = modify_other_keys_sequence(key, modifiers, glfw, options), suppress_text = true }
   end
+  -- Legacy Alt: Escape before the character the key types without Option.
+  local alt = options ~= nil and options.option_as_alt == true
+  local prefix = alt and escape or ""
+  if alt and bit.band(modifiers, glfw.mod_control + glfw.mod_super) == 0 then
+    local character = printable_key_code(key, glfw, options)
+    if character then
+      character = key_variant(options.layout_key) or character
+      if bit.band(modifiers, glfw.mod_shift) ~= 0 then
+        character = key_variant(options.shifted_key) or character >= 97 and character <= 122 and character - 32 or character
+      end
+      return { bytes = escape .. Utf8.encode(character), suppress_text = true }
+    end
+  end
   local keypad_bytes = keypad_sequence(key, modes)
   if keypad_bytes then return { bytes = keypad_bytes, suppress_text = true } end
   if local_actions_allowed and bit.band(modifiers, glfw.mod_shift) ~= 0 and key == glfw.key_page_up then
@@ -282,16 +296,20 @@ function Keyboard.key(key, action, modifiers, modes, glfw, options)
     return { local_action = "scroll_down" }
   end
   if bit.band(modifiers, glfw.mod_control) ~= 0 and key >= string.byte("A") and key <= string.byte("Z") then
-    return { bytes = string.char(key - string.byte("A") + 1) }
+    return { bytes = prefix .. string.char(key - string.byte("A") + 1) }
   end
   if key == glfw.key_enter then
-    return { bytes = "\r" }
+    return { bytes = prefix .. "\r" }
   end
   if key == glfw.key_backspace then
-    return { bytes = modes and modes.backarrow and "\b" or "\127" }
+    return { bytes = prefix .. (modes and modes.backarrow and "\b" or "\127") }
   end
   if key == glfw.key_tab then
-    return { bytes = "\t" }
+    return { bytes = prefix .. "\t" }
+  end
+  if alt then
+    local functional = enhanced_functional_key(key, modifiers, action, {}, glfw)
+    if functional then return { bytes = functional } end
   end
   if key == glfw.key_escape then
     return { bytes = modes and modes.application_escape and escape .. "O[" or escape }
@@ -301,9 +319,6 @@ function Keyboard.key(key, action, modifiers, modes, glfw, options)
   end
   if navigation[key] then
     return { bytes = escape .. navigation[key] }
-  end
-  if bit.band(modifiers, glfw.mod_alt) ~= 0 and key >= string.byte("A") and key <= string.byte("Z") then
-    return { bytes = escape }
   end
   return nil
 end

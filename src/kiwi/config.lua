@@ -48,6 +48,7 @@ Config.edit_template = [[# Kiwi configuration
 # osc52-write = false
 # shell-integration = auto
 # macos-applescript = true
+# macos-option-as-alt = false
 # notify-on-program-status = never
 # program-status-sound = false
 # notify-on-command-finish = never
@@ -257,6 +258,7 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     confirm_close = true,
+    macos_option_as_alt = false,
     activity_indicators = true,
     dock_badge = true,
     program_status_sound = false,
@@ -340,6 +342,12 @@ local function parse_notify_policy(value, line, key)
     error("configuration line " .. line .. " " .. key .. " must be never, unfocused, or always")
   end
   return value
+end
+
+local function parse_option_as_alt(value, line)
+  if value == "left" or value == "right" or value == '"left"' or value == '"right"' then return (value:gsub('"', "")) end
+  if value ~= "true" and value ~= "false" then error("configuration line " .. line .. " macos-option-as-alt must be true, false, left, or right") end
+  return value == "true"
 end
 
 local function apply_theme(config, name, line)
@@ -470,6 +478,8 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
+  elseif key == "macos-option-as-alt" then
+    config.macos_option_as_alt = parse_option_as_alt(raw, line)
   elseif key == "undo-close-seconds" then
     config.undo_close_seconds = parse_integer(raw, line, 0, 600)
   elseif key == "dock-badge" then

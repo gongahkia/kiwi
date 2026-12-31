@@ -1453,6 +1453,7 @@ function Controller.run(window, host, options)
       font = plan.font
       configuration, configuration_path = reloaded, path
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
+      if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
@@ -2493,6 +2494,7 @@ function Controller.run(window, host, options)
         handle_committed_text(codepoints and Keyboard.text_sequence(codepoints, panel.view and {} or ModalInput.encoding_modes(state)) or nil)
       end)
       if not enabled then io.stderr:write("Kiwi IME: unavailable: ", reason, "\n") end
+      if host.set_option_as_alt then host.set_option_as_alt(window, configuration.macos_option_as_alt) end
     end
     local function sync_text_input_caret()
       local pane = workspace:active_pane()
