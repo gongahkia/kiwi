@@ -905,23 +905,24 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
 
   // MARK: pinch
 
-  func pinched(_ event: NSEvent) -> Bool {
-    if event.phase == .began || (event.phase == [] && !pinching) { travel = 0; speed = 0; engaged = false; pinching = true; letGo = nil }
+  /// Whether the overview takes this part of a gesture.
+  func pinched(_ amount: CGFloat, _ part: NSEvent.Phase) -> Bool {
+    if part == .began || (part == [] && !pinching) { travel = 0; speed = 0; engaged = false; pinching = true; letGo = nil }
     guard pinching else { return engaged }
-    travel += event.magnification
-    speed = speed * 0.5 + event.magnification * 0.5
+    travel += amount
+    speed = speed * 0.5 + amount * 0.5
     let shown = phase != .hidden && phase != .preparing
     if !engaged {
       if phase == .hidden, travel < -Self.threshold { engaged = true; post(1) }
       else if phase == .open, travel > Self.threshold { engaged = true }
     }
-    let over = event.phase == .ended || event.phase == .cancelled
+    let over = part == .ended || part == .cancelled
     guard engaged else { if over { pinching = false }; return shown }
     if shown, !still, phase == .moving || phase == .open { follow() }
     if over {
       pinching = false; engaged = false
       let opening = travel < 0, far = min(1, max(0, (abs(travel) - Self.threshold) / Self.reach))
-      let open = event.phase == .cancelled ? !opening : opening ? far > 0.4 || speed < -0.012 : !(far > 0.4 || speed > 0.012)
+      let open = part == .cancelled ? !opening : opening ? far > 0.4 || speed < -0.012 : !(far > 0.4 || speed > 0.012)
       if phase == .hidden || phase == .preparing { letGo = open } else if open { settle(open: true) } else { phase = .open; cancel() }
     }
     return true
@@ -951,7 +952,7 @@ public func kiwi_overview_watch_pinch(_ wanted: Int32) {
     let ours = MainActor.assumeIsolated { () -> Bool in
       guard let target = pinch.window, NSApp.modalWindow == nil, target.attachedSheet == nil,
             target is KiwiOverviewPanel || target is KiwiQuickPanel || NSStringFromClass(type(of: target)) == "GLFWWindow" else { return false }
-      return overview.pinched(pinch)
+      return overview.pinched(pinch.magnification, pinch.phase)
     }
     return ours ? nil : event
   }
@@ -970,6 +971,7 @@ public func kiwi_overview_take(_ pane: UnsafeMutablePointer<Int32>) -> Int32 {
 public func kiwi_overview_begin(_ pointer: UnsafeMutableRawPointer?, _ font: UnsafePointer<CChar>) -> Int32 {
   guard overview.phase == .hidden else { return 0 }
   overview.begin(window(pointer), fonts: Fonts(path: String(cString: font)))
+  if overview.panel == nil { overview.view = nil; overview.phase = .hidden; return 0 } // no display
   return 1
 }
 
@@ -1009,6 +1011,10 @@ public func kiwi_overview_close(_ pane: Int32) {
   if overview.phase == .preparing { overview.finish() } else if pane != 0, overview.phase == .choosing { overview.settle(open: false, onto: pane) }
   else if overview.phase == .choosing { overview.settle(open: false) } else { overview.cancel() }
 }
+
+/// Part of a pinch, for the live check: macOS lets no program make a real one. Parts are 0 began, 1 changed, 2 ended.
+@MainActor @_cdecl("kiwi_overview_test_pinch")
+public func kiwi_overview_test_pinch(_ amount: Double, _ part: Int32) { _ = overview.pinched(amount, part == 0 ? .began : part == 1 ? .changed : .ended) }
 
 /// Bit 1: on screen. Bit 2: it has the keyboard. For the live check.
 @MainActor @_cdecl("kiwi_overview_state")

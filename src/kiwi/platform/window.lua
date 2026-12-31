@@ -142,6 +142,7 @@ void kiwi_overview_screen(int pane, const uint32_t* cells, int columns, int rows
 void kiwi_overview_present(int fingers);
 void kiwi_overview_close(int pane);
 int kiwi_overview_state(int* selection, int* number);
+void kiwi_overview_test_pinch(double amount, int part);
 void kiwi_peek_show(void* window, const uint8_t* json, size_t bytes, double x, double y, double width, double height, int stays);
 void kiwi_peek_hide(void);
 int kiwi_peek_visible(void);
@@ -1421,6 +1422,7 @@ end
 function Window.overview_screen(...) native.kiwi_overview_screen(...) end
 function Window.overview_present(fingers) native.kiwi_overview_present(fingers and 1 or 0) end
 function Window.overview_close(pane) native.kiwi_overview_close(pane) end
+function Window.overview_test_pinch(amount, part) native.kiwi_overview_test_pinch(amount, part) end
 -- Whether it is open, whether it has the keyboard, the selected pane and the panel's window number.
 function Window.overview_state()
   local state = native.kiwi_overview_state(overview_pane, overview_pane + 1)
@@ -1432,7 +1434,10 @@ function Window:peek_show(json, x, y, width, height, stays)
   native.kiwi_peek_show(glfw.lib.glfwGetCocoaWindow(self.handle), ffi.cast("const uint8_t*", json), #json, x, y, width, height, stays and 1 or 0)
 end
 function Window:peek_hide() native.kiwi_peek_hide() end
-function Window:peek_visible() return native.kiwi_peek_visible() ~= 0 end
+function Window:peek_visible()
+  local number = native.kiwi_peek_visible()
+  return number ~= 0, number
+end
 function Window:peek_ready(seconds) return native.kiwi_peek_ready(glfw.lib.glfwGetCocoaWindow(self.handle), seconds) ~= 0 end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
