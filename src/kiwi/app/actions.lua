@@ -124,6 +124,7 @@ local modifier_aliases = {
 
 local special_keys = {
   comma = "key_comma",
+  grave = "key_grave",
   equal = "key_equal",
   minus = "key_minus",
   plus = "key_plus",
@@ -325,6 +326,16 @@ local function parse_chord(value, line)
   return key, modifiers
 end
 
+-- One chord that works in every app, so it must not be a key people type with.
+function Actions.global_key(value, line)
+  local key, modifiers = parse_chord(value, line)
+  if value:find(">", 1, true) then error("configuration line " .. line .. " needs a single key, not a sequence") end
+  if not key:match("^f%d+$") and not (modifiers.control or modifiers.alt or modifiers.super) then
+    error("configuration line " .. line .. " needs Control, Option or Command with that key")
+  end
+  return { key = key, modifiers = modifiers, text = trim(value):lower() }
+end
+
 function Actions.parse(value, line)
   assert(type(value) == "string", "keybinding value must be a string")
   line = tostring(line or "?")
@@ -390,6 +401,11 @@ local function key_code(name, keymap)
   if name == "comma" then return 44 end
   if name:match("^f%d+$") then return keymap["key_" .. name] end
   return keymap[special_keys[name]]
+end
+
+-- The GLFW key and modifier bits of a parsed chord.
+function Actions.chord_codes(chord, keymap)
+  return key_code(chord.key, keymap), modifier_mask(chord.modifiers, keymap)
 end
 
 local function signature(key, modifiers)
