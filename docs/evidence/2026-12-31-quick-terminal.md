@@ -85,6 +85,7 @@ once with each `--position`. It needs a person for the rest:
   scaled, until the font is made again.
 - A system shortcut and one held by another app as `quick-terminal-key`.
 - Launch time with and without a key, and idle CPU with the window hidden.
+- The command palette, Find and Compose Command above the floating panel.
 - Activating Kiwi must not switch to the Space with its other windows.
 - Quit in the Dock while a key is set.
 
