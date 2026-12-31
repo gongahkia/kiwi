@@ -731,6 +731,8 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | --- | --- |
 | `kiwi.on(KIND, fn)` | Call `fn(event)` for each event of that kind, or of every kind with `"*"`. The event is a copy with the fields listed above plus `kind` and `sequence` |
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
+| `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
+| `kiwi.quote(text)` | `text` quoted as one shell word |
 | `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
 | `kiwi.call(ACTION, params)` | The same, by action name |
 | `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
@@ -1317,6 +1319,118 @@ Results arrive as rows are produced and stay in the pane's memory. Each pane
 keeps the latest result, up to 16 columns, 4,096 rows and 1 MiB. Fields are
 UTF-8 text. For full detail on a truncated cell, copy the field. A direct
 Kiwi terminal session is the supported route for the table control sequence.
+
+### Command views
+
+**View Command Output** (action `view-command-output`; no default shortcut)
+turns the selected or most recent command's output into a list you can act on.
+Bind it with, for example, `keybind = cmd+shift+o = view-command-output`.
+It needs shell integration.
+
+Up, Down, Page Up, Page Down, or a click select a row. The second line shows
+what the keys do for that row. Enter or a double-click runs the main action.
+Command+C copies the row and Escape closes the list.
+
+Keys marked `…` can lose work or change something that is hard to undo. They
+only put the command at the prompt. Read it, then press Return yourself.
+
+| Key | Meaning |
+| --- | --- |
+| Enter | The main safe action: show, diff, switch, view a file at its line, go to a folder, open a link |
+| `y`, `i` | Copy the item, or insert it at the prompt, quoted |
+| `e`, `o` | Edit in `$EDITOR` at the line, or open in the default app |
+| `d`, `l` | Diff or details; log or list |
+| `s`, `u` | Stage, unstage (git). The list opens again with the new status |
+| `x…` | Discard, delete, remove, stop or quit |
+| `r` | Run a git command again without its pager |
+| Left, Right | Choose between several items in one row |
+
+Lists for particular commands:
+
+| Command | Keys besides the shared ones |
+| --- | --- |
+| `git status` | Enter/`d` diff, `s` stage, `u` unstage, `x…` discard or delete |
+| `git log`, `git reflog` | Enter show, `d` diff to now, `c…` check out, `p…` cherry-pick, `x…` reset |
+| `git branch` | Enter/`c` switch, `l` log, `d` diff to now, `x…` delete |
+| `git diff`, `git show`, `git stash show` | Enter view at the line, `d` diff the file, `s` stage, `u` unstage, `x…` discard |
+| `git stash list` | Enter/`d` show, `a…` apply, `p…` pop, `x…` drop |
+| `git tag` | Enter show, `l` log, `d` diff to now, `c…` check out, `x…` delete |
+| `git remote -v` | Enter branches, `f` fetch, `o` open the web page, `x…` remove |
+| `git worktree list` | Enter go there, `d` diff to now, `x…` remove |
+| `git blame` | Enter show the commit, `e` edit at the line |
+| `ls`, `eza` | Enter view or go there, `x…` delete a file |
+| `grep`, `rg`, `ag`, `git grep` | Enter view at the line, `e` edit there |
+| `ps`, `lsof` | Enter show the process, `x…` quit it |
+| `docker ps`, `podman ps` | Enter logs, `d` inspect, `t…` shell, `s…` stop, `x…` remove |
+| `docker images` | Enter history, `d` inspect, `x…` remove |
+| `kubectl get` | Enter describe, `l` logs, `x…` delete |
+| `brew list`, `brew leaves`, `brew outdated` | Enter info, `u…` upgrade, `x…` uninstall |
+| `brew services` | Enter info, `s…` start, `a…` restart, `x…` stop |
+| `npm outdated` | Enter info, `u…` update |
+
+Any other command gets a general list: file names (with a line number, as
+compilers and test runners print them), folders, links, commits, process
+numbers, ports, and the cells of a table with a header in capitals. A file or
+folder is offered only if it exists on this Mac, looked up from the folder the
+command ran in. If nothing is recognised, Kiwi says so and the lines can still
+be copied.
+
+Git shows long output in a pager, which leaves little or nothing on the
+screen. The list then offers to run the same command with `git --no-pager`,
+limited to 200 commits or 5,000 lines. Your git settings are not changed.
+
+Kiwi refuses to run a key's command when the shell has moved to another folder
+or something is typed at the prompt. It only fills in the prompt when it is
+not sure which folder the output belongs to, when the command line was too
+long to read back whole, and when a name contains a quote or a backslash. It
+does not type a name that contains a line break or other control character.
+Views read the command from the screen, so `clear; git status` or an unusual
+prompt can hide it; that output gets the general list. Commands are written
+for zsh, Bash and fish. Nushell has no `&&`, so staging reports an error there.
+
+Add your own in the [hooks file](#lua-hooks):
+
+```lua
+kiwi.view("deploys", {
+  match = "deploy list",             -- or a list of commands
+  title = "Deploys",
+  table = true,                      -- read the header; its words name the fields
+  item = "id",                       -- what y and i use
+  keys = {
+    { key = "enter", title = "Show", command = "deploy show {id}" },
+    { key = "x", title = "Cancel", command = "deploy cancel {id}", confirm = true },
+  },
+})
+
+kiwi.view("todo", {
+  match = "todo", after = "todo",
+  parse = function(text, info)       -- info: label, exit_status, directory, args
+    local rows = {}
+    for number, name in text:gmatch("(%d+) ([^\n]+)") do rows[#rows + 1] = { text = name, id = number } end
+    return rows
+  end,
+  keys = { d = { title = "Done", command = "todo done {id}", refresh = true } },
+})
+```
+
+- `match` compares whole words: the program, then its subcommands. Options in
+  between and prompt text before it are ignored. Your views are tried first.
+- `table = true` needs a header in capitals. For any other header, list its
+  words: `table = { "Name", "Status" }`. `CONTAINER ID` becomes the field
+  `container_id`, and `fields = { id = "container_id" }` adds another name.
+- `parse` returns rows with a `text` and any fields. The fields `path` (with
+  `line`), `url`, `hash`, `pid` and `port` get the shared keys by themselves.
+- A key has one of `command`, `run` or `action`. In `command`, `{field}` is
+  filled in and quoted; the key is hidden on rows without that field. `run` is
+  a function that takes the row and returns a command; quote with
+  `kiwi.quote`. `action` is `copy`, `insert`, `open-file` or `open-url`.
+- **A key runs its command at once unless it has `confirm = true`.** Set it on
+  anything you would not want to run by accident.
+- `refresh = true` runs `after` once the command succeeds and opens the list
+  again. `when = "field"` shows a key only on rows with that field.
+- `parse` and `run` can use `kiwi.log` and `kiwi.quote` but not the rest of
+  `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
+  per command and 256 KiB of output.
 
 ## Quick terminal
 

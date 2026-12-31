@@ -993,7 +993,7 @@ function State:command_output(maximum_bytes, region_id, describe, inspect_primar
   local text, reason = self:range_text({ scope = "primary", start = { row_index = first, column = start.column },
     finish = { row_index = last, column = finish.column } }, maximum_bytes)
   if not text or not describe then return text, reason end
-  return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status }
+  return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status, region_id = region.id }
 end
 
 function State:command_blocks(inspect_primary)

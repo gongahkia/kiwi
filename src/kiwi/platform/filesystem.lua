@@ -10,6 +10,7 @@ int unlink(const char *path);
 int link(const char *oldpath, const char *newpath);
 int rmdir(const char *path);
 char *mkdtemp(char *template);
+int access(const char *path, int mode);
 char *realpath(const char *path, char *resolved_path);
 ]]
 
@@ -22,6 +23,12 @@ function Filesystem.realpath(path)
   local buffer = ffi.new("char[?]", Filesystem.maximum_path_bytes + 1)
   if ffi.C.realpath(path, buffer) == nil then return nil end
   return ffi.string(buffer)
+end
+
+-- "file", "dir" or nil. Asks for no contents, so a pipe or device cannot block it.
+function Filesystem.kind(path)
+  if #path > Filesystem.maximum_path_bytes or path:find("%z") or ffi.C.access(path, 0) ~= 0 then return nil end
+  return ffi.C.access(path .. "/.", 0) == 0 and "dir" or "file"
 end
 
 local errno_exists = 17

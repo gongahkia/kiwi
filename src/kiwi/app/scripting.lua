@@ -9,6 +9,7 @@
 -- callback has a time budget, and errors are reported without stopping Kiwi.
 local Schema = require("kiwi.app.control_schema")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
+local CommandView = require("kiwi.app.command_view")
 
 local Scripting = {}
 Scripting.__index = Scripting
@@ -49,7 +50,7 @@ function Scripting.new(control, options)
     clock = options.clock or os.clock,
     report = options.report or function(message) io.stderr:write("Kiwi script: ", message, "\n") end,
     queue = {}, queue_head = 1, queue_tail = 0, dropped = 0, pending_actions = {},
-    handlers = {}, wildcard = {}, actions = {},
+    handlers = {}, wildcard = {}, actions = {}, views = {},
   }, Scripting)
   control:add_listener(function(event)
     if self.source == nil then return end
@@ -80,8 +81,9 @@ function Scripting:guarded(seconds, callback, ...)
   return unpack(results, 1, table.maxn(results))
 end
 
-function Scripting:library(callback)
+function Scripting:library(callback, in_views)
   return function(...)
+    if self.in_view and not in_views then error("views cannot call Kiwi; return rows or a command", 2) end
     if self.deadline then
       if self.clock() > self.deadline then error(budget_error, 0) end
       self.calls = self.calls + 1
@@ -136,7 +138,7 @@ function Scripting:environment(registry)
   for _, spec in ipairs(Schema.events) do kiwi.events[#kiwi.events + 1] = spec.name end
   for _, spec in ipairs(Schema.actions) do kiwi.actions[#kiwi.actions + 1] = spec.name end
 
-  kiwi.log = self:library(log)
+  kiwi.log = self:library(log, true)
   kiwi.on = self:library(function(kind, callback)
     if kind ~= "*" and not WorkspaceEvents.kinds[kind] then error("unknown event: " .. tostring(kind)) end
     if type(callback) ~= "function" then error("kiwi.on needs a function") end
@@ -160,6 +162,20 @@ function Scripting:environment(registry)
     end
     registry.actions[name] = { callback = callback, failures = 0 }
   end)
+  -- `kiwi.view(name, spec)` adds a way to act on a command's output; the same name replaces a built-in.
+  kiwi.view = self:library(function(name, spec)
+    local view = CommandView.validate(name, spec, true)
+    view.failures = 0
+    for index, existing in ipairs(registry.views) do
+      if existing.name == name then registry.views[index] = view; return end
+    end
+    if #registry.views >= CommandView.maximum_views then error("at most " .. CommandView.maximum_views .. " views") end
+    registry.views[#registry.views + 1] = view
+  end)
+  kiwi.quote = self:library(function(text)
+    if type(text) ~= "string" then error("kiwi.quote needs text") end
+    return CommandView.quote(text)
+  end, true)
   local function call(action, params)
     if type(action) ~= "string" then error("kiwi.call needs an action name") end
     if params ~= nil and type(params) ~= "table" then error("action parameters must be a table") end
@@ -199,7 +215,7 @@ function Scripting:environment(registry)
 end
 
 local function new_registry()
-  return { handlers = {}, wildcard = {}, actions = {}, count = 0, action_count = 0 }
+  return { handlers = {}, wildcard = {}, actions = {}, views = {}, count = 0, action_count = 0 }
 end
 
 -- Loads the configured script, or unloads it when `source` is nil. A script
@@ -208,7 +224,7 @@ function Scripting:configure(path, source)
   if source == self.source and path == self.path then return true end
   if source == nil then
     self.path, self.source = nil, nil
-    self.handlers, self.wildcard, self.actions = {}, {}, {}
+    self.handlers, self.wildcard, self.actions, self.views = {}, {}, {}, {}
     self.queue, self.queue_head, self.queue_tail, self.pending_actions = {}, 1, 0, {}
     return true
   end
@@ -224,7 +240,7 @@ function Scripting:configure(path, source)
   local ok, failure = self:guarded(Scripting.load_budget_seconds, chunk)
   if not ok then return nil, describe_error(failure) end
   self.path, self.source = path, source
-  self.handlers, self.wildcard, self.actions = registry.handlers, registry.wildcard, registry.actions
+  self.handlers, self.wildcard, self.actions, self.views = registry.handlers, registry.wildcard, registry.actions, registry.views
   -- Events from before the script (re)loaded are not replayed.
   self.queue, self.queue_head, self.queue_tail = {}, 1, 0
   return true
@@ -246,19 +262,33 @@ function Scripting:queue_action(name, context)
   return true
 end
 
-function Scripting:invoke(entry, label, argument)
-  if entry.disabled then return end
-  local ok, reason = self:guarded(Scripting.callback_budget_seconds, entry.callback, copy(argument))
-  if ok then
-    entry.failures = 0
-    return
-  end
+local function failed(self, entry, label, reason)
   entry.failures = entry.failures + 1
   self.report(label .. " failed: " .. describe_error(reason))
   if entry.failures >= Scripting.failures_before_disable then
     entry.disabled = true
     self.report(label .. " disabled after " .. Scripting.failures_before_disable .. " failures in a row; reload the configuration to re-enable it")
   end
+end
+
+function Scripting:invoke(entry, label, argument)
+  if entry.disabled then return end
+  local ok, reason = self:guarded(Scripting.callback_budget_seconds, entry.callback, copy(argument))
+  if ok then entry.failures = 0 else failed(self, entry, label, reason) end
+end
+
+-- Views run while a key is handled, so they may only compute: `kiwi.log` and `kiwi.quote` work, nothing else does.
+function Scripting:call_view(view, callback, ...)
+  if self.deadline then return false, "a script is already running" end
+  if view.disabled then return false, "this view is turned off after repeated failures" end
+  local arguments = { ... }
+  for index = 1, select("#", ...) do arguments[index] = copy(arguments[index]) end
+  self.in_view = true
+  local ok, value = self:guarded(Scripting.callback_budget_seconds, callback, unpack(arguments, 1, select("#", ...)))
+  self.in_view = nil
+  if ok then view.failures = 0; return true, copy(value) end
+  failed(self, view, "view " .. view.name, value)
+  return false, describe_error(value)
 end
 
 function Scripting:pending()
