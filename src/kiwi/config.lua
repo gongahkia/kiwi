@@ -43,6 +43,11 @@ Config.edit_template = [[# Kiwi configuration
 # activity-indicators = true
 # dock-badge = true
 # undo-close-seconds = 10
+# quick-terminal-key = ctrl+grave
+# quick-terminal-position = top
+# quick-terminal-size = 50%
+# quick-terminal-autohide = true
+# quick-terminal-animation-duration = 0
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -301,6 +306,11 @@ local function defaults()
     program_status_sound = false,
     notify_on_program_status = "never",
     undo_close_seconds = 10,
+    quick_terminal_key = nil,
+    quick_terminal_position = "top",
+    quick_terminal_size = { { value = 50, unit = "%" } },
+    quick_terminal_autohide = true,
+    quick_terminal_animation_duration = 0,
     bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
@@ -411,6 +421,23 @@ function Config.profile_colors(config, profile)
     return colors
   end
   return { foreground = config.foreground, background = config.background, palette = config.palette }
+end
+
+local quick_positions = { top = true, bottom = true, left = true, right = true, center = true }
+
+-- "40%", "300px" or two of them: how far the window comes out, then its other side.
+local function parse_quick_size(raw, line)
+  local sizes = {}
+  for part in (parse_string(raw, line) .. ","):gmatch("([^,]*),") do
+    local digits, unit = part:match("^%s*(%d+)%s*(%%?p?x?)%s*$")
+    local value = tonumber(digits)
+    if not value or not (unit == "%" and value >= 10 and value <= 100 or unit == "px" and value >= 100 and value <= 10000) then
+      error("configuration line " .. line .. " quick-terminal-size needs 10% to 100%, or 100px to 10000px")
+    end
+    sizes[#sizes + 1] = { value = value, unit = unit }
+  end
+  if #sizes > 2 then error("configuration line " .. line .. " quick-terminal-size takes at most two sizes") end
+  return sizes
 end
 
 local function parse_profile(raw, line)
@@ -587,6 +614,20 @@ local function apply_value(config, key, raw, line)
     config.macos_option_as_alt = parse_option_as_alt(raw, line)
   elseif key == "undo-close-seconds" then
     config.undo_close_seconds = parse_integer(raw, line, 0, 600)
+  elseif key == "quick-terminal-key" then
+    local value = parse_string(raw, line)
+    config.quick_terminal_key = value ~= "none" and Actions.global_key(value, line) or nil
+  elseif key == "quick-terminal-position" then
+    config.quick_terminal_position = parse_string(raw, line)
+    if not quick_positions[config.quick_terminal_position] then error("configuration line " .. line .. " quick-terminal-position must be top, bottom, left, right or center") end
+  elseif key == "quick-terminal-size" then
+    config.quick_terminal_size = parse_quick_size(raw, line)
+  elseif key == "quick-terminal-autohide" then
+    config.quick_terminal_autohide = parse_boolean(raw, line)
+  elseif key == "quick-terminal-animation-duration" then
+    local value = tonumber(parse_string(raw, line))
+    if not value or not (value >= 0 and value <= 1) then error("configuration line " .. line .. " quick-terminal-animation-duration must be 0 to 1 second") end
+    config.quick_terminal_animation_duration = value
   elseif key == "dock-badge" then
     config.dock_badge = parse_boolean(raw, line)
   elseif key == "program-status-sound" then

@@ -24,6 +24,7 @@ void glfwDestroyWindow(GLFWwindow* window);
 GLFWcursor* glfwCreateStandardCursor(int shape);
 void glfwDestroyCursor(GLFWcursor* cursor);
 void glfwSetCursor(GLFWwindow* window, GLFWcursor* cursor);
+void* glfwGetCocoaWindow(GLFWwindow* window);
 void glfwPollEvents(void);
 void glfwWaitEventsTimeout(double timeout);
 void glfwWaitEvents(void);
@@ -72,6 +73,7 @@ return {
     resizable = 0x00020003,
     transparent_framebuffer = 0x0002000A,
     visible = 0x00020004,
+    decorated = 0x00020005,
     focused = 0x00020001,
     scale_framebuffer = 0x0002200D,
     yes = 1,
@@ -91,6 +93,7 @@ return {
     mod_alt = 0x0004,
     mod_super = 0x0008,
     key_space = 32,
+    key_grave = 96,
     key_escape = 256,
     key_enter = 257,
     key_tab = 258,

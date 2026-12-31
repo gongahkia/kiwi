@@ -69,6 +69,10 @@ cocoa-workspace-e2e: native terminfo
 cocoa-input-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-input-only --report .build/cocoa-input-e2e/report.json
 
+.PHONY: quick-terminal-check
+quick-terminal-check: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/quick-terminal-check --report .build/quick-terminal/report.json
+
 cocoa-graphics-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/cocoa-graphics-e2e
 

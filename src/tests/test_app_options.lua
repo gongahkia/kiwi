@@ -77,13 +77,13 @@ return {
       Assert.equal(pcall(Options.parse, args), false)
     end
   end,
-  quick_terminal_flags_are_disabled_in_development_and_release = function()
+  quick_terminal_flags_point_to_the_configuration = function()
     for _, release in ipairs({ false, true }) do
       for _, flag in ipairs({ "--quick-terminal", "--quick-terminal=show", "--quick-terminal=hide",
         "--quick-terminal=toggle", "--quick-terminal=quit", "--quick-terminal-monitor", "--quick-terminal-monitor=HDMI-A-1" }) do
         local ok, reason = pcall(Options.parse, { flag }, nil, release)
         Assert.equal(ok, false)
-        Assert.truthy(reason:find("the quick terminal is disabled on all platforms", 1, true))
+        Assert.truthy(reason:find("the quick terminal has no command-line options; set quick-terminal-key in the configuration file", 1, true))
       end
     end
     local options = Options.parse({ "--", "program", "--quick-terminal" })

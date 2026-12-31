@@ -226,6 +226,7 @@ function Controller.run(window, host, options)
   if options.application.configure_script then
     options.application:configure_script(configuration.script, configuration.script_source)
   end
+  if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
@@ -267,7 +268,7 @@ function Controller.run(window, host, options)
         io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
       end
     end
-    local native_tabs = host.native_tabs and not options.startup_tabs and not options.startup_template
+    local native_tabs = host.native_tabs and not options.quick_terminal and not options.startup_tabs and not options.startup_template
       and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
     local pane_entries, pane_layouts, dividers = {}, {}, {}
     local pane_gesture, hover_divider, consume_pane_release
@@ -732,6 +733,10 @@ function Controller.run(window, host, options)
 
     local function create_tab(command, profile, cwd)
       if recorder then return nil, "tabs are unavailable while --record is active" end
+      if options.quick_terminal then
+        if host.ring_bell then host.ring_bell(window, true, true) end
+        return nil, "the quick terminal has no tabs; split it instead"
+      end
       if native_tabs then
         return options.application:request_window(configuration_path, {
           initial_cwd = cwd or profile and profile.directory or active_working_directory(),
@@ -1025,7 +1030,19 @@ function Controller.run(window, host, options)
     end
     assert(options.application:register_controller(options.controller_id, {
       running_jobs = function() return running_jobs() end,
-      accept_transfer = accept_transfer,
+      accept_transfer = not options.quick_terminal and accept_transfer or nil,
+      configuration_error = function(reason) configuration_status:set_error(reason) end,
+      quick = options.quick_terminal and {
+        -- Not the cursor's next blink, which leaves the frame correct.
+        stale = function()
+          if window.resized then return true end
+          for _, entry in ipairs(panel.entries()) do
+            if next(entry.renderer:invalidation_snapshot().reasons) then return true end
+          end
+          return false
+        end,
+        refresh = function() renderer:invalidate("terminal") end,
+      } or nil,
       can_accept_split = can_accept_split,
       begin_transfer = begin_transfer,
       complete_transfer = complete_transfer,
@@ -1130,7 +1147,8 @@ function Controller.run(window, host, options)
         get_text = function(id, start_line, end_line, maximum_bytes)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
         end,
-        request_focus = window.request_focus and function() window:request_focus() end or nil,
+        request_focus = options.quick_terminal and function() options.application:toggle_quick_terminal("show") end
+          or window.request_focus and function() window:request_focus() end or nil,
       } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
@@ -1154,7 +1172,7 @@ function Controller.run(window, host, options)
     end
 
     local accessibility_projection = AccessibilityProjection.new()
-    local window_focused = true
+    local window_focused = not options.quick_terminal
     -- What the control socket last reported: unknown at first, so a window
     -- that opens focused still announces it.
     local reported_focus
@@ -1850,7 +1868,8 @@ function Controller.run(window, host, options)
       focus_next_tab = focus_next_tab,
       perform_workspace_action = perform_workspace_action,
       perform_font_action = perform_font_action,
-      perform_application_action = function()
+      perform_application_action = function(action)
+        if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
         if not host.toggle_secure_input then return nil, "secure input is unavailable" end
         host.toggle_secure_input(window)
         return true
@@ -2589,11 +2608,13 @@ function Controller.run(window, host, options)
         scrollback_wheel:reset()
         zoom_wheel:reset()
         scrollback_wheel.scrollbar_pointer:reset()
+        local composing = state.ime_preedit ~= nil
         state.ime_preedit = nil
         if panel.view and panel.view.model then panel.view.model.ime_preedit = nil end
         if find.model then find.model.ime_preedit = nil; find.renderer:invalidate("terminal") end
         composition:leave()
-        if renderer then renderer:invalidate("terminal") end
+        -- Hidden, the quick terminal keeps this frame for its next showing.
+        if renderer and (composing or not options.quick_terminal) then renderer:invalidate("terminal") end
       else
         composition:enter()
       end
@@ -2792,6 +2813,10 @@ function Controller.run(window, host, options)
             if options.application.configure_script then
               local scripted, script_reason = options.application:configure_script(configuration.script, configuration.script_source)
               if not scripted then configuration_status:set_error("script: " .. tostring(script_reason)) end
+            end
+            if options.application.configure_quick_terminal then
+              local taken, key_reason = options.application:configure_quick_terminal(configuration)
+              if not taken then configuration_status:set_error(key_reason) end
             end
             configured_font_size = configuration.font_size
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
@@ -3204,6 +3229,7 @@ function Controller.run(window, host, options)
             end
           end
           if rendered then frame_pacer:presented(frame_completed) end
+          if rendered and options.quick_terminal then options.application.quick:presented() end
           if rendered and pacing then pacing:present(frame_start, frame_completed, invalidation.reasons) end
           if rendered and power then power:present(invalidation.reasons, renderer.extension_manager:snapshot()) end
           metrics:record(frame_completed - frame_start, prepare_elapsed, renderer)

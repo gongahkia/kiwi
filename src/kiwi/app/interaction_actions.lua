@@ -107,6 +107,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 82, action = "compare-command-output", kind = "panel", title = "Compare With Previous Run",
   description = "Show what changed in a command's output since the last time you ran it.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 83, action = "toggle-quick-terminal", kind = "application", title = "Quick Terminal",
+  description = "Show or hide the quick terminal over whatever is in front.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

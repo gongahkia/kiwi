@@ -14,6 +14,10 @@ local fields = {
   ["input-queued"] = { "bytes" },
   ["pty-input-flush"] = { "bytes", "pending" },
   ["pty-output"] = { "bytes", "reads", "pending" },
+  -- Each starts at the key press or action.
+  ["quick-terminal-show"] = { "prewarmed", "drawn" }, -- ordered in, after drawing if the last frame was out of date
+  ["quick-terminal-frame"] = {}, -- the first frame drawn while shown
+  ["quick-terminal-visible"] = { "visible_ms" }, -- when the window server first reported it visible
 }
 
 function Trace.new(clock, clock_name, capacity)

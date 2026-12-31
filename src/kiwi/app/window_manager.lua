@@ -84,13 +84,19 @@ function Manager.new(run_window, options, dependencies)
     options = options,
     run_window = run_window,
     window_api = dependencies.window_api or Window,
+    clock = dependencies.clock,
   }, Manager)
   manager.closed_tabs = ClosedTabs.new(manager)
   return manager
 end
 
+-- Ordinary windows; the quick terminal is not one.
 function Manager:window_count()
-  return #self.controllers
+  local count = 0
+  for _, controller in ipairs(self.controllers) do
+    if not controller.options.quick_terminal then count = count + 1 end
+  end
+  return count
 end
 
 function Manager:controller(id)
@@ -100,7 +106,7 @@ function Manager:controller(id)
 end
 
 function Manager:_start(options)
-  if self:window_count() >= self.maximum_windows then return nil, "window-limit" end
+  if not options.quick_terminal and self:window_count() >= self.maximum_windows then return nil, "window-limit" end
   self.next_controller_id = self.next_controller_id + 1
   options.controller_id = self.next_controller_id
   local controller = { id = options.controller_id, options = options, state = "new" }
@@ -125,9 +131,9 @@ function Manager:unregister_controller(id)
   if controller == nil then return nil, "unknown-window" end
   local registered = 0
   for _, item in ipairs(self.controllers) do
-    if item.adapter then registered = registered + 1 end
+    if item.adapter and not item.options.quick_terminal then registered = registered + 1 end
   end
-  if registered == 1 and controller.adapter and not self.quit_layout then self.final_layout = self:snapshot(true) end
+  if registered == 1 and controller.adapter and not controller.options.quick_terminal and not self.quit_layout then self.final_layout = self:snapshot(true) end
   controller.adapter = nil
   self:mark_layout_dirty()
   return true
@@ -179,6 +185,53 @@ function Manager:run_script_action(name, context)
   return self.scripting:queue_action(name, context)
 end
 
+local function quick_terminal(self)
+  if not self.quick then
+    self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+    self.quick = require("kiwi.app.quick_terminal").new(self, self.window_api, self.clock)
+  end
+  return self.quick
+end
+
+-- Every window applies the configuration, and the last one counts. A launch for one command does
+-- not take the key, or Kiwi would stay after that command.
+function Manager:configure_quick_terminal(configuration)
+  local settings = {}
+  for name, value in pairs(configuration) do
+    if type(name) == "string" and name:find("^quick_terminal_") then settings[name] = value end
+  end
+  if self.options.command or self.options.initial_cwd or self.options.record then settings.quick_terminal_key = nil end
+  self.quick_settings = settings
+  if not self.quick and not settings.quick_terminal_key then return true end
+  return quick_terminal(self):configure(settings)
+end
+
+function Manager:toggle_quick_terminal(wanted)
+  if self.options.record then return nil, "the quick terminal is unavailable while --record is active" end
+  if not self.quick then quick_terminal(self):configure(assert(self.quick_settings, "quick terminal settings are missing")) end
+  self.quick:request(wanted or "toggle")
+  return true
+end
+
+function Manager:start_quick_terminal(frame)
+  local options = copy_options(self.options)
+  options.application, options.quick_terminal, options.geometry = self, true, frame
+  options.command, options.initial_cwd = nil, nil
+  options.multi_window_smoke, options.multi_window_smoke_requester = false, false
+  options.session_move_smoke, options.session_move_smoke_requester = false, false
+  options.workspace_smoke, options.lifecycle = false, nil
+  clear_one_shot_smokes(options)
+  local controller, reason = self:_start(options)
+  if controller then controller.requested_window = true end
+  return controller, reason
+end
+
+function Manager:resume_controller(controller)
+  for index, candidate in ipairs(self.controllers) do
+    if candidate == controller then return self:_resume(index) end
+  end
+end
+
 function Manager:mark_layout_dirty()
   self.layout_dirty = true
   if self.control then self.control.workspace_dirty = true end
@@ -188,7 +241,7 @@ function Manager:snapshot(with_history)
   local windows, groups, native_groups = {}, {}, {}
   local version, budget = Store.schema_version, History.maximum_bytes
   for _, controller in ipairs(self.controllers) do
-    if controller.adapter then
+    if controller.adapter and not controller.options.quick_terminal then
       local snapshot = controller.adapter.snapshot()
       assert(type(snapshot) == "table" and type(snapshot.geometry) == "table" and type(snapshot.workspace) == "table", "live window controller returned an invalid layout snapshot")
       local entry = { geometry = snapshot.geometry, workspace = snapshot.workspace }
@@ -227,6 +280,7 @@ end
 function Manager:_write_layout()
   if not self.layout_dirty or not self.layout_store or self.options.layout_persistence == false then return true end
   local snapshot = self.quit_layout or self.final_layout or self:snapshot(true)
+  if #snapshot.windows == 0 and self.quick then self.layout_dirty = false; return true end -- keep the last window's
   local written, reason = self.layout_store.write(self.layout_path, snapshot)
   if not written then return nil, reason end
   self.final_layout = nil
@@ -447,6 +501,7 @@ function Manager:_remove(index)
   -- A window that failed to open never took over the shells it was given.
   if controller.options.reopened_tab then self.closed_tabs:discard(controller.options.reopened_tab) end
   table.remove(self.controllers, index)
+  if self.quick then self.quick.wake_at = true end
 end
 
 function Manager:_resume(index)
@@ -501,13 +556,17 @@ function Manager:_wait_for_controllers()
       timeout = timeout and math.min(timeout, controller.timeout) or controller.timeout
     end
   end
-  if #windows == 0 then return true end
+  if #windows == 0 then
+    if not self.quick or #self.controllers > 0 then return true end
+    timeout = math.huge
+  end
   if self.child_shutdown then
     local child_timeout = self.child_shutdown:poll()
     timeout = math.min(timeout, child_timeout)
   end
   if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
+  if self.quick then timeout = self.quick:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -576,7 +635,8 @@ local function run(self)
     if started == nil then error(reason) end
   end
   local window_api = self.window_api
-  while #self.controllers > 0 do
+  while #self.controllers > 0 or self.quick and self.quick:keeps_running() do
+    if self.quick and window_api.hold then window_api.hold(self.quick:keeps_running()) end
     local pool = window_api.begin_turn and window_api.begin_turn()
     local pending, pending_reason = self:_start_pending()
     if not pending then error(pending_reason) end
@@ -591,6 +651,7 @@ local function run(self)
     end
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
+    if self.quick then self.quick:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
@@ -608,6 +669,10 @@ function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
+  if self.quick then
+    if self.quick.registered then self.window_api.quick_set_key(nil) end
+    if self.window_api.hold then self.window_api.hold(false) end
+  end
   if not ok then error(reason, 0) end
 end
 

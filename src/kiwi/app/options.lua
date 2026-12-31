@@ -129,7 +129,7 @@ function Options.parse(arguments, environment, release_mode)
       options.list_sessions = true
     elseif value == "--quick-terminal" or value:match("^%-%-quick%-terminal=")
         or value == "--quick-terminal-monitor" or value:match("^%-%-quick%-terminal%-monitor=") then
-      error("the quick terminal is disabled on all platforms")
+      error("the quick terminal has no command-line options; set quick-terminal-key in the configuration file")
     elseif value == "--control" then
       options.control_name = option_value(arguments, index, value)
       assert(#options.control_name <= 32, "--control names must be at most 32 bytes")

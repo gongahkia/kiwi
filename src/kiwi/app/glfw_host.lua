@@ -16,7 +16,7 @@ function Host.new(geometry, title, options, hidden)
     geometry and geometry.width or 1600,
     geometry and geometry.height or 960,
     title,
-    { release_mode = options.release_mode, visible = not hidden }
+    { release_mode = options.release_mode, visible = not hidden, decorated = not options.quick_terminal }
   )
 end
 
@@ -61,6 +61,7 @@ function Host.surface_error()
 end
 
 function Host.present_window(window, options, native_tabs)
+  if options.quick_terminal then return true end -- shown on request
   local source = options.host_tab_source_id and options.application:controller(options.host_tab_source_id)
   return window:cocoa_present(source and source.window, native_tabs)
 end
@@ -199,7 +200,13 @@ end
 function Host.run(options, title, controller)
   assert(type(controller) == "function", "GLFW host needs a controller")
   local window = Host.new(options.geometry, title, options, true)
-  window:cocoa_prepare_window()
+  if options.quick_terminal then
+    local ready, reason = pcall(function()
+      window:quick_prepare()
+      window:quick_place(options.geometry)
+    end)
+    if not ready then window:destroy(); error(reason, 0) end
+  else window:cocoa_prepare_window() end
   return controller(window, Host, options)
 end
 

@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 extern BOOL kiwi_cocoa_tools_edit_action(NSWindow *window, SEL selector);
+extern int kiwi_quick_has_keyboard(void);
 extern void kiwi_surface_set_error(const char *message);
 extern void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay);
 
@@ -772,6 +773,7 @@ int kiwi_cocoa_progress_set(GLFWwindow *window, uint32_t progress, uint32_t stat
       kiwi_cocoa_progress_remove(window);
       return 1;
     }
+    if (!(kiwi_cocoa_native_window(window).styleMask & NSWindowStyleMaskTitled)) return 1; /* no title bar to show it in */
     KiwiCocoaProgressRegistration *registration = kiwi_cocoa_progress_install(window);
     if (registration == nil) return 0;
     NSProgressIndicator *indicator = registration->indicator;
@@ -1400,7 +1402,8 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
   if (!kiwi_cocoa_menu_action_is_valid(action)) return;
   NSWindow *key_window = NSApp.keyWindow ?: NSApp.mainWindow;
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
-  if (registration == nil) registration = kiwi_cocoa_active_menu_registration;
+  if (registration == nil) registration = kiwi_cocoa_active_menu_registration ?:
+      kiwi_cocoa_menu_registrations.allValues.firstObject; // only a hidden quick terminal may be left
   SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)
     : action == KIWI_ACTION_PASTE ? @selector(paste:)
     : action == KIWI_ACTION_SELECT_ALL ? @selector(selectAll:) : NULL;
@@ -1577,7 +1580,7 @@ static NSMenuItem *kiwi_cocoa_menu_item(NSString *title, uint32_t action) {
 }
 
 static void kiwi_cocoa_install_window_toolbar(NSWindow *window) {
-  if (window == nil || kiwi_cocoa_menu_dispatcher == nil) return;
+  if (window == nil || kiwi_cocoa_menu_dispatcher == nil || !(window.styleMask & NSWindowStyleMaskTitled)) return;
   NSToolbar *existing = window.toolbar;
   if ([existing.identifier isEqualToString:KIWI_COCOA_TOOLBAR_IDENTIFIER]) return;
   NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:KIWI_COCOA_TOOLBAR_IDENTIFIER];
@@ -1638,7 +1641,7 @@ int kiwi_cocoa_secure_input(int wanted, int checked) {
     });
     kiwi_secure_input_wanted = wanted != 0;
     kiwi_secure_input_item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
-    kiwi_secure_input_sync(NSApp.isActive);
+    kiwi_secure_input_sync(NSApp.isActive || kiwi_quick_has_keyboard());
     return kiwi_secure_input_holding;
   }
 }
@@ -1739,6 +1742,8 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:kiwi_cocoa_menu_item(@"Move Session to Window…", KIWI_COCOA_MENU_MOVE_SESSION_SELECT_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to New Window", KIWI_COCOA_MENU_DUPLICATE_SESSION_NEW_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to Window…", KIWI_COCOA_MENU_DUPLICATE_SESSION_SELECT_WINDOW)];
+  [window_menu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_standard_item(@"Bring All to Front", @selector(arrangeInFront:), @"", 0)];
 

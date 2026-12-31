@@ -42,5 +42,5 @@ grep -q -- '-- needs a command' "$log"
 status=0
 "${LUAJIT:-luajit}" src/kiwi/app/main.lua --quick-terminal=show --quick-terminal-monitor HDMI-A-1 >"$log" 2>&1 || status=$?
 test "$status" = 2
-grep -qx 'Kiwi: the quick terminal is disabled on all platforms' "$log"
+grep -qx 'Kiwi: the quick terminal has no command-line options; set quick-terminal-key in the configuration file' "$log"
 echo 'CLI tests passed: runtime execution modes, help, version, argument validation without native loading.'

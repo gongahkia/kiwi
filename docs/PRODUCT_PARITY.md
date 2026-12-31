@@ -63,10 +63,10 @@ Performance would require a matched benchmark on the same machine.
 
 ## Settled audit items
 
-The Ghostty-style drop-down quick terminal was evaluated and is outside
-the active parity scope. Kiwi ships it disabled after
-manual testing on Linux showed intermittent delays of about three seconds
-in visible redraw.
+The Ghostty-style drop-down quick terminal was once dropped after manual
+testing on Linux showed intermittent delays of about three seconds in visible
+redraw. It is back for macOS, off by default, and has not had a live run yet.
+[Notes](evidence/2026-12-31-quick-terminal.md)
 
 The backlog tracks the native controls. [Desktop platform coverage](PARITY_TODO.md#desktop-platform-coverage)
 

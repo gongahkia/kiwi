@@ -119,6 +119,19 @@ typedef struct {
 } KiwiCocoaDisplayTiming;
 int kiwi_cocoa_display_timing(void* window, KiwiCocoaDisplayTiming* timing);
 const char* kiwi_surface_last_error(void);
+int kiwi_quick_prepare(void* window);
+void kiwi_quick_release(void* window);
+int kiwi_quick_screen(double* frame);
+void kiwi_quick_place(void* window, double x, double y, double width, double height);
+void kiwi_quick_allow_drawing(double seconds);
+void kiwi_quick_show(void* window, int edge, double duration);
+void kiwi_quick_hide(void* window, int edge, double duration, int restore);
+int kiwi_quick_state(void* window);
+double kiwi_quick_seen_at(void);
+double kiwi_quick_idle_seconds(void);
+int kiwi_quick_set_key(int code, uint32_t modifiers);
+double kiwi_quick_take_press(void);
+int kiwi_quick_take_quit(void);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
@@ -129,7 +142,7 @@ if not native_ok then error("Unable to load Kiwi native bridge at " .. native_pa
 local Window = {}
 Window.__index = Window
 
-local live_windows = 0
+local live_windows, initialized, held = 0, false, false
 local cocoa_menu_actions = {
   [1] = "new-tab",
   [2] = "new-window",
@@ -197,14 +210,15 @@ function Window.new(width, height, title, options)
   options = options or {}
   assert(options.visible == nil or type(options.visible) == "boolean", "window visibility must be a boolean")
   assert(options.focused == nil or type(options.focused) == "boolean", "window focus must be a boolean")
-  if live_windows == 0 then
+  if not initialized then
     -- GLFW otherwise changes the process directory to Contents/Resources in an app bundle,
     -- and every shell would start there.
     glfw.lib.glfwInitHint(glfw.constants.cocoa_chdir_resources, glfw.constants.no)
   end
-  if live_windows == 0 and glfw.lib.glfwInit() == 0 then
+  if not initialized and glfw.lib.glfwInit() == 0 then
     error("Unable to initialize GLFW: " .. glfw_error())
   end
+  initialized = true
 
   glfw.lib.glfwWindowHint(glfw.constants.client_api, glfw.constants.no_api)
   glfw.lib.glfwWindowHint(glfw.constants.resizable, glfw.constants.yes)
@@ -212,9 +226,10 @@ function Window.new(width, height, title, options)
   glfw.lib.glfwWindowHint(glfw.constants.focused, options.focused == false and glfw.constants.no or glfw.constants.yes)
   glfw.lib.glfwWindowHint(glfw.constants.scale_framebuffer, glfw.constants.yes)
   glfw.lib.glfwWindowHint(glfw.constants.transparent_framebuffer, glfw.constants.yes)
+  glfw.lib.glfwWindowHint(glfw.constants.decorated, options.decorated == false and glfw.constants.no or glfw.constants.yes)
   local handle = glfw.lib.glfwCreateWindow(width, height, title, nil, nil)
   if handle == nil then
-    if live_windows == 0 then glfw.lib.glfwTerminate() end
+    if live_windows == 0 and not held then glfw.lib.glfwTerminate(); initialized = false end
     error("Unable to create a native GLFW window: " .. glfw_error())
   end
   live_windows = live_windows + 1
@@ -238,7 +253,7 @@ function Window.new(width, height, title, options)
   end)
   self.callbacks.resize = ffi.cast("GLFWframebuffersizefun", function(_, drawable_width, drawable_height)
     self.resized = true
-    self.minimized = drawable_width <= 0 or drawable_height <= 0
+    self.minimized = self.ordered_out or drawable_width <= 0 or drawable_height <= 0
   end)
   self.callbacks.key = ffi.cast("GLFWkeyfun", function(_, key, scancode, action, modifiers)
     self.input_correlation:flush()
@@ -1278,6 +1293,7 @@ function Window:destroy()
     if self.callbacks.cocoa_commit ~= nil then self.callbacks.cocoa_commit:free(); self.callbacks.cocoa_commit = nil end
   end
   if self.handle ~= nil then
+    if self.quick then native.kiwi_quick_release(self.quick); self.quick = nil end
     glfw.lib.glfwSetCursor(self.handle, nil)
     for shape, cursor in pairs(self.cursors) do
       glfw.lib.glfwDestroyCursor(cursor)
@@ -1308,8 +1324,9 @@ function Window:destroy()
     self.handle = nil
     live_windows = live_windows - 1
     assert(live_windows >= 0, "GLFW window lifetime underflow")
-    if live_windows == 0 then
+    if live_windows == 0 and not held then
       glfw.lib.glfwTerminate()
+      initialized = false
     end
   end
   local callback_names = {}
@@ -1322,6 +1339,57 @@ end
 
 function Window.live_count()
   return live_windows
+end
+
+-- Keep the application running while it has no window.
+function Window.hold(wanted)
+  held = wanted
+  if not held and initialized and live_windows == 0 then glfw.lib.glfwTerminate(); initialized = false end
+end
+
+-- Make this new, hidden window the quick terminal's floating panel.
+function Window:quick_prepare()
+  local cocoa = glfw.lib.glfwGetCocoaWindow(self.handle)
+  assert(native.kiwi_quick_prepare(cocoa) ~= 0, "macOS did not accept the quick terminal's window")
+  self.quick, self.ordered_out, self.minimized = cocoa, true, true
+end
+
+function Window:quick_place(frame) native.kiwi_quick_place(self.quick, frame.x, frame.y, frame.width, frame.height) end
+function Window:quick_allow_drawing(seconds) native.kiwi_quick_allow_drawing(seconds) end
+
+function Window:quick_show(edge, duration)
+  native.kiwi_quick_show(self.quick, edge, duration)
+  apply_secure_input() -- it can have the keyboard while another app is active
+end
+
+function Window:quick_hide(edge, duration, restore)
+  native.kiwi_quick_hide(self.quick, edge, duration, restore and 1 or 0)
+  apply_secure_input()
+end
+
+-- Whether it is ordered in, and whether it or its sheet or palette has the keyboard.
+function Window:quick_state()
+  local state = native.kiwi_quick_state(self.quick)
+  return state % 2 == 1, state >= 2
+end
+
+-- The usable frame of the screen with the pointer, in points with y going up.
+function Window.quick_screen()
+  local frame = ffi.new("double[4]")
+  if native.kiwi_quick_screen(frame) == 0 then return nil, "no screen" end
+  return { x = frame[0], y = frame[1], width = frame[2], height = frame[3] }
+end
+
+function Window.quick_seen_at() return native.kiwi_quick_seen_at() end
+function Window.quick_idle_seconds() return native.kiwi_quick_idle_seconds() end
+function Window.quick_take_quit() return native.kiwi_quick_take_quit() ~= 0 end
+function Window.quick_take_press() return native.kiwi_quick_take_press() end
+
+-- Listen for a key everywhere, or stop for nil. Returns 0, 1 when macOS uses it, or Carbon's error.
+function Window.quick_set_key(key)
+  if not key then return native.kiwi_quick_set_key(-1, 0) end
+  local code, modifiers = require("kiwi.app.actions").chord_codes(key, glfw.constants)
+  return native.kiwi_quick_set_key(glfw.lib.glfwGetKeyScancode(code), modifiers)
 end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
