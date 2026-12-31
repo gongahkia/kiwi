@@ -251,13 +251,15 @@ function Window.new(width, height, title, options)
       return
     end
     if input and input.handled then return end
-    if not self.release_mode and action == glfw.constants.press and key == glfw.constants.key_f2 then
+    -- With Command, so the plain function keys reach programs.
+    local debug = not self.release_mode and action == glfw.constants.press and modifiers == glfw.constants.mod_super
+    if debug and key == glfw.constants.key_f2 then
       self.debug_dirty = not self.debug_dirty
-    elseif not self.release_mode and action == glfw.constants.press and key == glfw.constants.key_f3 then
+    elseif debug and key == glfw.constants.key_f3 then
       self.debug_boundaries = not self.debug_boundaries
-    elseif not self.release_mode and action == glfw.constants.press and key == glfw.constants.key_f4 then
+    elseif debug and key == glfw.constants.key_f4 then
       self.debug_metrics = not self.debug_metrics
-    elseif not self.release_mode and action == glfw.constants.press and key == glfw.constants.key_f5 then
+    elseif debug and key == glfw.constants.key_f5 then
       self.shader_reload_requested = true
     elseif action == glfw.constants.press and key == glfw.constants.key_escape then
       glfw.lib.glfwSetWindowShouldClose(self.handle, 1)

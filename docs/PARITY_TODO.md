@@ -8,12 +8,6 @@ when deciding whether to adopt implementation changes by default.
 
 In suggested order.
 
-0. **Function keys and modified arrows in ordinary programs.** Unless a program
-   turns on the Kitty keyboard protocol, F1 to F12 send nothing, Shift+Tab sends
-   a plain Tab, and Ctrl or Shift is dropped from arrow keys, Home and End.
-   Kiwi's terminfo does not list these keys either. Send xterm's forms
-   (`src/kiwi/input/keyboard.lua`) and add them to `terminfo/kiwi.ti`. Found
-   while adding Option as Alt on 2026-12-31.
 1. **Desktop behavior that needs a person.** A real Chinese, Japanese or Korean
    input method, trackpad gestures, and moving windows between two displays.
    The rest is covered by `make cocoa-input-e2e` ([notes](evidence/2026-12-30-macos-input.md)).

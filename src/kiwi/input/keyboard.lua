@@ -305,11 +305,19 @@ function Keyboard.key(key, action, modifiers, modes, glfw, options)
     return { bytes = prefix .. (modes and modes.backarrow and "\b" or "\127") }
   end
   if key == glfw.key_tab then
-    return { bytes = prefix .. "\t" }
+    return { bytes = prefix .. (bit.band(modifiers, glfw.mod_shift) ~= 0 and "\27[Z" or "\t") }
   end
-  if alt then
-    local functional = enhanced_functional_key(key, modifiers, action, {}, glfw)
+  -- xterm's forms: the modifiers go in a parameter. Command has none there; it is Kiwi's own.
+  local held = bit.band(modifiers, glfw.mod_shift + glfw.mod_alt + glfw.mod_control)
+  if held == glfw.mod_alt and (key == glfw.key_left or key == glfw.key_right) then
+    return { bytes = escape .. (key == glfw.key_left and "b" or "f") } -- Option-arrow moves by word, as in Terminal
+  end
+  if held ~= 0 then
+    local functional = enhanced_functional_key(key, held, action, {}, glfw)
     if functional then return { bytes = functional } end
+  elseif bit.band(modifiers, glfw.mod_super) == 0 then
+    local function_key = function_key_sequence(key, 0, action, {}, glfw)
+    if function_key then return { bytes = function_key } end
   end
   if key == glfw.key_escape then
     return { bytes = modes and modes.application_escape and escape .. "O[" or escape }

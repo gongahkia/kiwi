@@ -29,6 +29,6 @@ readonly LUAJIT_BIN=${LUAJIT:-luajit}
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput ritm
   TERM=xterm-kiwi TERMINFO="$TERMINFO_DIR" tput rmul
   printf %s N
-} | LUA_PATH="$ROOT/src/?.lua;$ROOT/src/?/init.lua;;" "$LUAJIT_BIN" "$ROOT/src/kiwi/terminfo_contract.lua"
+} | KIWI_TERMINFO_KEYS=$(TERMINFO="$TERMINFO_DIR" infocmp -1 -x xterm-kiwi) LUA_PATH="$ROOT/src/?.lua;$ROOT/src/?/init.lua;;" "$LUAJIT_BIN" "$ROOT/src/kiwi/terminfo_contract.lua"
 
-echo "Kiwi terminfo contract passed: indexed/RGB colours, styled/coloured underlines and italic reach terminal state."
+echo "Kiwi terminfo contract passed: indexed/RGB colours, styled/coloured underlines and italic reach terminal state, and listed keys match the keyboard."

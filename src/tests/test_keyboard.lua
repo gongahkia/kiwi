@@ -35,7 +35,8 @@ return {
     Assert.equal(bytes(string.byte("F"), alt + control), "\27\6")
     Assert.equal(bytes(glfw.key_backspace, alt), "\27\127")
     Assert.equal(bytes(glfw.key_enter, alt), "\27\r")
-    Assert.equal(bytes(glfw.key_left, alt, { application_cursor = true }), "\27[1;3D")
+    Assert.equal(bytes(glfw.key_left, alt, { application_cursor = true }), "\27b")
+    Assert.equal(bytes(glfw.key_up, alt), "\27[1;3A")
     Assert.equal(bytes(string.byte("A"), alt, { keyboard_flags = 1 }), "\27[97;3u")
     Assert.equal(bytes(string.byte("A"), alt, { modify_other_keys = 1 }), "\27[27;3;97~")
     local all = { keyboard_flags = 24 }
@@ -43,6 +44,31 @@ return {
     Assert.equal(bytes(string.byte("A"), alt, all), "\27[97;3u")
     Assert.equal(Keyboard.key(string.byte("A"), glfw.press, alt, {}, glfw), nil)
     Assert.equal(Keyboard.key(glfw.key_backspace, glfw.press, alt, {}, glfw).bytes, "\127")
+  end,
+  keyboard_sends_function_and_modified_keys_to_ordinary_programs = function()
+    local alt, control, shift, super = glfw.mod_alt, glfw.mod_control, glfw.mod_shift, glfw.mod_super
+    local function bytes(key, modifiers, modes)
+      local result = Keyboard.key(key, glfw.press, modifiers, modes or {}, glfw)
+      return result and result.bytes
+    end
+    for key, expected in pairs({ [glfw.key_f1] = "\27OP", [glfw.key_f4] = "\27OS", [glfw.key_f5] = "\27[15~", [glfw.key_f6] = "\27[17~", [glfw.key_f12] = "\27[24~" }) do
+      Assert.equal(bytes(key, 0), expected)
+      Assert.equal(bytes(key, super), nil)
+    end
+    Assert.equal(bytes(glfw.key_f1, shift), "\27[1;2P")
+    Assert.equal(bytes(glfw.key_f5, control), "\27[15;5~")
+    Assert.equal(bytes(glfw.key_tab, shift), "\27[Z")
+    Assert.equal(bytes(glfw.key_tab, 0), "\t")
+    Assert.equal(bytes(glfw.key_left, control), "\27[1;5D")
+    Assert.equal(bytes(glfw.key_right, control + shift, { application_cursor = true }), "\27[1;6C")
+    Assert.equal(bytes(glfw.key_left, alt), "\27b")
+    Assert.equal(bytes(glfw.key_right, alt), "\27f")
+    Assert.equal(bytes(glfw.key_home, shift), "\27[1;2H")
+    Assert.equal(bytes(261, control), "\27[3;5~")
+    Assert.equal(bytes(glfw.key_page_up, control), "\27[5;5~")
+    Assert.equal(Keyboard.key(glfw.key_page_up, glfw.press, shift, {}, glfw).local_action, "scroll_up")
+    Assert.equal(bytes(glfw.key_up, 0, { application_cursor = true }), "\27OA")
+    Assert.equal(bytes(glfw.key_up, super), "\27[A")
   end,
   keyboard_encodes_xterm_modify_other_keys_without_duplicate_text = function()
     local level_one = { modify_other_keys = 1 }

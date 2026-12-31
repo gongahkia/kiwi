@@ -16,7 +16,7 @@ Config.maximum_theme_lines = 256
 
 Config.edit_template = [[# Kiwi configuration
 #
-# This file is read on launch, when saved, and by Reload Configuration (F6). Uncomment and
+# This file is read on launch, when saved, and by Reload Configuration (Command+Shift+comma). Uncomment and
 # adjust only the settings you want to override. See docs/USER_GUIDE.md for the
 # complete, bounded configuration surface.
 #

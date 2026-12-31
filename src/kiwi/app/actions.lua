@@ -111,7 +111,6 @@ local default_specs = {
   "ctrl+shift+alt+y=page-command-output",
   "ctrl+shift+b=open-result-table",
   "ctrl+shift+alt+b=browse-command-blocks",
-  "f6=reload-config",
 }
 
 local modifier_aliases = {
@@ -480,7 +479,7 @@ function Actions.new(configured, keymap, platform)
       "cmd+g=search-next", "cmd+shift+g=search-previous", "cmd+k=clear-scrollback",
       "cmd+equal=increase-font-size", "cmd+shift+equal=increase-font-size",
       "cmd+plus=increase-font-size", "cmd+shift+plus=increase-font-size", "cmd+kp-add=increase-font-size",
-      "cmd+minus=decrease-font-size", "cmd+kp-subtract=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration",
+      "cmd+minus=decrease-font-size", "cmd+kp-subtract=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration", "cmd+shift+comma=reload-config",
       "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
       "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
       "cmd+shift+alt+b=browse-command-blocks",

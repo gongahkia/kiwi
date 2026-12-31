@@ -153,13 +153,14 @@ notify-on-command-finish-after = 5
 # command-palette-entry = title:"Reload, safely", description:"Reload the trusted \"theme\".", action:reload-config
 ```
 
-`F6` is the default binding for `reload-config`; it can be remapped or removed.
+**Command+Shift+comma** is the default binding for `reload-config`; it can be
+remapped or removed.
 Saving a configuration or referenced theme file
 also reloads it after 200 ms without another observed edit. Native kqueue
 events wake the existing host readiness worker;
 there is no periodic configuration-file scan. Atomic editor saves and later
 creation of missing files are watched too. `live-config-reload = false`
-disables automatic reload; F6 still works and can re-enable it. An invalid
+disables automatic reload; the shortcut still works and can re-enable it. An invalid
 save leaves a bounded error in the window title until a successful reload;
 the full diagnostic is also written to stderr. Saving comments alone does not
 rebuild resources.
@@ -843,7 +844,7 @@ artifact keeps the same versioned directory at `share/kiwi/integrations/v1/`.
 
 The packaged launcher forces release mode. It ignores development shader reload
 and keeps pass metrics/budgets, GPU timestamp instrumentation, renderer
-inspector settings, and F2--F5 debug shortcuts off even if their corresponding
+inspector settings, and Command+F2 to F5 debug shortcuts off even if their corresponding
 environment variables are inherited. `KIWI_DEVELOPMENT=1` is only a source
 development route and requires an explicit `KIWI_DEV_SHADER_PATH`; it is not a
 release customization mechanism. Trusted local render extensions remain an
@@ -979,6 +980,12 @@ current, precise limits are maintained in the [conformance matrix](CONFORMANCE.m
 
 ## Everyday pane and text controls
 
+Function keys, Shift+Tab, and arrows, Home, End, Delete and Page keys held with
+Shift, Control or Option reach programs in xterm's form. On a Mac keyboard,
+hold **fn** for F1 to F12 unless System Settings makes them standard function
+keys. Option+Left and Option+Right move by word in shells. Shift+Page Up and
+Shift+Page Down scroll Kiwi instead.
+
 Kiwi exposes these actions through the command palette,
 configuration bindings, and native Edit/View/Window menus.
 
@@ -1107,7 +1114,7 @@ palette in that case. Once active, hints capture text, repeats and releases befo
 child protocol encoding and preserve ordinary text selection and vi mode.
 
 **Regex Hints** in the palette labels visible text using your own rules.
-Configure up to eight rules in the Kiwi config and press F6 to reload.
+Configure up to eight rules in the Kiwi config and press Command+Shift+comma to reload.
 The optional keybind below opens the same picker.
 
 ~~~text
@@ -1446,7 +1453,7 @@ custom-shader-animation = false
 Relative shader paths resolve against the configuration file containing the
 setting. Absolute paths also work; `~` and environment variables are not expanded.
 The shader file and configuration are watched when `live-config-reload = true`.
-F6 / Reload Configuration also rereads the shader. An invalid or missing shader
+Reload Configuration also rereads the shader. An invalid or missing shader
 during reload preserves the previous effect and the entire live configuration;
 the window title reports the error. Invalid startup configuration reports an
 error and exits. Remove the setting, or use `custom-shader = ""`, to disable it.

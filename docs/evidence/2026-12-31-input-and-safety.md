@@ -14,6 +14,16 @@ Three gaps against Ghostty's documented macOS settings, added together.
   password prompt is a terminal with line input on and echo off. Secure input is
   held only while Kiwi is the active app.
 
+## Keys that never reached ordinary programs
+
+Reading the encoder for Option as Alt showed that, without the Kitty protocol,
+F1 to F12 sent nothing, Shift+Tab sent a plain Tab, and arrows, Home and End
+lost their modifiers. Terminfo did not list the keys. They now use xterm's
+forms, except Option+Left and Option+Right, which send Meta-b and Meta-f as
+Terminal and Ghostty do. F6 no longer reloads the configuration
+(Command+Shift+comma does), and the development F2 to F5 toggles need Command.
+`make terminfo` now fails if a listed key differs from what the keyboard sends.
+
 ## Checks
 
 - Unit tests cover the encodings, which pastes ask, the preview text and the

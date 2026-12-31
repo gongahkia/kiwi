@@ -1330,6 +1330,19 @@ def exercise_native_input(kiwi):
     check("composition after clicks and Find", compose)
     check("dead key after clicks and Find", dead_key)
 
+    def function_keys():
+        # AppKit gives these keys private-use characters, as a real keyboard does.
+        keys = ((122, 0, "\uf704", "\x1bOP"), (96, 0, "\uf708", "\x1b[15~"), (97, 0, "\uf709", "\x1b[17~"), (96, SHIFT, "\uf708", "\x1b[15;2~"),
+                (48, SHIFT, "\x19", "\x1b[Z"), (123, CONTROL, "\uf702", "\x1b[1;5D"), (124, SHIFT, "\uf703", "\x1b[1;2C"),
+                (123, OPTION, "\uf702", "\x1bb"), (126, 0, "\uf700", "\x1b[A"))
+        expected = "".join(sent for *_, sent in keys)
+        kiwi.send(1, f"shell (stty raw -echo; dd bs=1 count={len(expected)} 2>/dev/null; stty sane) > ~/function-keys")
+        time.sleep(0.8)
+        for code, modifiers, characters, _ in keys:
+            key(code, modifiers, characters)
+        kiwi.file("function-keys", expected)
+    check("function keys and held modifiers", function_keys)
+
     def option_as_alt():
         # The low bits say which Option key is down, as real keyboards report it.
         left, right = OPTION | 0x20, OPTION | 0x40
@@ -1396,7 +1409,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
+    print("AppKit input passed: selection, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):
