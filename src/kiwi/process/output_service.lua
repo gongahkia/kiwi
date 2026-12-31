@@ -14,7 +14,7 @@ Service.stream_bytes = 512 -- a shorter read is typing or a finished program, no
 -- ahead, and then one large block a turn: as much as was processed lately in
 -- block_seconds. Every block costs a screenful of ordinary work however large it
 -- is (see kiwi.terminal.flood), and only the last one before a frame is seen.
-Service.reader_bytes = 8 * 1024
+Service.reader_bytes = 2 * 1024
 Service.first_block = 64 * 1024 -- until its speed is known
 Service.minimum_block = 8 * 1024
 Service.maximum_block = 2 * 1024 * 1024
@@ -84,8 +84,12 @@ function Service:drain(sessions, consume)
       local now = self.clock()
       assert(now >= previous, "output service clock moved backwards")
       if block and #output >= Service.chunk_bytes then
-        local size = math.floor(#output * Service.block_seconds / math.max(1, streams) / math.max(now - previous, 1e-5))
-        session.pty.block = math.max(Service.minimum_block, math.min(Service.maximum_block, size))
+        -- The screenful makes small blocks look slow, and so does a processor waking up:
+        -- grow fourfold while there is time to spare, and shrink no faster than that.
+        local target, took = Service.block_seconds / math.max(1, streams), math.max(now - previous, 1e-5)
+        local size = #output * target / took
+        if took <= target then size = math.max(block, size, #output * 4) else size = math.max(size, block / 4) end
+        session.pty.block = math.floor(math.max(Service.minimum_block, math.min(Service.maximum_block, size)))
       elseif ordinary and not block then self:read_ahead(session.pty, #output) end
       previous = now
       if now - started >= (block and Service.gather_seconds or Service.max_seconds) then break end

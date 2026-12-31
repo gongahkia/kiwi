@@ -1068,6 +1068,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
       pthread_mutex_unlock(&reader->mutex);
       return NULL;
     }
+    if (reader->length == 0) reader->head = 0; /* touch no more memory than needed */
     const size_t tail = (reader->head + reader->length) % KIWI_PTY_READER_CAPACITY;
     size_t span = KIWI_PTY_READER_CAPACITY - tail;
     const size_t free_bytes = KIWI_PTY_READER_CAPACITY - reader->length;

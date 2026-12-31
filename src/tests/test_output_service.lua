@@ -238,10 +238,15 @@ return {
     turn()
     Assert.truthy(pty.reader, "a thread reads ahead")
     for _ = 1, 4 do turn() end
-    Assert.near(pty.block, rate * Service.block_seconds, 4096, "as much as its speed allows")
-    Assert.near(turn(), pty.block, 4096, "and one block a turn")
+    Assert.truthy(pty.block >= rate * Service.block_seconds - 4096, "as much as its speed allows")
+    local block = pty.block
+    Assert.equal(turn(), block, "and one block a turn")
+    rate = rate / 2
+    local before_slowdown = pty.block
+    turn()
+    Assert.truthy(pty.block < before_slowdown, "less once it takes too long")
     rate = 1024 * 1024 -- now it prints something slow to process
-    turn(); turn()
+    for _ = 1, 5 do turn() end
     Assert.equal(pty.block, Service.minimum_block)
     pty.bytes = "echo"
     turn()
