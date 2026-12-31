@@ -65,6 +65,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Edit a multiline command before sending it to the shell prompt.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 81, action = "view-command-output", kind = "panel", title = "View Command Output",
+  description = "List the files, commits and other items in the selected or most recent output, with keys to act on them.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 72, action = "open-result-table", kind = "panel", title = "Open Result Table",
   description = "Filter, sort, and copy fields from the latest result in this pane.",
 }
@@ -98,6 +102,10 @@ Interaction.entries[#Interaction.entries + 1] = {
 Interaction.entries[#Interaction.entries + 1] = {
   id = 80, action = "toggle-secure-input", kind = "application", title = "Secure Keyboard Entry",
   description = "Keep other apps from reading what you type while Kiwi is in front, or stop doing so.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 82, action = "compare-command-output", kind = "panel", title = "Compare With Previous Run",
+  description = "Show what changed in a command's output since the last time you ran it.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
   id = 83, action = "toggle-quick-terminal", kind = "application", title = "Quick Terminal",

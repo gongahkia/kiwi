@@ -10,7 +10,7 @@ local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, rich, tool_probe, input_bytes = {}, {}, {}, {}, 0
-local titles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}
+local titles, subtitles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
@@ -18,6 +18,12 @@ local set_title = Window.set_title
 function Window:set_title(title)
   titles[self] = title
   return set_title(self, title)
+end
+
+local set_subtitle = Window.set_subtitle
+function Window:set_subtitle(text)
+  subtitles[self] = text
+  return set_subtitle(self, text)
 end
 
 function Window:update_output_bar(command, query, status, filter)
@@ -168,7 +174,7 @@ local function forget_closed()
       windows[id] = nil
       handlers[window], frames[window], resize_requests[window] = nil, nil, nil
       bars[window], clipboard[window], rich[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil, nil
-      cursors[window], carets[window] = nil, nil
+      cursors[window], carets[window], subtitles[window] = nil, nil, nil
     end
   end
 end
@@ -228,7 +234,7 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
-          cell_heights = cell_heights, title = titles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
+          cell_heights = cell_heights, title = titles[window], subtitle = subtitles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }

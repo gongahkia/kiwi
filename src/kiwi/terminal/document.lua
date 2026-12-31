@@ -27,8 +27,13 @@ function Document:row(index) return Document.row_at(self.state, index, self.scop
 function Document:position(line_id, hint)
   if line_id == nil then return nil end
   if hint then
-    local entry = self:row(hint)
-    if entry and entry.line_id == line_id then return hint end
+    local history = self.scope == "primary" and self.state.scrollback:size() or 0
+    if hint >= 1 and hint <= history and hint % 1 == 0 then
+      if self.state.scrollback:line_id(hint) == line_id then return hint end
+    else
+      local entry = self:row(hint)
+      if entry and entry.line_id == line_id then return hint end
+    end
   end
   local history = self.scope == "primary" and self.state.scrollback:size() or 0
   if self.scope == "primary" then

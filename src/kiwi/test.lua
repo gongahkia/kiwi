@@ -3,6 +3,7 @@ local suites = {
   "tests.test_configuration_retention",
   "tests.test_cell",
   "tests.test_cluster_pool",
+  "tests.test_history",
   "tests.test_shape_cache",
   "tests.test_interactive_bench",
   "tests.test_desktop_display",
@@ -49,6 +50,7 @@ local suites = {
   "tests.test_closed_tabs",
   "tests.test_quick_terminal",
   "tests.test_scripting",
+  "tests.test_command_view",
   "tests.test_host_controller",
   "tests.test_terminal",
   "tests.test_synthetic",
@@ -56,6 +58,8 @@ local suites = {
   "tests.test_unicode",
   "tests.test_state",
   "tests.test_terminal_session",
+  "tests.test_line_diff",
+  "tests.test_command_compare",
   "tests.test_text_state",
   "tests.test_text_fixtures",
   "tests.test_text_layout",
@@ -65,6 +69,7 @@ local suites = {
   "tests.test_accessibility_projection",
   "tests.test_harfbuzz_diff",
   "tests.test_parser",
+  "tests.test_ascii_run",
   "tests.test_kitty_graphics",
   "tests.test_kitty_clipboard",
   "tests.test_cocoa_clipboard",
@@ -109,6 +114,7 @@ local suites = {
   "tests.test_shell_launcher",
   "tests.test_kiwi_ssh",
   "tests.test_command_regions",
+  "tests.test_command_status",
   "tests.test_command_panel",
   "tests.test_command_region_retention",
   "tests.test_compositor",
@@ -163,12 +169,12 @@ local suites = {
 -- These suites exercise the product model without loading graphics, fonts or
 -- the native PTY bridge. Keep the full suite as the release gate.
 local core_names = [[
-damage paths library config cell cluster_pool shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload configuration_watch app_options interaction_actions product_action_dispatcher
+damage paths library config cell cluster_pool history shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload configuration_watch app_options interaction_actions product_action_dispatcher
 host_effects compatibility workspace window_manager layout_store terminal utf8
 unicode state terminal_session text_state text_fixtures parser reflow kitty_clipboard
 fuzz poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
 selection history_actions selection_pointer clipboard shell_integration
-command_regions command_region_retention compositor command_region_navigation command_panel
+command_regions command_region_retention compositor command_region_navigation command_status command_panel
 search search_input vi vi_input hints hints_input regex packing render_model pass_registry pass_api
 extensions pass_metrics pass_budgets invalidation gpu_timing gpu_recovery
 color json stats atlas glyph_cache color_bitmap pty_watch application_protocols underline decoration

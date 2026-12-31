@@ -76,13 +76,27 @@ again after activation.
 At the first prompt the fallback hooks emit a bounded `OSC 7;file://… BEL` record
 followed by `OSC 133;A BEL`. Before each command it emits `OSC 133;B BEL` and
 `OSC 133;C BEL`; after it finishes it emits `OSC 133;D;<status> BEL`, then the
-next prompt emits current-directory and `A` again. Bash uses `PROMPT_COMMAND`
+next prompt emits current-directory and `A` again. Zsh and fish send the typed
+command with `C`, as `OSC 133;C;cmdline_url=<percent-encoded> BEL`, when it is at
+most 1,024 bytes in Zsh or characters in fish. It goes only to the terminal. With Bash and Nushell, Kiwi reads
+the command from the screen instead, which can include the prompt. Bash uses `PROMPT_COMMAND`
 at the prompt and `PS0` before commands on Bash 4.4 and later. Zsh, fish, and
 Nushell use their native pre-command and prompt hooks. Nushell's `pre_prompt`
 hook reads the bounded `LAST_EXIT_CODE` value before it writes the next prompt
 lifecycle record. When fish or Nushell already emits OSC 133, Kiwi consumes those
 markers directly. Their `B` marker can arrive while the shell is still taking
 input, so the composer accepts it until the command starts at `C`.
+
+`C` can carry the command line, percent-encoded, as `C;cmdline_url=…`. Kiwi
+labels the block with it and uses it to find the previous run of a command.
+Command lines over 1,024 bytes are left out.
+
+| Shell | Sends the command line |
+| --- | --- |
+| Zsh | Yes, from its `preexec` hook. |
+| fish | Yes. fish 4 sends it itself; Kiwi's hook does for older versions. |
+| Nushell | Yes. Beside Nushell's own markers, Kiwi adds one `pre_execution` hook. |
+| Bash | No. `PS0` is not given the command, and history omits or merges lines under `HISTCONTROL` and `HISTIGNORE`, so it can name the wrong one. Kiwi uses the echoed prompt line. macOS's Bash 3.2 has no `PS0` at all. |
 
 The current directory is URI-percent-encoded and emitted only when it is an
 absolute path at most 2,048 bytes. A hostname is included only when it is

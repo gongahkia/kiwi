@@ -124,6 +124,9 @@ ligatures = true
 contextual-alternates = true
 scrollback-limit = 4000
 scrollbar = always
+command-map = true
+command-timer = true
+command-timer-after = 5
 ambiguous-width = 1
 foreground = #d8dee9
 background = #2e3440
@@ -160,6 +163,7 @@ copy-on-select = false
 copy-format = rich
 cursor-click-to-move = true
 copy-animation = true
+window-theme = auto
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
@@ -183,13 +187,13 @@ rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
-actions, and the `scrollbar` policy reload in the same session.
+actions, the command map and timer, and the `scrollbar` policy reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
 resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
 follow activation. Staging temporarily
 duplicates retained state and resources, so large histories can increase reload
 time and peak memory.
-`ambiguous-width` and `scrollback-limit`
+`ambiguous-width`, `scrollback-limit` and `scrollback-memory`
 remain startup-only, because changing either would require semantic grid reflow
 or history retention changes; Kiwi reports that limitation instead of partially
 applying the file.
@@ -225,6 +229,12 @@ and non-Shift modifiers do not override mouse reporting. The setting reloads
 with the rest of the local input policy. `KIWI_MOUSE_SHIFT_CAPTURE` accepts the
 same four values.
 
+Each pane keeps up to `scrollback-limit` lines (50,000 by default) in at most
+`scrollback-memory` MiB (50 by default, 1 to 4096). The oldest lines go first
+when either is reached. Ordinary shell output needs 3 to 8 MiB for 50,000
+lines; only output that changes colour in almost every cell reaches the memory
+limit first.
+
 `scrollbar = always|never` controls the primary-screen scrollback scrollbar
 and defaults to `always`. It appears when the primary screen has retained
 history. Clicking the track or dragging the thumb moves the local history
@@ -234,6 +244,28 @@ Each pane uses a native AppKit scrollbar. The alternate screen hides the control
 When macOS is set to keep scroll bars visible, each pane
 leaves room for its bar beside the text; `never` gives those columns back.
 `KIWI_SCROLLBAR` accepts the same two values.
+
+The **command map** is a slim strip of marks beside the text, one for each
+command, placed where it sits in the history. A failed command (any exit status
+but 0) is wide and red, the running one is wide and blue, and the others are
+small and gray. Click a mark to scroll to its command; hover it to see the
+command, its exit status and how long it took. When several commands share a
+place, a failure is the one shown. The strip keeps 8 points clear beside each
+pane's text, part of which is the window's padding, so it covers neither text
+nor the scroll bar. It is hidden on the alternate screen. The map covers the last
+256 commands that are still in the history. `command-map = false` turns it off
+and gives the room back.
+
+The **command timer** shows how long the active pane's command has been running,
+beside the window title, once it passes `command-timer-after` seconds (5 by
+default). After three successful runs of the same command line in the same
+directory it adds an estimate, the middle of the last eight: `1:12 of about
+2:30`. When the command ends, the time stays as `Took 1:12` or `Failed after
+1:12` until the next command starts, and afterwards in the map's tooltip. Editors,
+pagers and other full-screen programs are not timed. Earlier times are kept
+in memory only, for up to 256 command lines, and are gone when Kiwi quits.
+`command-timer = false` turns it off. Both need [shell integration](SHELL_INTEGRATION.md),
+and both settings apply on reload.
 
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
@@ -710,6 +742,8 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | --- | --- |
 | `kiwi.on(KIND, fn)` | Call `fn(event)` for each event of that kind, or of every kind with `"*"`. The event is a copy with the fields listed above plus `kind` and `sequence` |
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
+| `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
+| `kiwi.quote(text)` | `text` quoted as one shell word |
 | `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
 | `kiwi.call(ACTION, params)` | The same, by action name |
 | `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
@@ -859,7 +893,7 @@ The documented settings are intentionally small:
 | `KIWI_FONT_PX` | `20` | Base font pixel size before GLFW content-scale adjustment. |
 | `KIWI_LIGATURES`, `KIWI_CALT` | disabled | Set either to `1` to request standard ligatures or contextual alternates. |
 | `KIWI_AMBIGUOUS_WIDTH` | `1` | Ambiguous-width policy: use the documented `1` or `2` setting. |
-| `KIWI_SCROLLBACK` | `2000` | Primary-screen retained line limit. |
+| `KIWI_SCROLLBACK` | `50000` | Primary-screen retained line limit. |
 | `KIWI_SELECTION_COLOR` | `#5E81AC70` | Selection highlight, `#RRGGBB` or `#RRGGBBAA`. |
 | `KIWI_SEARCH_COLOR` | `#EBCB8B70` | Current scrollback-search highlight, in the same format. |
 | `KIWI_HYPERLINK_COLOR` | `#88C0D0FF` | OSC 8 hyperlink underline, in the same format. |
@@ -1063,6 +1097,9 @@ configuration bindings, and native Edit/View/Window menus.
   as plain text. `copy-format = plain` always leaves the formatting out.
 - Copying a selection sends a shine across it. `copy-animation = false` turns it
   off, and it is skipped when macOS is set to reduce motion.
+- The title bar, find bar and sheets are dark or light to match the terminal's
+  background. `window-theme = system` follows macOS instead, and `light` or
+  `dark` fixes it.
 - One copy or paste can hold up to 16 MiB.
 - Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.
@@ -1251,6 +1288,19 @@ Use Command in place of Ctrl for the default macOS shortcuts.
 - **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
   their exit status and a retained output preview. Type to filter, use Up and
   Down to select a block, and press Enter to open its output.
+- **Compare With Previous Run** (no default key; bind `compare-command-output`)
+  shows what changed since the last time you ran the selected or most recent
+  command in this pane. Added lines are green and marked `+`, removed lines are
+  red and marked `-`, and long unchanged stretches are folded. The first line
+  counts the changes, and the next ones name tests that newly fail or newly
+  pass when both runs printed a result for them (Go `-v`, Cargo, pytest `-v`,
+  unittest `-v`, XCTest, TAP and Jest files). Durations, clock times, dates and
+  `0x` addresses are ignored when matching lines, and the new text is shown. A
+  bare `12:34` still counts as a change, because many tools print line and
+  column that way. Zsh, fish and Nushell tell Kiwi the exact command line. In
+  Bash the echoed prompt line has to match, so a clock in the prompt prevents a
+  comparison. Both outputs must still be in scrollback, be at most 256 KiB,
+  and differ by at most 500 lines.
 - **Open Result Table** (`Ctrl+Shift+B`) inspects the latest table in the pane.
   Type to filter, use Up and Down to select a row, and use Left and Right or
   click to select a column. Ctrl+S sorts by that column as text. Ctrl+C copies
@@ -1280,6 +1330,118 @@ Results arrive as rows are produced and stay in the pane's memory. Each pane
 keeps the latest result, up to 16 columns, 4,096 rows and 1 MiB. Fields are
 UTF-8 text. For full detail on a truncated cell, copy the field. A direct
 Kiwi terminal session is the supported route for the table control sequence.
+
+### Command views
+
+**View Command Output** (action `view-command-output`; no default shortcut)
+turns the selected or most recent command's output into a list you can act on.
+Bind it with, for example, `keybind = cmd+shift+o = view-command-output`.
+It needs shell integration.
+
+Up, Down, Page Up, Page Down, or a click select a row. The second line shows
+what the keys do for that row. Enter or a double-click runs the main action.
+Command+C copies the row and Escape closes the list.
+
+Keys marked `…` can lose work or change something that is hard to undo. They
+only put the command at the prompt. Read it, then press Return yourself.
+
+| Key | Meaning |
+| --- | --- |
+| Enter | The main safe action: show, diff, switch, view a file at its line, go to a folder, open a link |
+| `y`, `i` | Copy the item, or insert it at the prompt, quoted |
+| `e`, `o` | Edit in `$EDITOR` at the line, or open in the default app |
+| `d`, `l` | Diff or details; log or list |
+| `s`, `u` | Stage, unstage (git). The list opens again with the new status |
+| `x…` | Discard, delete, remove, stop or quit |
+| `r` | Run a git command again without its pager |
+| Left, Right | Choose between several items in one row |
+
+Lists for particular commands:
+
+| Command | Keys besides the shared ones |
+| --- | --- |
+| `git status` | Enter/`d` diff, `s` stage, `u` unstage, `x…` discard or delete |
+| `git log`, `git reflog` | Enter show, `d` diff to now, `c…` check out, `p…` cherry-pick, `x…` reset |
+| `git branch` | Enter/`c` switch, `l` log, `d` diff to now, `x…` delete |
+| `git diff`, `git show`, `git stash show` | Enter view at the line, `d` diff the file, `s` stage, `u` unstage, `x…` discard |
+| `git stash list` | Enter/`d` show, `a…` apply, `p…` pop, `x…` drop |
+| `git tag` | Enter show, `l` log, `d` diff to now, `c…` check out, `x…` delete |
+| `git remote -v` | Enter branches, `f` fetch, `o` open the web page, `x…` remove |
+| `git worktree list` | Enter go there, `d` diff to now, `x…` remove |
+| `git blame` | Enter show the commit, `e` edit at the line |
+| `ls`, `eza` | Enter view or go there, `x…` delete a file |
+| `grep`, `rg`, `ag`, `git grep` | Enter view at the line, `e` edit there |
+| `ps`, `lsof` | Enter show the process, `x…` quit it |
+| `docker ps`, `podman ps` | Enter logs, `d` inspect, `t…` shell, `s…` stop, `x…` remove |
+| `docker images` | Enter history, `d` inspect, `x…` remove |
+| `kubectl get` | Enter describe, `l` logs, `x…` delete |
+| `brew list`, `brew leaves`, `brew outdated` | Enter info, `u…` upgrade, `x…` uninstall |
+| `brew services` | Enter info, `s…` start, `a…` restart, `x…` stop |
+| `npm outdated` | Enter info, `u…` update |
+
+Any other command gets a general list: file names (with a line number, as
+compilers and test runners print them), folders, links, commits, process
+numbers, ports, and the cells of a table with a header in capitals. A file or
+folder is offered only if it exists on this Mac, looked up from the folder the
+command ran in. If nothing is recognised, Kiwi says so and the lines can still
+be copied.
+
+Git shows long output in a pager, which leaves little or nothing on the
+screen. The list then offers to run the same command with `git --no-pager`,
+limited to 200 commits or 5,000 lines. Your git settings are not changed.
+
+Kiwi refuses to run a key's command when the shell has moved to another folder
+or something is typed at the prompt. It only fills in the prompt when it is
+not sure which folder the output belongs to, when the command line was too
+long to read back whole, and when a name contains a quote or a backslash. It
+does not type a name that contains a line break or other control character.
+Views read the command from the screen, so `clear; git status` or an unusual
+prompt can hide it; that output gets the general list. Commands are written
+for zsh, Bash and fish. Nushell has no `&&`, so staging reports an error there.
+
+Add your own in the [hooks file](#lua-hooks):
+
+```lua
+kiwi.view("deploys", {
+  match = "deploy list",             -- or a list of commands
+  title = "Deploys",
+  table = true,                      -- read the header; its words name the fields
+  item = "id",                       -- what y and i use
+  keys = {
+    { key = "enter", title = "Show", command = "deploy show {id}" },
+    { key = "x", title = "Cancel", command = "deploy cancel {id}", confirm = true },
+  },
+})
+
+kiwi.view("todo", {
+  match = "todo", after = "todo",
+  parse = function(text, info)       -- info: label, exit_status, directory, args
+    local rows = {}
+    for number, name in text:gmatch("(%d+) ([^\n]+)") do rows[#rows + 1] = { text = name, id = number } end
+    return rows
+  end,
+  keys = { d = { title = "Done", command = "todo done {id}", refresh = true } },
+})
+```
+
+- `match` compares whole words: the program, then its subcommands. Options in
+  between and prompt text before it are ignored. Your views are tried first.
+- `table = true` needs a header in capitals. For any other header, list its
+  words: `table = { "Name", "Status" }`. `CONTAINER ID` becomes the field
+  `container_id`, and `fields = { id = "container_id" }` adds another name.
+- `parse` returns rows with a `text` and any fields. The fields `path` (with
+  `line`), `url`, `hash`, `pid` and `port` get the shared keys by themselves.
+- A key has one of `command`, `run` or `action`. In `command`, `{field}` is
+  filled in and quoted; the key is hidden on rows without that field. `run` is
+  a function that takes the row and returns a command; quote with
+  `kiwi.quote`. `action` is `copy`, `insert`, `open-file` or `open-url`.
+- **A key runs its command at once unless it has `confirm = true`.** Set it on
+  anything you would not want to run by accident.
+- `refresh = true` runs `after` once the command succeeds and opens the list
+  again. `when = "field"` shows a key only on rows with that field.
+- `parse` and `run` can use `kiwi.log` and `kiwi.quote` but not the rest of
+  `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
+  per command and 256 KiB of output.
 
 ## Quick terminal
 

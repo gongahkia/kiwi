@@ -105,6 +105,19 @@ return {
     Assert.equal(regions[1].recovery, nil)
   end,
 
+  cmdline_url_is_decoded_bounded_and_never_rejects_the_marker = function()
+    local function command(value)
+      local marker = assert(ShellIntegration.parse_marker("C;cmdline_url=" .. value))
+      Assert.equal(marker.kind, "command_executed")
+      return marker.command
+    end
+    Assert.equal(command("echo%20%22%C3%A9%3B%25%22;pid=1"), 'echo "é;%"')
+    Assert.equal(command("a%0Ab%1B%5Bm%09c"), "a\nb [m c")
+    Assert.equal(command(("x"):rep(1024)), ("x"):rep(1024))
+    for _, bad in ipairs({ "", "%20", "%", "%zz", "a%00b", "%FF", ("x"):rep(1025) }) do Assert.equal(command(bad), nil) end
+    Assert.equal(ShellIntegration.parse_marker("C").command, nil)
+  end,
+
   shell_metadata_bounds_events_and_resets_with_terminal_state = function()
     local state = State.new(4, 1, { shell_integration = { directory_limit = 1, event_limit = 2 } })
     state:apply(Actions.osc(7, "file://host.example/one"))

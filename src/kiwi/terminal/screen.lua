@@ -106,23 +106,31 @@ function Screen:resize(columns, rows, blank_cell)
   return resized
 end
 
-function Screen:scroll_up(top, bottom, count, preserve_row, discard_row)
+function Screen:scroll_up(top, bottom, count, discard_row)
   for _ = 1, count do
     local outgoing = self.rows[top]
-    local cells
-    if preserve_row then
-      -- The preserver may return a detached cell array. A nil return retains
-      -- the original ownership contract and allocates a fresh screen row.
-      cells = preserve_row(outgoing)
-    else
-      if discard_row then discard_row(outgoing) end
-      cells = outgoing.cells
-    end
+    if discard_row then discard_row(outgoing) end
     for row = top, bottom - 1 do
       self.rows[row] = self.rows[row + 1]
     end
-    self.rows[bottom] = self:new_row(cells)
+    self.rows[bottom] = self:new_row(outgoing.cells)
   end
+end
+
+-- Scroll the whole screen by one row whose contents history has copied: that
+-- row becomes the blank one at the bottom. Cells from `used` on are blank.
+function Screen:recycle_top_row(used, blank)
+  local rows, last = self.rows, self.rows_count - 1
+  local row = rows[0]
+  for index = 0, last - 1 do rows[index] = rows[index + 1] end
+  rows[last] = row
+  local cells = row.cells
+  for column = 0, used - 1 do copy_cell(cells[column], blank) end
+  row.line_id = self.line_id_factory(self.owner)
+  row.wrapped, row.command_regions_truncated = false, false
+  if row.command_region_ids then row.command_region_ids = nil end
+  if row.kitty_placement_ids then row.kitty_placement_ids = nil end
+  if row.text_revision then row.text_revision = nil end
 end
 
 function Screen:scroll_down(top, bottom, count, discard_row)

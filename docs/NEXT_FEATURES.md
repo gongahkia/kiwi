@@ -37,14 +37,14 @@ status column as work lands, and put test results in `docs/evidence/`.
 | # | Feature | What it does | Status |
 | --- | --- | --- | --- |
 | 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | In progress |
-| 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Not started |
-| 3 | Compare runs | Rerun a command and see only what changed | In progress |
+| 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Built, not yet tested in a live window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
+| 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
 | 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
 | 5 | Peek | Hover a path, image or color to preview it | Not started |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Not started |
 | 7 | Live widgets | Programs draw charts, progress rings and buttons | Not started |
 | 8 | Pinned commands | Output stays visible and reruns when files change | Not started |
-| 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Not started |
+| 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Built, not yet tested in a live window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Not started |
 | 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Not started |
 | 12 | Menu bar Kiwi | Running commands and failures without switching windows | Not started |
@@ -86,7 +86,7 @@ should open with a click.
 ## Also agreed, outside the twelve
 
 - Quick terminal, opened by a global key, optimized for time to first frame.
-- Much longer history (in progress: compact storage of old lines).
+- Much longer history (done: [50,000 lines in 3 to 8 MiB](evidence/2026-12-31-compact-history.md)).
 - Click to move the cursor and copy with formatting (done in `00078984`).
 - Memory kept by closed tabs (fixed, see the [soak note](evidence/2026-12-10-daily-use-soak.md)).
 

@@ -35,6 +35,10 @@ The agreed new features, their order and the reasoning are in
    on `a806fd59` and `81ed1697` and passed on the runs between. The cause is
    unknown; a failure now prints the exit status and last screen.
 
+9. **Search in very long history.** The fixed work limit stops a literal search
+   after about 45,000 lines of 180 characters, and complex regexes sooner. See
+   the [compact history note](evidence/2026-12-31-compact-history.md).
+
 ### Closer to Ghostty on macOS
 
 From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)
@@ -101,6 +105,10 @@ Deferred unless asked: a native Windows build, and Linux.
   Allow a profile to set the launch command, directory, appearance, and
   label. Make profiles available to the palette, templates, and CLI.
   [Verification, on Linux](evidence/2026-12-07-launch-profiles.md)
+- [x] Compare a command's output with its previous run in the same pane, and
+  record the exact command line from zsh, fish and Nushell. Bash still uses the
+  echoed line. The live window step is written but has not run.
+  [Notes](evidence/2026-12-31-compare-runs.md)
 
 ## Automation and sessions
 
@@ -132,6 +140,12 @@ Deferred unless asked: a native Windows build, and Linux.
 - [x] Add opt-in local Zellij reconnect and explicit resurrection, and
   checkpoint local tmux window/split layouts for recovery with fresh shells.
   [Verification, on Linux](evidence/2026-12-07-session-recovery.md)
+- [x] Clickable output: list the files, commits and other items in any
+  command's output, with keys to act on them, built-in lists for git and common
+  tools, and `kiwi.view` in hooks. The step in `make cocoa-input-e2e` has not
+  been run yet. [Notes](evidence/2026-12-31-command-views.md)
+- [ ] Command views: match on the exact command line. Zsh can send it with the
+  OSC 133 `C` mark; Kiwi drops it and reads the command from the screen.
 ## Desktop platform coverage
 
 | Feature | Current state |

@@ -2,6 +2,7 @@
 -- array. Share repeated Unicode clusters just as state.lua shares ASCII arrays.
 -- The FIFO bounds both entries and each retained key/array; eviction only drops
 -- the pool's reference and never changes a cell's retained cluster.
+local Utf8 = require("kiwi.terminal.utf8")
 local Pool = { maximum_entries = 4096, maximum_bytes = 256, maximum_codepoints = 64 }
 Pool.__index = Pool
 
@@ -29,5 +30,21 @@ function Pool:intern(text, prefix, codepoint)
   end
   return codepoints
 end
+
+-- The shared codepoint array for a cluster read back from history.
+function Pool:decode(text)
+  local existing = self.entries[text]
+  if existing then return existing end
+  local codepoints = {}
+  for sequence in text:gmatch("[%z\1-\127\192-\255][\128-\191]*") do codepoints[#codepoints + 1] = Utf8.decode_one(sequence) end
+  local last = codepoints[#codepoints]
+  codepoints[#codepoints] = nil
+  return self:intern(text, codepoints, last)
+end
+
+-- Live cells and decoded history use the same arrays.
+Pool.shared = Pool.new()
+Pool.ascii = {}
+for codepoint = 0x20, 0x7e do Pool.ascii[codepoint] = { codepoint } end
 
 return Pool

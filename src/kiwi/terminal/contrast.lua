@@ -13,6 +13,12 @@ local function luminance(red, green, blue)
   return 0.2126 * linear[red] + 0.7152 * linear[green] + 0.0722 * linear[blue]
 end
 
+-- True when white text reads better than black on this color.
+function Contrast.is_dark(color)
+  local value = Color.unpack(color)
+  return (luminance(value.red, value.green, value.blue) + 0.05) ^ 2 < 1.05 * 0.05
+end
+
 local function ratio(left, right)
   if left < right then left, right = right, left end
   return (left + 0.05) / (right + 0.05)

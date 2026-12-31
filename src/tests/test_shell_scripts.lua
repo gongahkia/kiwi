@@ -76,6 +76,21 @@ local function capture_bash(script)
 end
 
 return {
+  shell_integration_zsh_and_fish_report_the_command_line = function()
+    local setups = {
+      zsh = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 LC_ALL=en_US.UTF-8 zsh -dfic %s",
+      fish = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 fish_features=no-mark-prompt fish --no-config -ic %s",
+    }
+    local line = 'echo "日本"; true | cat -- 100%'
+    for shell, setup in pairs(setups) do
+      if available[shell] then
+        local state = State.new(32, 2)
+        Parser.new(state):feed(capture(setup:format(quote("source integrations/v1/kiwi." .. shell .. "; __kiwi_" .. shell .. "_preexec " .. quote(line)))))
+        Assert.equal(state:command_text(state.command_regions.open), line)
+      end
+    end
+  end,
+
   shell_integration_bash_restores_scalar_array_empty_unset_and_exported_prompts = function()
     if not available.bash then return end
     for _, setup in ipairs({
@@ -155,6 +170,27 @@ return {
     if available.zsh then assert_capture(capture(scripts.zsh), "/tmp/kiwi%20work") end
     if available.fish then assert_capture(capture(scripts.fish), "/tmp") end
     if has_nushell then assert_capture(capture(scripts.nu), "/tmp") end
+  end,
+
+  shell_integration_scripts_report_the_command_line_percent_encoded = function()
+    local command = 'echo "a b; é%"\nls'
+    local function check(shell, output, expected)
+      local state = State.new(60, 4)
+      Parser.new(state):feed(output)
+      local region = assert(state.command_regions.open, shell)
+      Assert.equal(region.state, "output")
+      Assert.equal(region.command_text, expected)
+    end
+    local prefix = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 "
+    for _, case in ipairs({ { command, command }, { ("x"):rep(1024), ("x"):rep(1024) }, { ("x"):rep(2049), nil }, { "", nil } }) do
+      if available.zsh then
+        check("zsh", capture(prefix .. "zsh -dfic " .. quote("source integrations/v1/kiwi.zsh; __kiwi_zsh_precmd; __kiwi_zsh_preexec " .. quote(case[1]))), case[2])
+      end
+      if available.fish then
+        check("fish", capture(prefix .. "fish_features=no-mark-prompt fish --no-config -ic "
+          .. quote("source integrations/v1/kiwi.fish; emit fish_prompt; emit fish_preexec " .. quote(case[1]))), case[2])
+      end
+    end
   end,
 
   shell_integration_scripts_are_silent_outside_kiwi = function()
