@@ -1377,6 +1377,8 @@ void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
   }
 }
 
+void kiwi_cocoa_hide_pointer(void) { [NSCursor setHiddenUntilMouseMoves:YES]; }
+
 int kiwi_cocoa_reduce_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0; }
 
 int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {

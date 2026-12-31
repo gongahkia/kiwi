@@ -1,8 +1,10 @@
 local Layout = { scrollbar_width = 14 } -- logical pixels
 
-function Layout.inset(width, height, font)
-  return math.max(0, math.min(math.floor(6 * (font.content_scale or 1) + 0.5),
-    math.floor((width - font.cell_width) / 2), math.floor((height - font.cell_height) / 2)))
+-- Pixels kept clear at the sides and at the top and bottom, from logical pixels.
+function Layout.inset(width, height, font, x, y)
+  local scale = font.content_scale or 1
+  return math.max(0, math.min(math.floor(x * scale + 0.5), math.floor((width - font.cell_width) / 2))),
+    math.max(0, math.min(math.floor(y * scale + 0.5), math.floor((height - font.cell_height) / 2)))
 end
 
 -- Height of the tab strip along the top edge, in logical pixels.

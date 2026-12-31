@@ -146,6 +146,12 @@ undo-close-seconds = 10
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
+cursor-style = block
+cursor-style-blink = true
+minimum-contrast = 1
+window-padding-x = 6
+window-padding-y = 6
+mouse-hide-while-typing = false
 copy-on-select = false
 copy-animation = true
 clipboard-trim-trailing-spaces = true
@@ -180,6 +186,19 @@ time and peak memory.
 remain startup-only, because changing either would require semantic grid reflow
 or history retention changes; Kiwi reports that limitation instead of partially
 applying the file.
+
+`cursor-style` is `block`, `bar`, or `underline`, and `cursor-style-blink` sets
+whether it blinks. A program such as vim can still choose its own, and gives
+yours back when it resets the cursor.
+
+`minimum-contrast` keeps text readable against its background. It is a ratio
+from `1`, which changes nothing, to `21`, black on white; `3` fixes hard-to-read
+colors and `4.5` suits most text. Text in exactly its background's color stays
+hidden, and box drawing keeps its colors.
+
+`window-padding-x` and `window-padding-y` are the space beside and above and
+below the panes, in points. `mouse-hide-while-typing = true` hides the pointer
+until the mouse moves. All of these apply on reload.
 
 `mouse-shift-capture` chooses what a primary-button Shift drag does while an
 application has enabled DEC mouse tracking. The default `false` makes Shift a

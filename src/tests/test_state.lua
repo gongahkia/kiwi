@@ -632,6 +632,38 @@ return {
     state:soft_reset()
     Assert.equal(state.active_screen.attributes.protected, false)
   end,
+  terminal_state_returns_to_the_configured_cursor_style = function()
+    local terminal = require("kiwi.session.terminal").new({ columns = 4, rows = 2, state_options = { cursor_style = 6 } })
+    local state = require("kiwi.session.terminal").state(terminal)
+    Assert.equal(state.modes.cursor_style, 6)
+    terminal:write("\27[2 q")
+    state:configure_appearance(3, 1)
+    Assert.equal(state.modes.cursor_style, 2) -- the program's choice
+    for _, reset in ipairs({ "\27[0 q", "\27[ q", "\27[!p", "\27c" }) do
+      terminal:write("\27[2 q" .. reset)
+      Assert.equal(state.modes.cursor_style, 3)
+    end
+    state:configure_appearance(5, 1)
+    Assert.equal(state.modes.cursor_style, 5)
+  end,
+  terminal_state_raises_low_contrast_text_but_not_hidden_text_or_drawing = function()
+    local Color, Contrast = require("kiwi.renderer.color"), require("kiwi.terminal.contrast")
+    local terminal = require("kiwi.session.terminal").new({ columns = 4, rows = 1, state_options = { minimum_contrast = 4.5 } })
+    local state = require("kiwi.session.terminal").state(terminal)
+    terminal:write("\27[38;2;40;40;60;48;2;30;30;30ma─\27[38;2;30;30;30mb\27[38;2;255;255;255mc")
+    local raised, behind = state:presentation_colors(state:get(0, 0))
+    raised, behind = Color.unpack(raised), Color.unpack(behind)
+    Assert.equal(behind.red, 30)
+    Assert.truthy(raised.red > 100 and raised.blue > raised.red)
+    for column = 1, 3 do Assert.equal((state:presentation_colors(state:get(column, 0))), state:get(column, 0).fg) end
+    local cache, white = {}, Color.pack(255, 255, 255, 255)
+    local dark = Color.unpack(Contrast.adjust(Color.pack(255, 255, 0, 255), white, 7, cache))
+    Assert.truthy(dark.red < 130)
+    for index = 0, 5000 do Contrast.adjust(Color.pack(index % 256, math.floor(index / 256), 9, 255), white, 7, cache) end
+    Assert.truthy(cache.count < 4097)
+    state:configure_appearance(1, 1)
+    Assert.equal((state:presentation_colors(state:get(0, 0))), state:get(0, 0).fg)
+  end,
   terminal_state_models_cursor_style_across_alternate_and_reset = function()
     local state = State.new(4, 2)
     state:apply(Actions.csi({ 3 }, "", " ", "q"))

@@ -41,11 +41,11 @@ local function dimensions(window, font, configuration)
   if width <= 0 or height <= 0 then
     return nil
   end
-  local inset = PaneLayout.inset(width, height, font)
+  local inset, inset_y = PaneLayout.inset(width, height, font, configuration.window_padding_x, configuration.window_padding_y)
   local gutter = configuration.scrollbar == "always" and window:scrollers_stay_visible()
     and math.ceil(PaneLayout.scrollbar_width * (font.content_scale or 1)) or 0
   return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
-    math.max(1, math.floor((height - 2 * inset) / font.cell_height)), inset, inset, gutter
+    math.max(1, math.floor((height - 2 * inset_y) / font.cell_height)), inset, inset_y, gutter
 end
 
 local function content_scale(window)
@@ -295,6 +295,8 @@ function Controller.run(window, host, options)
           cell_width = font.cell_width,
           cell_height = font.cell_height,
           colors = Config.profile_colors(configuration, profile),
+          cursor_style = Config.cursor_style(configuration),
+          minimum_contrast = configuration.minimum_contrast,
         },
       })
     end
@@ -1541,6 +1543,7 @@ function Controller.run(window, host, options)
     function panel.type_input(bytes, key, action)
       enqueue_input(bytes)
       if action == glfw.release or key and key >= 340 and key <= 347 then return end
+      if configuration.mouse_hide_while_typing and window.hide_pointer then window:hide_pointer() end
       if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
     end
 

@@ -17,6 +17,7 @@ local Screen = require("kiwi.terminal.screen")
 local Scrollback = require("kiwi.terminal.scrollback")
 local Search = require("kiwi.input.search")
 local Selection = require("kiwi.input.selection")
+local Contrast = require("kiwi.terminal.contrast")
 local Document = require("kiwi.terminal.document")
 local Vi = require("kiwi.input.vi")
 local Hints = require("kiwi.input.hints")
@@ -147,6 +148,9 @@ function State.new(columns, rows, options)
     colors = colors,
     terminal_version = terminal_version,
     cursor_color = default_cursor_color,
+    default_cursor_style = options.cursor_style or 1,
+    minimum_contrast = Contrast.level(options.minimum_contrast),
+    contrast_cache = {},
     cursor_default_color = default_cursor_color,
     pointer_shape = "default",
     visibility_supported = options.visibility_reporting == true,
@@ -161,7 +165,7 @@ function State.new(columns, rows, options)
       insert = false,
       newline = false,
       cursor_visible = true,
-      cursor_style = 1,
+      cursor_style = options.cursor_style or 1,
       cursor_blink = true,
       application_cursor = false,
       application_keypad = false,
@@ -1143,8 +1147,12 @@ end
 -- selection, accessibility, snapshots, and palette updates retain their
 -- original rendition; render consumers request the effective colour pair.
 function State:presentation_colors(cell)
-  if self.modes.reverse_video then return cell.bg, cell.fg end
-  return cell.fg, cell.bg
+  local foreground, background = cell.fg, cell.bg
+  if self.modes.reverse_video then foreground, background = background, foreground end
+  if self.minimum_contrast and foreground ~= background and not Contrast.is_drawing(cell) then
+    foreground = Contrast.adjust(foreground, background, self.minimum_contrast, self.contrast_cache)
+  end
+  return foreground, background
 end
 
 function State:get(column, row)
@@ -2086,7 +2094,7 @@ function State:reset()
   self.modes.insert = false
   self.modes.newline = false
   self.modes.cursor_visible = true
-  self.modes.cursor_style = 1
+  self:reset_cursor_style()
   self.modes.cursor_blink = true
   self.modes.application_cursor = false
   self.modes.application_keypad = false
@@ -2163,7 +2171,7 @@ function State:soft_reset()
   self.modes.insert = false
   self.modes.newline = false
   self.modes.cursor_visible = true
-  self.modes.cursor_style = 1
+  self:reset_cursor_style()
   self.modes.cursor_blink = true
   self.modes.bracketed_paste = false
   self:set_clipboard_paste_events(false)
@@ -2992,13 +3000,24 @@ function State:set_cursor_style(action)
     self:record_unknown("csi", csi_detail(action))
     return
   end
-  local style = action.parameters[1] or 1
-  if style == 0 then style = 1 end
+  local style = action.parameters[1] or 0
+  if style == 0 then self:reset_cursor_style(); return end
   if style < 1 or style > 6 then
     self:record_unknown("csi", csi_detail(action))
     return
   end
-  self.modes.cursor_style = style
+  self.modes.cursor_style, self.cursor_style_chosen = style, true
+end
+
+function State:reset_cursor_style()
+  self.modes.cursor_style, self.cursor_style_chosen = self.default_cursor_style, false
+end
+
+-- The user's settings. A style the program chose stays until the program resets it.
+function State:configure_appearance(cursor_style, minimum_contrast)
+  self.default_cursor_style = cursor_style
+  if not self.cursor_style_chosen then self.modes.cursor_style = cursor_style end
+  self.minimum_contrast, self.contrast_cache = Contrast.level(minimum_contrast), {}
 end
 
 function State:apply_standard_mode(parameters, enabled)

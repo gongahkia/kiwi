@@ -24,6 +24,12 @@ Config.edit_template = [[# Kiwi configuration
 # import = "common.conf"
 # live-config-reload = true
 # diagnostics-report = false
+# cursor-style = block
+# cursor-style-blink = true
+# minimum-contrast = 1
+# window-padding-x = 6
+# window-padding-y = 6
+# mouse-hide-while-typing = false
 # clipboard-toast = true
 # copy-on-select = false
 # copy-animation = true
@@ -263,6 +269,12 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     copy_on_select = false,
+    cursor_style = "block",
+    cursor_style_blink = true,
+    minimum_contrast = 1,
+    window_padding_x = 6,
+    window_padding_y = 6,
+    mouse_hide_while_typing = false,
     copy_animation = true,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
@@ -475,6 +487,13 @@ local function apply_external_theme(config, path, theme)
   end
 end
 
+local cursor_styles = { block = 1, underline = 3, bar = 5 }
+
+-- The configured cursor as a DECSCUSR number.
+function Config.cursor_style(config)
+  return cursor_styles[config.cursor_style] + (config.cursor_style_blink and 0 or 1)
+end
+
 local function apply_value(config, key, raw, line)
   if key == "font-family" then
     config.font_family = parse_string(raw, line)
@@ -488,6 +507,23 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "copy-on-select" then
     config.copy_on_select = parse_boolean(raw, line)
+  elseif key == "cursor-style" then
+    config.cursor_style = parse_string(raw, line)
+    if not cursor_styles[config.cursor_style] then error("configuration line " .. line .. " cursor-style must be block, bar, or underline") end
+  elseif key == "cursor-style-blink" then
+    config.cursor_style_blink = parse_boolean(raw, line)
+  elseif key == "minimum-contrast" then
+    local contrast = tonumber(parse_string(raw, line))
+    if contrast == nil or not (contrast >= 1 and contrast <= 21) then
+      error("configuration line " .. line .. " minimum-contrast must be between 1 and 21")
+    end
+    config.minimum_contrast = contrast
+  elseif key == "window-padding-x" then
+    config.window_padding_x = parse_integer(raw, line, 0, 200)
+  elseif key == "window-padding-y" then
+    config.window_padding_y = parse_integer(raw, line, 0, 200)
+  elseif key == "mouse-hide-while-typing" then
+    config.mouse_hide_while_typing = parse_boolean(raw, line)
   elseif key == "copy-animation" then
     config.copy_animation = parse_boolean(raw, line)
   elseif key == "clipboard-trim-trailing-spaces" then

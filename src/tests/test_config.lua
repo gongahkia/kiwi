@@ -53,6 +53,13 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(Config.parse("", "test").activity_indicators, true)
     Assert.equal(Config.parse("", "test").clipboard_paste_protection, true)
     Assert.equal(Config.parse("", "test").copy_on_select, false)
+    Assert.equal(Config.cursor_style(Config.parse("", "test")), 1)
+    Assert.equal(Config.cursor_style(Config.parse("cursor-style = bar\ncursor-style-blink = false", "test")), 6)
+    Assert.equal(Config.parse("minimum-contrast = 4.5", "test").minimum_contrast, 4.5)
+    Assert.equal(Config.parse("window-padding-x = 0\nwindow-padding-y = 12", "test").window_padding_y, 12)
+    for _, bad in ipairs({ "cursor-style = beam", "minimum-contrast = 0.5", "minimum-contrast = nan", "window-padding-x = -1", "mouse-hide-while-typing = 1" }) do
+      Assert.truthy(not pcall(Config.parse, bad, "test"))
+    end
     Assert.equal(Config.parse("", "test").copy_animation, true)
     Assert.equal(Config.parse("copy-animation = false", "test").copy_animation, false)
     Assert.equal(Config.parse("copy-on-select = true", "test").copy_on_select, true)
