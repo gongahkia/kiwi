@@ -8,6 +8,12 @@ when deciding whether to adopt implementation changes by default.
 
 In suggested order.
 
+0. **Function keys and modified arrows in ordinary programs.** Unless a program
+   turns on the Kitty keyboard protocol, F1 to F12 send nothing, Shift+Tab sends
+   a plain Tab, and Ctrl or Shift is dropped from arrow keys, Home and End.
+   Kiwi's terminfo does not list these keys either. Send xterm's forms
+   (`src/kiwi/input/keyboard.lua`) and add them to `terminfo/kiwi.ti`. Found
+   while adding Option as Alt on 2026-12-31.
 1. **Desktop behavior that needs a person.** A real Chinese, Japanese or Korean
    input method, trackpad gestures, and moving windows between two displays.
    The rest is covered by `make cocoa-input-e2e` ([notes](evidence/2026-12-30-macos-input.md)).
@@ -34,6 +40,25 @@ In suggested order.
    on `a806fd59` and `81ed1697` and passed on the runs between. The cause is
    unknown; a failure now prints the exit status and last screen.
 
+### Closer to Ghostty on macOS
+
+From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)
+and [key actions](https://ghostty.org/docs/config/keybind/reference) with
+Kiwi's code on 2026-12-31. Option as Alt, paste protection and secure keyboard
+entry are done ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
+
+1. **Quick terminal** with a global hotkey. Reopened: it was dropped for redraw
+   stalls on Linux. First check whether macOS has them.
+2. **Mac app behavior.** Stay open after the last window closes, reopen from the
+   Dock, a Dock menu, and an app icon. Recheck the
+   [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
+3. **Everyday settings.** Cursor style, padding, copy on select, font features,
+   separate bold and italic fonts, minimum contrast, and hiding the mouse while
+   typing.
+4. **Looks.** Background blur, a background image, and a full-screen action.
+5. **A signed, notarized app and automatic updates.** Needs a paid Apple
+   Developer account.
+
 Done from the Rex audit: pane zoom, directional focus and resize in the
 control API; OSC 9;4 progress and OSC 7501 program status (revision 0.4) as
 tab marks, `list` fields and events, with a Dock badge and optional
@@ -54,8 +79,8 @@ Deferred unless asked: a native Windows build, and Linux.
   [Patch and reproduction](../integrations/yazi/README.md)
 - [ ] Verify stock Yazi previews on macOS, and its automatic Kitty adapter
   selection inside tmux when it recognizes Kiwi or probes for placeholders.
-- [x] Settle the Ghostty-style quick terminal. It is out of active scope and
-  disabled after intermittent redraw stalls in manual testing on Linux.
+- [ ] Ghostty-style quick terminal. Disabled after intermittent redraw stalls in
+  manual testing on Linux, and reopened for macOS (see Next).
 
 ## Everyday workflow
 
