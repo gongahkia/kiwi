@@ -7,6 +7,8 @@ Service.default_max_bytes = 16 * 1024
 Service.chunk_bytes = 4 * 1024
 Service.max_seconds = 0.008
 Service.input_seconds = 0.004
+Service.stream_seconds = 0.008
+Service.stream_bytes = 512 -- a shorter read is typing or a finished program, not a stream
 
 function Service.new(options)
   options = options or {}
@@ -76,9 +78,17 @@ local function blocked_writer(sessions, written)
   end
 end
 
+local function streaming_reader(sessions)
+  for _, session in ipairs(sessions) do
+    if (session.pty.last_read_bytes or 0) >= Service.stream_bytes and not session.pty.eof then return session.pty end
+  end
+end
+
 -- Deliver input, then drain output. macOS passes about 1 KiB each way at a time,
 -- and a child echoing a paste reads no more until its echo is drained, so keep
--- alternating for a few milliseconds while a child is still taking input.
+-- alternating for a few milliseconds while a child is still taking input. A
+-- program printing a lot refills that 1 KiB at once, so an empty descriptor does
+-- not mean it is done: keep reading, or each piece would wait for its own frame.
 function Service:exchange(sessions, flush, consume)
   local started, bytes, calls, written = self.clock(), 0, 0, {}
   while true do
@@ -88,8 +98,15 @@ function Service:exchange(sessions, flush, consume)
     end
     local read_bytes, read_calls = self:drain(sessions, consume)
     bytes, calls = bytes + read_bytes, calls + read_calls
+    local elapsed = self.clock() - started
     local writer = not self.pending and blocked_writer(sessions, written)
-    if not writer or not writer:wait_exchange(Service.input_seconds - (self.clock() - started)) then return bytes, calls end
+    if not writer or not writer:wait_exchange(Service.input_seconds - elapsed) then
+      if elapsed >= Service.stream_seconds then return bytes, calls end
+      if not self.pending then
+        local reader = streaming_reader(sessions)
+        if not reader or not reader:wait_output() then return bytes, calls end
+      end
+    end
   end
 end
 

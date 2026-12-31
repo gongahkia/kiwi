@@ -178,4 +178,31 @@ return {
     service:exchange({ target }, flush, consume)
     Assert.equal(waits, 0)
   end,
+  output_service_keeps_reading_a_program_that_refills_one_kibibyte_at_a_time = function()
+    local now, left = 0, 40
+    local target = session("")
+    local pty = target.pty
+    pty.pending, pty.pending_offset, pty.bytes_written = "", 1, 0
+    local read = pty.read_available
+    function pty:read_available(limit)
+      local output = read(self, limit)
+      self.last_read_bytes, now = #output, now + 0.0001
+      return output
+    end
+    function pty:wait_output()
+      if left == 0 then return false end
+      left, self.bytes = left - 1, string.rep("x", 1024)
+      return true
+    end
+    local service = Service.new({ clock = function() return now end })
+    Assert.equal(service:exchange({ target }, function() end, consume), 0) -- an idle program is not waited for
+    left, pty.bytes = 40, "echo"
+    Assert.equal(service:exchange({ target }, function() end, consume), 4) -- nor is typing
+    pty.bytes = string.rep("x", 1024)
+    Assert.equal(service:exchange({ target }, function() end, consume), 41 * 1024)
+    left, pty.bytes = math.huge, string.rep("x", 1024)
+    local started = now
+    service:exchange({ target }, function() end, consume)
+    Assert.truthy(now - started <= Service.stream_seconds + 0.001)
+  end,
 }
