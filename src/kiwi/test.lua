@@ -132,6 +132,8 @@ local suites = {
   "tests.test_vi_input",
   "tests.test_hints",
   "tests.test_window_title",
+  "tests.test_widgets",
+  "tests.test_widget_picture",
   "tests.test_context_menu",
   "tests.test_frame_pacer",
   "tests.test_dropped_paths",
@@ -176,7 +178,7 @@ local core_names = [[
 damage paths library config cell cluster_pool history shape_cache interactive_bench sustained retained_heap configuration_retention configuration_reload configuration_watch app_options interaction_actions product_action_dispatcher
 host_effects compatibility workspace window_manager layout_store terminal utf8
 unicode state terminal_session text_state text_fixtures parser reflow kitty_clipboard
-fuzz poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
+fuzz widgets poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
 selection history_actions selection_pointer clipboard shell_integration
 command_regions command_region_retention compositor command_region_navigation command_status command_panel
 search search_input vi vi_input hints hints_input regex packing render_model pass_registry pass_api

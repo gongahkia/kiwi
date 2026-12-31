@@ -2,6 +2,7 @@ local Options = {}
 
 Options.help = [=[Usage: kiwi [options] [-- command [args...]]
        kiwi ctl NAME ACTION [ARGUMENTS]
+       kiwi widget TYPE [ARGUMENTS]   (see kiwi widget --help)
 
 Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, send-text,
 get-text, user-vars, program-status, zoom-pane, focus-direction, swap-pane, resize-pane, focus-tab, close-tab,

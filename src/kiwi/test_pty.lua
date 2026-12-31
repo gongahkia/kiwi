@@ -922,6 +922,124 @@ test("table_cli_streams_text_fields_through_a_real_pty", function()
   Assert.truthy(transcript:find("2 rows ready", 1, true))
 end)
 
+-- Runs `kiwi widget ...` in a shell on a real PTY. `step` runs between reads and may click or type.
+local function widget_session(script, step, environment)
+  local Widgets = require("kiwi.terminal.widgets")
+  local child_environment = { TERM = "xterm-kiwi", TERM_PROGRAM = "Kiwi", KIWI_WIDGETS = "1", TMUX = "", STY = "", ZELLIJ = "" }
+  for name, value in pairs(environment or {}) do child_environment[name] = value end
+  local pty = Pty.spawn({ "/bin/sh", "-c", 'widget() { "$LUA" src/kiwi/app/main.lua widget "$@"; }; ' .. script }, 80, 20, child_environment)
+  local state = State.new(80, 20)
+  state.widget_host = function() return pty end
+  local parser = Parser.new(state)
+  local session = { state = state, pty = pty, transcript = "" }
+  function session.click(column, row)
+    local taken = false
+    for _, action in ipairs({ "press", "release" }) do
+      taken = Widgets.pointer(state, { kind = "button", button = 0, action = action, selection_column = column, selection_row = row }) or taken
+    end
+    return taken
+  end
+  local deadline = Metrics.monotonic_seconds() + 10
+  while Metrics.monotonic_seconds() < deadline do
+    local output = pty:read_available()
+    session.transcript = session.transcript .. output
+    parser:feed(output)
+    for _, response in ipairs(state:pop_responses()) do pty:enqueue(response) end
+    if step then step(session) end
+    pty:flush()
+    local status = pty:poll_exit()
+    if status and pty.eof then pty:shutdown(); return session, status end
+    ffi.C.usleep(2000)
+  end
+  pty:shutdown()
+  error("widget session timed out: " .. session.transcript:gsub("\27", "ESC"))
+end
+
+local function widget_line(state, row)
+  local text = {}
+  for column = 0, state.columns - 1 do text[#text + 1] = state:get(column, row).glyph end
+  return (table.concat(text):gsub(" +$", ""))
+end
+
+test("widget_cli_draws_and_updates_through_a_real_pty", function()
+  local script = "widget progress 5 --id b --label Build && widget progress 80 --id b && printf '1 2\n3\n' | widget line --label Load --unit ms"
+  for _, environment in ipairs({ {}, { TERM_PROGRAM = "", KIWI_WIDGETS = "" } }) do -- told by the environment, then asked
+    environment.LUA = command_path(arg[-1] or "luajit")
+    local session, status = widget_session(script, nil, environment)
+    Assert.equal(status.code, 0, session.transcript)
+    Assert.equal(widget_line(session.state, 0), "Build: 80%")
+    Assert.equal(widget_line(session.state, 1), "Load: 3 ms")
+    Assert.equal(widget_line(session.state, 2), "(min 1, max 3, 3 values)")
+    Assert.equal(#session.state.widgets.list, 2)
+  end
+end)
+
+test("widget_cli_prints_text_in_other_terminals", function()
+  local session, status = widget_session("widget progress 50 --label Build; widget card a b; widget query", nil,
+    { LUA = command_path(arg[-1] or "luajit"), TERM_PROGRAM = "Apple_Terminal" })
+  Assert.equal(status.code, 1)
+  Assert.equal(session.state.widgets, nil)
+  Assert.truthy(session.transcript:find("[############------------] Build: 50%", 1, true), session.transcript)
+  Assert.truthy(not session.transcript:find("\27]", 1, true))
+end)
+
+test("widget_button_click_and_key_reach_the_waiting_program", function()
+  local lua = command_path(arg[-1] or "luajit")
+  local script = 'answer=$(widget buttons Yes No --label "Go?"); echo "code $? answer $answer"; stty -a | tr " " "\\n" | grep -x "icanon\\|echo\\|isig" | tr "\\n" " "'
+  local clicked
+  local session = widget_session(script, function(session)
+    if not clicked and session.state.widgets and #session.state.widgets.list == 1 then clicked = session.click(15, 0) end
+  end, { LUA = lua })
+  Assert.truthy(clicked)
+  Assert.truthy(session.transcript:find("code 0 answer No", 1, true), session.transcript)
+  for _, mode in ipairs({ "icanon", "echo", "isig" }) do Assert.truthy(session.transcript:find(mode, 1, true), "the terminal lost " .. mode) end
+  Assert.equal(widget_line(session.state, 0), "Go? [ Yes ] [✓No ]")
+  Assert.equal(session.click(5, 0), false)
+  for key, expected in pairs({ ["1"] = "code 0 answer Yes", ["\3"] = "code 130 answer", ["\27"] = "code 130 answer" }) do
+    local typed
+    session = widget_session(script, function(live)
+      if not typed and live.state.widgets then live.pty:enqueue(key); typed = true end
+    end, { LUA = lua })
+    Assert.truthy(session.transcript:find(expected, 1, true), session.transcript)
+  end
+end)
+
+test("widget_buttons_printed_by_a_plain_command_send_nothing", function()
+  -- What `cat` of a hostile file does: the program is gone, or reads whole lines.
+  local clicks, sent = 0, 0
+  local session = widget_session([[printf '\033]5494;type=buttons;items=Run\033\\'; read -r line; echo "got<$line>"]], function(session)
+    if session.state.widgets and clicks < 3 then
+      local enqueue = session.pty.enqueue
+      session.pty.enqueue = function(...) sent = sent + 1; return enqueue(...) end
+      Assert.equal(session.click(2, 0), false)
+      session.pty.enqueue = enqueue
+      clicks = clicks + 1
+      if clicks == 3 then session.pty:enqueue("done\r") end
+    end
+  end, { LUA = "" })
+  Assert.equal(clicks, 3)
+  Assert.equal(sent, 0)
+  Assert.truthy(session.transcript:find("got<done>", 1, true), session.transcript)
+end)
+
+test("widget_button_does_not_answer_a_shell_started_by_hand", function()
+  -- An inner shell waits at its prompt with line input off and marks nothing.
+  local clicked, tries = nil, 0
+  local session = widget_session([[PS1='in> ' /bin/bash --norc --noprofile -i; echo over]], function(session)
+    if session.state.widgets and session.transcript:find("in> .*in> ") then
+      tries = tries + 1
+      if tries <= 20 then clicked = session.click(2, tries % 6) or clicked
+      elseif tries == 21 then session.pty:enqueue("exit\r") end
+    elseif session.transcript:find("in> ", 1, true) and not session.sent then
+      session.sent = true
+      session.pty:enqueue([[printf '\033]5494;type=buttons;items=Run\033\\']] .. "\r")
+    end
+  end, { LUA = "" })
+  Assert.truthy(tries > 20)
+  Assert.equal(clicked, nil)
+  Assert.truthy(not session.transcript:find("5494:", 1, true))
+end)
+
 local function verify_compared_runs(shell, executable)
   local Terminal = require("kiwi.session.terminal")
   local Panel = require("kiwi.app.command_panel")

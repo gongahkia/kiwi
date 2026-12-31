@@ -40,9 +40,9 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
 | 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
-| 5 | Peek | Hover a path, image or color to preview it | Built, waiting for its first live run ([notes](evidence/2026-12-31-overview-and-peek.md)) |
-| 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Built, waiting for its first live run ([notes](evidence/2026-12-31-overview-and-peek.md)) |
-| 7 | Live widgets | Programs draw charts, progress rings and buttons | Not started |
+| 5 | Peek | Hover a path, image or color to preview it | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
+| 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
+| 7 | Live widgets | Programs draw charts, progress rings and buttons | Built, not yet checked in a window ([note](evidence/2026-12-31-widgets.md)) |
 | 8 | Pinned commands | Output stays visible and reruns when files change | Not started |
 | 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Not started |

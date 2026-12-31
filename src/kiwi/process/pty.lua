@@ -19,6 +19,9 @@ int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows,
                     unsigned short pixel_width, unsigned short pixel_height);
 int kiwi_pty_set_nonblocking(int fd);
 int kiwi_pty_reading_secret(int fd);
+int kiwi_pty_reading_keys(int fd);
+int proc_listpgrppids(int group, void *pids, int bytes);
+int proc_name(int pid, void *name, uint32_t bytes);
 typedef struct { unsigned int calls; int eof; int error_number; } KiwiPtyReadResult;
 size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
 typedef struct KiwiPtyReader KiwiPtyReader;
@@ -140,6 +143,15 @@ local function pixel_size(columns, rows, cell_width, cell_height)
   return width, height
 end
 
+local shells = {}
+for name in ("sh bash zsh fish dash ksh csh tcsh nu elvish xonsh pwsh login"):gmatch("%S+") do shells[name] = true end
+local function is_interactive_shell(command)
+  if not shells[(command[1]:match("[^/]*$"):gsub("^%-", ""))] then return false end
+  if command[2] and command[2]:sub(1, 1) ~= "-" then return false end -- a script
+  for index = 2, #command do if command[index]:match("^%-%l*c$") then return false end end
+  return true
+end
+
 function Pty.spawn(command, columns, rows, environment, options)
   validate_command(command)
   assert(columns > 0 and rows > 0 and columns <= 65535 and rows <= 65535, "PTY dimensions must fit winsize")
@@ -191,6 +203,7 @@ function Pty.spawn(command, columns, rows, environment, options)
     fd = master[0],
     exit_fd = exit_fd >= 0 and exit_fd or nil,
     pid = pid,
+    shell = is_interactive_shell(command),
     read_buffer = ffi.new("uint8_t[8192]"),
     read_result = ffi.new("KiwiPtyReadResult[1]"),
     pending = "",
@@ -404,6 +417,34 @@ end
 
 function Pty:is_foreground()
   return self.fd ~= nil and not self.eof and not self.exited and ffi.C.tcgetpgrp(self.fd) == self.pid
+end
+
+-- For widget buttons (kiwi.terminal.widgets), whose replies must not reach a shell.
+function Pty:foreground_group()
+  local group = self.fd ~= nil and not self.eof and not self.exited and ffi.C.tcgetpgrp(self.fd) or -1
+  return group > 0 and group or nil
+end
+
+function Pty:is_shell(group) return group == self.pid and self.shell end
+
+function Pty:group_exists(group) return ffi.C.kill(-group, 0) == 0 or ffi.errno() == 1 end -- EPERM
+
+local group_pids, process_name = ffi.new("int[64]"), ffi.new("char[64]")
+
+-- A shell started by hand looks like this at its prompt. A script that waits for
+-- another program does not.
+local function has_only_shells(group)
+  local count = ffi.C.proc_listpgrppids(group, group_pids, ffi.sizeof(group_pids))
+  for index = 0, math.min(count, 64) - 1 do
+    if ffi.C.proc_name(group_pids[index], process_name, 64) > 0 and not shells[ffi.string(process_name)] then return false end
+  end
+  return true
+end
+
+-- Whether this group is in the foreground and takes keys one at a time.
+function Pty:reads_keys(group)
+  return self:foreground_group() == group and native.kiwi_pty_reading_keys(self.fd) ~= 0
+    and (self:is_shell(group) or not has_only_shells(group))
 end
 
 function Pty:signal_shutdown(signal)

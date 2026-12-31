@@ -302,6 +302,7 @@ function Controller.run(window, host, options)
           ambiguous_width = configuration.ambiguous_width,
           osc52_read = configuration.osc52_read == "allow",
           osc52_write = configuration.osc52_write,
+          widgets = configuration.widgets,
           visibility_reporting = true,
           keyboard_supported_flags = host.keyboard_supported_flags_for and
             host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
@@ -320,6 +321,7 @@ function Controller.run(window, host, options)
     local function spawn_child(command, child_columns, child_rows, cwd)
       local startup_command, integrated = command, false
       local environment = require("kiwi.process.environment").terminal(terminfo_directory)
+      environment.KIWI_WIDGETS = configuration.widgets and "1" or "0"
       if command == nil and configuration.shell_integration == "auto" then
         local integration_environment
         command, integration_environment = ShellIntegration.prepare(Pty.default_command(), integration_directory)
@@ -557,6 +559,7 @@ function Controller.run(window, host, options)
       if shape == "default" and state and state.modes.mouse_tracking == "none" then
         shape = "text"
       end
+      if panel.widgets.pane then shape = "pointer" end
       if shape == last_pointer_shape then return end
       local applied, reason = host.set_pointer_shape(window, shape)
       if applied then
@@ -565,6 +568,7 @@ function Controller.run(window, host, options)
         io.stderr:write("Kiwi pointer shape unavailable: ", tostring(reason), "\n")
       end
     end
+    panel.widgets = require("kiwi.app.widget_pointer").new(sync_pointer_shape)
 
     local function bind_active_session(session)
       if active_session ~= session then
@@ -2557,6 +2561,10 @@ function Controller.run(window, host, options)
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
       end
+      if panel.widgets:handle(pane, event) then
+        if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
+        return
+      end
       local scrollbar_handled, scrollbar_changed = scrollback_wheel.scrollbar_pointer:handle(event, state, renderer:scrollbar_descriptor(state))
       if scrollbar_changed then renderer:invalidate("scrollbar") end
       if not scrollbar_handled and (event.kind == "button" or event.kind == "motion") and state.history_fraction then
@@ -2631,6 +2639,7 @@ function Controller.run(window, host, options)
         terminal:cancel_paste_event()
         if pane_gesture then consume_pane_release = true end
         pane_gesture, hover_divider, pointer_pane_id, find_pointer = nil, nil, nil, nil
+        panel.widgets:leave()
         last_pointer_shape = false
         sync_pointer_shape()
         if window.is_active then product_actions:reset_sequence() else product_actions:exit_mode() end
@@ -2930,6 +2939,7 @@ function Controller.run(window, host, options)
           if recorder then recorder:output(output) end
         end
         local session_state = Terminal.state(session.terminal)
+        session_state.widget_host = session_state.widget_host or function() return session.pty end
         local image_count = session_state.kitty_graphics:image_count()
         local image_generation = session_state.kitty_graphics.next_generation
         local placement_count = #session_state.kitty_placements.placements

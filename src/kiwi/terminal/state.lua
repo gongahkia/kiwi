@@ -11,6 +11,8 @@ local KittyGraphics = require("kiwi.terminal.kitty_graphics")
 local KittyPlacements = require("kiwi.terminal.kitty_placements")
 local KittyPlaceholders = require("kiwi.terminal.kitty_placeholders")
 local ProgramStatus = require("kiwi.terminal.program_status")
+local Widget = require("kiwi.terminal.widget")
+local Widgets = require("kiwi.terminal.widgets")
 local Properties = require("kiwi.unicode.properties")
 local HistoryReflow = require("kiwi.terminal.history_reflow")
 local Reflow = require("kiwi.terminal.reflow")
@@ -223,6 +225,7 @@ function State.new(columns, rows, options)
     user_vars = {},
     user_var_count = 0,
     program_status = ProgramStatus.new(),
+    widgets_enabled = options.widgets ~= false,
     progress_report = nil,
     responses = {},
     grapheme_context_storage = {},
@@ -661,19 +664,19 @@ function State:release_orphaned_kitty_images()
   end
 end
 
-function State:release_kitty_placement_row(scope, row)
+function State:release_kitty_placement_row(scope, row, images_only)
   if row == nil or row.kitty_placement_ids == nil then return end
-  self.kitty_placements:release_line(scope, row.line_id)
-  row.kitty_placement_ids = nil
+  self.kitty_placements:release_line(scope, row.line_id, images_only)
+  row.kitty_placement_ids = images_only and self.widgets and self.kitty_placements:widget_ids(row.kitty_placement_ids) or nil
   self:release_orphaned_kitty_images()
 end
 
-function State:clear_visible_kitty_placements(view)
+function State:clear_visible_kitty_placements(view, images_only)
   if self.kitty_placements.relative_count > 0 then
     self.kitty_placements:delete_visible_relative(view or self:kitty_placements_view(self:visible_kitty_virtual_origins()))
   end
   local scope = self:selection_scope()
-  for row = 0, self.rows - 1 do self:release_kitty_placement_row(scope, self:visible_row(row)) end
+  for row = 0, self.rows - 1 do self:release_kitty_placement_row(scope, self:visible_row(row), images_only) end
   self:release_orphaned_kitty_images()
 end
 
@@ -2170,6 +2173,7 @@ function State:reset()
   self:clear_grapheme_context()
   self.kitty_placements:clear()
   self.kitty_graphics:clear()
+  self.widgets = nil
   self.primary = self:new_screen()
   self.alternate = self:new_screen()
   self.primary.attributes = Attributes.default()
@@ -2428,6 +2432,7 @@ function State:reflow_primary(columns, rows)
     viewport_position = { column = 0, line_id = visible.line_id, scope = "primary" }
   end
 
+  local lifted = self.widgets and Widgets.lift(self)
   -- Kitty placements own fixed cell rectangles. Reflow changes both axes, so
   -- keeping their old anchors would draw corrupted geometry; keep the decoded
   -- image cache but release the primary-screen placement records.
@@ -2463,6 +2468,10 @@ function State:reflow_primary(columns, rows)
   self.vi:remap("primary", remap)
   self.command_regions:remap_positions("primary", remap)
   self.shell:remap_positions("primary", remap)
+  for _, entry in ipairs(lifted or {}) do
+    local position = remap(entry)
+    entry.line_id, entry.column = position and position.line_id, position and position.column or 0
+  end
   local mapped_cursor = remap(cursor_position)
   local mapped_saved = remap(saved_position)
   local mapped_viewport = viewport_position and remap(viewport_position) or nil
@@ -2512,6 +2521,7 @@ function State:reflow_primary(columns, rows)
   self.scrollback = scrollback
   old_scrollback:clear()
   self.history_offset = history_offset
+  return lifted
 end
 
 function State:resize(columns, rows, options)
@@ -2527,13 +2537,13 @@ function State:resize(columns, rows, options)
       self:release_kitty_placement_row("alternate", self.alternate.rows[row])
     end
   end
-  local was_primary = self.active_screen == self.primary
+  local was_primary, lifted = self.active_screen == self.primary, nil
   local blank = State.blank_cell
   if reflow_primary then
     if self:can_keep_primary_rows_on_resize(columns, rows) then
       self:resize_primary_without_reflow(columns, rows, blank)
     else
-      self:reflow_primary(columns, rows)
+      lifted = self:reflow_primary(columns, rows)
     end
   else
     self.primary = self.primary:resize(columns, rows, blank)
@@ -2564,6 +2574,7 @@ function State:resize(columns, rows, options)
   self:detach_kitty_placement_records(self.kitty_placements:resize_scope("primary", columns))
   self:detach_kitty_placement_records(self.kitty_placements:resize_scope("alternate", columns))
   self:release_orphaned_kitty_images()
+  if self.widgets then Widgets.settle(self, lifted) end
   self:reset_tab_stops()
   self:sync_cursor_visibility()
   self.damage:mark_all()
@@ -2819,6 +2830,7 @@ function State:apply_private_mode(parameters, enabled)
     elseif mode == 1049 then
       self:switch_alternate(enabled, true)
     elseif mode == 2004 then
+      if enabled and self.widgets then Widgets.stop_buttons(self) end -- shells do this at a prompt
       self.modes.bracketed_paste = enabled
     elseif mode == 5522 and self.clipboard_paste_supported then
       self:set_clipboard_paste_events(enabled)
@@ -3707,6 +3719,11 @@ function State:configure_osc52_read(enabled)
   self.osc52_read = enabled
 end
 
+function State:configure_widgets(enabled)
+  assert(type(enabled) == "boolean", "terminal widget enablement must be a boolean")
+  self.widgets_enabled = enabled
+end
+
 function State:apply_osc_palette(payload)
   local fields = osc_fields(payload)
   if #fields == 0 or #fields % 2 ~= 0 then return false end
@@ -4069,6 +4086,8 @@ function State:apply_osc(action)
     if not self:apply_osc9(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 7501 then
     if not self:apply_osc7501(action.payload) then self:record_unknown("osc", { command = action.command }) end
+  elseif action.command == Widget.code and self.widgets_enabled then
+    if not Widgets.receive(self, action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 104 then
     if action.payload == "" then
       self.colors:reset_indexed()
@@ -4109,6 +4128,7 @@ function State:apply_osc(action)
         scope = event.scope,
       })
       -- A new prompt ends any work a program reported as running or blocked.
+      if event.kind == "prompt" and self.widgets then Widgets.prompt(self) end
       if event.kind == "prompt" and self.program_status:drop_transient() then
         self:emit_effect("program_status_changed", {})
       end
@@ -4135,7 +4155,7 @@ function State:place_kitty_image(command)
   local placement, previous = self.kitty_placements:place(command, {
     column = column,
     columns = self.columns,
-    image = self.kitty_graphics.images[command.image_id],
+    image = command.image or self.kitty_graphics.images[command.image_id],
     row = row,
     rows = bottom + 1,
     scope = self:selection_scope(),
@@ -4198,7 +4218,7 @@ function State:apply_kitty_placement_action(controls)
 
   if command.mode == "a" or command.mode == "A" then
     local visible = command.mode == "A" and self:kitty_placements_view(self:visible_kitty_virtual_origins())
-    self:clear_visible_kitty_placements(visible)
+    self:clear_visible_kitty_placements(visible, true)
     if visible then
       for _, placement in ipairs(visible.placements) do
         if placement.visible and not self.kitty_placements:has_image(placement.image_id)
