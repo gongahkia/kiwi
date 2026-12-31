@@ -51,7 +51,7 @@ function Flood.new(state)
   if not loaded or type(state.scrollback) ~= "table" then return nil end
   local lane = native.kiwi_flood_new()
   if lane == nil then return nil end
-  return setmetatable({ state = state, lane = ffi.gc(lane, native.kiwi_flood_free), resting = 0, attributes = {}, ids = {}, count = 0 }, Flood)
+  return setmetatable({ state = state, lane = ffi.gc(lane, native.kiwi_flood_free), resting = 0, attributes = {}, ids = {}, cells = {}, count = 0 }, Flood)
 end
 
 local function describe(value)
@@ -72,7 +72,7 @@ function Flood:identify(attributes)
 end
 
 function Flood:forget()
-  self.attributes, self.ids, self.count, self.builder = {}, {}, 0, nil
+  self.attributes, self.ids, self.cells, self.count, self.builder = {}, {}, {}, 0, nil
   native.kiwi_flood_forget_styles(self.lane)
 end
 
@@ -115,11 +115,16 @@ function Flood:fill(builder)
     builder.used, builder.rows, builder.columns, builder.wrapped = lane.used, lane.chunk_rows, lane.widest, lane.wrapped ~= 0
     if lane.attached > 0 then builder.regions = true end
     if answer == INTERN then
-      local screen = state.active_screen
-      local before = screen.attributes
-      screen.attributes = self.attributes[lane.sequence]
-      native.kiwi_flood_know(lane, lane.sequence, builder:intern_cell(state:cell_from_attributes(" ")))
-      screen.attributes = before
+      local id = lane.sequence
+      local cell = self.cells[id]
+      if not cell then
+        local screen = state.active_screen
+        local before = screen.attributes
+        screen.attributes = self.attributes[id]
+        cell = state:cell_from_attributes(" ")
+        self.cells[id], screen.attributes = cell, before
+      end
+      native.kiwi_flood_know(lane, id, builder:intern_cell(cell))
     end
   until answer ~= INTERN
   return answer == FULL
