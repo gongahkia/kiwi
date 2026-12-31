@@ -99,6 +99,15 @@ if quick_mode then
   end
 end
 
+-- The overview's cards as Swift got them, and peeks wherever the real pointer is.
+local overview_cards
+local update_overview, peek_ready = Window.overview_update, Window.peek_ready
+function Window.overview_update(json)
+  overview_cards = require("kiwi.json").decode(json).panes
+  return update_overview(json)
+end
+if os.getenv("KIWI_DESKTOP_WORKFLOW_PEEK") == "1" then function Window.peek_ready() return true end end
+
 local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
   Manager.await_events, Compositor.render, Host.run
 
@@ -190,6 +199,10 @@ local function status(manager)
     if live then ordered_in, keyboard = quick.window:quick_state() end
     result.quick = { id = live and quick.id or nil, warmed = quick.warmed == true, visible = quick.visible, ordered_in = ordered_in, keyboard = keyboard }
   end
+  local open, keyboard, selection, number = Window.overview_state()
+  local _, peek = Window.peek_visible()
+  result.overview = { active = manager.overview ~= nil and manager.overview.active == true, open = open, keyboard = keyboard, selection = selection,
+    number = number, cards = overview_cards, peek = peek }
   for id, window in pairs(windows) do
     if window.handle ~= nil then
       local group, index, count, selected = window:cocoa_tab_membership()
@@ -280,12 +293,12 @@ jit.off(objc)
 -- A real key press through NSApplication, so AppKit's menus and GLFW's view
 -- handle it as they would a typed one. Modifiers are NSEventModifierFlags.
 -- Kinds are NSEventType; 12 is a modifier key on its own.
-local function appkit_key(window, code, modifiers, characters, kinds, repeats)
+local function appkit_key(window, code, modifiers, characters, kinds, repeats, number)
   local ffi, class, selector, message, with_pointer = objc()
   local key_event = send_as("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, void*, void*, bool, unsigned short)")
   local application = message(class("NSApplication"), selector("sharedApplication"))
   local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", characters))
-  local number = assert(window:cocoa_desktop_probe().window_number)
+  number = number or assert(window:cocoa_desktop_probe().window_number)
   for _, kind in ipairs(kinds or { 10, 11 }) do -- NSEventTypeKeyDown, NSEventTypeKeyUp
     local event = key_event(class("NSEvent"),
       selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
@@ -512,6 +525,14 @@ local function dispatch(line)
   elseif verb == "appkit-key" then
     local code, modifiers, characters = value:match("^(%d+) (%d+) (%S+)$")
     appkit_key(window, tonumber(code), tonumber(modifiers), characters == "escape" and "\27" or characters == "dead" and "" or characters == "return" and "\r" or characters)
+  elseif verb == "overview-key" then
+    local code, modifiers, characters = value:match("^(%d+) (%d+) (%S+)$")
+    local named = { escape = "\27", ["return"] = "\r", tab = "\t" }
+    appkit_key(window, tonumber(code), tonumber(modifiers), named[characters] or characters, nil, false, select(4, Window.overview_state()))
+  elseif verb == "pinch" then
+    local amount, part = value:match("^(-?[%d.]+) (%d)$")
+    Window.overview_test_pinch(tonumber(amount), tonumber(part))
+  elseif verb == "modifier" then appkit_key(window, 55, tonumber(value), "", { 12 }) -- the Command key on its own
   elseif verb == "layout-key" then
     local code, modifiers = value:match("^(%d+) (%d+)$")
     layout_key(window, tonumber(code), tonumber(modifiers))
