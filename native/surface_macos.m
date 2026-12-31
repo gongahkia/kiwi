@@ -1377,6 +1377,8 @@ void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
   }
 }
 
+int kiwi_cocoa_reduce_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0; }
+
 int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
   KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(kiwi_cocoa_native_window(window), &kiwi_cocoa_clipboard_toast_key);
   return toast.superview == nil ? 0 : toast.kind;

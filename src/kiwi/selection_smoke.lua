@@ -44,9 +44,17 @@ local ok, message = xpcall(function()
   state:set_selection(0, 2, 2, 4); renderer:invalidate("selection")
   local linear, linear_cell_pixels = capture()
   assert(linear.red_dominant_pixels == 18 * linear_cell_pixels, "linear selection retained rectangular mode")
+  renderer:shine_selection()
+  local images, lit = {}, 0
+  repeat
+    local checksum = tostring(capture().checksum)
+    if checksum ~= tostring(linear.checksum) and not images[checksum] then images[checksum], lit = true, lit + 1 end
+  until not renderer.prepared_frame.shine_started
+  assert(lit > 2, "the copy shine did not cross the selection: " .. lit .. " different frames")
+  assert(tostring(capture().checksum) == tostring(linear.checksum), "the copy shine did not end")
   state:clear_selection(); renderer:invalidate("selection")
   assert(capture().red_dominant_pixels == 0, "cleared selection remained visible")
-  print("Selection GPU smoke passed: rectangular wide-cell coverage, linear range and cleared overlay.")
+  print("Selection GPU smoke passed: rectangular wide-cell coverage, linear range, copy shine and cleared overlay.")
 end, debug.traceback)
 if renderer then renderer:destroy() end
 if font then font:destroy() end

@@ -26,6 +26,7 @@ Config.edit_template = [[# Kiwi configuration
 # diagnostics-report = false
 # clipboard-toast = true
 # copy-on-select = false
+# copy-animation = true
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
@@ -262,6 +263,7 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     copy_on_select = false,
+    copy_animation = true,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
     clipboard_paste_protection = true,
@@ -486,6 +488,8 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "copy-on-select" then
     config.copy_on_select = parse_boolean(raw, line)
+  elseif key == "copy-animation" then
+    config.copy_animation = parse_boolean(raw, line)
   elseif key == "clipboard-trim-trailing-spaces" then
     config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then

@@ -39,6 +39,11 @@ window, and a full queue drops the input with a message. Programs keep their
 1 MiB clipboard limit. Copying 10,000 rows of 176 characters took 0.11 s.
 Typing or pasting while scrolled up now returns to live output.
 
+Copying a selection also plays a shine across it, after
+[Rex's](https://www.superlogical.com/rex/docs/reference/mac-settings) "Play
+animation on copy". Rex documents the effect but not its speed or shape, so
+those are Kiwi's own.
+
 ## Checks
 
 - Unit tests cover the encodings, which pastes ask, the preview text and the

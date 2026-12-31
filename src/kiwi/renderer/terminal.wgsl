@@ -73,7 +73,7 @@ struct FrameData {
   scrollbar_alpha: f32,
   scroll_viewport_rows: f32,
   scroll_row_shift: f32,
-  scrollbar_padding2: f32,
+  selection_shine: f32,
 }
 
 struct RasterOut {
@@ -245,7 +245,28 @@ fn selection_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_inde
 @fragment
 fn selection_fs(input: RasterOut) -> @location(0) vec4<f32> {
   if (!selection_contains(input.cell_position.x, input.cell_position.y, input.flags)) { discard; }
-  return srgb_to_surface(vec4<f32>(frame.selection_red, frame.selection_green, frame.selection_blue, frame.selection_alpha));
+  var color = vec4<f32>(frame.selection_red, frame.selection_green, frame.selection_blue, frame.selection_alpha);
+  if (frame.selection_shine > 0.0) {
+    // A slanted band of light crosses the visible selection once. Rows are about two columns tall.
+    let one_row = frame.selection_start_row == frame.selection_finish_row;
+    let bounded = one_row || frame.command_region_padding1.y > 0.5;
+    let left = select(0.0, frame.selection_start_column, bounded);
+    let right = select(frame.columns, frame.selection_finish_column, bounded);
+    let top = max(frame.selection_start_row, 0.0);
+    let bottom = min(frame.selection_finish_row + 1.0, frame.rows);
+    let slant = 0.6;
+    let span = right - left + (bottom - top) * slant;
+    let band = max(span * 0.22, 1.5);
+    let place = input.cell_position + input.local_position;
+    let along = place.x - left + (bottom - place.y) * slant;
+    let centre = mix(-band, span + band, frame.selection_shine);
+    let glow = 1.0 - smoothstep(0.0, band, abs(along - centre));
+    // White would not show on a light selection; use the cursor's color there.
+    let light = dot(color.rgb, vec3<f32>(0.299, 0.587, 0.114)) > 0.7;
+    let shine = select(vec3<f32>(1.0), vec3<f32>(frame.cursor_red, frame.cursor_green, frame.cursor_blue), light);
+    color = vec4<f32>(mix(color.rgb, shine, glow * 0.6), min(1.0, color.a + glow * 0.1));
+  }
+  return srgb_to_surface(color);
 }
 
 @vertex

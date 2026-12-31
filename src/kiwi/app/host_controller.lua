@@ -1533,6 +1533,10 @@ function Controller.run(window, host, options)
       return true
     end
 
+    function clipboard.on_selection_copied()
+      if configuration.copy_animation and not (window.reduce_motion and window:reduce_motion()) then renderer:shine_selection() end
+    end
+
     -- Typing shows the prompt again. A key's release and a modifier alone are not typing.
     function panel.type_input(bytes, key, action)
       enqueue_input(bytes)

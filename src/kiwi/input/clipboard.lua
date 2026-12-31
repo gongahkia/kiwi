@@ -114,7 +114,9 @@ function Clipboard:copy(state)
     local trimmed = trim_rows(text)
     if trimmed ~= "" then text = trimmed end -- a selection of only blanks was meant
   end
-  return self:copy_text(text)
+  local copied, reason = self:copy_text(text)
+  if copied and self.on_selection_copied then self.on_selection_copied() end
+  return copied, reason
 end
 
 function Clipboard:copy_text(text)

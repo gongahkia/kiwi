@@ -181,6 +181,12 @@ function PreparedFrame.new(font, model, options)
   }, PreparedFrame)
 end
 
+PreparedFrame.shine_seconds = 0.45
+
+function PreparedFrame:shine_selection()
+  self.shine_started, self.shine_requested = nil, true
+end
+
 function PreparedFrame:selection_descriptor(model)
   return Selection.descriptor(model, self.selection_color)
 end
@@ -397,6 +403,10 @@ function PreparedFrame:prepare_frame(model, time, debug_dirty, debug_boundaries,
   self.frame[0].scrollbar_alpha = scrollbar.color.alpha
   self.frame[0].scrollbar_padding[0] = model.scroll_viewport_rows or model.rows
   self.frame[0].scrollbar_padding[1] = model.scroll_row_shift or 0
+  local shine = self.shine_started and (time - self.shine_started) / PreparedFrame.shine_seconds
+  if self.shine_started == nil and self.shine_requested then self.shine_started, self.shine_requested, shine = time, nil, 0 end
+  if shine and (shine >= 1 or shine < 0 or not selection.active) then self.shine_started, shine = nil, nil end
+  self.frame[0].scrollbar_padding[2] = shine and math.max(shine, 0.001) or 0 -- light crossing a copied selection
   return {
     byte_count = ffi.sizeof("KiwiFrameUniform"),
     command_regions = command_regions,

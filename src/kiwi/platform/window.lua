@@ -88,6 +88,7 @@ void kiwi_cocoa_tools_status(void* window, const char* status);
 int kiwi_cocoa_tools_test_input(void* window, const char* operation, const char* payload);
 void kiwi_cocoa_clipboard_toast(void* window, int kind);
 int kiwi_cocoa_clipboard_toast_test_kind(void* window);
+int kiwi_cocoa_reduce_motion(void);
 typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
 typedef struct { int kind, id, x, y, width, height; double value, upper, page; const char* label; } KiwiCocoaChromeItem;
 int kiwi_cocoa_scrollers_stay_visible(void);
@@ -1116,6 +1117,8 @@ local clipboard_toasts = { copy = 1, paste = 2, copy_over_limit = 3, copy_failed
 function Window:clipboard_toast(kind)
   native.kiwi_cocoa_clipboard_toast(self.handle, clipboard_toasts[kind] or 0)
 end
+
+function Window:reduce_motion() return native.kiwi_cocoa_reduce_motion() ~= 0 end
 
 function Window:cocoa_clipboard_toast_test_kind()
   return native.kiwi_cocoa_clipboard_toast_test_kind(self.handle)

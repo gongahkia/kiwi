@@ -147,6 +147,7 @@ macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
 copy-on-select = false
+copy-animation = true
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
@@ -1024,6 +1025,8 @@ configuration bindings, and native Edit/View/Window menus.
   `clipboard-trim-trailing-spaces = false` to keep them. Rectangles keep theirs.
 - `copy-on-select = true` copies as soon as the mouse is released. It is off by
   default, since it replaces what is on the clipboard.
+- Copying a selection sends a shine across it. `copy-animation = false` turns it
+  off, and it is skipped when macOS is set to reduce motion.
 - One copy or paste can hold up to 16 MiB.
 - Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.

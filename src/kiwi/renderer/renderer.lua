@@ -363,6 +363,11 @@ function Renderer:resize(previous, current)
   self.pass_registry:resize(self, previous, current)
 end
 
+function Renderer:shine_selection()
+  self.prepared_frame:shine_selection()
+  self.invalidation:request("selection")
+end
+
 function Renderer:invalidate(reason)
   self.invalidation:request(reason)
 end
@@ -762,6 +767,7 @@ function Renderer:finish_frame(model, time)
   self.diagnostics.pass_budgets = self.pass_budgets:snapshot()
   self.diagnostics.draw_calls = self.pass_registry:count()
   self.invalidation:consume_success(time)
+  if self.prepared_frame.shine_started then self.invalidation:request("selection") end
   self.extension_manager:consume_animations(time)
   local cursor_blink_delay = self:cursor_blink_delay(model)
   if cursor_blink_delay then self:schedule_animation("cursor", time, cursor_blink_delay) end
