@@ -8,7 +8,7 @@
 local bit = require("bit")
 local Codec = require("kiwi.terminal.history_codec")
 
-local Scrollback = { default_memory_limit = 50 * 1024 * 1024, live_rows = 128, peeked_rows = 64 }
+local Scrollback = { default_memory_limit = 50 * 1024 * 1024, live_rows = 128, peeked_rows = 16 }
 Scrollback.__index = Scrollback
 local flags = Codec.flags
 local no_metadata = {} -- an evicted row that owned nothing
