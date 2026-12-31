@@ -59,7 +59,10 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    Dock, and a Dock menu. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
 6. **Looks.** Background blur, a background image, and a full-screen action.
-7. **A signed, notarized app and automatic updates.** Needs a paid Apple
+7. **Output speed and idle memory.** Large output runs at about half of Ghostty's
+   speed, a third for Unicode, and idle memory is 219 against 157 MiB
+   ([comparison](evidence/2026-12-31-ghostty-comparison.md#matched-comparison)).
+8. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
@@ -85,7 +88,7 @@ Deferred unless asked: a native Windows build, and Linux.
 - [ ] Ghostty-style quick terminal. Built for macOS; live check passes, a real
   key and full-screen apps untested. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
 
-- [ ] Rewind: built with unit tests; no live run yet.
+- [ ] Rewind: built and passing its live check.
   [Design and open checks](evidence/2026-12-31-rewind.md#not-verified)
 - [ ] A theme change shows default-coloured inverted text on screen (and in
   history) uninverted: `refresh_palette_cell` in `state.lua` and `resolved` in

@@ -56,7 +56,44 @@ Three runs gave a p50 of 0.36 to 0.46 ms and a p95 of 0.8 to 1.2 ms. Idle CPU is
 unchanged: 0.43 to 0.49 s over 20 s, against 0.47 to 0.49 s before. Echo of
 typed keys takes the same path, but typing latency was not measured.
 
+## Output written straight into history
+
+Rows that would only scroll past are now written into history by native code
+(`native/flood.c`, `src/kiwi/terminal/flood.lua`). The last screenful, and any
+sequence the lane does not know, still go through the ordinary Lua path. The
+lane needs large blocks, so a pane that keeps filling its reads gets a reader
+thread and blocks of up to 256 KiB, which shrink again if one takes over 3 ms.
+
+Checked by comparing the lane with the ordinary path on random output (2,500
+seeds, then 400 after the last change) and by replaying it through rewind (400
+seeds). That found one difference, now fixed: repeating the last character
+(`CSI b`) after a screenful of blank lines did nothing.
+
+## Matched comparison
+
+Five runs each, alternating, both windows 182x51, medians with the range.
+Ghostty was still started through `open`, so launch times are not comparable.
+
+| | Kiwi | Ghostty |
+| --- | --- | --- |
+| Plain, about 3 MiB, MiB/s | 71 (58 to 80) | 227 (220 to 234) |
+| Styled, short, MiB/s | 55 (49 to 70) | 98 (96 to 102) |
+| Unicode, short, MiB/s | 78 (42 to 83) | 224 (209 to 232) |
+| Plain, 15 times longer, MiB/s | 179 (54 to 192) | 365 (362 to 366) |
+| Styled, long, MiB/s | 101 (85 to 108) | 122 (120 to 122) |
+| Unicode, long, MiB/s | 130 (122 to 136) | 351 (347 to 353) |
+| Answer to a query, p50 ms | 0.33 | 0.19 |
+| Answer to a query, p95 ms | 0.75 | 0.35 |
+| Memory, idle, MiB | 219 | 157 |
+| Memory after the output, MiB | 284 | 158 |
+
+The short runs are slower because the first two turns still read small blocks.
+One plain long run was an outlier at 54 MiB/s; the cause is unknown.
+
 ## Next
 
-Processing cost, above all for styled and Unicode text, and memory. `make bench-burst` had not shown the problem because it feeds the
-parser directly.
+Kiwi is not level with Ghostty yet. For speed, the start of a burst. For
+memory, a `footprint` breakdown puts 99 MB of Kiwi's 222 in graphics driver
+memory, mostly 44 blocks of 2 MB present from the first frame; Ghostty has 24
+such blocks and 51 MB. A guess, not tested: Kiwi draws each frame in several
+render passes, and merging them may need fewer. Lua's own memory is about 28 MB.

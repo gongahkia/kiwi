@@ -25,8 +25,9 @@ status column as work lands, and put test results in `docs/evidence/`.
   said to carry on.
 - **New Mac interface in Swift:** pane overview, peek, rewind timeline, widgets
   and the menu bar item. Existing Objective-C stays.
-- **Output processing moves to native code.** macOS hands over about 1 KiB per
-  read, and the rest of the cost is Lua work per line.
+- **Output processing moves to native code.** Done for rows that scroll past:
+  `native/flood.c` writes them, and a random test compares it with the Lua path.
+  Everything on screen is still Lua.
 - **Native icons:** the toolbar already uses SF Symbols. The app itself still
   needs a proper icon.
 - Every feature has a setting in the config file and is tested in a live window
@@ -93,12 +94,14 @@ should open with a click.
 
 ## Order
 
-1. Output speed and idle memory.
+1. Output speed and idle memory. Much better, not level with Ghostty: the
+   [matched comparison](evidence/2026-12-31-ghostty-comparison.md#matched-comparison)
+   has the numbers and the next leads.
 2. Clickable output, compare runs and longer history, already being built.
 3. Quick terminal, then command map, timer and folding.
 4. Pane overview, peek and menu bar.
 5. Rewind, then pinned commands, project spaces and widgets.
-6. A matched rerun of the Ghostty comparison.
+6. A matched rerun of the Ghostty comparison. Done.
 
 New features are committed locally and not pushed until the owner says so.
 Fixes that CI has to test may be pushed.
