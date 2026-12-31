@@ -111,6 +111,18 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 83, action = "toggle-quick-terminal", kind = "application", title = "Quick Terminal",
   description = "Show or hide the quick terminal over whatever is in front.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 93, action = "open-project", kind = "application", title = "Open Project…",
+  description = "Open a folder with the tabs, splits and directories saved for it.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 94, action = "save-project", kind = "application", title = "Save Project…",
+  description = "Save this window's tabs, splits and directories for its project folder.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 95, action = "toggle-menu-bar-item", kind = "application", title = "Show Kiwi in Menu Bar",
+  description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

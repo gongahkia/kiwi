@@ -121,6 +121,14 @@ else
     layout_store = LayoutStore,
     window_api = Host.window_api,
   })
+  if options.project_folder then
+    local plan, reason, open = manager:projects():launch(options.project_folder)
+    if not plan then
+      io.stderr:write("Kiwi: ", reason, "\n")
+      os.exit(open and 0 or 2)
+    end
+    manager.project_plan = plan
+  end
   local transport
   if options.control_name then
     local reason

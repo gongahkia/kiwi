@@ -1661,6 +1661,9 @@ static void kiwi_cocoa_set_icon(void) {
   }
 }
 
+static NSMenuItem *kiwi_menu_bar_menu_item;
+static NSControlStateValue kiwi_menu_bar_checked; /* settings are read before the menu exists */
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
   // after the first window, which should not wait for it
@@ -1683,6 +1686,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [application_menu addItem:[NSMenuItem separatorItem]];
   kiwi_secure_input_item = kiwi_cocoa_menu_item(@"Secure Keyboard Entry", KIWI_ACTION_TOGGLE_SECURE_INPUT);
   [application_menu addItem:kiwi_secure_input_item];
+  kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
+  [application_menu addItem:kiwi_menu_bar_menu_item];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
@@ -1703,6 +1709,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   NSMenu *file_menu = kiwi_cocoa_add_menu(menu, @"File");
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Window", KIWI_COCOA_MENU_NEW_WINDOW)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Tab", KIWI_COCOA_MENU_NEW_TAB)];
+  [file_menu addItem:[NSMenuItem separatorItem]];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Open Project…", KIWI_ACTION_OPEN_PROJECT)];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Save Project…", KIWI_ACTION_SAVE_PROJECT)];
   [file_menu addItem:[NSMenuItem separatorItem]];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Right", KIWI_COCOA_MENU_SPLIT_RIGHT)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Down", KIWI_COCOA_MENU_SPLIT_DOWN)];
@@ -1775,6 +1784,11 @@ static void kiwi_cocoa_menu_visit(NSMenu *menu, void (^visit)(NSMenuItem *item))
     if (item.submenu != nil) kiwi_cocoa_menu_visit(item.submenu, visit);
     else visit(item);
   }
+}
+
+void kiwi_cocoa_menu_bar_checked(int checked) {
+  kiwi_menu_bar_checked = checked ? NSControlStateValueOn : NSControlStateValueOff;
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
 }
 
 /* Mirror the active keybindings as menu key equivalents. Only Kiwi's own items change,
@@ -2527,6 +2541,7 @@ void kiwi_cocoa_focus_window(GLFWwindow *window) {
   @autoreleasepool {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (![NSThread isMainThread] || owner == nil) return;
+    if (owner.miniaturized) [owner deminiaturize:nil];
     owner.tabGroup.selectedWindow = owner;
     [NSApp activateIgnoringOtherApps:YES];
     [owner makeKeyAndOrderFront:nil];
