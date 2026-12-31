@@ -280,8 +280,8 @@ end
 function Folds.visible_row(state, row)
   local history = state.scrollback:size()
   local list, folds = state.folds:ranges(state), state.folds
-  if folds.shown_list ~= list or folds.shown_offset ~= state.history_offset then
-    folds.shown_list, folds.shown_offset, folds.shown = list, state.history_offset, {} -- drawing asks once for each cell
+  if folds.shown_list ~= list or folds.shown_offset ~= state.history_offset or folds.shown_colors ~= state.palette_generation then
+    folds.shown_list, folds.shown_offset, folds.shown_colors, folds.shown = list, state.history_offset, state.palette_generation, {} -- drawing asks once for each cell
   end
   local place = folds.shown[row]
   if not place then
@@ -289,10 +289,13 @@ function Folds.visible_row(state, row)
     folds.shown[row] = place
   end
   local index, range = place[1], place[2]
-  if range then return Folds.header(state, range) end
+  if place.row then return place.row end
+  if range then place.row = Folds.header(state, range); return place.row end
   if index > history then return state.primary.rows[index - history - 1] end
   local source, opened = state.scrollback:get(index), list.opened and list.opened[index]
-  return opened and Folds.marked(state, source, opened) or source
+  if not opened then return source end
+  place.row = Folds.marked(state, source, opened)
+  return place.row
 end
 
 -- The command to open or close for a click: anywhere on a folded line, or on an open one's mark.
