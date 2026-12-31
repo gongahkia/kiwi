@@ -17,5 +17,8 @@ bench/results/*.json
 bench/results/*-logs/
 !bench/results/example.json
 bench/profiles/
+
+# Agent files
 AGENTS.md
 .codex/
+.claude/

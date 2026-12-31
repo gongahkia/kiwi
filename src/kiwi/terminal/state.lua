@@ -2523,7 +2523,7 @@ function State:reflow_primary(columns, rows)
   local mapped_cursor = remap(cursor_position)
   local mapped_saved = remap(saved_position)
   local mapped_viewport = viewport_position and remap(viewport_position) or nil
-  if mapping then mapping.source:clear() end
+  if mapping then mapping.source:clear(); mapping.source, mapping.owner = nil, nil end -- compiled code may keep the mapping a while
 
   local history = math.max(0, scrollback:size() - rows)
   for index = history + 1, scrollback:size() do

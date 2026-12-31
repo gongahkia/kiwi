@@ -210,6 +210,7 @@ else
 end
 
 local total, suite_count = 0, 0
+io.stdout:setvbuf("line") -- so that a crash shows which test it was in
 for _, module in ipairs(suites) do
   if (core_only and core[module]) or (not core_only and (#arg == 0 or requested[module])) then
     suite_count = suite_count + 1
@@ -219,6 +220,7 @@ for _, module in ipairs(suites) do
     table.sort(names)
     for _, name in ipairs(names) do
       total = total + 1
+      if os.getenv("CI") then io.stdout:write("RUN  ", name, "\n") end
       local ok, err = xpcall(suite[name], debug.traceback)
       if not ok then
         io.stdout:flush()

@@ -55,8 +55,9 @@ function Transaction.new(state, dimensions)
   end
   local self = setmetatable({ original = state, state = copy(state, seen), effects = {} }, Transaction)
   bind(self.state, self.state)
+  local effects = self.effects -- a compiled call keeps what this captures, so not the whole state
   self.state.effect_sink = function(kind, value)
-    self.effects[#self.effects + 1] = { kind = kind, value = value }
+    effects[#effects + 1] = { kind = kind, value = value }
   end
   if resized then
     self.state:resize(dimensions.columns, dimensions.rows)

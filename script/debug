@@ -289,10 +289,14 @@ def ci(args):
             if step["conclusion"] in ("failure", "timed_out"):
                 print(f"{'':14}failed at: {step['name']}")
     folder = OUT / f"ci-{run}"
+    if folder.exists() and view["status"] != "completed":
+        shutil.rmtree(folder)  # a running build may have saved more since
     if not folder.exists():
         subprocess.run(["gh", "run", "download", run, "-D", str(folder)], cwd=ROOT, capture_output=True)
     found = False
     for report in sorted(folder.rglob("*.json")) if folder.exists() else []:
+        if "share" in report.parts:
+            continue  # the packaged app carries old evidence of its own
         try:
             data = json.loads(report.read_text())
         except ValueError:
