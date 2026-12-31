@@ -251,7 +251,7 @@ end
 
 function Runner:run()
   local input, polls = ffi.new("uint8_t[4096]"), ffi.new("KiwiPollFd[3]")
-  if self.last or self.schedule.unsure then self:draw_footer() else self:start(true) end
+  if self.last or self.schedule.unsure or self.schedule.paused then self:draw_footer() else self:start(true) end
   while not self.done do
     local now, count = self.clock(), 1
     if self.schedule:begin(now) then self:start()
