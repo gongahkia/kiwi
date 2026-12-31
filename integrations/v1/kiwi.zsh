@@ -39,8 +39,22 @@ __kiwi_zsh_precmd() {
 }
 
 __kiwi_zsh_preexec() {
+  emulate -L zsh
+  local LC_ALL=C value=${1-} result='' character hex index
   __kiwi_zsh_marker B
-  __kiwi_zsh_marker C
+  # name the command, so the terminal need not read it off the screen.
+  if (( ${#value} && ${#value} <= 1024 )); then
+    for ((index = 1; index <= ${#value}; index++)); do
+      character=${value[index]}
+      case $character in
+        [A-Za-z0-9._~/-]) result+=$character ;;
+        *) printf -v hex '%%%02X' "'$character"; result+=$hex ;;
+      esac
+    done
+    __kiwi_zsh_marker "C;cmdline_url=$result"
+  else
+    __kiwi_zsh_marker C
+  fi
 }
 
 add-zsh-hook precmd __kiwi_zsh_precmd

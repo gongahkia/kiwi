@@ -181,8 +181,9 @@ Kiwi accepts an OSC 7 `file://host/absolute-path` current-directory advisory
 value and OSC 133 `A`, `B`, `C`, `D`, or `D;<0..255>` markers, each terminated
 by BEL or ST. It also recognizes the initial-prompt forms `A;click_events=1`,
 `A;k=i`, and `A;k=i;click_events=1`, and the output marker `C;cmdline_url=…`.
-These map to the existing lifecycle without storing the command line or enabling
-prompt click handling. OSC 7 is ASCII/UTF-8 validated, limited to 2,048 bytes, and
+A command line in `cmdline_url`, up to 1,024 bytes of valid UTF-8 after decoding, names the command
+in the map, timer and estimates. It stays in memory with that command, and longer or
+malformed text is ignored while the marker still counts. OSC 7 is ASCII/UTF-8 validated, limited to 2,048 bytes, and
 rejects non-`file` schemes, controls, spaces, NUL, query, and fragment
 components. Kiwi does not stat, resolve, or automatically open it. A fresh
 tab, split, duplicate, or window receives a percent-decoded initial directory

@@ -4,6 +4,7 @@ local ShellIntegration = {}
 ShellIntegration.__index = ShellIntegration
 
 ShellIntegration.maximum_cwd_bytes = 2048
+ShellIntegration.maximum_command_bytes = 1024
 ShellIntegration.default_event_limit = 512
 ShellIntegration.default_directory_limit = 128
 
@@ -32,7 +33,7 @@ local function valid_ascii_uri(value, maximum)
   return true
 end
 
-local function percent_decode_path(value)
+local function percent_decode(value)
   local decoded = {}
   local index = 1
   while index <= #value do
@@ -49,9 +50,13 @@ local function percent_decode_path(value)
       index = index + 1
     end
   end
-  local path = table.concat(decoded)
-  if path:sub(1, 1) ~= "/" or not valid_utf8(path) then return nil end
-  return path
+  local text = table.concat(decoded)
+  return valid_utf8(text) and text or nil
+end
+
+local function percent_decode_path(value)
+  local path = percent_decode(value)
+  return path and path:sub(1, 1) == "/" and path or nil
 end
 
 local function local_hostname_matches(host, hostname)
@@ -96,7 +101,11 @@ function ShellIntegration.parse_marker(value)
   if options and starts_prompt(options) then
     return { kind = "prompt", click_events = (";" .. options .. ";"):find(";click_events=1;", 1, true) and true or nil }
   end
-  if value:match("^C;cmdline_url=") then return { kind = "command_executed" } end
+  local command = value:match("^C;cmdline_url=(.*)$")
+  if command then
+    command = #command <= ShellIntegration.maximum_command_bytes * 3 and percent_decode(command) or nil
+    return { kind = "command_executed", command_line = command and #command > 0 and #command <= ShellIntegration.maximum_command_bytes and command or nil }
+  end
   if value == "D" then return { kind = "command_finished" } end
   local status = value:match("^D;(%d+)$")
   if status == nil then
@@ -203,7 +212,7 @@ function ShellIntegration:apply_marker(value, position)
     return nil, status
   end
   local event = self:record(marker.kind, position, marker.exit_status)
-  event.click_events = marker.click_events
+  event.click_events, event.command_line = marker.click_events, marker.command_line
   return event, "accepted"
 end
 
