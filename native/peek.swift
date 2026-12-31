@@ -345,7 +345,7 @@ private final class PeekView: NSView {
           NSBezierPath(roundedRect: CGRect(x: 6, y: y, width: bounds.width - 12, height: Self.line), xRadius: 4, yRadius: 4).fill()
         }
         let number = String(row.number ?? 0)
-        put(number, Self.mono, row.marked ? .controlAccentColor : .tertiaryLabelColor, CGRect(x: edge + gutter - Self.wide(number, Self.mono), y: y + 1.5, width: gutter + 4, height: Self.line))
+        put(number, Self.mono, row.marked ? .controlAccentColor : .secondaryLabelColor, CGRect(x: edge + gutter - Self.wide(number, Self.mono), y: y + 1.5, width: gutter + 4, height: Self.line))
         put(row.text, Self.mono, .labelColor, CGRect(x: edge + gutter + 14, y: y + 1.5, width: inner - gutter - 14, height: Self.line))
         y += Self.line
       }

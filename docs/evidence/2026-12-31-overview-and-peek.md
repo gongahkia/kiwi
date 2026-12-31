@@ -1,7 +1,8 @@
 # Pane overview and peek
 
-Built 2026-12-31 on macOS 26 (Apple silicon). Unit tests, native reader tests
-and offscreen pictures only: **no live window run yet**.
+Built 2026-12-31 on macOS 26 (Apple silicon). The live check
+passes on a real window in a dark and a light theme, and its pictures were looked
+at.
 
 ## Pane overview
 
@@ -74,14 +75,8 @@ reports no directory, is taken for local.
 
 ## Not verified
 
-Run this, and leave the mouse alone while it runs:
-
-```sh
-KIWI_DESKTOP_SCREENSHOTS=.build/overview-peek/shots \
-  ./script/desktop-workflow-smoke --overview-peek-only --report .build/overview-peek/report.json
-```
-
-It has not been run, so the script itself may need fixing. Then by hand:
+By hand (the live check is `./script/desktop-workflow-smoke --overview-peek-only
+--report FILE`; leave the mouse alone while it runs):
 
 - [ ] A real trackpad pinch: follows the fingers, opens and closes smoothly, and
       a small accidental pinch does nothing. The script calls the recognizer
