@@ -1359,6 +1359,28 @@ function State:scroll_up(count)
   self:reconcile_selection()
 end
 
+-- Move the screen into history, then `passing` rows that a flood writes there,
+-- and start again on an empty screen. See kiwi.terminal.flood.
+function State:flood(source, passing)
+  local screen, lane, regions = self.primary, source.lane, self.command_regions
+  local last_line = self.next_line_id -- the empty bottom row has this one
+  self:scroll_up(self.rows - 1)
+  lane.line_id, lane.region, lane.attached = last_line, regions:active_id() or 0, 0
+  self.scrollback:flood(source, self.columns)
+  if lane.attached > 0 then regions:attach_rows(lane.region, lane.attached) end
+  for row = 0, self.rows - 1 do screen.rows[row].line_id = last_line + passing + row end
+  self.next_line_id = last_line + passing + self.rows - 1
+  self.scrollback:trim_chunks(function(counts) regions:release_rows(counts) end)
+  local evicted = self.scrollback:trim()
+  while evicted do
+    self:release_command_regions(evicted)
+    self:release_kitty_placement_row("primary", evicted)
+    evicted = self.scrollback:trim()
+  end
+  self:set_cursor(0, 0)
+  self.damage:mark_all(); self.text_damage:mark_all()
+end
+
 function State:scroll_down(count)
   self:clear_grapheme_context()
   local screen = self.active_screen

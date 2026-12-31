@@ -1,4 +1,5 @@
 local Actions = require("kiwi.terminal.actions")
+local Flood = require("kiwi.terminal.flood")
 local KittyGraphics = require("kiwi.terminal.kitty_graphics")
 local Utf8 = require("kiwi.terminal.utf8")
 
@@ -452,7 +453,15 @@ function Parser:feed(bytes)
   assert(type(bytes) == "string", "parser input must be a byte string")
   local index, length = 1, #bytes
   self.stats.bytes = self.stats.bytes + length
+  local flood, due = nil, length + 1
+  if length > Flood.minimum and self.ascii_sink and self.flood ~= false then
+    self.flood = self.flood or Flood.new(self.print_sink) or false
+    flood, due = self.flood, 1
+  end
   while index <= length do
+    if index >= due and flood and self.mode == "ground" and self.utf8.remaining == 0 then
+      index, due = flood:run(bytes, index)
+    end
     if self.mode == "apc" and self.kitty_apc then
       -- Keep large Base64 chunks as spans instead of one Lua table entry per byte.
       local stop = bytes:find("[\27\156]", index) or length + 1

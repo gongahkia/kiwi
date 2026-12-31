@@ -172,6 +172,34 @@ function Scrollback:push(row)
   return self:trim(), used or columns
 end
 
+-- Take rows that native code writes, see kiwi.terminal.flood. The chunk is
+-- ready for the current palette because the screen was pushed just before.
+function Scrollback:flood(source, columns)
+  local more = true
+  while more do
+    local entry, builder = open_entry(self, columns), self.builder
+    local before = builder.rows
+    more = source:fill(builder)
+    entry.count, self.count = entry.count + builder.rows - before, self.count + builder.rows - before
+  end
+end
+
+-- Drop whole chunks of the oldest rows while over a bound, telling `release`
+-- how many rows each command region lost. `trim` does the rest, row by row.
+function Scrollback:trim_chunks(release)
+  while self.first_entry < self.last_entry do
+    local entry = self.entries[self.first_entry]
+    local chunk = entry.chunk
+    if self.count - self.limit < entry.count and self:bytes() <= self.memory_limit or chunk.object or chunk.kitty or entry.overrides then return end
+    for row in pairs(self.live) do if row < entry.first + entry.count then return end end
+    if chunk.regions then release(Codec.count_regions(chunk, entry.from, entry.count)) end
+    self.first, self.count = self.first + entry.count, self.count - entry.count
+    release_entry(self, entry)
+    self.entries[self.first_entry], self.first_entry = nil, self.first_entry + 1
+    if self.recent == entry then self.recent = nil end
+  end
+end
+
 -- Line ids are unique, so the newest match is the only one.
 function Scrollback:position(line_id)
   if type(line_id) ~= "number" then return nil end

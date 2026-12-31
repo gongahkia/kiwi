@@ -130,6 +130,18 @@ function CommandRegions:attach_row(id)
   return true
 end
 
+function CommandRegions:attach_rows(id, count)
+  local region = self.by_id[id]
+  if region then region.row_count, region.retained_rows = region.row_count + count, region.retained_rows + count end
+end
+
+function CommandRegions:release_rows(counts)
+  for id, count in pairs(counts) do
+    local region = self.by_id[id]
+    if region then region.retained_rows = math.max(0, region.retained_rows - count) end
+  end
+end
+
 function CommandRegions:release_row(ids)
   for _, id in ipairs(ids or {}) do
     local region = self.by_id[id]

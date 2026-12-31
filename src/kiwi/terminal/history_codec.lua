@@ -285,6 +285,11 @@ function Builder:set_palette(generation, default_fg, default_bg, colors)
   if stale and self.style_count > 0 then rehash(self) end
 end
 
+function Builder:intern_cell(cell)
+  return self:intern(cell.fg, cell.bg, cell.fg_slot or -1, cell.bg_slot or -1, cell.flags, cell.underline_style or -1,
+    cell.underline_color or no_color, cell.underline_slot or -1, cell.hyperlink_id or -1)
+end
+
 function Builder:intern_from(chunk, index, colors)
   local fg, bg, fg_slot, bg_slot, flags, underline_style, underline_color, underline_slot, hyperlink = read_style(chunk.styles[index])
   if colors and chunk.generation ~= self.generation then
@@ -507,6 +512,23 @@ local function skip_ids(body, at)
     at = at + 1
   end
   return at
+end
+
+-- How many of these rows each command region holds.
+function Codec.count_regions(chunk, from, count)
+  local counts, body = {}, chunk.body
+  for index = from, from + count - 1 do
+    local entry = chunk.index[index]
+    if band(entry.flags, regions_flag) ~= 0 then
+      local ids, at = get_varint(body, entry.offset)
+      for _ = 1, ids do
+        local id
+        id, at = get_varint(body, at)
+        counts[id] = (counts[id] or 0) + 1
+      end
+    end
+  end
+  return counts
 end
 
 -- The bounds of a row's record and the start of its style runs.
