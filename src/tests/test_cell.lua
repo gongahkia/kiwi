@@ -97,7 +97,7 @@ return {
     end
     decorate(screen.rows[0])
     local outside = screen.rows[2]
-    screen:scroll_up(0, 1, 1, nil, release)
+    screen:scroll_up(0, 1, 1, release)
     Assert.equal(screen.rows[2], outside)
     check(screen.rows[1])
     decorate(screen.rows[2])

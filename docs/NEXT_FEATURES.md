@@ -86,7 +86,7 @@ should open with a click.
 ## Also agreed, outside the twelve
 
 - Quick terminal, opened by a global key, optimized for time to first frame.
-- Much longer history (in progress: compact storage of old lines).
+- Much longer history (done: [50,000 lines in 3 to 8 MiB](evidence/2026-12-31-compact-history.md)).
 - Click to move the cursor and copy with formatting (done in `00078984`).
 - Memory kept by closed tabs (fixed, see the [soak note](evidence/2026-12-10-daily-use-soak.md)).
 

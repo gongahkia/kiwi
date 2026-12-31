@@ -244,6 +244,17 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(config.font_family, "JetBrains Mono")
     Assert.equal(config.shell_integration, "none")
   end,
+  configuration_bounds_scrollback_by_lines_and_memory = function()
+    local config = Config.parse("")
+    Assert.equal(config.scrollback_limit, 50000)
+    Assert.equal(config.scrollback_memory, 50 * 1024 * 1024)
+    config = Config.parse("scrollback-limit = 10\nscrollback-memory = 8")
+    Assert.equal(config.scrollback_limit, 10)
+    Assert.equal(config.scrollback_memory, 8 * 1024 * 1024)
+    for _, value in ipairs({ "0", "4097", "1.5", "lots" }) do
+      Assert.truthy(not pcall(Config.parse, "scrollback-memory = " .. value), value)
+    end
+  end,
   configuration_command_line_overrides_are_bounded_and_take_precedence = function()
     local config = Config.load(nil, function(name)
       return ({ KIWI_FONT_PX = "16" })[name]

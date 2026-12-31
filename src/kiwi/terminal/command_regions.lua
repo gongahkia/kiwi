@@ -142,8 +142,9 @@ function CommandRegions:mark_row_reference_overflow(id)
   if region then region.reference_overflow = true end
 end
 
-function CommandRegions:reconcile_rows(rows)
-  local retained = {}
+-- counts holds rows per region already counted elsewhere, by region ID.
+function CommandRegions:reconcile_rows(rows, counts)
+  local retained = counts or {}
   for _, row in ipairs(rows) do
     for _, id in ipairs(row.command_region_ids or {}) do
       if self.by_id[id] then retained[id] = (retained[id] or 0) + 1 end

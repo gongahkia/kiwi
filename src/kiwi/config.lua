@@ -53,7 +53,8 @@ Config.edit_template = [[# Kiwi configuration
 # custom-shader-animation = false
 # ligatures = false
 # contextual-alternates = false
-# scrollback-limit = 2000
+# scrollback-limit = 50000
+# scrollback-memory = 50
 # restore-scrollback = false
 # restore-command-blocks = false
 # scrollbar = always
@@ -249,7 +250,8 @@ local function defaults()
     font_size = 20,
     ligatures = false,
     contextual_alternates = false,
-    scrollback_limit = 2000,
+    scrollback_limit = 50000,
+    scrollback_memory = 50 * 1024 * 1024, -- bytes per pane; the setting is in MiB
     restore_scrollback = false,
     restore_command_blocks = false,
     scrollbar = "always",
@@ -601,6 +603,8 @@ local function apply_value(config, key, raw, line)
     config.contextual_alternates = parse_boolean(raw, line)
   elseif key == "scrollback-limit" then
     config.scrollback_limit = parse_integer(raw, line, 0, 1000000)
+  elseif key == "scrollback-memory" then
+    config.scrollback_memory = parse_integer(raw, line, 1, 4096) * 1024 * 1024
   elseif key == "restore-scrollback" then
     config.restore_scrollback = parse_boolean(raw, line)
   elseif key == "restore-command-blocks" then

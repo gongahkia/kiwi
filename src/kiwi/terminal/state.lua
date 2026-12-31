@@ -12,6 +12,7 @@ local KittyPlacements = require("kiwi.terminal.kitty_placements")
 local KittyPlaceholders = require("kiwi.terminal.kitty_placeholders")
 local ProgramStatus = require("kiwi.terminal.program_status")
 local Properties = require("kiwi.unicode.properties")
+local HistoryReflow = require("kiwi.terminal.history_reflow")
 local Reflow = require("kiwi.terminal.reflow")
 local Screen = require("kiwi.terminal.screen")
 local Scrollback = require("kiwi.terminal.scrollback")
@@ -35,12 +36,11 @@ State.osc21_maximum_bytes = 4096
 State.osc21_maximum_fields = 260
 State.osc52_maximum_bytes = 64 * 1024
 State.title_stack_limit = 10
-State.reflow = Reflow
+State.reflow, State.history_reflow = Reflow, HistoryReflow
 local GCB = Properties.grapheme_break
-local ascii_codepoints = {}
-local ascii_glyphs = {}
-for codepoint = 0x20, 0x7e do ascii_codepoints[codepoint], ascii_glyphs[codepoint] = { codepoint }, string.char(codepoint) end
-local unicode_clusters = ClusterPool.new()
+local ascii_codepoints, ascii_glyphs = ClusterPool.ascii, {}
+for codepoint = 0x20, 0x7e do ascii_glyphs[codepoint] = string.char(codepoint) end
+local unicode_clusters = ClusterPool.shared
 
 local dec_special_graphics = {
   ["_"] = " ", ["`"] = "◆", ["a"] = "▒", ["b"] = "␉", ["c"] = "␌", ["d"] = "␍", ["e"] = "␊",
@@ -197,7 +197,7 @@ function State.new(columns, rows, options)
     },
     saved_private_modes = {},
     tab_stops = {},
-    scrollback = Scrollback.new(options.scrollback_limit or 2000),
+    scrollback = Scrollback.new(options.scrollback_limit or 50000, options.scrollback_memory),
     palette_generation = 0,
     search = Search.new(),
     search_generation = 0,
@@ -498,11 +498,12 @@ function State:release_command_regions(row)
 end
 
 function State:reconcile_command_regions()
-  local rows = {}
-  for index = 1, self.scrollback:size() do rows[#rows + 1] = self.scrollback:get(index) end
+  if #self.command_regions.regions == 0 then return end
+  local rows, history = {}, {}
+  self.scrollback:count_regions(history)
   for row = 0, self.rows - 1 do rows[#rows + 1] = self.primary.rows[row] end
   for row = 0, self.rows - 1 do rows[#rows + 1] = self.alternate.rows[row] end
-  self.command_regions:reconcile_rows(rows)
+  self.command_regions:reconcile_rows(rows, history)
 end
 
 function State:command_regions_at(row)
@@ -515,12 +516,10 @@ end
 function State:command_region_targets(role)
   local field = ({ command = "command_start", output = "output_start", prompt = "prompt_start" })[role]
   assert(field ~= nil, "unknown command-region role")
-  local positions = {}
-  for index, entry in ipairs(self:selection_rows("primary")) do positions[entry.line_id] = index end
-  local targets = {}
+  local document, targets = self:document("primary"), {}
   for _, region in ipairs(self.command_regions:view().regions) do
     local position = region[field]
-    local row = position and position.scope == "primary" and positions[position.line_id] or nil
+    local row = position and position.scope == "primary" and document:position(position.line_id) or nil
     if row then targets[#targets + 1] = { column = position.column, id = region.id, position = position, region = region, row = row } end
   end
   table.sort(targets, function(left, right)
@@ -595,7 +594,7 @@ function State:selection_rows(scope, metadata_only)
   local rows = {}
   if scope == "primary" then
     for index = 1, self.scrollback:size() do
-      local row = metadata_only and self.scrollback:peek(index) or self.scrollback:get(index)
+      local row = metadata_only and self.scrollback:metadata(index) or self.scrollback:get(index)
       rows[#rows + 1] = { line_id = row.line_id, row = row }
     end
     for index = 0, self.rows - 1 do
@@ -635,13 +634,10 @@ function State:detach_kitty_placement_records(records)
     end
     local screen = scope == "primary" and self.primary or self.alternate
     for _, row in pairs(screen.rows) do update(row) end
-    if scope == "primary" and next(lines) then
-      for index = 1, self.scrollback:size() do
-        local row = self.scrollback:peek(index)
-        if lines[row.line_id] then
-          update(self.scrollback:get(index))
-          if not next(lines) then break end
-        end
+    if scope == "primary" then
+      for line_id in pairs(lines) do
+        local index = self.scrollback:position(line_id)
+        if index then update(self.scrollback:get(index)) end
       end
     end
   end
@@ -862,9 +858,9 @@ end
 
 function State:clear_scrollback()
   if self.active_screen ~= self.primary then return false end
-  for index = 1, self.scrollback:size() do
-    self:release_kitty_placement_row("primary", self.scrollback:get(index))
-  end
+  local placed = {}
+  self.scrollback:rows_with("kitty", function(row) placed[#placed + 1] = row end)
+  for _, row in ipairs(placed) do self:release_kitty_placement_row("primary", row) end
   self.scrollback:clear()
   self.restored_commands = nil
   self.history_offset = 0
@@ -1097,10 +1093,8 @@ function State:reveal_search_match(match)
     local entry = self:search_row(match.row_index, "primary")
     if entry and entry.line_id == match.line_id then position = match.row_index - 1 end
   else
-    for index = 1, self.scrollback:size() + self.rows do
-      local entry = self:search_row(index, "primary")
-      if entry.line_id == match.line_id then position = index - 1; break end
-    end
+    local index = self:document("primary"):position(match.line_id)
+    position = index and index - 1
   end
   if position == nil then return false end
   local offset = clamp(self.scrollback:size() - position, 0, self.scrollback:size())
@@ -1319,21 +1313,24 @@ function State:scroll_up(count)
     self.stats.mutations = self.stats.mutations + (bottom - top + 1) * (right - left + 1)
     return
   end
-  local preserve = screen == self.primary and top == 0 and bottom == self.rows - 1 and function(row)
-    row.palette_generation = self.palette_generation
-    local cells = self.scrollback.limit > 0 and Cell.pack_row(row, true) or row.cells
-    local evicted = self.scrollback:push(row)
-    if evicted then
-      self:release_command_regions(evicted)
-      self:release_kitty_placement_row("primary", evicted)
+  if screen == self.primary and top == 0 and bottom == self.rows - 1 then
+    local scrollback = self.scrollback
+    for _ = 1, count do
+      -- History copies the row, so the screen reuses it and its cells.
+      local evicted, used = scrollback:push(screen.rows[0])
+      while evicted do
+        self:release_command_regions(evicted)
+        self:release_kitty_placement_row("primary", evicted)
+        evicted = scrollback:trim()
+      end
+      screen:recycle_top_row(used or self.columns, self.default_cell)
     end
-    return cells
-  end or nil
-  local discard = preserve == nil and function(row)
-    self:release_command_regions(row)
-    self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
-  end or nil
-  screen:scroll_up(top, bottom, count, preserve, discard)
+  else
+    screen:scroll_up(top, bottom, count, function(row)
+      self:release_command_regions(row)
+      self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
+    end)
+  end
   self:mark_region(top, bottom)
   self.stats.mutations = self.stats.mutations + (bottom - top + 1) * self.columns
   self:reconcile_selection()
@@ -2002,7 +1999,7 @@ function State:delete_lines(count)
   local bottom = self.active_screen.bottom_margin
   count = clamp(count or 1, 1, bottom - cursor.row + 1)
   if left == 0 and right == self.columns - 1 then
-    self.active_screen:scroll_up(cursor.row, bottom, count, nil, function(row)
+    self.active_screen:scroll_up(cursor.row, bottom, count, function(row)
       self:release_command_regions(row)
       self:release_kitty_placement_row(self:selection_scope(), row)
     end)
@@ -2361,12 +2358,8 @@ end
 
 local function row_fits(self, row, columns)
   if row.wrapped then return false end
-  if columns < self.columns then
-    local content_columns = row.reflow_packed_columns and row.reflow_content_columns
-    if content_columns and content_columns <= self.columns then return content_columns <= columns end
-    for column = columns, self.columns - 1 do
-      if not self:is_reflow_blank(row.cells[column]) then return false end
-    end
+  for column = columns, self.columns - 1 do
+    if not self:is_reflow_blank(row.cells[column]) then return false end
   end
   return true
 end
@@ -2376,9 +2369,7 @@ function State:can_keep_primary_rows_on_resize(columns, rows)
   local primary = self.primary
   if primary.cursor.pending_wrap or primary.cursor.column >= columns or primary.saved_cursor.column >= columns then return false end
   if self.selection.scope == "primary" or #self.command_regions.regions > 0 or #self.shell.events > 0 or #self.kitty_placements.placements > 0 then return false end
-  for index = 1, self.scrollback:size() do
-    if not row_fits(self, self.scrollback:peek(index), columns) then return false end
-  end
+  if not self.scrollback:fits(columns) then return false end
   for row = 0, self.rows - 1 do
     if not row_fits(self, primary.rows[row], columns) then return false end
   end
@@ -2386,17 +2377,8 @@ function State:can_keep_primary_rows_on_resize(columns, rows)
 end
 
 function State:resize_primary_without_reflow(columns, rows, blank)
-  local previous_columns = self.columns
   self.primary = self.primary:resize(columns, rows, blank)
-  if columns <= previous_columns then return end
-  for index = 1, self.scrollback:size() do
-    local row = self.scrollback:get(index)
-    local filled = row.reflow_packed_columns
-    for column = filled or previous_columns, columns - 1 do
-      if row.cells[column] == nil then row.cells[column] = Cell.pack(blank(self)) end
-    end
-    if filled and columns > filled then row.reflow_packed_columns = columns end
-  end
+  self.scrollback:set_columns(columns)
 end
 
 local function reflow_row(context)
@@ -2409,20 +2391,31 @@ local function reflow_blank(cell, context)
   return context.state:is_reflow_blank(cell)
 end
 
-function State:reflow_primary(columns, rows, shared_cells)
-  local old_columns = self.columns
-  local old_primary = self.primary
+-- Cell-by-cell reflow, for a one-column screen and for rows whose cells the
+-- compact format can hold but not split. Its rules define the compact path.
+local function reflow_cells(self, primary, columns, rows)
   local source_document = {}
-  for index = 1, self.scrollback:size() do
-    local row = self.scrollback:get(index)
-    -- Discover existing packed rows here to keep scrollback ingestion unchanged.
-    if not shared_cells and not row.reflow_packed_columns and Cell.is_compact(row.cells[0]) then
-      row.reflow_packed_columns = #row.cells + 1
+  for index = 1, self.scrollback:size() do source_document[index] = self.scrollback:peek(index) end
+  for row = 0, self.rows - 1 do source_document[#source_document + 1] = self.primary.rows[row] end
+  local history = self.scrollback:unbounded()
+  local reflowed, map, membership = Reflow.transform(source_document, self.columns, columns, reflow_row, reflow_blank, {
+    compact_map = true, retain_rows = self.scrollback.limit + rows, normalized_rows = true,
+    blank_cell = function() return self:blank_cell() end, context = { state = self, primary = primary },
+  })
+  local rows_by_line_id = {}
+  for _, row in ipairs(reflowed) do rows_by_line_id[row.line_id] = row end
+  for _, source in ipairs(source_document) do
+    if source.command_region_ids or source.command_regions_truncated then
+      local target = rows_by_line_id[membership[source.line_id]]
+      if target and target ~= source then self:merge_reflow_row_metadata(target, source) end
     end
-    source_document[index] = row
   end
-  for row = 0, self.rows - 1 do source_document[#source_document + 1] = old_primary.rows[row] end
+  for _, row in ipairs(reflowed) do history:push(row) end
+  return history, function(line_id, column) return Reflow.remap_position(map, line_id, column) end
+end
 
+function State:reflow_primary(columns, rows)
+  local old_primary = self.primary
   local old_cursor = old_primary.cursor
   local cursor_position = {
     column = old_cursor.column + (old_cursor.pending_wrap and 1 or 0),
@@ -2452,27 +2445,23 @@ function State:reflow_primary(columns, rows, shared_cells)
   primary.keyboard_flags = old_primary.keyboard_flags
   for index, flags in ipairs(old_primary.keyboard_stack) do primary.keyboard_stack[index] = flags end
 
-  local scrollback = Scrollback.new(self.scrollback.limit)
-  local reflowed, map, membership = Reflow.transform(source_document, old_columns, columns,
-    reflow_row, reflow_blank, {
-      compact_map = true, retain_rows = scrollback.limit + rows, normalized_rows = true,
-      -- A live reflow can move packed anchors out of the previous scrollback.
-      -- Staged configuration reflow must leave borrowed history independent.
-      transfer_packed = not shared_cells,
-      context = { state = self, primary = primary },
-    })
-  local rows_by_line_id = {}
-  local first_visible = math.max(1, #reflowed - rows + 1)
-  for _, row in ipairs(reflowed) do rows_by_line_id[row.line_id] = row end
-  for _, source in ipairs(source_document) do
-    if source.command_region_ids or source.command_regions_truncated then
-      local target = rows_by_line_id[membership[source.line_id]]
-      if target and target ~= source then self:merge_reflow_row_metadata(target, source) end
+  -- Both paths produce history and screen as one document.
+  local old_scrollback, limit = self.scrollback, self.scrollback.limit
+  local scrollback, mapping, overflows = self.history_reflow.run(old_scrollback, {
+    rows = old_primary.rows, row_count = self.rows, columns = columns, previous_columns = self.columns,
+    needed = limit + rows, allocate = State.allocate_line_id, region_limit = self.command_regions.row_reference_limit,
+  })
+  local locate
+  if scrollback then
+    locate = function(line_id, column) return HistoryReflow.remap(mapping, line_id, column) end
+    local retained = scrollback:size() - limit - rows
+    for _, overflow in ipairs(overflows) do
+      if overflow.row > retained then self.command_regions:mark_row_reference_overflow(overflow.id) end
     end
-  end
+  else scrollback, locate = reflow_cells(self, primary, columns, rows) end
 
   local remap = function(position)
-    local remapped = Reflow.remap_position(map, position.line_id, position.column)
+    local remapped = locate(position.line_id, position.column)
     if remapped then remapped.scope = position.scope end
     return remapped
   end
@@ -2483,39 +2472,19 @@ function State:reflow_primary(columns, rows, shared_cells)
   local mapped_cursor = remap(cursor_position)
   local mapped_saved = remap(saved_position)
   local mapped_viewport = viewport_position and remap(viewport_position) or nil
+  if mapping then mapping.source:clear() end
 
-  local packed_blank = Cell.pack(self:blank_cell())
-  for index = 1, first_visible - 1 do
-    local row = reflowed[index]
-    local previous_padding = row.reflow_packed_columns or 0
-    for column = columns, previous_padding - 1 do row.cells[column] = nil end
-    for column = previous_padding, columns - 1 do
-      local cell = row.cells[column]
-      if cell == nil then row.cells[column] = Cell.pack(packed_blank)
-      elseif not Cell.is_compact(cell) then row.cells[column] = Cell.pack(cell) end
-    end
-    -- Both source screens and the history read above use the current palette.
-    -- Preserve that fact so the next resize need not resolve every slot again.
-    row.palette_generation = self.palette_generation
-    row.reflow_packed_columns = columns
-    scrollback:push(row)
+  local history = math.max(0, scrollback:size() - rows)
+  for index = history + 1, scrollback:size() do
+    local row = scrollback:peek(index)
+    local cells = {}
+    for column = 0, columns - 1 do cells[column] = Cell.expand(row.cells[column]) end
+    row.cells, row.palette_generation = cells, nil -- screen colours are kept current
+    primary.rows[index - history - 1] = row
   end
-  local target_row = 0
-  for index = first_visible, #reflowed do
-    -- only promoted history needs mutable screen cells; retained rows stay packed.
-    local row = reflowed[index]
-    if row.reflow_packed_columns then
-      for column = columns, row.reflow_packed_columns - 1 do row.cells[column] = nil end
-    end
-    row.reflow_packed_columns, row.reflow_content_columns = nil, nil
-    for column = 0, columns - 1 do
-      local cell = row.cells[column]
-      if cell == nil then row.cells[column] = self:blank_cell()
-      elseif Cell.is_compact(cell) then row.cells[column] = Cell.expand(cell) end
-    end
-    primary.rows[target_row] = row
-    target_row = target_row + 1
-  end
+  scrollback:truncate(history)
+  scrollback.limit, scrollback.memory_limit = limit, old_scrollback.memory_limit
+  while scrollback:trim() do end
 
   local function screen_location(position)
     if position == nil then return nil end
@@ -2547,6 +2516,7 @@ function State:reflow_primary(columns, rows, shared_cells)
   end
   self.primary = primary
   self.scrollback = scrollback
+  old_scrollback:clear()
   self.history_offset = history_offset
 end
 
@@ -2569,7 +2539,7 @@ function State:resize(columns, rows, options)
     if self:can_keep_primary_rows_on_resize(columns, rows) then
       self:resize_primary_without_reflow(columns, rows, blank)
     else
-      self:reflow_primary(columns, rows, options.shared_reflow_cells)
+      self:reflow_primary(columns, rows)
     end
   else
     self.primary = self.primary:resize(columns, rows, blank)
@@ -3621,6 +3591,12 @@ local function osc_fields(payload)
   local fields = {}
   for field in (payload .. ";"):gmatch("(.-);") do fields[#fields + 1] = field end
   return fields
+end
+
+-- Free history as soon as its pane is gone, without waiting for the collector.
+function State:release_history()
+  self.scrollback:clear()
+  self.history_offset, self.history_fraction = 0, nil
 end
 
 function State:resolve_history_row(row)

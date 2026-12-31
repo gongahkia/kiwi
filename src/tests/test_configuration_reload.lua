@@ -82,19 +82,15 @@ return {
     Assert.equal(view.start.line_id, state:selection_view().start.line_id)
     -- Selection uses line identities and cluster widths, not cached colours.
     for index = 1, state.scrollback:size() do
-      Assert.equal(candidate.scrollback:peek(index), state.scrollback:peek(index))
+      Assert.equal(candidate.scrollback:line_id(index), state.scrollback:line_id(index))
     end
+    -- The candidate shares the stored text and recolours what it reads.
+    Assert.equal(candidate.scrollback.entries[1].chunk, state.scrollback.entries[1].chunk)
     local visible = candidate:visible_row(0)
     Assert.equal(visible.cells[0].bg, candidate.colors.background)
     Assert.truthy(visible ~= state:visible_row(0))
     Assert.equal(Snapshot.encode(state), before)
-    local copied = 0
-    for index = 1, state.scrollback:size() do
-      if candidate.scrollback:peek(index) ~= state.scrollback:peek(index) then copied = copied + 1 end
-    end
-    Assert.equal(copied, 1)
     transaction:seal(); transaction:commit(); transaction:publish_effects()
-    Assert.equal(state.scrollback.borrowed, nil)
     Assert.equal(state.scrollback:get(1).cells[0].bg, state.colors.background)
     terminal:write("\27]11;#123456\7")
     Assert.equal(state.scrollback:get(1).cells[0].bg, state.colors.background)
@@ -150,10 +146,10 @@ return {
     upload_image(terminal)
     local state = Terminal.state(terminal)
     local before, line_id = Snapshot.encode(state), state.next_line_id
-    local transform = state.reflow.transform
-    state.reflow.transform = function() error("injected reflow failure") end
+    local run = state.history_reflow.run
+    state.history_reflow.run = function() error("injected reflow failure") end
     local ok = pcall(StateTransaction.new, state, { columns = 4, rows = 3 })
-    state.reflow.transform = transform
+    state.history_reflow.run = run
     Assert.equal(ok, false)
     Assert.equal(Snapshot.encode(state), before)
     Assert.equal(state.next_line_id, line_id)
