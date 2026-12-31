@@ -1648,6 +1648,9 @@ int kiwi_cocoa_secure_input(int wanted, int checked) {
 
 int kiwi_cocoa_secure_input_holding(void) { return kiwi_secure_input_holding; }
 
+static NSMenuItem *kiwi_menu_bar_menu_item;
+static NSControlStateValue kiwi_menu_bar_checked; /* settings are read before the menu exists */
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
   kiwi_cocoa_menu_registrations = [[NSMutableDictionary alloc] init];
@@ -1668,6 +1671,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [application_menu addItem:[NSMenuItem separatorItem]];
   kiwi_secure_input_item = kiwi_cocoa_menu_item(@"Secure Keyboard Entry", KIWI_ACTION_TOGGLE_SECURE_INPUT);
   [application_menu addItem:kiwi_secure_input_item];
+  kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
+  [application_menu addItem:kiwi_menu_bar_menu_item];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
@@ -1760,6 +1766,11 @@ static void kiwi_cocoa_menu_visit(NSMenu *menu, void (^visit)(NSMenuItem *item))
     if (item.submenu != nil) kiwi_cocoa_menu_visit(item.submenu, visit);
     else visit(item);
   }
+}
+
+void kiwi_cocoa_menu_bar_checked(int checked) {
+  kiwi_menu_bar_checked = checked ? NSControlStateValueOn : NSControlStateValueOff;
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
 }
 
 /* Mirror the active keybindings as menu key equivalents. Only Kiwi's own items change,
@@ -2512,6 +2523,7 @@ void kiwi_cocoa_focus_window(GLFWwindow *window) {
   @autoreleasepool {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (![NSThread isMainThread] || owner == nil) return;
+    if (owner.miniaturized) [owner deminiaturize:nil];
     owner.tabGroup.selectedWindow = owner;
     [NSApp activateIgnoringOtherApps:YES];
     [owner makeKeyAndOrderFront:nil];

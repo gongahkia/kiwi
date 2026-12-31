@@ -132,6 +132,10 @@ double kiwi_quick_idle_seconds(void);
 int kiwi_quick_set_key(int code, uint32_t modifiers);
 double kiwi_quick_take_press(void);
 int kiwi_quick_take_quit(void);
+void kiwi_cocoa_menu_bar_checked(int checked);
+int kiwi_menu_bar_set(const char* json);
+const char* kiwi_menu_bar_take(void);
+const char* kiwi_menu_bar_test(const char* request);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
@@ -1391,6 +1395,14 @@ function Window.quick_set_key(key)
   local code, modifiers = require("kiwi.app.actions").chord_codes(key, glfw.constants)
   return native.kiwi_quick_set_key(glfw.lib.glfwGetKeyScancode(code), modifiers)
 end
+
+local function text(value) if value ~= nil then return ffi.string(value) end end
+
+-- Show the menu bar item with this JSON listing, or remove it for nil.
+function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~= 0, "the menu bar item rejected its listing") end
+function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
+function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
+function Window.menu_bar_checked(shown) native.kiwi_cocoa_menu_bar_checked(shown and 1 or 0) end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
 -- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,

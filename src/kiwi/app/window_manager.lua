@@ -213,6 +213,18 @@ function Manager:toggle_quick_terminal(wanted)
   return true
 end
 
+-- Every window applies the configuration. A launch for one command shows no item unless asked.
+function Manager:configure_menu_bar(configuration)
+  self.menu_bar = self.menu_bar or require("kiwi.app.menu_bar").new(self, self.window_api)
+  local wanted = configuration.menu_bar_item and not (self.options.command or self.options.initial_cwd or self.options.record)
+  self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
+end
+
+function Manager:toggle_menu_bar()
+  self.menu_bar:toggle()
+  return true
+end
+
 function Manager:start_quick_terminal(frame)
   local options = copy_options(self.options)
   options.application, options.quick_terminal, options.geometry = self, true, frame
@@ -567,6 +579,7 @@ function Manager:_wait_for_controllers()
   if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
   if self.quick then timeout = self.quick:timeout(timeout) end
+  if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -652,9 +665,11 @@ local function run(self)
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
     if self.quick then self.quick:pump() end
+    if self.menu_bar then self.menu_bar:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
+    if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()
@@ -669,6 +684,7 @@ function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
+  if self.menu_bar then self.menu_bar:remove() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end
     if self.window_api.hold then self.window_api.hold(false) end

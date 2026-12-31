@@ -227,6 +227,7 @@ function Controller.run(window, host, options)
     options.application:configure_script(configuration.script, configuration.script_source)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
   local started_at = window:time()
   if geometry then window:set_position(geometry.x, geometry.y) end
   local context
@@ -1028,7 +1029,23 @@ function Controller.run(window, host, options)
           "Quitting will terminate " .. (jobs == 1 and "a running process" or jobs .. " running processes") .. ".", "Quit") ~= false
       end
     end
+    function panel.focus_pane(id)
+      if window:should_close() then return nil, "window-closing" end
+      local pane = workspace.panes[id]
+      if not pane then return nil, "unknown-pane" end
+      local tab = workspace:tab(pane.tab_id)
+      if tab.zoomed and tab.active_pane_id ~= id then tab.zoomed = false end
+      assert(workspace:focus_pane(id))
+      assert(refresh_workspace_layout())
+      return activate_pane(id)
+    end
+    panel.bring_forward = options.quick_terminal and function() options.application:toggle_quick_terminal("show") end
+      or window.request_focus and function() window:request_focus() end or nil
     assert(options.application:register_controller(options.controller_id, {
+      workspace = function() return workspace end,
+      focus_pane = panel.focus_pane,
+      bring_forward = panel.bring_forward,
+      looked_at = function() return panel.looked_at end,
       running_jobs = function() return running_jobs() end,
       accept_transfer = not options.quick_terminal and accept_transfer or nil,
       configuration_error = function(reason) configuration_status:set_error(reason) end,
@@ -1096,16 +1113,7 @@ function Controller.run(window, host, options)
             status = require("kiwi.app.activity").status(model),
           }
         end,
-        focus = function(id)
-          if window:should_close() then return nil, "window-closing" end
-          local pane = workspace.panes[id]
-          if not pane then return nil, "unknown-pane" end
-          local tab = workspace:tab(pane.tab_id)
-          if tab.zoomed and tab.active_pane_id ~= id then tab.zoomed = false end
-          assert(workspace:focus_pane(id))
-          assert(refresh_workspace_layout())
-          return activate_pane(id)
-        end,
+        focus = panel.focus_pane,
         perform = function(action, request)
           if window:should_close() then return nil, "window-closing" end
           return action_dispatcher:perform_window_action(action, request)
@@ -1147,8 +1155,7 @@ function Controller.run(window, host, options)
         get_text = function(id, start_line, end_line, maximum_bytes)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
         end,
-        request_focus = options.quick_terminal and function() options.application:toggle_quick_terminal("show") end
-          or window.request_focus and function() window:request_focus() end or nil,
+        request_focus = panel.bring_forward,
       } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
@@ -1870,6 +1877,7 @@ function Controller.run(window, host, options)
       perform_font_action = perform_font_action,
       perform_application_action = function(action)
         if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
+        if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if not host.toggle_secure_input then return nil, "secure input is unavailable" end
         host.toggle_secure_input(window)
         return true
@@ -2818,6 +2826,7 @@ function Controller.run(window, host, options)
               local taken, key_reason = options.application:configure_quick_terminal(configuration)
               if not taken then configuration_status:set_error(key_reason) end
             end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
             configured_font_size = configuration.font_size
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
           end
@@ -3101,6 +3110,7 @@ function Controller.run(window, host, options)
           if not model:navigation_pending() and session.renderer then session.renderer:invalidate("search") end
         end
       end
+      panel.looked_at = window_focused and active_session or nil
       if window_focused then
         -- Finished or failed work in the pane being looked at is no longer news.
         if state.program_status:mark_seen() and options.application.control then
