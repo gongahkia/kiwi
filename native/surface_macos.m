@@ -1339,7 +1339,9 @@ static char kiwi_cocoa_clipboard_toast_key;
 - (void)presentInView:(NSView *)view kind:(int)kind {
   [_expiry invalidate];
   _kind = kind;
-  NSString *text = kind == 1 ? @"Copied" : @"Pasted";
+  NSArray<NSString *> *texts = @[ @"Copied", @"Pasted", @"Too much text to copy", @"Couldn't copy", @"Too much text to paste",
+    @"Couldn't paste", @"No text to paste", @"Not sent: the program isn't reading input" ];
+  NSString *text = texts[(NSUInteger)kind - 1];
   _message.stringValue = text;
   [_message sizeToFit];
   CGFloat width = MAX(92, NSWidth(_message.frame) + 24);
@@ -1365,7 +1367,7 @@ void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (owner == nil) return;
     KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key);
-    if (kind == 0) { [toast dismiss]; return; }
+    if (kind < 1 || kind > 8) { [toast dismiss]; return; }
     if (!owner.visible || owner.miniaturized || owner.contentView == nil) return;
     if (toast == nil) {
       toast = [[[KiwiCocoaClipboardToast alloc] initWithFrame:NSZeroRect] autorelease];

@@ -4,13 +4,15 @@ local Base64 = require("kiwi.terminal.base64")
 local Clipboard = {}
 Clipboard.__index = Clipboard
 
-Clipboard.maximum_bytes = 1024 * 1024
+Clipboard.maximum_bytes = 16 * 1024 * 1024 -- what the user copies and pastes
+Clipboard.program_maximum_bytes = 1024 * 1024 -- what a program may read or write
 
 local opening = "\27[200~"
 local closing = "\27[201~"
 
 local function valid_utf8(text)
   if text:find("\0", 1, true) then return false end
+  if not text:find("[\128-\255]") then return true end
   local valid = true
   local decoder = Utf8.Decoder.new(function(_, _, replaced)
     if replaced then valid = false end
@@ -62,8 +64,10 @@ function Clipboard.new(bridge, options)
   return setmetatable({
     bridge = bridge,
     on_success = options.on_success,
+    on_failure = options.on_failure,
     trim = options.trim,
     maximum_bytes = maximum_bytes,
+    program_maximum_bytes = math.min(maximum_bytes, Clipboard.program_maximum_bytes),
     counters = {
       copy_success = 0,
       copy_no_selection = 0,
@@ -90,11 +94,14 @@ function Clipboard.new(bridge, options)
   }, Clipboard)
 end
 
+local silent = { success = true, no_selection = true, empty = true, cancelled = true }
+
 function Clipboard:record(kind, status)
   status = status:gsub("-", "_")
   local key = kind .. "_" .. status
   if self.counters[key] == nil then key = kind .. "_platform_error" end
   self.counters[key] = self.counters[key] + 1
+  if self.on_failure and (kind == "copy" or kind == "paste") and not silent[status] then self.on_failure(kind, status) end
 end
 
 function Clipboard:copy(state)
@@ -126,7 +133,7 @@ function Clipboard:copy_text(text)
 end
 
 function Clipboard:write_osc52(text)
-  if #text > self.maximum_bytes then
+  if #text > self.program_maximum_bytes then
     self:record("osc52", "over_limit")
     return false, "over-limit"
   end
@@ -145,9 +152,9 @@ end
 
 function Clipboard:read_osc52_reply(selection, maximum_bytes)
   assert(type(selection) == "string" and #selection == 1 and not selection:find("[^cps]", 1), "OSC 52 read needs one supported selection")
-  maximum_bytes = maximum_bytes or self.maximum_bytes
+  maximum_bytes = maximum_bytes or self.program_maximum_bytes
   assert(type(maximum_bytes) == "number" and maximum_bytes >= 1 and maximum_bytes % 1 == 0, "OSC 52 read limit must be a positive integer")
-  maximum_bytes = math.min(maximum_bytes, self.maximum_bytes)
+  maximum_bytes = math.min(maximum_bytes, self.program_maximum_bytes)
   local text, status = self.bridge:clipboard_read(maximum_bytes)
   if text == nil then
     status = status == "over-limit" and "over_limit" or status == "unavailable" and "unavailable" or "platform_error"

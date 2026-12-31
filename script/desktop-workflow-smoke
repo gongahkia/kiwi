@@ -1216,6 +1216,11 @@ def exercise_native_input(kiwi):
         key(9, COMMAND, "v")
         screen(": pasted-here") # pasting returned to the prompt
         key(8, CONTROL, "c")
+        kiwi.send(1, "action scroll-to-top")
+        kiwi.until(1, lambda v: v["history"][0] > 0, "scrolled up")
+        key(7, 0, "x")
+        kiwi.until(1, lambda v: v["history"][0] == 0, "typing returned to the prompt")
+        key(8, CONTROL, "c")
         click(at(30, 1))
     check("drag past the edge, copy and paste", long_drag)
 

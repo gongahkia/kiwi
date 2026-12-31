@@ -32,7 +32,12 @@ triple-clicks could not be dragged, stopped at soft wraps, and split paths at
 punctuation; and unmarked pastes sent line feeds where Return sends a carriage
 return, which editors such as nano treat as a different key. All are fixed,
 with Shift-click, Option-drag, trimmed row padding, and opt-in copy on select.
-A copy is still limited to 1 MiB, and one over that is only reported on stderr.
+Copies and pastes over 1 MiB failed with only a line on stderr, and one of
+nearly 1 MiB, or typing while a program was not reading, could overflow the
+input queue and stop Kiwi. The limit is now 16 MiB, failures show in the
+window, and a full queue drops the input with a message. Programs keep their
+1 MiB clipboard limit. Copying 10,000 rows of 176 characters took 0.11 s.
+Typing or pasting while scrolled up now returns to live output.
 
 ## Checks
 

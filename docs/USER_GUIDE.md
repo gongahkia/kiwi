@@ -203,7 +203,8 @@ leaves room for its bar beside the text; `never` gives those columns back.
 `KIWI_SCROLLBAR` accepts the same two values.
 
 Kiwi shows a short confirmation after a successful
-clipboard copy or paste. Set `clipboard-toast = false` to turn it off. Kiwi applies the
+clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
+A copy or paste that fails says why either way. Kiwi applies the
 setting on configuration reload. Clipboard operations issued by terminal
 programs through OSC 52 or OSC 5522 do not show the confirmation.
 
@@ -1023,7 +1024,8 @@ configuration bindings, and native Edit/View/Window menus.
   `clipboard-trim-trailing-spaces = false` to keep them. Rectangles keep theirs.
 - `copy-on-select = true` copies as soon as the mouse is released. It is off by
   default, since it replaces what is on the clipboard.
-- Pasting returns to the prompt. Line breaks reach programs that do not mark
+- One copy or paste can hold up to 16 MiB.
+- Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.
 
 Command+C/V/A copy, paste, and select all; Command+F starts search;
@@ -1192,7 +1194,7 @@ Use Command in place of Ctrl for the default macOS shortcuts.
   and any recorded exit status stay visible as you scroll. The header uses the
   retained input or its echoed prompt line, and falls back to the block number.
   Both actions read retained primary-screen text between OSC 133 markers. Copy
-  allows 1 MiB and the pager allows 256 KiB.
+  allows 16 MiB and the pager allows 256 KiB.
 - In **Command Output**, press Ctrl+F or click the Find field and type to search
   the open block. Find uses literal text with ASCII case folding. Enter moves
   to the next match, Shift+Enter goes back, and Ctrl+L toggles matching lines.

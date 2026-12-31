@@ -263,12 +263,12 @@ function Pty:read_available(max_bytes)
   return table.concat(chunks)
 end
 
-function Pty:try_enqueue(bytes)
+function Pty:try_enqueue(bytes, limit)
   assert(type(bytes) == "string", "PTY input must be a byte string")
   if #bytes == 0 then
     return true
   end
-  if #self.pending - self.pending_offset + 1 + #bytes > 1024 * 1024 then
+  if #self.pending - self.pending_offset + 1 + #bytes > (limit or 1024 * 1024) then
     return false
   end
   if self.pending_offset > 1 then
@@ -279,8 +279,11 @@ function Pty:try_enqueue(bytes)
   return true
 end
 
+-- Input waits here while a program is not reading. False means it was dropped.
+Pty.maximum_input_bytes = 34 * 1024 * 1024 -- two of the largest pastes
+
 function Pty:enqueue(bytes)
-  if not self:try_enqueue(bytes) then error("PTY output queue exceeded 1 MiB") end
+  return self:try_enqueue(bytes, Pty.maximum_input_bytes)
 end
 
 function Pty:flush()

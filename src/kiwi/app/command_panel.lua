@@ -272,7 +272,7 @@ function Panel:key(key, modifiers, keys, clipboard)
     local text = self:copy_text(shift)
     self.status = text and clipboard:copy_text(text) and "Copied" or "Nothing copied"
   elseif command and key == string.byte("V") and (not output or self.search_output) then
-    local text = clipboard.bridge:clipboard_read()
+    local text = clipboard.bridge:clipboard_read(Panel.edit_limit)
     if type(text) == "string" and self:insert(text) then self.status = nil
     else self.status = "Clipboard text unavailable or too large" end
   elseif output and command and key == string.byte("F") then

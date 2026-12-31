@@ -156,7 +156,7 @@ function Interaction.terminal(action, state, clipboard, enqueue, hint_regexes, p
     if paste_event and state.modes.clipboard_paste_events then return paste_event() end
     local bytes, reason = clipboard:paste(state, nil, confirm_paste)
     if bytes == nil then return nil, reason end
-    enqueue(bytes)
+    if enqueue(bytes) == false then return nil, "program not reading" end
     state:scroll_history(-state.scrollback:size()) -- show where it went
     return true
   end

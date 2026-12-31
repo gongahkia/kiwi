@@ -144,7 +144,7 @@ function Doctor.collect(options)
       feature_state = unavailable("no live terminal session is attached"),
       known_features = {
         accessibility_adapter = unavailable("NSAccessibility is optional and doctor does not attach to a live accessibility client"),
-        clipboard = { maximum_bytes = 1024 * 1024, status = "available" },
+        clipboard = { maximum_bytes = require("kiwi.input.clipboard").maximum_bytes, status = "available" },
         kitty_graphics = { status = "available" },
         shell_integration = { status = "available" },
         truecolour_terminfo = { colorterm = "truecolor", status = "available", term = "xterm-kiwi" },

@@ -99,6 +99,18 @@ return {
     Assert.equal(Clipboard.new(bridge("a\r\nb")):paste({ modes = {} }), "a\rb")
     Assert.equal(Clipboard.new(bridge("a\r\nb")):paste(bracketed), "\27[200~a\nb\27[201~")
   end,
+  clipboard_failures_are_reported_unless_there_was_nothing_to_do = function()
+    local failures = {}
+    local function clipboard(value, status)
+      return Clipboard.new(bridge(value, status), { maximum_bytes = 4, on_failure = function(kind, reason) failures[#failures + 1] = kind .. " " .. reason end })
+    end
+    clipboard("x"):copy_text("12345"); clipboard("12345"):paste({ modes = {} }); clipboard(nil, "unavailable"):paste({ modes = {} })
+    clipboard(""):paste({ modes = {} }); clipboard("x"):copy(State.new(2, 1)); clipboard("x"):write_osc52("12345")
+    Assert.equal(table.concat(failures, ","), "copy over_limit,paste over_limit,paste unavailable")
+    local program = Clipboard.new(bridge("x"))
+    Assert.truthy(program:copy_text(string.rep("a", 2 * 1024 * 1024)))
+    Assert.equal(select(2, program:write_osc52(string.rep("a", 2 * 1024 * 1024))), "over-limit")
+  end,
   clipboard_copy_drops_row_padding_only_when_asked = function()
     local Terminal = require("kiwi.session.terminal")
     local terminal = Terminal.new({ columns = 12, rows = 4 })

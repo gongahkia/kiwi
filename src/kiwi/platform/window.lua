@@ -1108,8 +1108,12 @@ function Window:sync_workspace_chrome(items, handler)
   native.kiwi_cocoa_workspace_chrome(self.handle, entries, #items, self.callbacks.chrome)
 end
 
+-- In the order of the texts in surface_macos.m.
+local clipboard_toasts = { copy = 1, paste = 2, copy_over_limit = 3, copy_failed = 4, paste_over_limit = 5, paste_failed = 6, paste_unavailable = 7,
+  input_dropped = 8 }
+
 function Window:clipboard_toast(kind)
-  native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
+  native.kiwi_cocoa_clipboard_toast(self.handle, clipboard_toasts[kind] or 0)
 end
 
 function Window:cocoa_clipboard_toast_test_kind()

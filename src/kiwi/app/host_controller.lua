@@ -321,6 +321,9 @@ function Controller.run(window, host, options)
     local render_options = renderer_options(options, configuration, native_chrome)
     local clipboard = Clipboard.new(window, { on_success = window.clipboard_toast and function(kind)
       if configuration.clipboard_toast then window:clipboard_toast(kind) end
+    end, on_failure = window.clipboard_toast and function(kind, status) -- shown even with confirmations off
+      local name = kind .. "_" .. status
+      window:clipboard_toast((status == "over_limit" or name == "paste_unavailable") and name or kind .. "_failed")
     end, trim = function() return configuration.clipboard_trim_trailing_spaces end })
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
@@ -1103,7 +1106,7 @@ function Controller.run(window, host, options)
           local session = workspace.panes[id].session
           if not session.pty then return nil, "pane has no running process" end
           local bytes = require("kiwi.app.pane_text").input(Terminal.state(session.terminal), text, paste)
-          session.pty:enqueue(bytes)
+          if not session.pty:enqueue(bytes) then return nil, "the program is not reading input" end
           return #bytes
         end,
         user_vars = function(id)
@@ -1522,8 +1525,19 @@ function Controller.run(window, host, options)
       if pacing then pacing:input(window:time()) end
       if power then power:input(synthetic) end
       if recorder then recorder:input(bytes) end
-      pty:enqueue(bytes)
+      if not pty:enqueue(bytes) then
+        if window.clipboard_toast then window:clipboard_toast("input_dropped") end
+        return false
+      end
       if trace then trace:record("input-queued", trace_window, trace.clock(), #bytes) end
+      return true
+    end
+
+    -- Typing shows the prompt again. A key's release and a modifier alone are not typing.
+    function panel.type_input(bytes, key, action)
+      enqueue_input(bytes)
+      if action == glfw.release or key and key >= 340 and key <= 347 then return end
+      if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
     end
 
     -- The sheet runs AppKit's event loop, so the pane can close or lose focus while it is up.
@@ -1694,7 +1708,7 @@ function Controller.run(window, host, options)
         if status and status ~= "query" then report_search_status(status) end
         renderer:invalidate("search")
       else
-        enqueue_input(text)
+        panel.type_input(text)
       end
     end
 
@@ -2271,7 +2285,7 @@ function Controller.run(window, host, options)
         local text = require("kiwi.input.dropped_paths").text(paths)
         if text == nil then return end
         if state.modes.bracketed_paste then text = "\27[200~" .. text .. "\27[201~" end
-        enqueue_input(text)
+        panel.type_input(text)
       end)
     end
     window:set_input_handlers(function(codepoints, key_event)
@@ -2295,7 +2309,7 @@ function Controller.run(window, host, options)
           shifted_key = key_event.variants and key_event.variants.shifted_key,
           base_key = key_event.variants and key_event.variants.base_key,
         })
-        if encoded and encoded.bytes then enqueue_input(encoded.bytes) end
+        if encoded and encoded.bytes then panel.type_input(encoded.bytes, key_event.key, key_event.action) end
         return
       end
       local text = Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state))
@@ -2373,7 +2387,7 @@ function Controller.run(window, host, options)
         local opened, status = hyperlink:activate(state:hyperlink_at_cursor())
         if not opened then report_hyperlink_failure(status) end
       elseif encoded.bytes then
-        enqueue_input(encoded.bytes)
+        panel.type_input(encoded.bytes, key, action)
       end
       return { handled = true, suppress_text = encoded.suppress_text }
     end, function(event)
