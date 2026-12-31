@@ -55,6 +55,9 @@ Config.edit_template = [[# Kiwi configuration
 # restore-scrollback = false
 # restore-command-blocks = false
 # scrollbar = always
+# command-map = true
+# command-timer = true
+# command-timer-after = 5
 # mouse-shift-capture = false
 # osc52-read = deny
 # osc52-write = false
@@ -248,6 +251,9 @@ local function defaults()
     restore_scrollback = false,
     restore_command_blocks = false,
     scrollbar = "always",
+    command_map = true,
+    command_timer = true,
+    command_timer_after = 5,
     ambiguous_width = 1,
     foreground = nil,
     background = nil,
@@ -585,6 +591,12 @@ local function apply_value(config, key, raw, line)
     config.restore_command_blocks = parse_boolean(raw, line)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
+  elseif key == "command-map" then
+    config.command_map = parse_boolean(raw, line)
+  elseif key == "command-timer" then
+    config.command_timer = parse_boolean(raw, line)
+  elseif key == "command-timer-after" then
+    config.command_timer_after = parse_integer(raw, line, 1, 86400)
   elseif key == "bell" then
     local bell = parse_string(raw, line):lower()
     if bell ~= "system" and bell ~= "attention" and bell ~= "off" then

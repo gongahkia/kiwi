@@ -300,6 +300,7 @@ function Controller.run(window, host, options)
           colors = Config.profile_colors(configuration, profile),
           cursor_style = Config.cursor_style(configuration),
           minimum_contrast = configuration.minimum_contrast,
+          command_regions = { clock = window.clock },
         },
       })
     end
@@ -895,6 +896,8 @@ function Controller.run(window, host, options)
 
     local pending_transfer, undo_transfer
     local transferred_away
+    options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
+    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
       workspace = function() return workspace end,
@@ -2665,6 +2668,7 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now))
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -3027,6 +3031,7 @@ function Controller.run(window, host, options)
         end
       end
       update_search_title()
+      panel.command_timer:step(workspace.panes, state, configuration, now, window_visible)
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then

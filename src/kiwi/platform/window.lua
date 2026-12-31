@@ -32,6 +32,8 @@ void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modifiers);
 int kiwi_cocoa_prepare_window(void* window);
+void kiwi_cocoa_window_set_subtitle(void* window, const char* text);
+int kiwi_cocoa_window_covered(void* window);
 int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
 int kiwi_cocoa_secure_input(int wanted, int checked);
@@ -893,6 +895,16 @@ function Window:set_title(title)
 end
 
 function Window:set_size(width, height)
+-- Text beside the title that is not part of the tab's name.
+function Window:set_subtitle(text)
+  native.kiwi_cocoa_window_set_subtitle(self.handle, text)
+end
+
+-- Whether other windows hide this one entirely.
+function Window:is_covered()
+  return native.kiwi_cocoa_window_covered(self.handle) ~= 0
+end
+
   assert(type(width) == "number" and width >= 1 and width % 1 == 0, "window width must be a positive integer")
   assert(type(height) == "number" and height >= 1 and height % 1 == 0, "window height must be a positive integer")
   glfw.lib.glfwSetWindowSize(self.handle, width, height)
@@ -983,6 +995,11 @@ function Window:time()
 end
 
 function Window:watch_ptys(ptys)
+-- The same time without a window, for records that outlive one.
+function Window.clock()
+  return glfw.lib.glfwGetTime()
+end
+
   if self.pty_watch == nil then self.pty_watch = PtyWatch.new(native, native.kiwi_surface_create_pty_watch) end
   self.pty_watch:update(ptys)
 end
@@ -1292,7 +1309,7 @@ end
 -- AppKit can deliver a resize, focus or input event from inside almost any window
 -- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,
 -- and a call can become hot long before it first does. Compile only plain reads.
-local reads = { time = true, should_close = true, is_active = true, drawable_size = true, content_scale = true, geometry = true }
+local reads = { time = true, clock = true, should_close = true, is_active = true, drawable_size = true, content_scale = true, geometry = true }
 for name, method in pairs(Window) do
   if type(method) == "function" and not reads[name] then require("jit").off(method, true) end
 end
