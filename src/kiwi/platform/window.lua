@@ -142,6 +142,10 @@ void kiwi_overview_screen(int pane, const uint32_t* cells, int columns, int rows
 void kiwi_overview_present(int fingers);
 void kiwi_overview_close(int pane);
 int kiwi_overview_state(int* selection, int* number);
+void kiwi_peek_show(void* window, const uint8_t* json, size_t bytes, double x, double y, double width, double height, int stays);
+void kiwi_peek_hide(void);
+int kiwi_peek_visible(void);
+int kiwi_peek_ready(void* window, double seconds);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
@@ -1422,6 +1426,14 @@ function Window.overview_state()
   local state = native.kiwi_overview_state(overview_pane, overview_pane + 1)
   return state % 2 == 1, state >= 2, overview_pane[0], overview_pane[1]
 end
+
+-- Peek's panel, driven by kiwi.app.peek.
+function Window:peek_show(json, x, y, width, height, stays)
+  native.kiwi_peek_show(glfw.lib.glfwGetCocoaWindow(self.handle), ffi.cast("const uint8_t*", json), #json, x, y, width, height, stays and 1 or 0)
+end
+function Window:peek_hide() native.kiwi_peek_hide() end
+function Window:peek_visible() return native.kiwi_peek_visible() ~= 0 end
+function Window:peek_ready(seconds) return native.kiwi_peek_ready(glfw.lib.glfwGetCocoaWindow(self.handle), seconds) ~= 0 end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
 -- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,

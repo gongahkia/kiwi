@@ -121,6 +121,8 @@ return {
     key_f10 = 299,
     key_f11 = 300,
     key_f12 = 301,
+    key_left_super = 343,
+    key_right_super = 347,
     key_kp_0 = 320,
     key_kp_1 = 321,
     key_kp_2 = 322,

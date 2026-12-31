@@ -97,7 +97,7 @@ function Items.find(line, locator)
     parts[#parts + 1] = part
   end
   local function path(name, number, column)
-    if not locator.kind(name) then return false end
+    if not locator.kind(name, number) then return false end
     add({ item = name, path = name, line = number, column = column })
     return true
   end

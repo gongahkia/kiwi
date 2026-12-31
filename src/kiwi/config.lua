@@ -65,6 +65,7 @@ Config.edit_template = [[# Kiwi configuration
 # scrollbar = always
 # command-map = true
 # overview-pinch = true
+# peek = true
 # command-timer = true
 # command-timer-after = 5
 # mouse-shift-capture = false
@@ -263,6 +264,7 @@ local function defaults()
     scrollbar = "always",
     command_map = true,
     overview_pinch = true,
+    peek = true,
     command_timer = true,
     command_timer_after = 5,
     ambiguous_width = 1,
@@ -654,6 +656,8 @@ local function apply_value(config, key, raw, line)
     config.restore_command_blocks = parse_boolean(raw, line)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
+  elseif key == "peek" then
+    config.peek = parse_boolean(raw, line)
   elseif key == "overview-pinch" then
     config.overview_pinch = parse_boolean(raw, line)
   elseif key == "command-map" then

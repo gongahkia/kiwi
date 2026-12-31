@@ -1496,4 +1496,81 @@ test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", funct
   assert(ok, message)
 end)
 
+-- What native/peek.swift reads, on this thread and without its panel.
+local function peek_library()
+  pcall(ffi.cdef, "int32_t kiwi_peek_describe(const uint8_t*, size_t, char*, size_t);")
+  local library = ffi.load(assert(os.getenv("KIWI_ROOT")) .. "/.build/native/libkiwi_surface.dylib")
+  return function(request)
+    local json, output = require("kiwi.json").encode(request), ffi.new("char[65536]")
+    assert(library.kiwi_peek_describe(ffi.cast("const uint8_t*", json), #json, output, 65536) >= 0, "the request did not decode")
+    return ffi.string(output)
+  end
+end
+
+local function peek_folder(script)
+  local directory = os.tmpname()
+  os.remove(directory)
+  assert(os.execute("mkdir -p '" .. directory .. "' && cd '" .. directory .. "' && export HOME='" .. directory .. "' GIT_CONFIG_GLOBAL=/dev/null && { " .. script:gsub("\n%s*", " ") .. "; } >/dev/null 2>&1") == 0, "the fixture failed")
+  return directory, function() os.execute("rm -rf '" .. directory .. "'") end
+end
+
+test("peek reads files, lines, folders and images within bounds", function()
+  local directory, clean = peek_folder([[seq 1 100 | sed 's/^/line /' > a.txt && mkdir -p sub/.hidden sub/inner && touch sub/b.lua && mkfifo pipe && printf 'a\0b' > data.bin
+    && : > empty && ln -s /dev/zero device && ln -s pipe link && seq 1 2000000 > big.txt &&
+    printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' | base64 -D > dot.png]])
+  local ok, message = xpcall(function()
+    local describe = peek_library()
+    local function show(path, line) return describe({ base = directory, home = "/nowhere", paths = { { path = path, line = line } } }) end
+    local text = show("a.txt", 50)
+    Assert.truthy(text:find("^text\na.txt:50\n") and text:find("\n50>line 50\n") and text:find("\n45 line 45\n") and text:find("100 lines"), text)
+    Assert.truthy(show("a.txt"):find("\n1 line 1\n"), show("a.txt"))
+    Assert.truthy(show("a.txt", 400):find("No line 400"), show("a.txt", 400))
+    Assert.truthy(show("big.txt", 100000):find("\n100000>100000\n"))
+    Assert.truthy(show("big.txt", 1900000):find("too far in"), show("big.txt", 1900000))
+    local folder = show("sub")
+    Assert.truthy(folder:find("folder.fill inner", 1, true) and folder:find("b.lua", 1, true) and folder:find("2 items, 1 hidden", 1, true), folder)
+    Assert.truthy(show("dot.png"):find("^image\n") and show("dot.png"):find("1 × 1", 1, true), show("dot.png"))
+    Assert.truthy(show("data.bin"):find("^note\n"), show("data.bin")); Assert.truthy(show("empty"):find("Empty"))
+    local started = Metrics.monotonic_seconds()
+    Assert.truthy(show("pipe"):find("Named pipe, not opened")); Assert.truthy(show("link"):find("Named pipe, not opened"))
+    Assert.truthy(show("device"):find("Device, not opened")); Assert.equal(show("/dev/zero"), "nothing"); Assert.equal(show("/net/host/x"), "nothing")
+    Assert.truthy(Metrics.monotonic_seconds() - started < 1, "a pipe or device was waited for")
+    Assert.equal(show("missing"), "nothing"); Assert.equal(describe({ paths = { { path = "a.txt" } } }), "nothing") -- no folder, no guess
+    Assert.equal(describe({ base = directory, paths = { { path = "missing" }, { path = "empty" } } }):match("\n(%w+)"), "empty")
+  end, debug.traceback)
+  clean()
+  assert(ok, message)
+end)
+
+test("peek asks git for one commit and runs nothing of the repository's", function()
+  local directory, clean = peek_folder([[git init -q . && git config user.name Kiwi && git config user.email kiwi@example.invalid && mkdir deep && echo one > deep/a.txt
+    && printf '*.txt diff=evil\n' > .gitattributes && git add . && git commit -q -m 'Add the first file'
+    && printf '#!/bin/sh\ntouch "%s/ran"\ncat "$@"\n' "$PWD" > evil.sh && chmod +x evil.sh
+    && for key in diff.external diff.evil.command diff.evil.textconv core.pager core.fsmonitor gpg.program core.sshCommand; do git config $key "$PWD/evil.sh"; done
+    && git config log.showSignature true && git config core.hooksPath "$PWD" && git rev-parse HEAD > hash]])
+  local ok, message = xpcall(function()
+    local source = assert(io.open(directory .. "/hash")); local hash = source:read("*l"); source:close()
+    local describe = peek_library()
+    local commit = describe({ base = directory .. "/deep", hash = hash:sub(1, 9) })
+    Assert.truthy(commit:find("^commit\nAdd the first file\n") and commit:find("deep/a.txt", 1, true) and commit:find("2 files changed", 1, true), commit)
+    Assert.equal(io.open(directory .. "/ran"), nil)
+    Assert.equal(describe({ base = directory, hash = "0123456789" }), "nothing"); Assert.equal(describe({ base = directory, hash = "--output=x" }), "nothing")
+    Assert.equal(describe({ base = "/", hash = hash }), "nothing")
+    Assert.truthy(describe({ base = directory .. "/deep", paths = { { path = "deep/a.txt" } } }):find("^text\n"), "a path from the top of the repository")
+  end, debug.traceback)
+  clean()
+  assert(ok, message)
+end)
+
+test("foreground names the programs in front of a terminal", function()
+  local Foreground = require("kiwi.process.foreground")
+  local directory, clean = peek_folder("echo 'int sleep(unsigned); int main(void) { sleep(5); return 0; }' | cc -x c -o ssh -")
+  local pty = Pty.spawn({ directory .. "/ssh", "5" }, 80, 24, { TERM = "xterm-kiwi" })
+  local names, deadline = nil, Metrics.monotonic_seconds() + 3
+  repeat names = Foreground.names(pty.fd); ffi.C.usleep(5000) until names and names[1] == "ssh" or Metrics.monotonic_seconds() > deadline
+  local remote = Foreground.is_remote(pty.fd)
+  pty:shutdown(); clean()
+  Assert.equal(names and names[1], "ssh"); Assert.equal(remote, true); Assert.equal(Foreground.is_remote(nil), true)
+end)
+
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))
