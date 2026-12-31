@@ -69,8 +69,9 @@ function Scrollbar.descriptor(model, policy)
     or not finite_integer(model.columns) or model.columns < 1 or not finite_integer(model.rows) or model.rows < 1 then
     return descriptor
   end
-  local history_size = model.scrollback:size()
-  local history_offset = model.history_offset
+  local folded = model.folds and model.folds.count > 0 -- hidden rows take no room in the track
+  local history_size = folded and model:view_history_size() or model.scrollback:size()
+  local history_offset = folded and model:view_offset() or model.history_offset
   if not finite_integer(history_size) or not finite_integer(history_offset) or history_size < 1 then return descriptor end
   history_offset = clamp(history_offset, 0, history_size)
   local natural_thumb_size = model.rows / (history_size + model.rows)

@@ -20,6 +20,7 @@ local Search = require("kiwi.input.search")
 local Selection = require("kiwi.input.selection")
 local Contrast = require("kiwi.terminal.contrast")
 local Document = require("kiwi.terminal.document")
+local Folds = require("kiwi.terminal.folds")
 local Vi = require("kiwi.input.vi")
 local Hints = require("kiwi.input.hints")
 local ShellIntegration = require("kiwi.terminal.shell_integration")
@@ -207,6 +208,8 @@ function State.new(columns, rows, options)
     shell = ShellIntegration.new(options.shell_integration),
     command_regions = CommandRegions.new(options.command_regions),
     command_region_navigation = nil,
+    folds = Folds.new(),
+    fold_long_output = options.fold_long_output or 0,
     effect_sink = options.effect_sink,
     keyboard_supported_flags = options.keyboard_supported_flags or State.keyboard_supported_flags,
     osc52_read = options.osc52_read == true,
@@ -412,6 +415,7 @@ function State:visible_row(row)
   if self.active_screen ~= self.primary or self.history_offset == 0 then
     return self.active_screen.rows[row]
   end
+  if self.folds.count > 0 then return Folds.visible_row(self, row) end
   local first = self.scrollback:size() + self.rows - self.history_offset - self.rows
   local source = first + row
   if source < self.scrollback:size() then
@@ -419,6 +423,12 @@ function State:visible_row(row)
   end
   return self.primary.rows[source - self.scrollback:size()]
 end
+
+-- Rows of the document against rows as shown; they differ only by folded output (see folds.lua).
+function State:document_row(row) return (Folds.step(self, self:document():top(), row)) end
+function State:view_row(index) return Folds.distance(self, self:document():top(), index) end
+function State:view_offset() return Folds.offset(self, self.history_offset) end
+function State:view_history_size() return Folds.size(self) end
 
 function State:selection_scope()
   return self.active_screen == self.primary and "primary" or "alternate"
@@ -532,7 +542,7 @@ end
 
 function State:reveal_command_region(target)
   local offset = clamp(self.scrollback:size() - (target.row - 1), 0, self.scrollback:size())
-  self.history_offset = offset
+  self.history_offset = self.scrollback:size() + 1 - Folds.top(self, offset)
   self.history_fraction = nil
   self:sync_cursor_visibility()
   self.damage:mark_all()
@@ -720,12 +730,12 @@ end
 
 function State:selection_endpoint(row, column)
   row = selection_coordinate(row, self.rows - 1)
-  local visible = self:visible_row(row)
+  local index, fold = Folds.step(self, self:document():top(), row)
   return {
-    column = selection_coordinate(column, self.columns),
-    line_id = visible.line_id,
-    row_index = self:document():top() + row,
-  }
+    column = fold and 0 or selection_coordinate(column, self.columns),
+    line_id = self:document():row(index).line_id,
+    row_index = index,
+  }, fold
 end
 
 local function selection_cluster_bounds(row, column, columns)
@@ -783,11 +793,12 @@ function State:selection_unit(unit, row, column)
   row = selection_coordinate(row, self.rows - 1)
   column = selection_coordinate(column, self.columns - 1)
   local document = self:document()
-  local first = document:top() + row
+  local first, fold = Folds.step(self, document:top(), row)
   local last = first
   local current = document:row(first).row
   local start, finish = selection_cluster_bounds(current, column, self.columns)
   local function endpoint(index, at) return { column = at, line_id = document:row(index).line_id, row_index = index } end
+  if fold then return endpoint(fold.first, 0), endpoint(fold.last, self.columns) end -- a folded output is one thing
   if unit == "line" then
     while first > 1 and document:row(first - 1).row.wrapped do first = first - 1 end
     while document:row(last).row.wrapped and document:row(last + 1) do last = last + 1 end
@@ -840,7 +851,15 @@ end
 
 function State:set_selection(anchor_row, anchor_column, focus_row, focus_column)
   local scope = self:selection_scope()
-  return self.selection:set(scope, self:selection_endpoint(anchor_row, anchor_column), self:selection_endpoint(focus_row, focus_column), self:document(scope), self.columns)
+  local document = self:document(scope)
+  local anchor, anchor_fold = self:selection_endpoint(anchor_row, anchor_column)
+  local focus, focus_fold = self:selection_endpoint(focus_row, focus_column)
+  local fold = anchor.row_index > focus.row_index and anchor_fold or focus_fold
+  if fold then -- the later end takes in the whole folded output
+    local finish = anchor.row_index > focus.row_index and anchor or focus
+    finish.row_index, finish.line_id, finish.column = fold.last, document:row(fold.last).line_id, self.columns
+  end
+  return self.selection:set(scope, anchor, focus, document, self.columns)
 end
 
 function State:clear_selection()
@@ -948,7 +967,7 @@ function State:reveal_command(id)
   local row = start.scope == "primary" and document:position(start.line_id)
   if not row and region.output_start then row, role = document:position(region.output_start.line_id), "output" end
   if not row then return false end
-  local scrolled = self:scroll_history(self.scrollback:size() - row + 1 - self.history_offset)
+  local scrolled = self:show_row(row)
   self.command_region_navigation = { id = id, role = role } -- the next and previous prompt actions go on from here
   return scrolled
 end
@@ -1097,8 +1116,9 @@ function State:reveal_search_match(match)
     position = index and index - 1
   end
   if position == nil then return false end
-  local offset = clamp(self.scrollback:size() - position, 0, self.scrollback:size())
-  if offset == self.history_offset and self.history_fraction == nil then return false end
+  local opened = Folds.reveal(self, position + 1)
+  local offset = self.scrollback:size() + 1 - Folds.top(self, clamp(self.scrollback:size() - position, 0, self.scrollback:size()))
+  if not opened and offset == self.history_offset and self.history_fraction == nil then return false end
   self.history_offset = offset
   self.history_fraction = nil
   self:sync_cursor_visibility()
@@ -2131,16 +2151,22 @@ end
 
 function State:scroll_history(lines)
   if self.active_screen ~= self.primary then return false end
-  local offset = clamp(self.history_offset + lines, 0, self.scrollback:size())
-  return self:set_history_position(offset, nil)
+  local offset = clamp(self:view_offset() + lines, 0, self:view_history_size())
+  return self:set_history_position(Folds.document_offset(self, offset), nil)
+end
+
+-- Make a document row the top one, or as near as the history allows.
+function State:show_row(index)
+  local offset = clamp(self.scrollback:size() + 1 - index, 0, self.scrollback:size())
+  return self:set_history_position(self.scrollback:size() + 1 - Folds.top(self, offset), nil)
 end
 
 function State:scroll_history_precisely(delta)
   if self.active_screen ~= self.primary then return false end
-  local position = clamp(self.history_offset + (self.history_fraction or 0) + delta, 0, self.scrollback:size())
+  local position = clamp(self:view_offset() + (self.history_fraction or 0) + delta, 0, self:view_history_size())
   local offset = math.floor(position + 1e-9)
   local fraction = position - offset
-  return self:set_history_position(offset, fraction > 1e-9 and fraction or nil)
+  return self:set_history_position(Folds.document_offset(self, offset), fraction > 1e-9 and fraction or nil)
 end
 
 function State:pop_responses()
@@ -2430,8 +2456,8 @@ function State:reflow_primary(columns, rows)
   }
   local viewport_position
   if self.active_screen == old_primary and self.history_offset > 0 then
-    local visible = self:visible_row(0)
-    viewport_position = { column = 0, line_id = visible.line_id, scope = "primary" }
+    local document = self:document("primary")
+    viewport_position = { column = 0, line_id = document:row(document:top()).line_id, scope = "primary" }
   end
 
   -- Kitty placements own fixed cell rectangles. Reflow changes both axes, so
@@ -4114,6 +4140,7 @@ function State:apply_osc(action)
         line_id = event.line_id,
         scope = event.scope,
       })
+      if event.kind == "command_finished" and self.fold_long_output > 0 then Folds.automatic(self, self.fold_long_output) end
       -- A new prompt ends any work a program reported as running or blocked.
       if event.kind == "prompt" and self.program_status:drop_transient() then
         self:emit_effect("program_status_changed", {})

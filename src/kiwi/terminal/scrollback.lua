@@ -318,6 +318,22 @@ function Scrollback:line_id(index)
   return chunk.object and chunk.object.line_id or tonumber(chunk.index[at].line_id)
 end
 
+-- How many lines a range of rows holds: a soft-wrapped line counts once.
+function Scrollback:count_lines(first, last)
+  local lines, wrapped = 0, false
+  for index = first, last do
+    local row = self.first + index - 1
+    local live = self.live[row]
+    if live then wrapped = live.wrapped
+    else
+      local chunk, at = stored(locate(self, row), row)
+      if chunk.object then wrapped = chunk.object.wrapped else wrapped = bit.band(chunk.index[at].flags, flags.wrapped) ~= 0 end
+    end
+    if not wrapped then lines = lines + 1 end
+  end
+  return wrapped and lines + 1 or lines
+end
+
 -- Rows that refer to command regions ("regions") or images ("kitty").
 function Scrollback:rows_with(kind, callback)
   write_back_all(self)

@@ -1,5 +1,6 @@
 -- Product navigation over retained cells; never move the application's cursor.
 local Utf8 = require("kiwi.terminal.utf8")
+local Folds = require("kiwi.terminal.folds")
 local Vi = {}
 Vi.__index = Vi
 Vi.step_budget = 4096
@@ -72,6 +73,7 @@ end
 local function viewport(state, top)
   if state:selection_scope() ~= "primary" then return end
   local offset = clamp(state.scrollback:size() + 1 - top, 0, state.scrollback:size())
+  offset = state.scrollback:size() + 1 - Folds.top(state, offset)
   if offset ~= state.history_offset then
     state.history_offset = offset
     state:sync_cursor_visibility(); state.damage:mark_all(); state.text_damage:mark_all()
@@ -79,11 +81,11 @@ local function viewport(state, top)
 end
 
 function Vi:reveal(state, center)
-  local top = state:document(self.scope):top()
   local row = self.cursor.row_index
-  if center then viewport(state, row - math.floor(state.rows / 2))
-  elseif row < top then viewport(state, row)
-  elseif row >= top + state.rows then viewport(state, row - state.rows + 1) end
+  local shown = state:view_row(row)
+  if center then viewport(state, Folds.step(state, row, -math.floor(state.rows / 2)))
+  elseif shown < 0 then viewport(state, row)
+  elseif shown >= state.rows then viewport(state, Folds.step(state, row, 1 - state.rows)) end
 end
 
 function Vi:update_selection(state, defer)
@@ -164,9 +166,12 @@ function Vi:step_selection(state, budget)
   return self.selection_job == nil
 end
 
-function Vi:set_position(state, row, column, preserve_column, defer_selection)
+function Vi:set_position(state, row, column, preserve_column, defer_selection, rest)
   local document = state:document(self.scope)
   row = clamp(row, 1, document:count())
+  -- Moving by rows rests on a folded output; anything that goes to a place in it opens it.
+  local fold = self.scope == "primary" and Folds.at(state, row)
+  if fold and rest then row = fold.first elseif fold then Folds.reveal(state, row) end
   local entry = document:row(row)
   self.cursor = position(row, anchor(entry.row, column, state.columns), entry.line_id)
   if not preserve_column then self.preferred_column = self.cursor.column end
@@ -178,7 +183,7 @@ function Vi:enter(state)
   self.active, self.scope, self.status, self.count = true, state:selection_scope(), "normal", ""
   self.anchor, self.visual, self.job, self.prefix, self.awaiting = nil, nil, nil, nil, nil
   self.selection_job = nil
-  self:set_position(state, state:document():top() + state.cursor.row, state.cursor.column)
+  self:set_position(state, state:document_row(state.cursor.row), state.cursor.column)
 end
 
 function Vi:toggle_selection(state, mode)
@@ -225,25 +230,25 @@ function Vi:motion(state, name, count, argument)
   self.job, self.selection_job, self.status = nil, nil, "normal"
   if direct[name] then
     local row, column, preserve = self.cursor.row_index, self.cursor.column, true
-    if name == "up" then row = row - amount
-    elseif name == "down" then row = row + amount
+    if name == "up" then row = Folds.step(state, row, -amount)
+    elseif name == "down" then row = Folds.step(state, row, amount)
     elseif name == "top" then row = count or 1
     elseif name == "bottom" then row = count or document:count()
     elseif name == "first" then column, preserve = 0, false
     elseif name == "center" then self:reveal(state, true); return true
-    elseif name == "high" then row = document:top() + math.min(state.rows, amount) - 1
-    elseif name == "middle" then row = document:top() + math.floor((state.rows - 1) / 2)
-    elseif name == "low" then row = document:top() + state.rows - math.min(state.rows, amount)
+    elseif name == "high" then row = state:document_row(math.min(state.rows, amount) - 1)
+    elseif name == "middle" then row = state:document_row(math.floor((state.rows - 1) / 2))
+    elseif name == "low" then row = state:document_row(state.rows - math.min(state.rows, amount))
     elseif name == "scroll-up" or name == "scroll-down" then
       local delta = name == "scroll-up" and -amount or amount
-      viewport(state, document:top() + delta)
-      row = clamp(row, document:top(), document:top() + state.rows - 1)
+      viewport(state, Folds.step(state, document:top(), delta))
+      row = state:document_row(clamp(state:view_row(row), 0, state.rows - 1))
     else
       local delta = name:find("half", 1, true) and math.max(1, math.floor(state.rows / 2)) or math.max(1, state.rows - 1)
       delta = delta * amount * (name:find("up", 1, true) and -1 or 1)
-      viewport(state, document:top() + delta); row = row + delta
+      viewport(state, Folds.step(state, document:top(), delta)); row = Folds.step(state, row, delta)
     end
-    self:set_position(state, row, preserve and self.preferred_column or column, preserve)
+    self:set_position(state, row, preserve and self.preferred_column or column, preserve, nil, true)
     return true
   end
   self.job = { name = name, row = self.cursor.row_index, column = self.cursor.column,
@@ -374,8 +379,7 @@ end
 
 function Vi:view(state)
   if not self:reconcile(state) then return { active = false } end
-  local top = state:document(self.scope):top()
-  return { active = true, column = self.cursor.column, row = self.cursor.row_index - top,
+  return { active = true, column = self.cursor.column, row = state:view_row(self.cursor.row_index),
     row_index = self.cursor.row_index, line_id = self.cursor.line_id, scope = self.scope,
     visual = self.visual, status = self.status, pending = self.job ~= nil or self.selection_job ~= nil,
     count = self.count, prefix = self.prefix, awaiting = self.awaiting ~= nil }

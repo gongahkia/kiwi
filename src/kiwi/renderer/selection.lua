@@ -1,5 +1,6 @@
 local Color = require("kiwi.renderer.color")
 
+local Folds = require("kiwi.terminal.folds")
 local Selection = {}
 
 Selection.default_color = Color.pack(0x5e, 0x81, 0xac, 0x70)
@@ -65,6 +66,11 @@ function Selection.descriptor(model, color)
   descriptor.start_row = start - top_index
   descriptor.finish_column = view.finish.column
   descriptor.finish_row = finish - top_index
+  if model.folds and model.folds.count > 0 then -- an end inside a folded output is drawn on its line
+    descriptor.start_row, descriptor.finish_row = Folds.distance(model, top_index + 1, start + 1), Folds.distance(model, top_index + 1, finish + 1)
+    if view.mode ~= "block" and Folds.at(model, start + 1) then descriptor.start_column = 0 end
+    if view.mode ~= "block" and Folds.at(model, finish + 1) then descriptor.finish_column = model.columns end
+  end
   descriptor.block = view.mode == "block"
   local first = descriptor.start_row * model.columns + descriptor.start_column
   local last = descriptor.finish_row * model.columns + descriptor.finish_column
