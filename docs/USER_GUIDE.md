@@ -144,6 +144,7 @@ notify-on-program-status = never
 program-status-sound = false
 undo-close-seconds = 10
 macos-option-as-alt = false
+macos-auto-secure-input = true
 clipboard-paste-protection = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5

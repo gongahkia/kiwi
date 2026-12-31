@@ -142,6 +142,14 @@ function Host.ring_bell(window, audible, seen)
   return window:ring_cocoa_bell(audible, seen)
 end
 
+function Host.set_secure_input(window, reading_secret)
+  return window:set_secure_input(reading_secret)
+end
+
+function Host.toggle_secure_input(window)
+  window:toggle_secure_input()
+end
+
 function Host.set_option_as_alt(window, value)
   window:set_option_as_alt(value)
 end

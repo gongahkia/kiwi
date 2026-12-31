@@ -1672,6 +1672,11 @@ function Controller.run(window, host, options)
         -- carries what this window's panes report.
         title = require("kiwi.app.activity").badge(states) .. title
       end
+      if host.set_secure_input then
+        panel.reading_secret = configuration.macos_auto_secure_input and window_focused
+          and pty.is_reading_secret ~= nil and pty:is_reading_secret()
+        if host.set_secure_input(window, panel.reading_secret) and window_focused then title = "🔒 " .. title end
+      end
       if title ~= last_title then
         window:set_title(title)
         last_title = title
@@ -1775,6 +1780,11 @@ function Controller.run(window, host, options)
       focus_next_tab = focus_next_tab,
       perform_workspace_action = perform_workspace_action,
       perform_font_action = perform_font_action,
+      perform_application_action = function()
+        if not host.toggle_secure_input then return nil, "secure input is unavailable" end
+        host.toggle_secure_input(window)
+        return true
+      end,
       perform_terminal_action = function(action)
         if panel.view and panel.view.native_rows then
           if action == "search" then
@@ -2610,6 +2620,9 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
+      -- A program can start or stop hiding input just after its output, and nothing reports it.
+      if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
+      elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
       if max_seconds > 0 then requested_wait = math.min(requested_wait, math.max(0, started_at + max_seconds - now)) end
       if soak then requested_wait = math.min(requested_wait, math.max(0, soak:next_deadline(now) - now)) end
       if not window.minimized then
@@ -2790,6 +2803,8 @@ function Controller.run(window, host, options)
       end
       local drain_started = trace and trace.clock()
       local bytes_read, read_calls = output_service:exchange(sessions, flush_input, consume_session_output)
+      if bytes_read > 0 and window_focused then panel.secret_check_at = now + 0.05
+      elseif panel.secret_check_at and now >= panel.secret_check_at then panel.secret_check_at = nil end
       if trace and (bytes_read > 0 or output_service.pending) then
         trace:record("pty-output", trace_window, drain_started, bytes_read, read_calls, output_service.pending)
       end

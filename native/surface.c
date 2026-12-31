@@ -25,6 +25,7 @@ KiwiPtyWatch *kiwi_surface_create_pty_watch(void) {
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <termios.h>
 #include <unistd.h>
 
 static char kiwi_surface_error[2048];
@@ -958,6 +959,13 @@ int kiwi_pty_set_nonblocking(int fd) {
     return -1;
   }
   return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+}
+
+/* A line read with echo off: how sudo, ssh and `read -s` ask for a password. Editors and shell
+   prompts turn line input off as well. On macOS the master side reports the terminal's modes. */
+int kiwi_pty_reading_secret(int fd) {
+  struct termios modes;
+  return tcgetattr(fd, &modes) == 0 && (modes.c_lflag & ICANON) && !(modes.c_lflag & ECHO);
 }
 
 typedef struct KiwiPtyReadResult {

@@ -1224,6 +1224,24 @@ def exercise_native_input(kiwi):
         key(8, CONTROL, "c")
     check("risky paste asks", risky_paste)
 
+    def secure_input():
+        def secure(on, description):
+            kiwi.until(1, lambda v: v["secure"]["holding"] == on and (v.get("title") or "").startswith("🔒 ") == on
+                       and (v["secure"]["system"] or not on), description)
+        secure(False, "off at the prompt")
+        kiwi.send(1, "shell read -s secret; sleep 2; echo read-$secret")
+        secure(True, "on while a password is read")
+        kiwi.shot(1, "secure-input")
+        key(1, 0, "s")
+        key(36, 0, "return")
+        secure(False, "off once the password was read, before any more output")
+        screen("read-s")
+        kiwi.send(1, "action toggle-secure-input")
+        secure(True, "on from the menu switch")
+        kiwi.send(1, "action toggle-secure-input")
+        secure(False, "off from the menu switch")
+    check("secure keyboard entry", secure_input)
+
     height = view()["cell_heights"][0]
 
     def wheel_zoom():
@@ -1378,7 +1396,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, clipboard, risky paste, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
+    print("AppKit input passed: selection, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):

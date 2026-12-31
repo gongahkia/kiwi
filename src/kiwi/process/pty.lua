@@ -18,6 +18,7 @@ int usleep(unsigned int usec);
 int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows,
                     unsigned short pixel_width, unsigned short pixel_height);
 int kiwi_pty_set_nonblocking(int fd);
+int kiwi_pty_reading_secret(int fd);
 typedef struct { unsigned int calls; int eof; int error_number; } KiwiPtyReadResult;
 size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
 typedef struct KiwiPtyReader KiwiPtyReader;
@@ -377,6 +378,11 @@ function Pty:poll_exit()
     self.exit_status = { kind = "signal", signal = bit.band(status[0], 0x7f) }
   end
   return self.exit_status
+end
+
+-- Whether a program reads a line without showing it, as password prompts do.
+function Pty:is_reading_secret()
+  return self.fd ~= nil and not self.eof and not self.exited and native.kiwi_pty_reading_secret(self.fd) ~= 0
 end
 
 function Pty:is_foreground()

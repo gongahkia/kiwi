@@ -34,6 +34,9 @@ int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modi
 int kiwi_cocoa_prepare_window(void* window);
 int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
+int kiwi_cocoa_secure_input(int wanted, int checked);
+int kiwi_cocoa_secure_input_holding(void);
+unsigned char IsSecureEventInputEnabled(void);
 uint32_t kiwi_cocoa_context_menu(void* window, const char* spec);
 uint32_t kiwi_cocoa_context_menu_smoke(void* window, const char* spec, uint32_t index);
 void kiwi_cocoa_confirm_answer_smoke(void* window, int accept, double delay);
@@ -542,6 +545,34 @@ function Window:set_attention(count)
   local total = 0
   for _, waiting in pairs(attention) do total = total + waiting end
   native.kiwi_cocoa_dock_badge(total)
+end
+
+local secure = { manual = false, windows = {}, wanted = false }
+
+local function apply_secure_input()
+  secure.wanted = secure.manual or next(secure.windows) ~= nil
+  native.kiwi_cocoa_secure_input(secure.wanted and 1 or 0, secure.manual and 1 or 0)
+end
+
+-- The menu switch, which covers every window until it is turned off.
+function Window:toggle_secure_input()
+  secure.manual = not secure.manual
+  apply_secure_input()
+end
+
+-- Say whether this window is reading a password. Returns whether secure input is on,
+-- which it only is while Kiwi is the active app.
+function Window:set_secure_input(reading_secret)
+  if (secure.windows[self] ~= nil) ~= reading_secret then
+    secure.windows[self] = reading_secret or nil
+    apply_secure_input()
+  end
+  return secure.wanted and native.kiwi_cocoa_secure_input_holding() ~= 0
+end
+
+-- Whether Kiwi holds secure input, and whether macOS reports it on for any app.
+function Window:cocoa_secure_input_smoke()
+  return { holding = native.kiwi_cocoa_secure_input_holding() ~= 0, system = native.IsSecureEventInputEnabled() ~= 0 }
 end
 
 function Window:ring_cocoa_bell(audible, seen)
@@ -1181,6 +1212,7 @@ function Window:destroy()
   if self.file_watch then self.file_watch:destroy(); self.file_watch = nil end
   self.input_correlation:flush()
   self:set_attention(0)
+  self:set_secure_input(false)
   if self.cocoa_text_input ~= nil then
     native.kiwi_cocoa_text_input_destroy(self.cocoa_text_input)
     self.cocoa_text_input = nil

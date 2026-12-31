@@ -112,6 +112,15 @@ Kiwi on macOS follows these AppKit conventions:
   shells and Emacs read as Meta-B. Programs that use the Kitty or
   modifyOtherKeys keyboard modes receive Alt in their own encoding. Kiwi
   shortcuts that use Option still work.
+- **Secure Keyboard Entry.** While it is on, other apps cannot read what you
+  type, and a 🔒 shows in the title. Kiwi turns it on by itself while a program
+  in the focused pane reads a password (`macos-auto-secure-input = false` stops
+  that), and **Kiwi > Secure Keyboard Entry**, the `toggle-secure-input`
+  action, keeps it on until you turn it off or quit. It is released whenever
+  another app is in front, because global shortcuts in other apps do not work
+  while it is on. Kiwi recognises a password prompt by a terminal that reads a
+  line without showing it. It cannot see one on a remote host over SSH or
+  inside tmux, or one that prints `*` for each key; use the menu for those.
 - **Scroll bar.** The scrollback bar follows the system "Show scroll bars"
   setting. As an overlay it appears while you scroll and fades afterwards; the
   fade is instant with Reduce Motion. When the setting keeps bars visible, each

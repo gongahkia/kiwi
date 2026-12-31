@@ -1602,6 +1602,43 @@ static NSMenu *kiwi_cocoa_add_menu(NSMenu *bar, NSString *title) {
   return menu;
 }
 
+/* Secure event input is one switch for the whole Mac: while any app holds it, no app can
+   watch the keyboard and other apps' global shortcuts stop. Hold it only while Kiwi is in
+   front, and keep every Enable matched by one Disable. */
+static NSMenuItem *kiwi_secure_input_item; /* owned by the main menu, which is never replaced */
+static BOOL kiwi_secure_input_wanted, kiwi_secure_input_holding;
+
+static void kiwi_secure_input_sync(BOOL active) {
+  const BOOL hold = kiwi_secure_input_wanted && active;
+  if (hold == kiwi_secure_input_holding) return;
+  if (hold) kiwi_secure_input_holding = EnableSecureEventInput() == noErr;
+  else {
+    DisableSecureEventInput();
+    kiwi_secure_input_holding = NO;
+  }
+}
+
+int kiwi_cocoa_secure_input(int wanted, int checked) {
+  @autoreleasepool {
+    if (![NSThread isMainThread]) return 0;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+      [center addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil
+                      usingBlock:^(NSNotification *note) { (void)note; kiwi_secure_input_sync(YES); }];
+      for (NSNotificationName name in @[NSApplicationWillResignActiveNotification, NSApplicationWillTerminateNotification])
+        [center addObserverForName:name object:nil queue:nil
+                        usingBlock:^(NSNotification *note) { (void)note; kiwi_secure_input_sync(NO); }];
+    });
+    kiwi_secure_input_wanted = wanted != 0;
+    kiwi_secure_input_item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+    kiwi_secure_input_sync(NSApp.isActive);
+    return kiwi_secure_input_holding;
+  }
+}
+
+int kiwi_cocoa_secure_input_holding(void) { return kiwi_secure_input_holding; }
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
   kiwi_cocoa_menu_registrations = [[NSMutableDictionary alloc] init];
@@ -1619,6 +1656,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [application_menu addItem:[NSMenuItem separatorItem]];
   [application_menu addItem:kiwi_cocoa_menu_item(@"Settings…", KIWI_COCOA_MENU_OPEN_CONFIGURATION)];
   [application_menu addItem:kiwi_cocoa_menu_item(@"Reload Configuration", KIWI_COCOA_MENU_RELOAD_CONFIGURATION)];
+  [application_menu addItem:[NSMenuItem separatorItem]];
+  kiwi_secure_input_item = kiwi_cocoa_menu_item(@"Secure Keyboard Entry", KIWI_ACTION_TOGGLE_SECURE_INPUT);
+  [application_menu addItem:kiwi_secure_input_item];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];

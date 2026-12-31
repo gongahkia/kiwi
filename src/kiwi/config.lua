@@ -50,6 +50,7 @@ Config.edit_template = [[# Kiwi configuration
 # shell-integration = auto
 # macos-applescript = true
 # macos-option-as-alt = false
+# macos-auto-secure-input = true
 # notify-on-program-status = never
 # program-status-sound = false
 # notify-on-command-finish = never
@@ -261,6 +262,7 @@ local function defaults()
     confirm_close = true,
     clipboard_paste_protection = true,
     macos_option_as_alt = false,
+    macos_auto_secure_input = true,
     activity_indicators = true,
     dock_badge = true,
     program_status_sound = false,
@@ -482,6 +484,8 @@ local function apply_value(config, key, raw, line)
     config.clipboard_paste_protection = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
+  elseif key == "macos-auto-secure-input" then
+    config.macos_auto_secure_input = parse_boolean(raw, line)
   elseif key == "macos-option-as-alt" then
     config.macos_option_as_alt = parse_option_as_alt(raw, line)
   elseif key == "undo-close-seconds" then

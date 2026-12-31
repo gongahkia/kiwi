@@ -72,6 +72,26 @@ test("pty_launches_shell_independent_command_and_parses_output", function()
   Assert.truthy(state:get(1, 1).fg ~= state.default_cell.fg)
 end)
 
+test("pty_tells_a_password_prompt_from_ordinary_reading", function()
+  local function reading(script)
+    local pty = Pty.spawn({ "/bin/sh", "-c", script .. "; printf ready; read answer" }, 16, 4, { TERM = "xterm-kiwi", PATH = os.getenv("PATH") })
+    local seen, deadline = "", os.time() + 5
+    while not seen:find("ready", 1, true) and os.time() < deadline do
+      seen = seen .. (pty:read_available() or "")
+      ffi.C.usleep(1000)
+    end
+    local secret = pty:is_reading_secret()
+    pty:shutdown()
+    assert(seen:find("ready", 1, true), "child did not start")
+    return secret, pty:is_reading_secret()
+  end
+  Assert.equal(reading("true"), false)
+  local secret, after_close = reading("stty -echo")
+  Assert.equal(secret, true)
+  Assert.equal(after_close, false)
+  Assert.equal(reading("stty -echo -icanon"), false)
+end)
+
 test("pty_applies_the_advertised_child_terminal_environment", function()
   local transcript, _, status = pump({ "/bin/sh", "-c", "printf 'term=%s colorterm=%s' \"$TERM\" \"${COLORTERM-unset}\"" }, 16, 4, nil, {
     TERM = "xterm-kiwi",

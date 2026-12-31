@@ -186,7 +186,7 @@ return {
   end,
   product_action_palette_is_bounded_detached_and_excludes_the_palette_opener = function()
     local entries = Actions.palette_entries()
-    Assert.equal(#entries, 52)
+    Assert.equal(#entries, 53)
     Assert.equal(entries[1].action, "new-tab")
     Assert.truthy(entries[1].title ~= "")
     Assert.truthy(entries[1].description ~= "")
