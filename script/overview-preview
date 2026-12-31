@@ -1,0 +1,85 @@
+#!/usr/bin/env luajit
+-- Draw the pane overview with sample panes into PNG files, light and dark, without opening a window.
+-- usage: script/overview-preview DIRECTORY (after make native)
+local ffi, root = require("ffi"), arg[0]:match("^(.*)/script/[^/]+$") or "."
+package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
+local Json = require("kiwi.json")
+local out = assert(arg[1], "usage: script/overview-preview DIRECTORY")
+os.execute("mkdir -p '" .. out .. "'")
+ffi.cdef([[
+  int32_t kiwi_overview_begin(void*, const char*);
+  int32_t kiwi_overview_update(const uint8_t*, size_t);
+  void kiwi_overview_screen(int32_t, const uint32_t*, int32_t, int32_t, double, double, uint32_t, int32_t, int32_t, uint32_t);
+  int32_t kiwi_overview_picture(const char*, double, double, int32_t, const char*, double);
+]])
+local lib = ffi.load(root .. "/.build/native/libkiwi_surface.dylib")
+local bit = require("bit")
+local palettes = { [true] = { back = 0x1e1f29, ink = 0xd8dee9, dim = 0x7b8496, red = 0xff6b6b, green = 0x8fd694, yellow = 0xf2c97d, blue = 0x7aa2f7 },
+  [false] = { back = 0xfdfdfb, ink = 0x2b2f36, dim = 0x8b919c, red = 0xc93434, green = 0x2f7d3b, yellow = 0x9a6a00, blue = 0x2458c5 } }
+local samples = {
+  { { "dim", "~/kiwi  main" }, { "ink", "❯ make test" }, { "green", "ok 214 - split panes keep their size" }, { "green", "ok 215 - selection survives a resize" }, { "ink", "ok 216 - wide characters: 漢字 表示 ✓" }, { "yellow", "running tests.test_renderer" } },
+  { { "blue", "● I'd like to edit src/server.ts" }, { "ink", "" }, { "red", "-  const port = 3000" }, { "green", "+  const port = Number(process.env.PORT ?? 3000)" }, { "ink", "" }, { "yellow", "Do you want to make this edit?" }, { "ink", "❯ 1. Yes" }, { "ink", "  2. No, and tell the agent what to do differently" } },
+  { { "ink", "$ npm run build" }, { "dim", "> site@1.4.0 build" }, { "red", "error TS2322: Type 'string' is not assignable" }, { "ink", "  src/app.tsx:42:7" }, { "red", "Found 1 error." } },
+  { { "ink", "  1  import Foundation" }, { "ink", "  2" }, { "blue", "  3  struct Card: Identifiable {" }, { "ink", "  4    let id: UUID" }, { "ink", "  5    var title: String" }, { "ink", "  6  }" } },
+  { { "ink", "PID   COMMAND      %CPU  TIME" }, { "ink", "412   WindowServer 18.2  04:11" }, { "ink", "9331  node          9.7  01:02" }, { "ink", "771   kiwi          1.1  00:14" } },
+}
+local kinds = {
+  { title = "make test", place = "~/kiwi", command = "make test", state = "running", time = "1m 12s", note = "" },
+  { title = "Claude Code", place = "~/work/server", command = "claude", state = "waiting", time = "4m", note = "wants permission to edit server.ts" },
+  { title = "npm run build", place = "~/work/site", command = "npm run build", state = "failed", time = "12s", note = "Exit 2" },
+  { title = "vim Card.swift", place = "~/work/app", command = "vim Card.swift", state = "running", time = "26m", note = "" },
+  { title = "~/notes", place = "~/notes", command = "", state = "idle", time = "", note = "" },
+  { title = "pytest", place = "~/work/api", command = "pytest -q", state = "done", time = "38s", note = "" },
+}
+local function screen(id, sample, dark, columns, rows)
+  local colors, cells = palettes[dark], ffi.new("uint32_t[?]", columns * rows * 3)
+  for at = 0, columns * rows - 1 do cells[at * 3 + 1], cells[at * 3 + 2] = colors.ink, colors.back end
+  local utf8 = "[%z\1-\127\194-\244][\128-\191]*"
+  for row = 0, rows - 1 do
+    local line, column = sample[row % (#sample + 1) + 1], 0
+    for glyph in (line and line[2] or ""):gmatch(utf8) do
+      if column >= columns then break end
+      local first, point = glyph:byte(), 0
+      if #glyph == 1 then point = first else
+        point = bit.band(first, #glyph == 2 and 31 or #glyph == 3 and 15 or 7)
+        for index = 2, #glyph do point = point * 64 + glyph:byte(index) % 64 end
+      end
+      local wide, at = point >= 0x3000 and point < 0xa000, (row * columns + column) * 3
+      cells[at], cells[at + 1] = point + (wide and 2 ^ 26 or 0) + (line[1] == "blue" and 2 ^ 21 or 0), colors[line[1]]
+      column = column + (wide and 2 or 1)
+    end
+  end
+  lib.kiwi_overview_screen(id, cells, columns, rows, 8, 17, colors.back, 2, math.min(rows - 1, #sample), colors.ink)
+end
+local function scene(name, layout, dark, query, progress, width, height)
+  assert(lib.kiwi_overview_begin(nil, root .. "/assets/fonts/JetBrainsMono-Regular.ttf") == 1)
+  local groups, panes, sizes = {}, {}, {}
+  for group, tabs in ipairs(layout) do
+    local count = 0
+    for tab, split in ipairs(tabs) do
+      for _ = 1, split do
+        count = count + 1
+        local id, kind = #panes + 1, kinds[#panes % #kinds + 1]
+        panes[id] = { id = id, group = group - 1, tab = tab - 1, title = kind.title, place = kind.place, command = kind.command, note = kind.note,
+          state = kind.state, time = kind.time, label = kind.title, current = id == 1 }
+        sizes[id] = split > 1 and { 60, 32 } or { 110, 32 }
+      end
+    end
+    groups[group] = { title = group == 3 and "Quick Terminal" or "Window " .. group, detail = count .. (count == 1 and " pane" or " panes") }
+  end
+  local text = Json.encode({ groups = Json.array(groups), panes = Json.array(panes) })
+  assert(lib.kiwi_overview_update(text, #text) == 1)
+  for id, size in ipairs(sizes) do screen(id, samples[(id - 1) % #samples + 1], dark, size[1], size[2]) end
+  local path = ("%s/%s-%s.png"):format(out, name, dark and "dark" or "light")
+  assert(lib.kiwi_overview_picture(path, width or 1512, height or 982, dark and 1 or 0, query or "", progress or 1) == 1, path)
+  print(path)
+end
+local forty = {}
+for group = 1, 4 do forty[group] = { 1, 2, 1, 3, 1, 2 } end
+for _, dark in ipairs({ true, false }) do
+  scene("one", { { 1 } }, dark)
+  scene("seven", { { 1, 2 }, { 1, 1, 1 }, { 1 } }, dark)
+  scene("forty", forty, dark)
+  scene("filter", { { 1, 2 }, { 1, 1, 1 }, { 1 } }, dark, "work")
+  scene("nothing", { { 1, 2 } }, dark, "zebra")
+end

@@ -55,9 +55,9 @@ case "$(uname -s)-$(uname -m)" in
     swiftc=$(xcrun --find swiftc) || { echo >&2 "swiftc is missing; run xcode-select --install."; exit 1; }
     "$swiftc" -target "$(uname -m)-apple-macosx$target" -sdk "$(xcrun --show-sdk-path)" -swift-version 5 \
       -O -wmo -parse-as-library -module-name KiwiNative -emit-object \
-      "$ROOT/native/quick_terminal.swift" -o "$ROOT/.build/native/quick_terminal.o"
+      "$ROOT"/native/*.swift -o "$ROOT/.build/native/swift.o"
     cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
-      "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" "$ROOT/.build/native/quick_terminal.o" \
+      "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" "$ROOT/.build/native/swift.o" \
       "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$(xcrun --show-sdk-path)/usr/lib/swift" -L"$(dirname "$swiftc")/../lib/swift/macosx" \
       -L"$WGPU/lib" -lwgpu_native $(pkg-config --libs glfw3) \
