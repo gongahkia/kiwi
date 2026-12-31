@@ -24,6 +24,16 @@ Terminal and Ghostty do. F6 no longer reloads the configuration
 (Command+Shift+comma does), and the development F2 to F5 toggles need Command.
 `make terminfo` now fails if a listed key differs from what the keyboard sends.
 
+## Copying and pasting
+
+Reading the pointer code found: a drag stopped at the window edge; its start
+was a screen position, so output during a drag moved it; double- and
+triple-clicks could not be dragged, stopped at soft wraps, and split paths at
+punctuation; and unmarked pastes sent line feeds where Return sends a carriage
+return, which editors such as nano treat as a different key. All are fixed,
+with Shift-click, Option-drag, trimmed row padding, and opt-in copy on select.
+A copy is still limited to 1 MiB, and one over that is only reported on stderr.
+
 ## Checks
 
 - Unit tests cover the encodings, which pastes ask, the preview text and the

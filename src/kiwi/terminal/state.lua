@@ -758,36 +758,83 @@ function State:hyperlink_at_cursor()
   return self:hyperlink_at(cursor.row, cursor.column)
 end
 
-local function selection_word_cell(cell)
+-- Double-click words keep paths, URLs and flags whole; blanks, quotes, brackets and box drawing end them.
+local word_breaks = {}
+for character in ("\t \"'`|:;,()[]{}<>$"):gmatch(".") do word_breaks[character:byte()] = true end
+word_breaks[0xa0], word_breaks[0x3000] = true, true
+local maximum_word_cells = 8192
+
+local function word_cell(row, column)
+  local cell = row.cells[column]
   local codepoint = cell and cell.codepoints and cell.codepoints[1]
-  return codepoint and ((codepoint >= 0x30 and codepoint <= 0x39) or (codepoint >= 0x41 and codepoint <= 0x5a) or (codepoint >= 0x61 and codepoint <= 0x7a) or codepoint == 0x5f or codepoint >= 0x80)
+  if not codepoint then return false end
+  if codepoint == 0x3a then -- the colon in https://, which a soft wrap can cut
+    local first, second = row.cells[column + 1], row.cells[column + 2]
+    if not first then return row.wrapped == true end
+    return first.glyph == "/" and (second and second.glyph == "/" or not second and row.wrapped == true)
+  end
+  return not word_breaks[codepoint] and not (codepoint >= 0x2500 and codepoint <= 0x259f)
 end
 
-function State:selection_word_bounds(row, column)
-  local bounds = self:selection_cell_bounds(row, column)
-  local visible = self:visible_row(bounds.row)
-  if not selection_word_cell(visible.cells[bounds.start]) then return bounds end
-  while bounds.start > 0 do
-    local previous_start, previous_finish = selection_cluster_bounds(visible, bounds.start - 1, self.columns)
-    if previous_finish ~= bounds.start or not selection_word_cell(visible.cells[previous_start]) then break end
-    bounds.start = previous_start
+-- The cell, word or line at a viewport position, as endpoints that survive scrolling and new output.
+-- Words and lines continue across soft wraps.
+function State:selection_unit(unit, row, column)
+  row = selection_coordinate(row, self.rows - 1)
+  column = selection_coordinate(column, self.columns - 1)
+  local document = self:document()
+  local first = document:top() + row
+  local last = first
+  local current = document:row(first).row
+  local start, finish = selection_cluster_bounds(current, column, self.columns)
+  local function endpoint(index, at) return { column = at, line_id = document:row(index).line_id, row_index = index } end
+  if unit == "line" then
+    while first > 1 and document:row(first - 1).row.wrapped do first = first - 1 end
+    while document:row(last).row.wrapped and document:row(last + 1) do last = last + 1 end
+    start, finish = 0, self.columns
+  elseif unit == "word" and word_cell(current, start) then
+    local scanned, shown = 0, current
+    while scanned < maximum_word_cells do
+      local index, previous, before = first, shown, start
+      if start == 0 then
+        local above = first > 1 and document:row(first - 1).row
+        if not above or not above.wrapped then break end
+        index, previous, before = first - 1, above, self.columns
+      end
+      local cluster = selection_cluster_bounds(previous, before - 1, self.columns)
+      if not word_cell(previous, cluster) then break end
+      first, shown, start, scanned = index, previous, cluster, scanned + 1
+    end
+    scanned, shown = 0, current
+    while scanned < maximum_word_cells do
+      local index, following, after = last, shown, finish
+      if finish >= self.columns then
+        local below = shown.wrapped and document:row(last + 1)
+        if not below then break end
+        index, following, after = last + 1, below.row, 0
+      end
+      local cluster, cluster_finish = selection_cluster_bounds(following, after, self.columns)
+      if not word_cell(following, cluster) then break end
+      last, shown, finish, scanned = index, following, cluster_finish, scanned + 1
+    end
   end
-  while bounds.finish < self.columns do
-    local next_start, next_finish = selection_cluster_bounds(visible, bounds.finish, self.columns)
-    if next_start ~= bounds.finish or not selection_word_cell(visible.cells[next_start]) then break end
-    bounds.finish = next_finish
-  end
-  return bounds
+  return endpoint(first, start), endpoint(last, finish)
 end
 
-function State:selection_precedes(left_row, left_column, right_row, right_column)
+-- Extend a selection from the unit it began on through the unit under the pointer.
+function State:extend_selection(anchor_start, anchor_finish, start, finish, mode)
   local scope = self:selection_scope()
   local document = self:document(scope)
-  local left = self:selection_endpoint(left_row, left_column)
-  local right = self:selection_endpoint(right_row, right_column)
-  local left_index = document:position(left.line_id)
-  local right_index = document:position(right.line_id)
-  return left_index < right_index or (left_index == right_index and left.column <= right.column)
+  local anchor = document:position(anchor_start.line_id, anchor_start.row_index)
+  local anchor_last = document:position(anchor_finish.line_id, anchor_finish.row_index)
+  if not anchor or not anchor_last then -- its row left the scrollback
+    local oldest = { line_id = document:row(1).line_id, row_index = 1, column = 0 }
+    anchor_start, anchor_finish, anchor, anchor_last = oldest, oldest, 1, 1
+  end
+  local before
+  if mode == "block" then before = start.column < anchor_start.column
+  else before = start.row_index < anchor or (start.row_index == anchor and start.column < anchor_start.column) end
+  if before then return self.selection:set(scope, anchor_finish, start, document, self.columns, mode) end
+  return self.selection:set(scope, anchor_start, finish, document, self.columns, mode)
 end
 
 function State:set_selection(anchor_row, anchor_column, focus_row, focus_column)

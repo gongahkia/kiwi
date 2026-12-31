@@ -33,7 +33,8 @@ return {
     local view = state:selection_view()
     Assert.equal(view.start.row_index, state.scrollback:size() - state.history_offset + 1)
     Assert.equal(state:selection_text(100), "row 1002\nrow 1003")
-    Assert.truthy(state:selection_precedes(0, 3, 1, 3))
+    local word = state:selection_unit("word", 1, 5)
+    Assert.equal(word.column, 4); Assert.equal(word.line_id, view.finish.line_id)
     -- Growth shifts the ring head but the selected stable row IDs survive.
     local id = view.start.line_id
     terminal:write("new row\r\n")

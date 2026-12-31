@@ -20,12 +20,31 @@ local function valid_utf8(text)
   return valid
 end
 
+-- A program that does not mark pastes sees them as typing, where Return is a carriage return.
+local function encode_paste(text, modes)
+  text = text:gsub("\r\n", "\n")
+  if modes.bracketed_paste then return opening .. text .. closing end
+  return (text:gsub("\n", "\r"))
+end
+
+-- Full-width rows printed by programs end in padding nobody wants to paste.
+local function trim_rows(text)
+  local rows = {}
+  for row in (text .. "\n"):gmatch("([^\n]*)\n") do
+    local finish = #row
+    while finish > 0 and (row:byte(finish) == 32 or row:byte(finish) == 9) do finish = finish - 1 end
+    rows[#rows + 1] = row:sub(1, finish)
+  end
+  while rows[#rows] == "" do rows[#rows] = nil end
+  return table.concat(rows, "\n")
+end
+
 function Clipboard.prepare_paste(text, modes, maximum_bytes)
   if type(text) ~= "string" then return nil, "unavailable" end
   if #text > maximum_bytes then return nil, "over-limit" end
   if not valid_utf8(text) then return nil, "invalid-utf8" end
   if #text == 0 then return nil, "empty" end
-  return modes.bracketed_paste and opening .. text .. closing or text, "success"
+  return encode_paste(text, modes), "success"
 end
 Clipboard.valid_utf8 = valid_utf8
 
@@ -43,6 +62,7 @@ function Clipboard.new(bridge, options)
   return setmetatable({
     bridge = bridge,
     on_success = options.on_success,
+    trim = options.trim,
     maximum_bytes = maximum_bytes,
     counters = {
       copy_success = 0,
@@ -82,6 +102,10 @@ function Clipboard:copy(state)
   if text == nil then
     self:record("copy", status)
     return false, status
+  end
+  if self.trim and self.trim() and state:selection_view().mode ~= "block" then
+    local trimmed = trim_rows(text)
+    if trimmed ~= "" then text = trimmed end -- a selection of only blanks was meant
   end
   return self:copy_text(text)
 end
@@ -177,7 +201,7 @@ function Clipboard:paste(state, maximum_bytes, confirm)
     self:record("paste", "cancelled")
     return nil, "cancelled"
   end
-  if state.modes.bracketed_paste then text = opening .. text .. closing end
+  if not state.literal then text = encode_paste(text, state.modes) end
   self:record("paste", "success")
   if self.on_success then self.on_success("paste") end
   return text, "success"

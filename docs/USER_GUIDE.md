@@ -146,6 +146,8 @@ undo-close-seconds = 10
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
+copy-on-select = false
+clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
 # keybind = ctrl+alt+t = new-tab
@@ -1004,6 +1006,25 @@ configuration bindings, and native Edit/View/Window menus.
 | Clear saved history, preserve screen | Ctrl+Shift+K | `clear-scrollback` |
 | Select retained text | Ctrl+Shift+A | `select-all` |
 | Enter / leave vi navigation | Ctrl+Shift+Space | `toggle-vi-mode` |
+
+### Selecting, copying and pasting
+
+- Drag to select. Hold the pointer above or below the text to keep scrolling
+  through history; the further away, the faster. New output does not move the
+  start of the selection.
+- Double-click selects a word, keeping paths, URLs and flags whole.
+  Triple-click selects a whole line, even where it wrapped. Keep dragging to
+  extend by words or lines.
+- Shift-click extends the selection to that point. Option-drag selects a
+  rectangle.
+- In programs that use the mouse, hold Shift while dragging.
+- Lines that wrapped on screen are copied as one line. Spaces at the ends of
+  lines and blank lines at the end are left out; set
+  `clipboard-trim-trailing-spaces = false` to keep them. Rectangles keep theirs.
+- `copy-on-select = true` copies as soon as the mouse is released. It is off by
+  default, since it replaces what is on the clipboard.
+- Pasting returns to the prompt. Line breaks reach programs that do not mark
+  pasted text as Return.
 
 Command+C/V/A copy, paste, and select all; Command+F starts search;
 Command+G and Command+Shift+G navigate results; Command+K clears history;

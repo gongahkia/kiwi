@@ -95,7 +95,25 @@ return {
     Assert.equal(platform.read_limit, Clipboard.maximum_bytes)
     platform = bridge("a\n中")
     bytes = Clipboard.new(platform):paste({ modes = { bracketed_paste = false } })
-    Assert.equal(bytes, "a\n中")
+    Assert.equal(bytes, "a\r中") -- as Return would send it
+    Assert.equal(Clipboard.new(bridge("a\r\nb")):paste({ modes = {} }), "a\rb")
+    Assert.equal(Clipboard.new(bridge("a\r\nb")):paste(bracketed), "\27[200~a\nb\27[201~")
+  end,
+  clipboard_copy_drops_row_padding_only_when_asked = function()
+    local Terminal = require("kiwi.session.terminal")
+    local terminal = Terminal.new({ columns = 12, rows = 4 })
+    terminal:write("one  two    \r\n  three   \r\n")
+    local state = Terminal.state(terminal)
+    local trim, copied = true, nil
+    local clipboard = Clipboard.new({ clipboard_read = function() end, clipboard_write = function(_, text) copied = text; return true end },
+      { trim = function() return trim end })
+    state:select_all(); clipboard:copy(state)
+    Assert.equal(copied, "one  two\n  three")
+    state:set_selection(0, 3, 0, 5); clipboard:copy(state)
+    Assert.equal(copied, "  ")
+    trim = false
+    state:select_all(); clipboard:copy(state)
+    Assert.equal(copied:match("^[^\n]*"), "one  two    ")
   end,
 
   clipboard_paste_asks_only_about_text_that_could_run_by_itself = function()
@@ -120,7 +138,7 @@ return {
     Assert.equal(counters.paste_cancelled, 1)
     Assert.equal(counters.paste_success, 0)
     Assert.equal(select(2, paste("a\nb", false, nil)), nil)
-    Assert.equal(select(2, paste("a\nb", false, true)), "a\nb")
+    Assert.equal(select(2, paste("a\nb", false, true)), "a\rb")
   end,
   clipboard_paste_question_shows_a_short_safe_preview = function()
     local question = require("kiwi.app.paste_protection").question

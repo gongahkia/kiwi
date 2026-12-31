@@ -1194,6 +1194,31 @@ def exercise_native_input(kiwi):
         selected("")
     check("word, line, wide and full selection", click_selects)
 
+    def long_drag():
+        kiwi.send(1, "shell clear; printf 'pull %03d    \\n' $(seq 1 200)")
+        screen("pull 200")
+        shown = view()["panes"][0]
+        x, y = at(7, 3)
+        kiwi.send(1, f"mouse down {x} {y} 0")
+        kiwi.send(1, f"mouse drag {x} {shown['y'] - 2 * shown['cell_height']:.1f} 0")
+        # The pointer rests above the text; nothing but time passes.
+        kiwi.until(1, lambda v: "pull 100" in v["panes"][0]["selection"], "a resting drag kept scrolling")
+        kiwi.shot(1, "long-drag")
+        x, y = at(0, 0)
+        kiwi.send(1, f"mouse drag {x} {y} 0")
+        kiwi.send(1, f"mouse up {x} {y} 0")
+        key(8, COMMAND, "c")
+        copied = kiwi.until(1, lambda v: (v.get("clipboard") or "").startswith("pull "), "Command-C copied the long drag")["clipboard"].split("\n")
+        first = int(copied[0][5:])
+        assert len(copied) > 100 and copied == [f"pull {number:03d}" for number in range(first, first + len(copied))], copied[:3] + copied[-3:]
+        time.sleep(0.5)
+        kiwi.send(1, "clipboard : pasted-here")
+        key(9, COMMAND, "v")
+        screen(": pasted-here") # pasting returned to the prompt
+        key(8, CONTROL, "c")
+        click(at(30, 1))
+    check("drag past the edge, copy and paste", long_drag)
+
     def paste():
         kiwi.send(1, "clipboard printf pasted > ~/pasted")
         key(9, COMMAND, "v")
@@ -1409,7 +1434,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
+    print("AppKit input passed: selection, long drags, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):

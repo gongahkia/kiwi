@@ -157,6 +157,7 @@ function Interaction.terminal(action, state, clipboard, enqueue, hint_regexes, p
     local bytes, reason = clipboard:paste(state, nil, confirm_paste)
     if bytes == nil then return nil, reason end
     enqueue(bytes)
+    state:scroll_history(-state.scrollback:size()) -- show where it went
     return true
   end
   if action == "scroll-to-top" or action == "scroll-to-bottom" then

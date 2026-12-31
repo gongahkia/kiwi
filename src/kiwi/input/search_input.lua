@@ -15,7 +15,7 @@ end
 function Input.paste(state, clipboard)
   local remaining = state.search.maximum_query_bytes - #state.search.query
   if remaining <= 0 then return nil, "over-limit" end
-  local text, status = clipboard:paste({ modes = {} }, remaining)
+  local text, status = clipboard:paste({ modes = {}, literal = true }, remaining)
   if text == nil then return nil, status end
   return state:search_append(text)
 end

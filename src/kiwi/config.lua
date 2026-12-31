@@ -25,6 +25,8 @@ Config.edit_template = [[# Kiwi configuration
 # live-config-reload = true
 # diagnostics-report = false
 # clipboard-toast = true
+# copy-on-select = false
+# clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
 # activity-indicators = true
@@ -259,6 +261,8 @@ local function defaults()
     osc52_write = false,
     osc9_notifications = "off",
     clipboard_toast = true,
+    copy_on_select = false,
+    clipboard_trim_trailing_spaces = true,
     confirm_close = true,
     clipboard_paste_protection = true,
     macos_option_as_alt = false,
@@ -480,6 +484,10 @@ local function apply_value(config, key, raw, line)
     config.diagnostics_report = parse_boolean(raw, line)
   elseif key == "clipboard-toast" then
     config.clipboard_toast = parse_boolean(raw, line)
+  elseif key == "copy-on-select" then
+    config.copy_on_select = parse_boolean(raw, line)
+  elseif key == "clipboard-trim-trailing-spaces" then
+    config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then
     config.clipboard_paste_protection = parse_boolean(raw, line)
   elseif key == "confirm-close" then

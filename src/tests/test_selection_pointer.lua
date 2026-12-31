@@ -1,6 +1,7 @@
 local Assert = require("tests.assert")
 local SelectionPointer = require("kiwi.input.selection_pointer")
 local State = require("kiwi.terminal.state")
+local Terminal = require("kiwi.session.terminal")
 local Utf8 = require("kiwi.terminal.utf8")
 
 local function write_row(state, row, codepoints)
@@ -60,7 +61,7 @@ return {
     pointer:handle(button("press", 0, 1, 1.2), state, {})
     local word = state:selection_view()
     Assert.equal(word.start.column, 0)
-    Assert.equal(word.finish.column, 3)
+    Assert.equal(word.finish.column, 7)
     pointer:handle(button("press", 0, 1, 1.3), state, {})
     local line = state:selection_view()
     Assert.equal(line.start.column, 0)
@@ -126,5 +127,93 @@ return {
     modes.mouse_shift_escape = false
     pointer = SelectionPointer.new()
     Assert.truthy(not pointer:handle(shifted, state, modes, "always"))
+  end,
+
+  selection_pointer_scrolls_while_a_drag_rests_past_the_edge = function()
+    local terminal = Terminal.new({ columns = 20, rows = 3, state_options = { scrollback_limit = 100 } })
+    for index = 1, 30 do terminal:write(string.format("row %02d\r\n", index)) end
+    local state = Terminal.state(terminal)
+    local pointer = SelectionPointer.new()
+    pointer:handle(button("press", 1, 5, 1), state, {})
+    local above = { kind = "motion", selection_row = 0, selection_column = 0, overshoot = -2 }
+    pointer:handle(above, state, {})
+    Assert.equal(pointer:scroll_wait(1), 0)
+    for step = 1, 5 do Assert.truthy(pointer:scroll(state, step)) end
+    Assert.truthy(not pointer:scroll(state, 5.01))
+    Assert.truthy(pointer:scroll_wait(5.01) > 0)
+    Assert.equal(state.history_offset, 10)
+    Assert.equal(state:selection_text(1000):match("^row %d%d"), "row 19")
+    Assert.equal(state:selection_text(1000):match("[^\n]*$"), "row 30")
+    pointer:handle({ kind = "motion", selection_row = 0, selection_column = 0, overshoot = 0 }, state, {})
+    Assert.equal(pointer:scroll_wait(6), math.huge)
+    pointer:handle({ kind = "motion", selection_row = 2, selection_column = 5, overshoot = 1 }, state, {})
+    for step = 7, 30 do pointer:scroll(state, step) end
+    Assert.equal(state.history_offset, 0)
+    pointer:handle(button("release", 2, 5, 31), state, {})
+    Assert.equal(pointer:scroll_wait(31), math.huge)
+  end,
+  selection_pointer_keeps_the_start_of_a_drag_when_output_arrives = function()
+    local terminal = Terminal.new({ columns = 20, rows = 3, state_options = { scrollback_limit = 100 } })
+    for index = 1, 5 do terminal:write(string.format("row %02d\r\n", index)) end
+    local state = Terminal.state(terminal)
+    local pointer = SelectionPointer.new()
+    pointer:handle(button("press", 0, 0, 1), state, {}) -- row 04
+    terminal:write("row 06\r\nrow 07\r\n")
+    pointer:handle({ kind = "motion", selection_row = 0, selection_column = 5 }, state, {})
+    Assert.equal(state:selection_text(1000), "row 04\nrow 05\nrow 06")
+  end,
+  selection_pointer_survives_the_start_leaving_the_scrollback = function()
+    local terminal = Terminal.new({ columns = 20, rows = 3, state_options = { scrollback_limit = 2 } })
+    for index = 1, 5 do terminal:write(string.format("row %02d\r\n", index)) end
+    local state = Terminal.state(terminal)
+    local pointer = SelectionPointer.new()
+    pointer:handle(button("press", 0, 0, 1), state, {})
+    for index = 6, 20 do terminal:write(string.format("row %02d\r\n", index)) end
+    pointer:handle({ kind = "motion", selection_row = 0, selection_column = 5 }, state, {})
+    Assert.equal(state:selection_text(1000), "row 17\nrow 18\nrow 19")
+  end,
+  selection_pointer_drags_by_word_and_line_and_extends_with_shift = function()
+    local terminal = Terminal.new({ columns = 30, rows = 4 })
+    terminal:write("open ./src/a-b.lua now\r\nsecond row here\r\nlast")
+    local state = Terminal.state(terminal)
+    local pointer = SelectionPointer.new()
+    local function clicks(count, row, column, at)
+      for index = 1, count do pointer:handle(button("press", row, column, at + index / 10), state, {}) end
+    end
+    clicks(2, 0, 9, 1)
+    Assert.equal(state:selection_text(100), "./src/a-b.lua")
+    pointer:handle({ kind = "motion", selection_row = 1, selection_column = 8 }, state, {})
+    Assert.equal(state:selection_text(100), "./src/a-b.lua now\nsecond row")
+    pointer:handle({ kind = "motion", selection_row = 0, selection_column = 1 }, state, {})
+    Assert.equal(state:selection_text(100), "open ./src/a-b.lua")
+    pointer:handle(button("release", 0, 1, 2), state, {})
+    clicks(3, 1, 3, 3)
+    pointer:handle({ kind = "motion", selection_row = 2, selection_column = 0 }, state, {})
+    pointer:handle(button("release", 2, 0, 4), state, {})
+    Assert.equal(state:selection_text(100), "second row here\nlast")
+    clicks(1, 0, 5, 5)
+    pointer:handle({ kind = "motion", selection_row = 0, selection_column = 7 }, state, {})
+    pointer:handle(button("release", 0, 7, 6), state, {})
+    local shifted = button("press", 1, 5, 7)
+    shifted.modifiers = 0x0001
+    pointer:handle(shifted, state, {})
+    pointer:handle(button("release", 1, 5, 7.1), state, {})
+    Assert.equal(state:selection_text(100), "./src/a-b.lua now\nsecond")
+    local option = button("press", 0, 0, 8)
+    option.modifiers = 0x0004
+    pointer:handle(option, state, {})
+    pointer:handle({ kind = "motion", selection_row = 1, selection_column = 3 }, state, {})
+    Assert.equal(state:selection_text(100), "open\nseco")
+  end,
+  selection_units_join_soft_wraps_and_keep_urls_whole = function()
+    local terminal = Terminal.new({ columns = 10, rows = 6 })
+    terminal:write("go https://a.example/x?y=1#z (ok)\r\nnext")
+    local state = Terminal.state(terminal)
+    local pointer = SelectionPointer.new()
+    pointer:handle(button("press", 1, 2, 1), state, {})
+    pointer:handle(button("press", 1, 2, 1.1), state, {})
+    Assert.equal(state:selection_text(100), "https://a.example/x?y=1#z")
+    pointer:handle(button("press", 1, 2, 1.2), state, {})
+    Assert.equal(state:selection_text(100), "go https://a.example/x?y=1#z (ok)")
   end,
 }

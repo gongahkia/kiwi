@@ -5,6 +5,8 @@ local bit = require("bit")
 
 local double_click_seconds = 0.4
 local click_distance = 4
+local scroll_seconds = 0.04
+local maximum_scroll_rows = 10
 
 local function clamp(value, lower, upper)
   return math.max(lower, math.min(value, upper))
@@ -41,7 +43,7 @@ function SelectionPointer.new()
 end
 
 function SelectionPointer:reset()
-  self.drag = nil
+  self.drag, self.edge = nil, nil
   self.last_click = nil
 end
 
@@ -67,51 +69,76 @@ function SelectionPointer:next_click(event)
   return count
 end
 
+-- A drag grows by the unit it began with. Its anchor is a retained row, so output
+-- and scrolling during the drag do not move it.
 function SelectionPointer:update_drag(state, row, column)
   local drag = self.drag
-  local target = state:selection_cell_bounds(row, column)
-  if target.row == drag.row and target.start == drag.start then return false end
-  if state:selection_precedes(target.row, target.start, drag.row, drag.start) then
-    state:set_selection(drag.row, drag.finish, target.row, target.start)
-  else
-    state:set_selection(drag.row, drag.start, target.row, target.finish)
-  end
+  if state:selection_scope() ~= drag.scope then return false end -- the program changed screens
+  local start, finish = state:selection_unit(drag.unit, row, column)
+  if drag.unit == "cell" and not drag.moved and start.line_id == drag.start.line_id and start.column == drag.start.column then return false end
+  if drag.last_line == start.line_id and drag.last_column == start.column then return false end
+  drag.moved, drag.last_line, drag.last_column = true, start.line_id, start.column
+  state:extend_selection(drag.start, drag.finish, start, finish, drag.mode)
+  return true
+end
+
+function SelectionPointer:begin(state, unit, start, finish, mode)
+  self.drag = { unit = unit, start = start, finish = finish, mode = mode, scope = state:selection_scope() }
+  self.edge = nil
+end
+
+-- Past the top or bottom edge a drag keeps scrolling while the pointer rests there.
+function SelectionPointer:track_edge(event)
+  local rows = event.overshoot or 0
+  if rows == 0 then self.edge = nil; return end
+  self.edge = { rows = clamp(rows, -maximum_scroll_rows, maximum_scroll_rows), column = event.selection_column, at = self.edge and self.edge.at }
+end
+
+function SelectionPointer:scroll_wait(now)
+  if not self.drag or not self.edge then return math.huge end
+  return math.max(0, (self.edge.at or now) - now)
+end
+
+function SelectionPointer:scroll(state, now)
+  if self:scroll_wait(now) > 0 then return false end
+  local edge = self.edge
+  edge.at = now + scroll_seconds
+  if not state:scroll_history(-edge.rows) then return false end
+  self:update_drag(state, edge.rows < 0 and 0 or state.rows - 1, edge.column)
   return true
 end
 
 function SelectionPointer:handle(event, state, modes, mouse_shift_capture)
   if self.drag ~= nil then
-    if event.kind == "motion" then return true, self:update_drag(state, event.selection_row, event.selection_column) end
+    if event.kind == "motion" then
+      self:track_edge(event)
+      return true, self:update_drag(state, event.selection_row, event.selection_column)
+    end
     if event.kind == "button" and event.button == 0 and event.action == "release" then
       local changed = self:update_drag(state, event.selection_row, event.selection_column)
-      self.drag = nil
+      self.drag, self.edge = nil, nil
       return true, changed
     end
   end
-  if application_mouse_enabled(modes) and not shift_override(event, modes, mouse_shift_capture) then
-    self.drag = nil
+  local captured = application_mouse_enabled(modes)
+  if captured and not shift_override(event, modes, mouse_shift_capture) then
+    self.drag, self.edge = nil, nil
     return false, false
   end
-  if event.kind == "motion" then
-    if self.drag == nil then return false, false end
+  if event.kind ~= "button" or event.button ~= 0 or event.action ~= "press" then return false, false end
+  local modifiers = event.modifiers or 0
+  local view = not captured and bit.band(modifiers, 0x0001) ~= 0 and state:selection_view()
+  if view and view.active and view.visible and not view.empty then -- Shift-click moves the end
+    self.last_click = nil
+    self:begin(state, "cell", view.anchor, view.anchor, view.mode)
+    self.drag.moved = true
     return true, self:update_drag(state, event.selection_row, event.selection_column)
   end
-  if event.kind ~= "button" or event.button ~= 0 then return false, false end
-  if event.action == "release" then return false, false end
-  if event.action ~= "press" then return false, false end
-  local clicks = self:next_click(event)
-  if clicks == 3 then
-    state:set_selection(event.selection_row, 0, event.selection_row, state.columns)
-    self.drag = nil
-  elseif clicks == 2 then
-    local word = state:selection_word_bounds(event.selection_row, event.selection_column)
-    state:set_selection(word.row, word.start, word.row, word.finish)
-    self.drag = nil
-  else
-    local cell = state:selection_cell_bounds(event.selection_row, event.selection_column)
-    state:set_selection(cell.row, cell.start, cell.row, cell.start)
-    self.drag = { finish = cell.finish, row = cell.row, start = cell.start }
-  end
+  local unit = ({ "cell", "word", "line" })[self:next_click(event)]
+  local start, finish = state:selection_unit(unit, event.selection_row, event.selection_column)
+  local block = unit == "cell" and bit.band(modifiers, 0x0004) ~= 0 and "block" or nil -- Option selects a rectangle
+  self:begin(state, unit, start, finish, block)
+  state:extend_selection(start, start, start, unit == "cell" and start or finish, block)
   return true, true
 end
 

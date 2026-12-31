@@ -46,9 +46,9 @@ entry are done ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
 2. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-3. **Everyday settings.** Cursor style, padding, copy on select, font features,
-   separate bold and italic fonts, minimum contrast, and hiding the mouse while
-   typing.
+3. **Everyday settings.** Return to live output when typing, a copy limit above
+   1 MiB with a visible message, cursor style, padding, font features, separate
+   bold and italic fonts, minimum contrast, and hiding the mouse while typing.
 4. **Looks.** Background blur, a background image, and a full-screen action.
 5. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.

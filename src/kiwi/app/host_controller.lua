@@ -321,7 +321,7 @@ function Controller.run(window, host, options)
     local render_options = renderer_options(options, configuration, native_chrome)
     local clipboard = Clipboard.new(window, { on_success = window.clipboard_toast and function(kind)
       if configuration.clipboard_toast then window:clipboard_toast(kind) end
-    end })
+    end, trim = function() return configuration.clipboard_trim_trailing_spaces end })
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
     configuration.host_effects = require("kiwi.app.host_effects").new(configuration, host, window)
@@ -2448,12 +2448,22 @@ function Controller.run(window, host, options)
           scale, font.cell_width, font.cell_height, state.columns, state.rows)
         event.column, event.row = event.selection_column + 1, event.selection_row + 1
       end
+      local row_points = font.cell_height / (font.content_scale or 1)
+      event.overshoot = event.y < 0 and math.floor(event.y / row_points)
+        or event.y >= state.rows * row_points and math.floor(event.y / row_points) - state.rows + 1 or 0
       local hyperlink_handled, hyperlink_opened, hyperlink_status = false, false, nil
       if not scrollbar_handled then hyperlink_handled, hyperlink_opened, hyperlink_status = hyperlink_pointer:handle(event, state, state.modes) end
       if hyperlink_handled and not hyperlink_opened then report_hyperlink_failure(hyperlink_status) end
       local selection_handled, selection_changed = false, false
       if not scrollbar_handled and not hyperlink_handled then selection_handled, selection_changed = selection_pointer:handle(event, state, state.modes, configuration.mouse_shift_capture) end
       if selection_changed then renderer:invalidate("selection") end
+      if selection_handled and configuration.copy_on_select and event.kind == "button" and event.action == "release" then
+        local shown = state:selection_view()
+        if shown.active and not shown.empty then
+          local copied, status = clipboard:copy(state)
+          if not copied then report_clipboard_failure("copy", status) end
+        end
+      end
       local encoded
       if not scrollbar_handled and not hyperlink_handled and not selection_handled and event.kind == "button" then
         encoded = mouse:button(event, state:input_modes())
@@ -2616,7 +2626,9 @@ function Controller.run(window, host, options)
       end
       local picker_wait = panel.session_picker and panel.session_picker:watch(watched_ptys, now) or math.huge
       if window.watch_ptys then window:watch_ptys(watched_ptys) end
+      if selection_pointer:scroll(state, now) then renderer:invalidate("terminal") end
       local requested_wait = PollSchedule.timeout(now, deadline, budget_exhausted, window.minimized)
+      requested_wait = math.min(requested_wait, selection_pointer:scroll_wait(now))
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
