@@ -43,7 +43,17 @@ function Terminal.new(options)
   end
   self._state = State.new(options.columns, options.rows, state_options)
   self._parser = Parser.new(self._state, options.parser_options)
+  self:set_rewind(options.rewind_memory, options.rewind_clock)
   return self
+end
+
+-- Keep up to `memory` bytes of this terminal's past; 0 or nil keeps none.
+function Terminal:set_rewind(memory, clock)
+  if (memory or 0) <= 0 then
+    if self.rewind then self.rewind:clear() end
+    self.rewind = nil
+  elseif self.rewind then self.rewind.memory = memory
+  else self.rewind = require("kiwi.terminal.rewind").new({ memory = memory, clock = clock }) end
 end
 
 function Terminal:assert_open()
@@ -118,12 +128,15 @@ function Terminal:write(bytes)
   assert(not self.in_write, "terminal effect callbacks must not write to the same terminal")
   assert(type(bytes) == "string", "terminal input must be a byte string")
   self.in_write = true
+  local rewind = self.rewind
+  if rewind then rewind:before(self._state, self._parser) end
   local ok, result = xpcall(function()
     self._parser:feed(bytes)
     return #bytes
   end, debug.traceback)
   self.in_write = false
   if not ok then error(result, 0) end
+  if rewind then rewind:after(self._state, self._parser, bytes) end
   return result
 end
 
@@ -201,6 +214,7 @@ function Terminal:close()
   if self.kitty_clipboard then self.kitty_clipboard:reset(); self.kitty_clipboard = nil end
   self.effects = {}
   self.responses = {}
+  self:set_rewind(nil)
   self._state:release_history()
 end
 
