@@ -71,7 +71,16 @@ The time a real key spends inside macOS before Kiwi's queue is not included.
 - `tests.test_quick_terminal` runs the window manager on a pretend clock:
   placement, warming up, sleeping while hidden, the order of drawing and
   showing, focus, shell exit, quitting, layouts and key errors.
-- `make quick-terminal-check` is the live check. It has not run.
+- `make quick-terminal-check` is the live check. It has not passed yet. One run
+  on 2026-12-31 passed warming up, showing over Finder and giving focus back, 40
+  repeated shows, output while hidden, 20 s hidden, and opening from the menu.
+  It then ran out of LuaJIT C types, because the test harness declared its types
+  again on every poll and frame; Kiwi's own count stayed flat over 9 s of heavy
+  output. That broke splits, secure entry, risky paste and shell exit. The
+  harness now declares each type once. The focus-loss step was also wrong: the
+  panel does not activate Kiwi, so Finder was already in front. It now starts
+  from a Kiwi window. The Mac then locked, so neither fix has run in a window,
+  and no latency numbers were kept.
 
 ## Not verified
 

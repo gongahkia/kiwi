@@ -50,11 +50,15 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
 1. **Quick terminal**: built, waiting for its first live run. Run
    `make quick-terminal-check`, then the steps by hand in the
    [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
-2. **Mac app behavior.** Stay open after the last window closes, reopen from the
+2. **Saved window positions are ignored.** `Controller.run` tests a `geometry`
+   that no longer exists, so restored and moved windows open wherever macOS puts
+   them. Use `options.geometry`, but keep the window on a display that is still
+   connected, and check it in a window.
+3. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-3. **Looks.** Background blur, a background image, and a full-screen action.
-4. **A signed, notarized app and automatic updates.** Needs a paid Apple
+4. **Looks.** Background blur, a background image, and a full-screen action.
+5. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
