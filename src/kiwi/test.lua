@@ -98,6 +98,8 @@ local suites = {
   "tests.test_selection",
   "tests.test_history_actions",
   "tests.test_selection_pointer",
+  "tests.test_prompt_click",
+  "tests.test_selection_html",
   "tests.test_selection_renderer",
   "tests.test_clipboard",
   "tests.test_hyperlink",

@@ -93,7 +93,9 @@ function ShellIntegration.parse_marker(value)
   local kind = marker_kinds[value]
   if kind then return { kind = kind } end
   local options = value:match("^A;(.*)$")
-  if options and starts_prompt(options) then return { kind = "prompt" } end
+  if options and starts_prompt(options) then
+    return { kind = "prompt", click_events = (";" .. options .. ";"):find(";click_events=1;", 1, true) and true or nil }
+  end
   if value:match("^C;cmdline_url=") then return { kind = "command_executed" } end
   if value == "D" then return { kind = "command_finished" } end
   local status = value:match("^D;(%d+)$")
@@ -200,7 +202,9 @@ function ShellIntegration:apply_marker(value, position)
     if status == "unknown-marker" then self.stats.markers_unknown = self.stats.markers_unknown + 1 else self.stats.rejected = self.stats.rejected + 1 end
     return nil, status
   end
-  return self:record(marker.kind, position, marker.exit_status), "accepted"
+  local event = self:record(marker.kind, position, marker.exit_status)
+  event.click_events = marker.click_events
+  return event, "accepted"
 end
 
 function ShellIntegration:remap_positions(scope, mapper)

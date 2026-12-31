@@ -671,6 +671,31 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       Assert.equal(assert(state:command_output(4096, region)), "draft-first\ndraft-second\n")
     end
 
+    do -- click between the two words of a typed command, then type there
+      local PromptClick = require("kiwi.input.prompt_click")
+      local function screen_text()
+        state:select_all()
+        local text = state:selection_text(65536) or ""
+        state.selection:clear()
+        return text
+      end
+      local idle = prompt()
+      PromptClick.note_input(state)
+      child:enqueue("echo left right")
+      wait("the typed command", function() return screen_text():find("echo left right", 1, true) end)
+      local row, column = state.primary.cursor.row
+      for index = 0, state.columns - 1 do
+        if state.primary.rows[row].cells[index].glyph == "r" and state.primary.rows[row].cells[index + 1].glyph == "i" then column = index end
+      end
+      local bytes, times = PromptClick.bytes(state, row, assert(column))
+      child:enqueue(assert(bytes, "the click did nothing"):rep(times or 1))
+      wait("the cursor under the click", function() return state.primary.cursor.row == row and state.primary.cursor.column == column end)
+      child:enqueue("X")
+      wait("text typed at the click", function() return screen_text():find("echo left Xright", 1, true) end)
+      child:enqueue("\r")
+      wait("the next prompt", function() return prompt() and prompt() ~= idle end)
+    end
+
     if shell == "zsh" and command_path("less") then
       local idle = prompt()
       child:enqueue("less composer-output.txt\r")

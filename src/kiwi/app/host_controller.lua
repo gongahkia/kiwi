@@ -18,6 +18,7 @@ local ModalInput = require("kiwi.input.modal_input")
 local Metrics = require("kiwi.diagnostics.metrics")
 local Mouse = require("kiwi.input.mouse")
 local SelectionPointer = require("kiwi.input.selection_pointer")
+local PromptClick = require("kiwi.input.prompt_click")
 local Pty = require("kiwi.process.pty")
 local ShellIntegration = require("kiwi.process.shell_integration")
 local Compositor = require("kiwi.renderer.compositor")
@@ -328,7 +329,8 @@ function Controller.run(window, host, options)
     end, on_failure = window.clipboard_toast and function(kind, status) -- shown even with confirmations off
       local name = kind .. "_" .. status
       window:clipboard_toast((status == "over_limit" or name == "paste_unavailable") and name or kind .. "_failed")
-    end, trim = function() return configuration.clipboard_trim_trailing_spaces end })
+    end, trim = function() return configuration.clipboard_trim_trailing_spaces end,
+    rich = function() return configuration.copy_format == "rich" end })
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
     configuration.host_effects = require("kiwi.app.host_effects").new(configuration, host, window)
@@ -1528,6 +1530,7 @@ function Controller.run(window, host, options)
     local function enqueue_input(bytes, synthetic)
       if pacing then pacing:input(window:time()) end
       if power then power:input(synthetic) end
+      PromptClick.note_input(state)
       if recorder then recorder:input(bytes) end
       if not pty:enqueue(bytes) then
         if window.clipboard_toast then window:clipboard_toast("input_dropped") end
@@ -2480,6 +2483,13 @@ function Controller.run(window, host, options)
       local selection_handled, selection_changed = false, false
       if not scrollbar_handled and not hyperlink_handled then selection_handled, selection_changed = selection_pointer:handle(event, state, state.modes, configuration.mouse_shift_capture) end
       if selection_changed then renderer:invalidate("selection") end
+      if selection_pointer.clicked then
+        selection_pointer.clicked = nil
+        if configuration.cursor_click_to_move and bit.band(event.modifiers or 0, 0x000f) == 0 and pty:is_foreground() then
+          local bytes, times = PromptClick.bytes(state, event.selection_row, event.selection_column)
+          if bytes then enqueue_input(bytes:rep(times or 1)) end
+        end
+      end
       if selection_handled and configuration.copy_on_select and event.kind == "button" and event.action == "release" then
         local shown = state:selection_view()
         if shown.active and not shown.empty then

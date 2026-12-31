@@ -1012,21 +1012,7 @@ function State:range_text(view, maximum_bytes)
   for index = first, last do
     local row = document:row(index).row
     local block = view.mode == "block"
-    local start = (block or index == first) and view.start.column or 0
-    local finish = (block or index == last) and view.finish.column or self.columns
-    if block then
-      start = Selection.snap(row, start, self.columns, false)
-      finish = Selection.snap(row, finish, self.columns, true)
-    end
-    -- A selection through the right edge includes text, not unused cell padding.
-    -- Explicitly printed spaces carry codepoints and must survive copying.
-    if not block and finish == self.columns then
-      while finish > start do
-        local cell = row.cells[finish - 1]
-        if cell and (cell.glyph ~= " " or cell.codepoints ~= nil or cell.continuation) then break end
-        finish = finish - 1
-      end
-    end
+    local start, finish = Selection.row_span(view, row, index, self.columns)
     for column = start, finish - 1 do
       local cell = row.cells[column]
       if cell and not cell.continuation and not append(cell.glyph) then return nil, "over-limit" end

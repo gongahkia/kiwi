@@ -1007,6 +1007,10 @@ function Window:clipboard_mime_read(primary, mime, maximum)
   return { poll = function() return bytes end, destroy = function() end }
 end
 
+function Window:clipboard_write_rich(text, html)
+  return (self.cocoa_test_pasteboard or pasteboard):write({ { mime = "text/plain", bytes = text }, { mime = "text/html", bytes = html } })
+end
+
 function Window:clipboard_mime_write(primary, items)
   if primary then return nil, "ENOSYS" end
   return (self.cocoa_test_pasteboard or pasteboard):write(items)

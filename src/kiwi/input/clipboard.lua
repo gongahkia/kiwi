@@ -6,6 +6,7 @@ Clipboard.__index = Clipboard
 
 Clipboard.maximum_bytes = 16 * 1024 * 1024 -- what the user copies and pastes
 Clipboard.program_maximum_bytes = 1024 * 1024 -- what a program may read or write
+Clipboard.rich_maximum_bytes = 1024 * 1024 -- longer selections copy as plain text only
 
 local opening = "\27[200~"
 local closing = "\27[201~"
@@ -66,6 +67,7 @@ function Clipboard.new(bridge, options)
     on_success = options.on_success,
     on_failure = options.on_failure,
     trim = options.trim,
+    rich = options.rich,
     maximum_bytes = maximum_bytes,
     program_maximum_bytes = math.min(maximum_bytes, Clipboard.program_maximum_bytes),
     counters = {
@@ -110,20 +112,28 @@ function Clipboard:copy(state)
     self:record("copy", status)
     return false, status
   end
-  if self.trim and self.trim() and state:selection_view().mode ~= "block" then
+  local view = state:selection_view()
+  local trim = self.trim and self.trim() and view.mode ~= "block"
+  if trim then
     local trimmed = trim_rows(text)
-    if trimmed ~= "" then text = trimmed end -- a selection of only blanks was meant
+    if trimmed ~= "" then text = trimmed else trim = false end -- a selection of only blanks was meant
   end
-  local copied, reason = self:copy_text(text)
+  local html
+  if self.rich and self.rich() and self.bridge.clipboard_write_rich and #text <= Clipboard.rich_maximum_bytes then
+    html = require("kiwi.terminal.selection_html").encode(state, view, 8 * Clipboard.rich_maximum_bytes, trim)
+  end
+  local copied, reason = self:copy_text(text, html)
   if copied and self.on_selection_copied then self.on_selection_copied() end
   return copied, reason
 end
 
-function Clipboard:copy_text(text)
+function Clipboard:copy_text(text, html)
   if #text > self.maximum_bytes then self:record("copy", "over_limit"); return false, "over-limit" end
   if not valid_utf8(text) then self:record("copy", "platform_error"); return false, "invalid-utf8" end
   local status
-  local written, write_status = self.bridge:clipboard_write(text)
+  local written, write_status
+  if html then written, write_status = self.bridge:clipboard_write_rich(text, html)
+  else written, write_status = self.bridge:clipboard_write(text) end
   if not written then
     status = write_status == "unavailable" and "unavailable" or "platform_error"
     self:record("copy", status)

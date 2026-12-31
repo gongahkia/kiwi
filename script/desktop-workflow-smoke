@@ -1176,6 +1176,30 @@ def exercise_native_input(kiwi):
         click(at(30, 1))
         selected("")
     check("drag selection and copy", drag_selects)
+
+    def rich_copy():
+        kiwi.send(1, r"shell printf '\033[H\033[2J\033[1;31mred\033[0m plain\n'")
+        screen("red plain")
+        drag(at(0, 0), at(8, 0))
+        selected("red plain")
+        key(8, COMMAND, "c")
+        shown = kiwi.until(1, lambda v: v.get("clipboard") == "red plain", "Command-C copied styled text")
+        assert "font-weight:bold" in shown["clipboard_html"] and "</span> plain</pre>" in shown["clipboard_html"], shown["clipboard_html"]
+        clear("alpha beta gamma", "second row", "日本語 wide")
+    check("copy with formatting", rich_copy)
+
+    def click_moves_cursor():
+        for code, character in ((14, "e"), (8, "c"), (4, "h"), (31, "o")):
+            key(code, 0, character)
+        shown = kiwi.until(1, lambda v: any(line.rstrip().endswith("echo") for line in v["previews"][0]), "typed command")
+        column, row = shown["panes"][0]["cursor"]
+        click(at(column - 2, row))
+        kiwi.until(1, lambda v: v["panes"][0]["cursor"] == [column - 2, row], "the click moved the cursor")
+        key(7, 0, "x")
+        screen("ecxho")
+        key(8, CONTROL, "c")
+        clear("alpha beta gamma", "second row", "日本語 wide")
+    check("click moves the cursor", click_moves_cursor)
     check("a click keeps the input method", lambda: input_view("the input view after a click"))
 
     def click_selects():
@@ -1440,7 +1464,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, long drags, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
+    print("AppKit input passed: selection, formatted copy, click to move, long drags, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):

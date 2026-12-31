@@ -153,6 +153,8 @@ window-padding-x = 6
 window-padding-y = 6
 mouse-hide-while-typing = false
 copy-on-select = false
+copy-format = rich
+cursor-click-to-move = true
 copy-animation = true
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
@@ -1050,11 +1052,22 @@ configuration bindings, and native Edit/View/Window menus.
   `clipboard-trim-trailing-spaces = false` to keep them. Rectangles keep theirs.
 - `copy-on-select = true` copies as soon as the mouse is released. It is off by
   default, since it replaces what is on the clipboard.
+- Copies keep colours, bold, italics, underlines and web links when pasted into
+  a document or mail, and stay plain text everywhere else. Default colours are
+  left out, so text stays readable on a white page. Selections over 1 MiB copy
+  as plain text. `copy-format = plain` always leaves the formatting out.
 - Copying a selection sends a shine across it. `copy-animation = false` turns it
   off, and it is skipped when macOS is set to reduce motion.
 - One copy or paste can hold up to 16 MiB.
 - Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.
+
+A plain click in the command you are typing moves the cursor there, including
+across a wrapped line. It needs shell integration. Kiwi sends the shell arrow
+keys, or the click itself to shells that ask for it, such as fish 4. Clicks on
+another line of a multi-line command, or on a greyed-out suggestion, do nothing
+unless the shell handles clicks itself. `cursor-click-to-move = false` turns it
+off.
 
 Command+C/V/A copy, paste, and select all; Command+F starts search;
 Command+G and Command+Shift+G navigate results; Command+K clears history;
