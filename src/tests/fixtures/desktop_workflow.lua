@@ -106,7 +106,7 @@ end
 
 -- The overview's cards as Swift got them, and peeks wherever the real pointer is.
 local overview_cards
-local update_overview, peek_ready = Window.overview_update, Window.peek_ready
+local update_overview = Window.overview_update
 function Window.overview_update(json)
   overview_cards = require("kiwi.json").decode(json).panes
   return update_overview(json)

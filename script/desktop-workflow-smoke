@@ -2035,6 +2035,7 @@ finally:
         if args.overview_peek_only:
             run_overview_and_peek(root, work, report)
             report.write_text(json.dumps({"status": "passed", "pane_overview": "passed", "peek": "passed"}) + "\n")
+            return
         if args.menu_bar_only or args.projects_only:
             (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
             report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
