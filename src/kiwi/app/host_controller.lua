@@ -43,8 +43,8 @@ local function dimensions(window, font, configuration)
     return nil
   end
   local inset, inset_y = PaneLayout.inset(width, height, font, configuration.window_padding_x, configuration.window_padding_y)
-  local gutter = configuration.scrollbar == "always" and window:scrollers_stay_visible()
-    and math.ceil(PaneLayout.scrollbar_width * (font.content_scale or 1)) or 0
+  local gutter = PaneLayout.gutter(configuration, font.content_scale or 1,
+    configuration.scrollbar == "always" and window:scrollers_stay_visible())
   return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
     math.max(1, math.floor((height - 2 * inset_y) / font.cell_height)), inset, inset_y, gutter
 end
@@ -2263,6 +2263,11 @@ function Controller.run(window, host, options)
         scrollback_wheel:reset()
         local offset = state.scrollback:size() - math.floor(x + 0.5)
         if state:scroll_history(offset - state.history_offset) then renderer:invalidate("terminal") end
+      elseif kind == native_chrome.map then
+        if not pane_layouts[id] then return false end
+        if workspace:active_pane().id ~= id then activate_pane(id) end
+        scrollback_wheel:reset()
+        if state:reveal_command(x) then renderer:invalidate("terminal") end
       elseif kind == native_chrome.hint then
         for _, label in ipairs(state.hints:labels(state)) do
           if label.index == id then
@@ -2668,7 +2673,8 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
-      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now))
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now),
+        native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -3037,6 +3043,7 @@ function Controller.run(window, host, options)
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = pane_layouts, font = font,
           dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
+          command_map = configuration.command_map, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end
 
