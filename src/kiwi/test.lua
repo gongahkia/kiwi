@@ -4,6 +4,8 @@ local suites = {
   "tests.test_cell",
   "tests.test_cluster_pool",
   "tests.test_history",
+  "tests.test_rewind",
+  "tests.test_rewind_view",
   "tests.test_shape_cache",
   "tests.test_interactive_bench",
   "tests.test_desktop_display",

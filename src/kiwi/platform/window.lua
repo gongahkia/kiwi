@@ -75,6 +75,13 @@ int kiwi_cocoa_output_bar_height(void* window);
 void kiwi_cocoa_output_bar_update(void* window, const char* command, const char* query, const char* status, int filter);
 void kiwi_cocoa_output_bar_focus(void* window, int entry);
 int kiwi_cocoa_output_bar_has_focus(void* window);
+typedef void (*KiwiRewindAction)(int32_t action, double value);
+double kiwi_rewind_height(double width);
+void kiwi_rewind_place(void* window, double x, double y, double width, double height, KiwiRewindAction action);
+void kiwi_rewind_update(void* window, double position, int32_t playing, int32_t speed, const char* headline, const char* detail);
+void kiwi_rewind_marks(void* window, int32_t count, const double* positions, const int32_t* kinds, const char* const* labels);
+void kiwi_rewind_ticks(void* window, int32_t count, const double* positions, const char* const* labels);
+void kiwi_rewind_hide(void* window, int32_t animated);
 void kiwi_cocoa_output_bar_hide(void* window);
 int kiwi_cocoa_output_bar_input_smoke(void* window, const char* verb, const char* value);
 int kiwi_cocoa_notification_prepare(void);
@@ -1338,6 +1345,7 @@ function Window:destroy()
     native.kiwi_cocoa_notification_remove_bridge(self.handle)
     native.kiwi_cocoa_progress_remove_bridge(self.handle)
     self:hide_output_bar()
+    self:hide_rewind(false)
     native.kiwi_cocoa_workspace_chrome(self.handle, nil, 0, nil)
     self:clipboard_toast()
     self:close_command_tools()
@@ -1482,6 +1490,48 @@ function Window.project_resolve(bookmark) return text(native.kiwi_project_resolv
 function Window.project_announce(path) native.kiwi_project_announce(path) end
 function Window.project_listen() native.kiwi_project_listen() end
 function Window.project_test(request) return text(native.kiwi_project_test(request)) end
+
+-- Rewind's timeline, native/rewind.swift. Rectangles are in points from the window's top left.
+local rewind_actions = { "scrub", "release", "play", "speed", "now", "step", "command", "scroll" }
+local rewind_kinds = { failed = 1, running = 2 }
+
+function Window.rewind_height(width) return tonumber(native.kiwi_rewind_height(width)) end
+
+function Window:place_rewind(x, y, width, height, handler)
+  self.rewind_handler = handler
+  self.callbacks.rewind = self.callbacks.rewind or ffi.cast("KiwiRewindAction", function(action, value)
+    local ok, reason = pcall(self.rewind_handler, rewind_actions[tonumber(action)], tonumber(value))
+    if not ok then io.stderr:write("Kiwi rewind action failed: ", tostring(reason), "\n") end
+  end)
+  native.kiwi_rewind_place(glfw.lib.glfwGetCocoaWindow(self.handle), x, y, width, height, self.callbacks.rewind)
+end
+
+function Window:update_rewind(position, playing, speed, headline, detail)
+  native.kiwi_rewind_update(glfw.lib.glfwGetCocoaWindow(self.handle), position, playing and 1 or 0, speed, headline, detail)
+end
+
+local function rewind_items(items)
+  local count = #items
+  local positions, kinds, labels = ffi.new("double[?]", count + 1), ffi.new("int32_t[?]", count + 1), ffi.new("const char*[?]", count + 1)
+  for index, item in ipairs(items) do
+    positions[index - 1], kinds[index - 1], labels[index - 1] = item.position, rewind_kinds[item.kind] or 0, item.label
+  end
+  return count, positions, kinds, labels
+end
+
+function Window:mark_rewind(marks)
+  local count, positions, kinds, labels = rewind_items(marks)
+  native.kiwi_rewind_marks(glfw.lib.glfwGetCocoaWindow(self.handle), count, positions, kinds, labels)
+end
+
+function Window:tick_rewind(ticks)
+  local count, positions, _, labels = rewind_items(ticks)
+  native.kiwi_rewind_ticks(glfw.lib.glfwGetCocoaWindow(self.handle), count, positions, labels)
+end
+
+function Window:hide_rewind(animated)
+  native.kiwi_rewind_hide(glfw.lib.glfwGetCocoaWindow(self.handle), animated and 1 or 0)
+end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
 -- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,

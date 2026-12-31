@@ -83,6 +83,12 @@ Deferred unless asked: a native Windows build, and Linux.
 - [ ] Ghostty-style quick terminal. Built for macOS; live check passes, a real
   key and full-screen apps untested. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
 
+- [ ] Rewind: built with unit tests; no live run yet.
+  [Design and open checks](evidence/2026-12-31-rewind.md#not-verified)
+- [ ] A theme change shows default-coloured inverted text on screen (and in
+  history) uninverted: `refresh_palette_cell` in `state.lua` and `resolved` in
+  `history_codec.lua` ignore the inverse flag. Found while building rewind.
+
 ## Everyday workflow
 
 - [x] Add a WezTerm-style session picker for available local tmux sessions

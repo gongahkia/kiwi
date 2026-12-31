@@ -462,6 +462,8 @@ function Parser:feed(bytes)
         self.string_size = self.string_size + take
       end
       if stop - index > take then self.string_overflow = true end
+      local spans = self.image_spans -- rewind leaves these bytes out
+      if spans and stop > index then spans[#spans + 1], spans[#spans + 2] = index, stop - 1 end
       index = stop
     end
     local byte = index <= length and bytes:byte(index)

@@ -62,6 +62,7 @@ Config.edit_template = [[# Kiwi configuration
 # contextual-alternates = false
 # scrollback-limit = 50000
 # scrollback-memory = 50
+# rewind-memory = 8
 # restore-scrollback = false
 # restore-command-blocks = false
 # scrollbar = always
@@ -262,6 +263,7 @@ local function defaults()
     contextual_alternates = false,
     scrollback_limit = 50000,
     scrollback_memory = 50 * 1024 * 1024, -- bytes per pane; the setting is in MiB
+    rewind_memory = 8 * 1024 * 1024, -- bytes per pane; 0 records nothing
     restore_scrollback = false,
     restore_command_blocks = false,
     scrollbar = "always",
@@ -660,6 +662,8 @@ local function apply_value(config, key, raw, line)
     config.scrollback_limit = parse_integer(raw, line, 0, 1000000)
   elseif key == "scrollback-memory" then
     config.scrollback_memory = parse_integer(raw, line, 1, 4096) * 1024 * 1024
+  elseif key == "rewind-memory" then
+    config.rewind_memory = parse_integer(raw, line, 0, 1024) * 1024 * 1024
   elseif key == "restore-scrollback" then
     config.restore_scrollback = parse_boolean(raw, line)
   elseif key == "restore-command-blocks" then

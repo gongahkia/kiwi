@@ -4139,6 +4139,7 @@ function State:apply_osc(action)
 end
 
 function State:place_kitty_image(command)
+  local log = self.image_log -- rewind replays how text moved, not the image
   local column, row = self.cursor.column, self.cursor.row
   local screen = self.active_screen
   local bottom = self.rows - 1
@@ -4151,6 +4152,7 @@ function State:place_kitty_image(command)
       self:scroll_up(scroll)
       row = row - scroll
     end
+    if log then log[log.count] = { scroll = math.max(0, scroll) } end
   end
   local placement, previous = self.kitty_placements:place(command, {
     column = column,
@@ -4164,7 +4166,13 @@ function State:place_kitty_image(command)
   if not placement then return nil, previous end
   if previous then self:detach_kitty_placement_records({ previous }) end
   self:attach_kitty_placement(placement, screen, row)
-  if command.advance then self:set_cursor(column + command.columns, math.min(bottom, row + command.rows - 1)) end
+  if command.advance then
+    self:set_cursor(column + command.columns, math.min(bottom, row + command.rows - 1))
+    if log then
+      log[log.count] = log[log.count] or { scroll = 0 }
+      log[log.count].column, log[log.count].row = self.cursor.column, self.cursor.row
+    end
+  end
   return placement
 end
 
@@ -4238,6 +4246,7 @@ function State:apply_kitty_placement_action(controls)
 end
 
 function State:apply_apc(action)
+  if self.image_log then self.image_log.count = self.image_log.count + 1 end
   local result = self.kitty_graphics:apply(action.payload, function(controls, image, id)
     return self.kitty_placements:prepare_display(controls, image, id, self.cell_width, self.cell_height, self:selection_scope())
   end)

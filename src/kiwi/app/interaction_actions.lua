@@ -127,6 +127,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 95, action = "toggle-menu-bar-item", kind = "application", title = "Show Kiwi in Menu Bar",
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 91, action = "rewind", kind = "panel", title = "Rewind",
+  description = "Scrub back through what this pane showed, full-screen programs included.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)
