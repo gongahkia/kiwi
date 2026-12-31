@@ -30,6 +30,10 @@ In suggested order.
    0.5 s. The rest is host work per turn. See the
    [paste note](evidence/2026-12-30-large-paste.md).
 
+8. **Flaky `popular-lazygit` in macOS CI.** lazygit 0.68.0 exited with an error
+   on `a806fd59` and `81ed1697` and passed on the runs between. The cause is
+   unknown; a failure now prints the exit status and last screen.
+
 Done from the Rex audit: pane zoom, directional focus and resize in the
 control API; OSC 9;4 progress and OSC 7501 program status (revision 0.4) as
 tab marks, `list` fields and events, with a Dock badge and optional

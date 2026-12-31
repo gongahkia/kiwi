@@ -215,7 +215,11 @@ end
 
 function Session:exited()
   self:wait("clean exit", function() return self.exit_status and self.pty.eof end)
-  assert(self.exit_status.kind == "exit" and self.exit_status.code == 0, "application exited unsuccessfully")
+  local status = self.exit_status
+  if status.kind ~= "exit" or status.code ~= 0 then
+    error(string.format("application exited unsuccessfully (%s %s); last screen:\n%s", status.kind,
+      tostring(status.code or status.signal), (self:screen():gsub("%s+\n", "\n"))))
+  end
   self.terminal:finish()
   assert(self.state.active_screen == self.state.primary, "application left alternate screen active")
 end
