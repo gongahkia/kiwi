@@ -188,7 +188,7 @@ resources. A failure constructing a later pane aborts all staged panes. Terminal
 follow activation. Staging temporarily
 duplicates retained state and resources, so large histories can increase reload
 time and peak memory.
-`ambiguous-width` and `scrollback-limit`
+`ambiguous-width`, `scrollback-limit` and `scrollback-memory`
 remain startup-only, because changing either would require semantic grid reflow
 or history retention changes; Kiwi reports that limitation instead of partially
 applying the file.
@@ -223,6 +223,12 @@ Kiwi does not infer whether Shift is meaningful to a particular application,
 and non-Shift modifiers do not override mouse reporting. The setting reloads
 with the rest of the local input policy. `KIWI_MOUSE_SHIFT_CAPTURE` accepts the
 same four values.
+
+Each pane keeps up to `scrollback-limit` lines (50,000 by default) in at most
+`scrollback-memory` MiB (50 by default, 1 to 4096). The oldest lines go first
+when either is reached. Ordinary shell output needs 3 to 8 MiB for 50,000
+lines; only output that changes colour in almost every cell reaches the memory
+limit first.
 
 `scrollbar = always|never` controls the primary-screen scrollback scrollbar
 and defaults to `always`. It appears when the primary screen has retained
@@ -882,7 +888,7 @@ The documented settings are intentionally small:
 | `KIWI_FONT_PX` | `20` | Base font pixel size before GLFW content-scale adjustment. |
 | `KIWI_LIGATURES`, `KIWI_CALT` | disabled | Set either to `1` to request standard ligatures or contextual alternates. |
 | `KIWI_AMBIGUOUS_WIDTH` | `1` | Ambiguous-width policy: use the documented `1` or `2` setting. |
-| `KIWI_SCROLLBACK` | `2000` | Primary-screen retained line limit. |
+| `KIWI_SCROLLBACK` | `50000` | Primary-screen retained line limit. |
 | `KIWI_SELECTION_COLOR` | `#5E81AC70` | Selection highlight, `#RRGGBB` or `#RRGGBBAA`. |
 | `KIWI_SEARCH_COLOR` | `#EBCB8B70` | Current scrollback-search highlight, in the same format. |
 | `KIWI_HYPERLINK_COLOR` | `#88C0D0FF` | OSC 8 hyperlink underline, in the same format. |

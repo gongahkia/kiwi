@@ -35,6 +35,10 @@ The agreed new features, their order and the reasoning are in
    on `a806fd59` and `81ed1697` and passed on the runs between. The cause is
    unknown; a failure now prints the exit status and last screen.
 
+9. **Search in very long history.** The fixed work limit stops a literal search
+   after about 45,000 lines of 180 characters, and complex regexes sooner. See
+   the [compact history note](evidence/2026-12-31-compact-history.md).
+
 ### Closer to Ghostty on macOS
 
 From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)

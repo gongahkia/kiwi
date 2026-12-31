@@ -332,6 +332,9 @@ report-all-keys/associated-text modes. Opening shortcuts still follow the
 host's existing application-owned keyboard policy; native palette/menu actions
 remain available. Ctrl+Shift+G / Ctrl+Shift+R navigate completed results.
 
+A search stops with `work-limit` after 33,554,432 work units, about 45,000
+history lines of 180 characters for a literal query. A complex regex ends sooner.
+
 Literal matching uses Unicode-scalar KMP; regex uses a resumable Thompson NFA
 with leftmost-longest semantics. Matching is case-sensitive without normalization.
 Stored grapheme text is joined across soft-wrapped rows; hard newlines separate
