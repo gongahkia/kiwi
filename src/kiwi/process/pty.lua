@@ -334,6 +334,13 @@ function Pty:wait_exchange(seconds)
   return ffi.C.poll(exchange_poll, 1, math.ceil(seconds * 1000)) > 0
 end
 
+-- Answer a program's query without waiting for the next frame.
+function Pty:reply(bytes)
+  self:enqueue(bytes)
+  self:flush()
+  self.replied = true
+end
+
 -- Give a program that is still printing a moment to refill the PTY.
 function Pty:wait_output()
   if self.fd == nil or self.eof then return false end

@@ -39,8 +39,24 @@ damage for each. It is now written a run at a time. One live run then gave
 puts most of the rest in packing lines into history, which the compact history
 work replaces.
 
+## Compact history
+
+With history stored compactly, live runs gave 5.9 to 8.8 plain, 2.0 to 5.1
+styled and 1.3 to 2.4 Unicode MiB/s, and 260 MiB after 10 MiB of output instead
+of 430. Single runs vary a lot.
+
+## Answers to queries: 9.3 ms to 0.4 ms
+
+Kiwi's reader thread noticed output at once and woke the main thread in
+0.05 ms, but the wake was an event posted to AppKit, and AppKit held it for
+about 9 ms (a minimal program without Kiwi's window got it in 0.45 ms; why Kiwi
+differs is unknown). Kiwi now waits on the main run loop and is woken by a run
+loop source. It also answers queries while reading instead of after drawing.
+Three runs gave a p50 of 0.36 to 0.46 ms and a p95 of 0.8 to 1.2 ms. Idle CPU is
+unchanged: 0.43 to 0.49 s over 20 s, against 0.47 to 0.49 s before. Echo of
+typed keys takes the same path, but typing latency was not measured.
+
 ## Next
 
-Processing cost per line, the frame-long wait before a query is answered, and
-memory. `make bench-burst` had not shown the problem because it feeds the
+Processing cost, above all for styled and Unicode text, and memory. `make bench-burst` had not shown the problem because it feeds the
 parser directly.

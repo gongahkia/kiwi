@@ -80,7 +80,10 @@ end
 
 local function streaming_reader(sessions)
   for _, session in ipairs(sessions) do
-    if (session.pty.last_read_bytes or 0) >= Service.stream_bytes and not session.pty.eof then return session.pty end
+    local pty = session.pty
+    local continues = pty.replied or (pty.last_read_bytes or 0) >= Service.stream_bytes
+    pty.replied = nil
+    if continues and not pty.eof then return pty end
   end
 end
 
@@ -89,6 +92,7 @@ end
 -- alternating for a few milliseconds while a child is still taking input. A
 -- program printing a lot refills that 1 KiB at once, so an empty descriptor does
 -- not mean it is done: keep reading, or each piece would wait for its own frame.
+-- The same goes for a program that just got a reply and may ask again.
 function Service:exchange(sessions, flush, consume)
   local started, bytes, calls, written = self.clock(), 0, 0, {}
   while true do

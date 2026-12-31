@@ -2677,6 +2677,41 @@ int kiwi_surface_set_drawable_size(GLFWwindow *window, uint32_t width, uint32_t 
   }
 }
 
+static BOOL kiwi_cocoa_was_woken;
+static void kiwi_cocoa_woken(void *unused) { (void)unused; kiwi_cocoa_was_woken = YES; }
+
+static CFRunLoopSourceRef kiwi_cocoa_wake_source(void) {
+  static CFRunLoopSourceRef source;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    CFRunLoopSourceContext context = { .perform = kiwi_cocoa_woken };
+    source = CFRunLoopSourceCreate(NULL, 0, &context);
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopDefaultMode);
+  });
+  return source;
+}
+
+// Any thread. An event posted to AppKit instead can take a frame to arrive.
+void kiwi_cocoa_wake(void) {
+  CFRunLoopSourceSignal(kiwi_cocoa_wake_source());
+  CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
+// Sleep until an event or a wake, or for the given seconds. The caller then polls events.
+void kiwi_cocoa_wait(double seconds) {
+  @autoreleasepool {
+    kiwi_cocoa_wake_source();
+    const CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + seconds;
+    // other sources also end a run: go back to sleep unless there is something to do
+    while (!kiwi_cocoa_was_woken
+        && ![NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil inMode:NSDefaultRunLoopMode dequeue:NO]) {
+      const CFTimeInterval left = deadline - CFAbsoluteTimeGetCurrent();
+      if (left <= 0 || CFRunLoopRunInMode(kCFRunLoopDefaultMode, left, true) == kCFRunLoopRunTimedOut) break;
+    }
+    kiwi_cocoa_was_woken = NO;
+  }
+}
+
 // 1 dark, 0 light, -1 follow macOS
 void kiwi_cocoa_set_appearance(GLFWwindow *window, int dark) {
   @autoreleasepool {

@@ -3,9 +3,11 @@
 #include "kiwi_render_model.h"
 #include "pty_watch.h"
 
+void kiwi_cocoa_wake(void);
+
 static void kiwi_glfw_pty_ready(void *userdata) {
   (void)userdata;
-  glfwPostEmptyEvent();
+  kiwi_cocoa_wake();
 }
 
 KiwiPtyWatch *kiwi_surface_create_pty_watch(void) {

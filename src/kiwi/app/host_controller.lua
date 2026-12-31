@@ -2866,6 +2866,8 @@ function Controller.run(window, host, options)
         local virtual_count = session_state.kitty_placements.virtual_count
         local placement_generation = session_state.kitty_placements.next_id
         session.terminal:write(output)
+        local replies = session.terminal:pop_responses()
+        if #replies > 0 then session.pty:reply(table.concat(replies)) end
         session_state = Terminal.state(session.terminal)
         if kitty_graphics_report and kitty_transfer_started_at == nil and session_state.kitty_graphics.transfer ~= nil then
           kitty_transfer_started_at = now

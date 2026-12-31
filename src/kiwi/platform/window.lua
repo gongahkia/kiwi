@@ -27,6 +27,7 @@ void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, doub
 int kiwi_cocoa_text_input_round_trip(void* window);
 int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
 int kiwi_cocoa_system_appearance(void* window);
+void kiwi_cocoa_wait(double seconds);
 void kiwi_cocoa_set_appearance(void* window, int dark);
 int kiwi_cocoa_menu_install(void* window, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_menu_remove(void* window);
@@ -983,8 +984,8 @@ function Window.wait_events_for(timeout, windows)
   assert(type(timeout) == "number" and timeout >= 0, "event wait timeout must be non-negative")
   assert(type(windows) == "table", "event waiting needs a window list")
   if timeout == 0 then glfw.lib.glfwPollEvents()
-  elseif timeout == math.huge then glfw.lib.glfwWaitEvents()
-  else glfw.lib.glfwWaitEventsTimeout(timeout) end
+  elseif timeout == math.huge then native.kiwi_cocoa_wait(1e9)
+  else native.kiwi_cocoa_wait(timeout) end
   flush_input_correlations(windows)
 end
 

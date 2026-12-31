@@ -205,4 +205,22 @@ return {
     service:exchange({ target }, function() end, consume)
     Assert.truthy(now - started <= Service.stream_seconds + 0.001)
   end,
+  output_service_reads_on_after_a_reply = function()
+    local now, questions = 0, 5
+    local target = session("query")
+    local pty = target.pty
+    pty.pending, pty.pending_offset, pty.bytes_written = "", 1, 0
+    function pty:wait_output()
+      now, questions = now + 0.0001, questions - 1
+      if questions > 0 then self.bytes = "query"; return true end
+      return false
+    end
+    local service = Service.new({ clock = function() return now end })
+    local function reply(owner, output)
+      if #output > 0 then owner.pty.replied = true end
+      consume(owner, output)
+    end
+    Assert.equal(service:exchange({ target }, function() end, reply), 25)
+    Assert.equal(pty.replied, nil)
+  end,
 }
