@@ -116,6 +116,7 @@ local suites = {
   "tests.test_command_regions",
   "tests.test_command_status",
   "tests.test_folds",
+  "tests.test_pin",
   "tests.test_command_panel",
   "tests.test_command_region_retention",
   "tests.test_compositor",

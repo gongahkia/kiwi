@@ -423,6 +423,12 @@ function CommandView.open(state, region_id, options)
     keys[#keys + 1] = { key = "r", title = "Reload in full", literal = rerun, follow = true, confirm = confirm }
     model.view = { name = model.view.name, title = model.view.title, after = model.view.after, keys = keys }
   end
+  if region and region.command_text and model.view then
+    local keys = {}
+    for _, key in ipairs(model.view.keys) do keys[#keys + 1] = key end
+    keys[#keys + 1] = { key = "w", title = "Pin", action = "pin" }
+    model.view = { name = model.view.name, title = model.view.title, after = model.view.after, keys = keys }
+  end
   return model
 end
 
@@ -436,11 +442,12 @@ function CommandView.bytes(state, prompt, foreground, text, run)
 end
 
 -- Does what a key says for a row. Returns bytes for the shell, or nil and a status; the third
--- value says which command to show when it finishes.
+-- value says which command to show when it finishes, and the fourth which command to pin.
 function CommandView.perform(model, name, index, context)
   local text, reason, key, confirm = CommandView.command(model, name, index, context.scripting)
   if not key then return nil, reason end
   local data, state = model:data(index), context.state
+  if key.action == "pin" then return nil, nil, nil, model.region_id end
   if key.action == "copy" then return nil, context.clipboard:copy_text(data.item) and "Copied " .. data.item or "Nothing copied" end
   if key.action == "open-url" then
     local opened, status = context.hyperlink:activate({ uri = data.url })

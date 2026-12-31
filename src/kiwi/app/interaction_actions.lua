@@ -119,6 +119,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 97, action = "fold-all", kind = "command", title = "Fold All Output",
   description = "Fold the output of every finished command, or open them all again.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 98, action = "pin-command", kind = "command", title = "Pin Command",
+  description = "Keep a finished command's output in a small pane and run it again when files change.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

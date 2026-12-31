@@ -96,4 +96,18 @@ function Compare.build(state, region_id, limit)
   return table.concat(lines, "\n"), nil, details
 end
 
+-- What changed between two outputs, as a line or two with a tone each. Nil when nothing did.
+function Compare.summary(old, new)
+  local old_lines, new_lines = output_lines(old), output_lines(new)
+  local operations, stats = LineDiff.compare(old_lines, new_lines, { mask = LineDiff.mask })
+  if not operations then return { { "Very different from last time" } } end
+  if stats.added == 0 and stats.removed == 0 then return nil end
+  local lines = {}
+  local failing, passing = TestResults.changes(old_lines, new_lines)
+  if #failing > 0 then lines[#lines + 1] = { named("Newly failing", failing), "removed" } end
+  if #passing > 0 then lines[#lines + 1] = { named("Newly passing", passing), "added" } end
+  if #lines == 0 then lines[1] = { "Changed: " .. counted(stats.added, "line") .. " added, " .. stats.removed .. " removed" } end
+  return lines
+end
+
 return Compare

@@ -547,6 +547,8 @@ function Controller.run(window, host, options)
       state = function() return state end,
       changed = function() renderer:invalidate("terminal") end,
       say = function(kind) if window.clipboard_toast then window:clipboard_toast(kind) end end,
+      clock = window.clock,
+      open_pin = function(...) return panel.open_pin(...) end,
     })
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end
@@ -788,19 +790,32 @@ function Controller.run(window, host, options)
       end, "New Tab from Profile")
     end
 
-    local function create_split(direction, profile, cwd)
+    local function create_split(direction, profile, cwd, command, ratio)
       if recorder then return nil, "splits are unavailable while --record is active" end
       local fits, fit_reason, grid = workspace:can_split(direction, workspace_columns, workspace_rows)
       if not fits then return nil, fit_reason end
       local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset, inset_y, gutter)
-      local session = new_session(child.columns, child.rows, nil, cwd, profile)
-      local pane, reason = workspace:split(direction, session)
+      local session = new_session(child.columns, child.rows, command, cwd, profile)
+      local pane, reason = workspace:split(direction, session, { ratio = ratio })
       if pane == nil then
         destroy_session(session)
         return nil, reason
       end
       assert(refresh_workspace_layout())
       return activate_pane(pane.id)
+    end
+
+    -- A pin's pane runs a small program from Kiwi's own folder, beside the pane it came from, which keeps the focus.
+    function panel.open_pin(definition, last, bytes)
+      local origin, wide = workspace:active_pane(), state.columns >= 100
+      local command = require("kiwi.app.pin").command(definition, last, arg[-1] or "luajit", assert(package.searchpath("kiwi.app.main", package.path)))
+      local opened, reason = create_split(wide and "vertical" or "horizontal", nil, false, command, wide and 0.62 or 0.6)
+      if not opened then return nil, reason end
+      local session = workspace:active_pane().session
+      session.pin = definition
+      session.pty.startup_command, session.pty.startup_directory = nil, definition.directory -- a saved template opens a shell here
+      if bytes then session.terminal:write(bytes) end
+      return activate_pane(origin.id)
     end
 
     local function remove_pane(pane)
@@ -920,7 +935,7 @@ function Controller.run(window, host, options)
       busy = function(pane)
         local session = pane.session
         local pty = session.pty
-        return not pty or pty.eof or pty.exited or session.child_status ~= nil or session.closed or running_jobs(pane) > 0
+        return session.pin or not pty or pty.eof or pty.exited or session.child_status ~= nil or session.closed or running_jobs(pane) > 0
       end,
       park = function(session)
         if options.application.control then
@@ -1613,8 +1628,9 @@ function Controller.run(window, host, options)
 
     function panel.act(key)
       local view = panel.view
-      local bytes, reason, follow = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
+      local bytes, reason, follow, pin = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
         foreground = pty:is_foreground(), clipboard = clipboard, hyperlink = hyperlink, scripting = options.application.scripting })
+      if pin then panel.close(); panel.commands:pin(state.command_regions.by_id[pin]); return end
       if not bytes then view.status, view.dirty = reason, true; return end
       panel.close()
       enqueue_input(bytes)
@@ -3026,7 +3042,7 @@ function Controller.run(window, host, options)
             end
           else
             local consumed, status, first_report = configuration.host_effects:consume(effect, {
-              focused = window_focused and session == active_session,
+              focused = window_focused and session == active_session or session.pin ~= nil and effect.kind == "shell_marker",
               news = effect.kind == "program_status_changed" and Terminal.state(session.terminal).program_status:take_news() or nil,
               now = now,
               source = session,

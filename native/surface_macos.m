@@ -1343,7 +1343,9 @@ static char kiwi_cocoa_clipboard_toast_key;
   _kind = kind;
   NSArray<NSString *> *texts = @[ @"Copied", @"Pasted", @"Too much text to copy", @"Couldn't copy", @"Too much text to paste",
     @"Couldn't paste", @"No text to paste", @"Not sent: the program isn't reading input",
-    @"Folds as it leaves the screen", @"No finished output to fold", @"Finished output folded", @"Folded output opened" ];
+    @"Folds as it leaves the screen", @"No finished output to fold", @"Finished output folded", @"Folded output opened",
+    @"No finished command to pin", @"Can't pin: this shell doesn't say what ran", @"Can't pin: it didn't run on this Mac",
+    @"No room for another pane" ];
   NSString *text = texts[(NSUInteger)kind - 1];
   _message.stringValue = text;
   [_message sizeToFit];
@@ -1370,7 +1372,7 @@ void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (owner == nil) return;
     KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key);
-    if (kind < 1 || kind > 12) { [toast dismiss]; return; }
+    if (kind < 1 || kind > 16) { [toast dismiss]; return; }
     if (!owner.visible || owner.miniaturized || owner.contentView == nil) return;
     if (toast == nil) {
       toast = [[[KiwiCocoaClipboardToast alloc] initWithFrame:NSZeroRect] autorelease];
