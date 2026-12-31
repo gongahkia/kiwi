@@ -120,6 +120,7 @@ typedef struct {
 } KiwiCocoaDisplayTiming;
 int kiwi_cocoa_display_timing(void* window, KiwiCocoaDisplayTiming* timing);
 const char* kiwi_surface_last_error(void);
+int kiwi_quick_expect(void);
 int kiwi_quick_prepare(void* window);
 void kiwi_quick_release(void* window);
 int kiwi_quick_screen(double* frame);
@@ -1354,6 +1355,11 @@ function Window.hold(wanted)
 end
 
 -- Make this new, hidden window the quick terminal's floating panel.
+-- Call right before creating the quick terminal's window.
+function Window.quick_expect()
+  assert(native.kiwi_quick_expect() ~= 0, "macOS did not accept the quick terminal's window")
+end
+
 function Window:quick_prepare()
   local cocoa = glfw.lib.glfwGetCocoaWindow(self.handle)
   assert(native.kiwi_quick_prepare(cocoa) ~= 0, "macOS did not accept the quick terminal's window")

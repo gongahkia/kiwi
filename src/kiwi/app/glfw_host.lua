@@ -12,6 +12,7 @@ local Host = {
 
 function Host.new(geometry, title, options, hidden)
   options = options or {}
+  if options.quick_terminal then Window.quick_expect() end
   return Window.new(
     geometry and geometry.width or 1600,
     geometry and geometry.height or 960,

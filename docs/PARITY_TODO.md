@@ -47,18 +47,13 @@ Kiwi's code on 2026-12-31. Option as Alt, paste protection, secure keyboard
 entry, copy and paste, and cursor, contrast, padding and font settings are done
 ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
 
-1. **Quick terminal**: built, waiting for its first live run. Run
-   `make quick-terminal-check`, then the steps by hand in the
-   [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
-2. **Saved window positions are ignored.** `Controller.run` tests a `geometry`
-   that no longer exists, so restored and moved windows open wherever macOS puts
-   them. Use `options.geometry`, but keep the window on a display that is still
-   connected, and check it in a window.
-3. **Mac app behavior.** Stay open after the last window closes, reopen from the
+1. **Quick terminal**: built and passing its live check. The steps by hand are
+   in the [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
+2. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-4. **Looks.** Background blur, a background image, and a full-screen action.
-5. **A signed, notarized app and automatic updates.** Needs a paid Apple
+3. **Looks.** Background blur, a background image, and a full-screen action.
+4. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
@@ -81,8 +76,8 @@ Deferred unless asked: a native Windows build, and Linux.
   [Patch and reproduction](../integrations/yazi/README.md)
 - [ ] Verify stock Yazi previews on macOS, and its automatic Kitty adapter
   selection inside tmux when it recognizes Kiwi or probes for placeholders.
-- [ ] Ghostty-style quick terminal. Built for macOS with unit tests; no live run
-  yet. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
+- [ ] Ghostty-style quick terminal. Built for macOS; live check passes, a real
+  key and full-screen apps untested. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
 
 ## Everyday workflow
 
