@@ -21,6 +21,9 @@ KittyGraphics.default_max_gpu_bytes = 64 * 1024 * 1024
 KittyGraphics.default_max_animation_bytes = 32 * 1024 * 1024
 KittyGraphics.default_max_animation_frames = 256
 KittyGraphics.minimum_animation_delay = 1 / 60
+-- Placements with these image IDs are widgets (kiwi.terminal.widgets), which keep
+-- their own pictures and memory limit. Programs cannot name an ID above 32 bits.
+KittyGraphics.widget_image_ids = 0x200000000
 
 local function positive_integer(value, name)
   assert(type(value) == "number" and value >= 1 and value % 1 == 0, name .. " must be a positive integer")
@@ -567,6 +570,7 @@ function KittyGraphics:upload_descriptor(id)
 end
 
 function KittyGraphics:register_gpu_upload(id, generation, bytes)
+  if id > KittyGraphics.widget_image_ids then return true end
   local image = self.images[id]
   if image == nil or image.generation ~= generation then return nil, "stale-image" end
   if image.gpu_bytes ~= 0 then return nil, "gpu-already-registered" end

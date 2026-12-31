@@ -406,11 +406,12 @@ function KittyPlacements:remove_image(image_id)
   return removed
 end
 
-function KittyPlacements:release_line(scope, line_id)
+-- With `images_only`, widgets stay: a program that clears its images did not mean them.
+function KittyPlacements:release_line(scope, line_id, images_only)
   local placements = self.relative_count > 0 and { unpack(self.placements) } or self.placements
   for index = #placements, 1, -1 do
     local placement = placements[index]
-    if placement.index and placement.scope == scope then
+    if placement.index and placement.scope == scope and not (images_only and placement.widget) then
       for row_index = #placement.rows, 1, -1 do
         if placement.rows[row_index].line_id == line_id then
           table.remove(placement.rows, row_index)
@@ -421,6 +422,18 @@ function KittyPlacements:release_line(scope, line_id)
       end
     end
   end
+end
+
+function KittyPlacements:widget_ids(ids)
+  local kept
+  for _, placement in ipairs(self.placements) do
+    if placement.widget then
+      for _, id in ipairs(ids) do
+        if id == placement.id then kept = kept or {}; kept[#kept + 1] = id end
+      end
+    end
+  end
+  return kept
 end
 
 function KittyPlacements:clear_scope(scope)
