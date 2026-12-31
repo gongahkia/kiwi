@@ -47,6 +47,7 @@ local suites = {
   "tests.test_activity",
   "tests.test_closed_panes",
   "tests.test_closed_tabs",
+  "tests.test_quick_terminal",
   "tests.test_scripting",
   "tests.test_host_controller",
   "tests.test_terminal",
