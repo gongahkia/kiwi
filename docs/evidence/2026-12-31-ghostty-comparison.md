@@ -90,10 +90,28 @@ Ghostty was still started through `open`, so launch times are not comparable.
 The short runs are slower because the first two turns still read small blocks.
 One plain long run was an outlier at 54 MiB/s; the cause is unknown.
 
-## Next
+## Why Kiwi is still slower
 
-Kiwi is not level with Ghostty yet. For speed, the start of a burst. For
-memory, a `footprint` breakdown puts 99 MB of Kiwi's 222 in graphics driver
-memory, mostly 44 blocks of 2 MB present from the first frame; Ghostty has 24
-such blocks and 51 MB. A guess, not tested: Kiwi draws each frame in several
-render passes, and merging them may need fewer. Lua's own memory is about 28 MB.
+Diagnosis only; nothing below is fixed yet. Measured with separate probes for
+each layer, then with an instrumented copy of Kiwi in a live window.
+
+- **Reading.** macOS returns 1 KiB per read. Kiwi's reader thread calls `poll`
+  before each one and gets 144 to 252 MiB/s. Small C readers got 255 to 274 with
+  `poll`, 314 to 366 with blocking reads and 482 to 526 when they retried up to
+  200 times before `poll`. The CPU cost of retrying was not measured.
+- **Work repeated for every block.** The last screenful of each block goes
+  through the Lua path (6 to 45 MiB/s), and the old screen is packed into
+  history. Without a window, with 256 KiB blocks, the two take about 67% of
+  processing time for plain text, 45% for Unicode and 25% for styled text. A
+  live turn handles about eight blocks and draws once, so most of it is unseen.
+- **Styles.** History chunks hold up to 256 rows, and each asks Lua again what
+  every style means: 176 MiB/s with 8 shades, 129 with 256.
+- **Start of a burst.** The first two turns handled only 60 to 350 KiB and took
+  about 30 ms, most of a short run. About 13 ms of it falls between the turns;
+  its cause was not traced.
+- **Drawing and other work between turns** took 15 to 41% of long runs.
+
+**Memory.** Merging render passes would not remove the 2 MB driver blocks: there
+were 44 whether Kiwi drew eight passes or one. Six of the eight passes draw
+nothing in an idle window, and skipping them brought idle memory from 219 to
+204 MiB. What the driver blocks are for is unknown.
