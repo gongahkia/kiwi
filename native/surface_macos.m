@@ -2775,6 +2775,7 @@ void kiwi_cocoa_wait(double seconds) {
     // other sources also end a run: go back to sleep unless there is something to do
     while (!kiwi_cocoa_was_woken
         && ![NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil inMode:NSDefaultRunLoopMode dequeue:NO]) {
+      if (kiwi_cocoa_was_woken) break; // looking for events runs the loop, which can deliver the wake
       const CFTimeInterval left = deadline - CFAbsoluteTimeGetCurrent();
       if (left <= 0 || CFRunLoopRunInMode(kCFRunLoopDefaultMode, left, true) == kCFRunLoopRunTimedOut) break;
     }
