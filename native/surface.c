@@ -1001,7 +1001,7 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
   return used;
 }
 
-enum { KIWI_PTY_READER_CAPACITY = 16 * 1024, KIWI_PTY_READER_CHUNK = 8 * 1024 };
+enum { KIWI_PTY_READER_CAPACITY = 512 * 1024, KIWI_PTY_READER_CHUNK = 16 * 1024 };
 
 typedef struct KiwiPtyReader {
   pthread_t thread;
@@ -1057,10 +1057,16 @@ static void *kiwi_pty_reader_worker(void *argument) {
     const size_t free_bytes = KIWI_PTY_READER_CAPACITY - reader->length;
     if (span > free_bytes) span = free_bytes;
     if (span > KIWI_PTY_READER_CHUNK) span = KIWI_PTY_READER_CHUNK;
-    const int was_empty = reader->length == 0;
     KiwiPtyReadResult result = { .error_number = poll_error };
-    if (!poll_error)
-      reader->length += kiwi_pty_read_available(reader->master, reader->bytes + tail, span, &result);
+    size_t received = 0;
+    if (!poll_error) {
+      /* Only this thread fills the free part, so take can go on meanwhile. */
+      pthread_mutex_unlock(&reader->mutex);
+      received = kiwi_pty_read_available(reader->master, reader->bytes + tail, span, &result);
+      pthread_mutex_lock(&reader->mutex);
+    }
+    const int was_empty = reader->length == 0;
+    reader->length += received;
     reader->eof = result.eof;
     reader->error_number = result.error_number;
     const int finished = reader->eof || reader->error_number;

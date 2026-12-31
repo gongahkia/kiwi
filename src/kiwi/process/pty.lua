@@ -230,6 +230,7 @@ function Pty:start_reader()
   local reader = native.kiwi_pty_reader_new(self.fd, ready_fd)
   if reader == nil then return nil, errno_message("PTY reader") end
   self.reader = reader
+  self.read_buffer, self.read_capacity = ffi.new("uint8_t[65536]"), 65536 -- the thread is for a pane that prints a lot
   self.read_fd = tonumber(ready_fd[0])
   return true
 end
@@ -250,7 +251,7 @@ function Pty:read_available(max_bytes)
   local read_calls = 0
   local buffered
   while remaining > 0 do
-    local requested = math.min(8192, remaining)
+    local requested = math.min(self.read_capacity or 8192, remaining)
     if self.reader then
       buffered = tonumber(native.kiwi_pty_reader_take(self.reader, self.read_buffer, requested, self.read_result))
     else
@@ -338,13 +339,15 @@ function Pty:flush()
   return true
 end
 
-local exchange_poll = ffi.new("KiwiPollFd[1]")
+local exchange_poll = ffi.new("KiwiPollFd[2]")
 
 -- Wait until the child takes more input or has written output.
 function Pty:wait_exchange(seconds)
   if self.fd == nil or self.eof or seconds <= 0 then return false end
-  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.fd, 5, 0 -- POLLIN and POLLOUT.
-  return ffi.C.poll(exchange_poll, 1, math.ceil(seconds * 1000)) > 0
+  local reading = self.read_fd -- a reader thread empties the PTY itself
+  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.fd, reading and 4 or 5, 0 -- POLLIN and POLLOUT.
+  exchange_poll[1].fd, exchange_poll[1].events, exchange_poll[1].revents = reading or -1, 1, 0
+  return ffi.C.poll(exchange_poll, 2, math.ceil(seconds * 1000)) > 0
 end
 
 -- Answer a program's query without waiting for the next frame.
@@ -357,7 +360,7 @@ end
 -- Give a program that is still printing a moment to refill the PTY.
 function Pty:wait_output()
   if self.fd == nil or self.eof then return false end
-  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.fd, 1, 0 -- POLLIN.
+  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.read_fd or self.fd, 1, 0 -- POLLIN.
   return ffi.C.poll(exchange_poll, 1, 1) > 0
 end
 
