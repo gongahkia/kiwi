@@ -19,6 +19,12 @@ if arg[1] == "ctl" then
   end
   return
 end
+if arg[1] == "widget" then
+  local code, reason = require("kiwi.app.widget_cli").run(arg)
+  if not code then io.stderr:write("Kiwi widget: ", reason, "\n") end
+  io.stdout:flush()
+  os.exit(code or 2)
+end
 if arg[1] == "sessions" then
   local ok, reason = pcall(function()
     require("kiwi.process.tmux_checkpoint").run(arg[2], arg[3], #arg == 4 and arg[4] or nil)
