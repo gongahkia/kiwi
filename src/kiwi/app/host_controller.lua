@@ -290,6 +290,7 @@ function Controller.run(window, host, options)
         state_options = {
           terminal_version = require("kiwi.build").info().version,
           scrollback_limit = configuration.scrollback_limit,
+          scrollback_memory = configuration.scrollback_memory,
           ambiguous_width = configuration.ambiguous_width,
           osc52_read = configuration.osc52_read == "allow",
           osc52_write = configuration.osc52_write,
