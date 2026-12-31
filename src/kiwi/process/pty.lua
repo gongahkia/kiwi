@@ -334,6 +334,13 @@ function Pty:wait_exchange(seconds)
   return ffi.C.poll(exchange_poll, 1, math.ceil(seconds * 1000)) > 0
 end
 
+-- Give a program that is still printing a moment to refill the PTY.
+function Pty:wait_output()
+  if self.fd == nil or self.eof then return false end
+  exchange_poll[0].fd, exchange_poll[0].events, exchange_poll[0].revents = self.fd, 1, 0 -- POLLIN.
+  return ffi.C.poll(exchange_poll, 1, 1) > 0
+end
+
 function Pty:resize(columns, rows, cell_width, cell_height)
   assert(columns > 0 and rows > 0 and columns <= 65535 and rows <= 65535, "PTY dimensions must fit winsize")
   if self.fd == nil then

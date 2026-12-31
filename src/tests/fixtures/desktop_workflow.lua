@@ -9,7 +9,7 @@ local Pty = require("kiwi.process.pty")
 local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
-local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
+local bars, clipboard, rich, tool_probe, input_bytes = {}, {}, {}, {}, 0
 local titles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
@@ -34,6 +34,11 @@ function Window:clipboard_write(text)
   if #text ~= 0 then assert(self:cocoa_private_clipboard_round_trip(text)) end
   clipboard[self] = text
   return true
+end
+
+function Window:clipboard_write_rich(text, html)
+  rich[self] = html
+  return self:clipboard_write(text)
 end
 
 function Window:clipboard_read(maximum)
@@ -147,7 +152,7 @@ local function forget_closed()
     if window.handle == nil then
       windows[id] = nil
       handlers[window], frames[window], resize_requests[window] = nil, nil, nil
-      bars[window], clipboard[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil
+      bars[window], clipboard[window], rich[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil, nil
       cursors[window], carets[window] = nil, nil
     end
   end
@@ -204,7 +209,7 @@ local function status(manager)
           cell_heights = cell_heights, title = titles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
-          bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
+          bar = bars[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
       end
     end
   end

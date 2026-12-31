@@ -26,9 +26,22 @@ def --env __kiwi_nu_prompt [] {
   __kiwi_nu_marker A
 }
 
+# percent-encoded text of the command about to run, or nothing when it is too long.
+def __kiwi_nu_command [] {
+  let command = (try { commandline } catch { '' } | default '' | url encode --all)
+  if ($command | str length) > 2048 { '' } else { $command }
+}
+
 def __kiwi_nu_preexec [] {
+  let command = (__kiwi_nu_command)
   __kiwi_nu_marker B
-  __kiwi_nu_marker C
+  __kiwi_nu_marker (if $command == '' { 'C' } else { $"C;cmdline_url=($command)" })
+}
+
+# nushell sends its own bare C right after this, which Kiwi counts as a repeat.
+def __kiwi_nu_report_command [] {
+  let command = (__kiwi_nu_command)
+  if $command != '' { __kiwi_nu_marker $"C;cmdline_url=($command)" }
 }
 
 def --env kiwi_shell_integration_uninstall [] {
@@ -46,13 +59,16 @@ def --env __kiwi_nu_enable [] {
   if ($env.__kiwi_nu_active? | default false) { return }
 
   let config = ($env.config? | default {})
-  if ($config.shell_integration.osc133? | default false) { return }
   let hooks = ($config.hooks? | default {})
   let prompt_hooks = ($hooks.pre_prompt? | default [])
   let execution_hooks = ($hooks.pre_execution? | default [])
   $env.__kiwi_nu_hooks_before = $hooks
   $env.__kiwi_nu_prompt_seen = false
   $env.__kiwi_nu_active = true
+  if ($config.shell_integration?.osc133? | default false) {
+    $env.config = ($config | upsert hooks ($hooks | upsert pre_execution ([{|| __kiwi_nu_report_command }] | append $execution_hooks)))
+    return
+  }
   $env.config = ($config | upsert hooks (
     $hooks
     | upsert pre_prompt ([{|| __kiwi_nu_prompt }] | append $prompt_hooks)

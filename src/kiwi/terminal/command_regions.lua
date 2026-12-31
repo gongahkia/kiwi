@@ -92,6 +92,7 @@ function CommandRegions:append(event, state, recovery)
     state = state,
   }
   if state == "prompt" then region.prompt_start = copy_position(event) end
+  if event.click_events then region.click_events = true end
   if state == "command" then region.command_start = copy_position(event) end
   if state == "output" then region.output_start = copy_position(event) end
   self.regions[#self.regions + 1] = region
@@ -143,7 +144,7 @@ end
 
 function CommandRegions:remap_positions(scope, mapper)
   assert(type(mapper) == "function", "command-region remap requires a mapper")
-  local fields = { "start", "last_position", "prompt_start", "command_start", "output_start", "finish" }
+  local fields = { "start", "last_position", "prompt_start", "command_start", "output_start", "finish", "input_start" }
   for _, region in ipairs(self.regions) do
     for _, field in ipairs(fields) do
       local position = region[field]

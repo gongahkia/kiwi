@@ -32,6 +32,8 @@ Config.edit_template = [[# Kiwi configuration
 # mouse-hide-while-typing = false
 # clipboard-toast = true
 # copy-on-select = false
+# copy-format = rich
+# cursor-click-to-move = true
 # copy-animation = true
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
@@ -269,6 +271,8 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     copy_on_select = false,
+    copy_format = "rich",
+    cursor_click_to_move = true,
     cursor_style = "block",
     cursor_style_blink = true,
     minimum_contrast = 1,
@@ -523,6 +527,11 @@ local function apply_value(config, key, raw, line)
     config.clipboard_toast = parse_boolean(raw, line)
   elseif key == "copy-on-select" then
     config.copy_on_select = parse_boolean(raw, line)
+  elseif key == "copy-format" then
+    config.copy_format = parse_string(raw, line)
+    if config.copy_format ~= "rich" and config.copy_format ~= "plain" then error("configuration line " .. line .. " copy-format must be rich or plain") end
+  elseif key == "cursor-click-to-move" then
+    config.cursor_click_to_move = parse_boolean(raw, line)
   elseif key == "cursor-style" then
     config.cursor_style = parse_string(raw, line)
     if not cursor_styles[config.cursor_style] then error("configuration line " .. line .. " cursor-style must be block, bar, or underline") end

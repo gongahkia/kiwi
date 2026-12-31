@@ -4,6 +4,7 @@ local ShellIntegration = {}
 ShellIntegration.__index = ShellIntegration
 
 ShellIntegration.maximum_cwd_bytes = 2048
+ShellIntegration.maximum_command_bytes = 1024
 ShellIntegration.default_event_limit = 512
 ShellIntegration.default_directory_limit = 128
 
@@ -32,7 +33,7 @@ local function valid_ascii_uri(value, maximum)
   return true
 end
 
-local function percent_decode_path(value)
+local function percent_decode(value)
   local decoded = {}
   local index = 1
   while index <= #value do
@@ -49,9 +50,15 @@ local function percent_decode_path(value)
       index = index + 1
     end
   end
-  local path = table.concat(decoded)
-  if path:sub(1, 1) ~= "/" or not valid_utf8(path) then return nil end
-  return path
+  decoded = table.concat(decoded)
+  return valid_utf8(decoded) and decoded or nil
+end
+
+-- The command line as the shell read it. A bad one is dropped, not the marker it came with.
+local function decode_command(value)
+  local command = percent_decode(value:match("^[^;]*"))
+  if command == nil or #command > ShellIntegration.maximum_command_bytes or not command:find("%S") then return nil end
+  return (command:gsub("[%z\1-\9\11-\31\127]", " "))
 end
 
 local function local_hostname_matches(host, hostname)
@@ -74,7 +81,8 @@ end
 function ShellIntegration.local_path(directory, hostname)
   if type(directory) ~= "table" or type(directory.host) ~= "string" or type(directory.path) ~= "string" then return nil end
   if not local_hostname_matches(directory.host, hostname) then return nil end
-  return percent_decode_path(directory.path)
+  local path = percent_decode(directory.path)
+  return path and path:sub(1, 1) == "/" and path or nil
 end
 
 -- Options after `A`, as in `A;k=i;click_events=1;redraw=0`. Shells add new ones,
@@ -93,8 +101,11 @@ function ShellIntegration.parse_marker(value)
   local kind = marker_kinds[value]
   if kind then return { kind = kind } end
   local options = value:match("^A;(.*)$")
-  if options and starts_prompt(options) then return { kind = "prompt" } end
-  if value:match("^C;cmdline_url=") then return { kind = "command_executed" } end
+  if options and starts_prompt(options) then
+    return { kind = "prompt", click_events = (";" .. options .. ";"):find(";click_events=1;", 1, true) and true or nil }
+  end
+  local command = value:match("^C;cmdline_url=(.*)$")
+  if command then return { kind = "command_executed", command = decode_command(command) } end
   if value == "D" then return { kind = "command_finished" } end
   local status = value:match("^D;(%d+)$")
   if status == nil then
@@ -200,7 +211,9 @@ function ShellIntegration:apply_marker(value, position)
     if status == "unknown-marker" then self.stats.markers_unknown = self.stats.markers_unknown + 1 else self.stats.rejected = self.stats.rejected + 1 end
     return nil, status
   end
-  return self:record(marker.kind, position, marker.exit_status), "accepted"
+  local event = self:record(marker.kind, position, marker.exit_status)
+  event.click_events = marker.click_events
+  return event, "accepted", marker.command
 end
 
 function ShellIntegration:remap_positions(scope, mapper)

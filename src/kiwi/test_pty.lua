@@ -671,6 +671,31 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       Assert.equal(assert(state:command_output(4096, region)), "draft-first\ndraft-second\n")
     end
 
+    do -- click between the two words of a typed command, then type there
+      local PromptClick = require("kiwi.input.prompt_click")
+      local function screen_text()
+        state:select_all()
+        local text = state:selection_text(65536) or ""
+        state.selection:clear()
+        return text
+      end
+      local idle = prompt()
+      PromptClick.note_input(state)
+      child:enqueue("echo left right")
+      wait("the typed command", function() return screen_text():find("echo left right", 1, true) end)
+      local row, column = state.primary.cursor.row
+      for index = 0, state.columns - 1 do
+        if state.primary.rows[row].cells[index].glyph == "r" and state.primary.rows[row].cells[index + 1].glyph == "i" then column = index end
+      end
+      local bytes, times = PromptClick.bytes(state, row, assert(column))
+      child:enqueue(assert(bytes, "the click did nothing"):rep(times or 1))
+      wait("the cursor under the click", function() return state.primary.cursor.row == row and state.primary.cursor.column == column end)
+      child:enqueue("X")
+      wait("text typed at the click", function() return screen_text():find("echo left Xright", 1, true) end)
+      child:enqueue("\r")
+      wait("the next prompt", function() return prompt() and prompt() ~= idle end)
+    end
+
     if shell == "zsh" and command_path("less") then
       local idle = prompt()
       child:enqueue("less composer-output.txt\r")
@@ -724,6 +749,85 @@ test("table_cli_streams_text_fields_through_a_real_pty", function()
   Assert.equal(state.command_table.rows[2][2], "failed")
   Assert.truthy(transcript:find("2 rows ready", 1, true))
 end)
+
+local function verify_compared_runs(shell, executable)
+  local Terminal = require("kiwi.session.terminal")
+  local Panel = require("kiwi.app.command_panel")
+  local Compare = require("kiwi.app.command_compare")
+  local root = assert(os.getenv("KIWI_ROOT"))
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-compare.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local terminal, child
+  local ok, problem = xpcall(function()
+    local zshrc = assert(io.open(directory .. "/.zshrc", "wb"))
+    assert(zshrc:write("unset HISTFILE\nPROMPT='%D{%s%6.} $ '\n")) -- a prompt that never repeats
+    assert(zshrc:close())
+    local environment = require("kiwi.process.environment").terminal(root .. "/.build/terminfo")
+    for name, value in pairs({ HOME = directory, ZDOTDIR = directory, XDG_CONFIG_HOME = directory, XDG_DATA_HOME = directory,
+      XDG_STATE_HOME = directory, XDG_CACHE_HOME = directory, HISTFILE = "/dev/null", ENV = false, fish_features = false,
+      RPROMPT = "", TMUX = false, TMUX_PANE = false, skip_global_compinit = "1", LC_ALL = "en_US.UTF-8" }) do environment[name] = value end
+    local command, additions, reason = require("kiwi.process.shell_integration").prepare({ executable }, root .. "/integrations/v1",
+      function(name) return environment[name] end)
+    assert(additions.KIWI_SHELL_INTEGRATION, reason)
+    for name, value in pairs(additions) do environment[name] = value end
+    terminal = Terminal.new({ columns = 100, rows = 24 })
+    local state = Terminal.state(terminal)
+    child = Pty.spawn(command, 100, 24, environment, { cwd = directory })
+    local function wait(label, predicate)
+      local deadline, observed = Metrics.monotonic_seconds() + 8, ""
+      repeat
+        local output = child:read_available(4096)
+        observed = (observed .. output):sub(-4096)
+        terminal:write(output)
+        local responses = table.concat(terminal:pop_responses())
+        if responses ~= "" then child:enqueue(responses) end
+        child:flush()
+        if predicate() then return end
+        if child.eof then break end
+        ffi.C.usleep(5000)
+      until Metrics.monotonic_seconds() >= deadline
+      error(shell .. " did not reach " .. label .. ": " .. string.format("%q", observed))
+    end
+    local function prompt() return Panel.prompt(state, child:is_foreground()) end
+    local function write(text)
+      local file = assert(io.open(directory .. "/results", "wb"))
+      assert(file:write(text))
+      assert(file:close())
+    end
+    wait("the integrated prompt", function() return prompt() and state.modes.bracketed_paste end)
+    local function run(line)
+      local idle = prompt()
+      child:enqueue(line .. "\r")
+      wait("the prompt after " .. line, function()
+        return prompt() and prompt() ~= idle and state.modes.bracketed_paste and state:command_blocks()
+      end)
+      local blocks = state:command_blocks()
+      return state.command_regions.by_id[blocks.region_ids[blocks.rows[1]]]
+    end
+    write("started\nPASS one\nPASS two\nran in 0.12s\n")
+    Assert.equal(run("/bin/cat  'results'").command_text, "/bin/cat  'results'")
+    Assert.equal(run("/bin/echo 100%").command_text, "/bin/echo 100%")
+    write("started\nPASS one\nFAIL two\nran in 3.4s\n")
+    Assert.equal(run("/bin/cat  'results'").command_text, "/bin/cat  'results'")
+    local text, _, details = Compare.build(state, nil, Panel.output_limit)
+    Assert.equal(text, "1 line added, 1 removed, 3 unchanged since the previous run.\nNewly failing (1): two\n\n"
+      .. "  started\n  PASS one\n- PASS two\n+ FAIL two\n  ran in 3.4s")
+    Assert.equal(details.label, "/bin/cat  'results'")
+    Assert.equal(details.previous_exit_status, 0)
+  end, debug.traceback)
+  if child then child:shutdown() end
+  if terminal then terminal:close() end
+  local cleanup = os.execute("rm -rf -- " .. shell_quote(directory))
+  assert(ok, problem)
+  Assert.equal(cleanup, 0, "failed to clean up the comparison fixture")
+end
+
+for _, shell in ipairs({ "zsh", "fish", "nu" }) do -- Bash does not report its command line
+  local path = command_path(shell)
+  if path then test("integrated_" .. shell .. "_compares_two_runs_by_command_line", function() verify_compared_runs(shell, path) end)
+  else io.stdout:write("SKIP compared runs PTY check (", shell, " unavailable).\n") end
+end
 
 test("a_window_of_resistant_children_uses_one_shutdown_grace_period", function()
   local children = {}

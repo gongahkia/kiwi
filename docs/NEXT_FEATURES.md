@@ -1,0 +1,103 @@
+# Next features: plan and reasoning
+
+Written 2026-12-31 for whoever picks this up next, including a new Claude Code
+session. It says what was agreed, why, and how far each part is. Update the
+status column as work lands, and put test results in `docs/evidence/`.
+
+## Direction
+
+- Kiwi should be an extremely good macOS terminal, and especially pleasant for
+  people running **coding agents** (Claude Code and similar) in it.
+- It should lean a little towards agent-focused terminals such as cmux, but not
+  be over-optimized for that or turn into a multiplexer.
+- It should feel like a native Mac product. The look and feel matters as much
+  as the feature, above all for the pane overview and rewind.
+- Speed should be at least around Ghostty's standard. It is not yet: see the
+  [comparison](evidence/2026-12-31-ghostty-comparison.md).
+- Ghostty and Rex features come first where they are missing. The features
+  below are meant to go beyond both.
+
+## Engineering decisions
+
+- **No full rewrite in Swift.** Kiwi is about 53,000 lines of Lua and 7,000 of
+  native code. A rewrite would stop everything else and would not look more
+  native by itself. This was put to the owner with the last four features; they
+  said to carry on.
+- **New Mac interface in Swift:** pane overview, peek, rewind timeline, widgets
+  and the menu bar item. Existing Objective-C stays.
+- **Output processing moves to native code.** macOS hands over about 1 KiB per
+  read, and the rest of the cost is Lua work per line.
+- **Native icons:** the toolbar already uses SF Symbols. The app itself still
+  needs a proper icon.
+- Every feature has a setting in the config file and is tested in a live window
+  before it is called done.
+
+## The twelve features
+
+| # | Feature | What it does | Status |
+| --- | --- | --- | --- |
+| 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | In progress |
+| 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Not started |
+| 3 | Compare runs | Rerun a command and see only what changed | In progress |
+| 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
+| 5 | Peek | Hover a path, image or color to preview it | Not started |
+| 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Not started |
+| 7 | Live widgets | Programs draw charts, progress rings and buttons | Not started |
+| 8 | Pinned commands | Output stays visible and reruns when files change | Not started |
+| 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Not started |
+| 10 | Smart folding | Long output collapses to one line; click to open | Not started |
+| 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Not started |
+| 12 | Menu bar Kiwi | Running commands and failures without switching windows | Not started |
+
+Considered and left out: a warning before dangerous commands (shown too often,
+it just gets clicked through) and a share card (nice, rarely used).
+
+### Reasoning for each
+
+- **Clickable output:** two layers. A generic one finds paths, URLs, hashes and
+  table columns in any output; specific views know a command's format. Anything
+  that can lose work only fills in the prompt and never runs on one key.
+- **Command map, timer, folding, menu bar:** all read the command regions that
+  shell integration already records (`src/kiwi/terminal/command_regions.lua`),
+  so they share one source. Build the map first.
+- **Compare runs:** compares the retained output of two runs of the same
+  command in the same directory.
+- **Rewind:** a slim timeline slides up from the bottom of the pane, with a
+  mark per command. A label says how far back the view is. Programs keep
+  running, Esc returns to now, and past text can be selected and copied.
+  Nothing goes to disk unless the user turns that on. It depends on the
+  compact history storage.
+- **Peek and overview:** use existing pane rendering for thumbnails, so what
+  is shown is live and not a stale picture.
+- **Widgets:** need a small documented escape sequence. Treat what programs
+  send as untrusted: bound the size and count, and a button may only send
+  input to the program that drew it.
+- **Pinned commands and project spaces:** a pinned command reruns on file
+  changes, so it must be pinned by the user and never by a project file
+  without asking.
+
+### For coding agents
+
+Small things to keep in mind while building the above: an agent waiting for an
+answer should stand out in the overview and menu bar (program status alerts
+already exist), long agent output should fold well, and paths an agent prints
+should open with a click.
+
+## Also agreed, outside the twelve
+
+- Quick terminal, opened by a global key, optimized for time to first frame.
+- Much longer history (in progress: compact storage of old lines).
+- Click to move the cursor and copy with formatting (done in `00078984`).
+- Memory kept by closed tabs (fixed, see the [soak note](evidence/2026-12-10-daily-use-soak.md)).
+
+## Order
+
+1. Output speed and idle memory.
+2. Clickable output, compare runs and longer history, already being built.
+3. Quick terminal, then command map, timer and folding.
+4. Pane overview, peek and menu bar.
+5. Rewind, then pinned commands, project spaces and widgets.
+6. A matched rerun of the Ghostty comparison.
+
+New features are committed locally and not pushed until the owner says so.
+Fixes that CI has to test may be pushed.

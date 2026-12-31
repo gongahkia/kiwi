@@ -153,6 +153,8 @@ window-padding-x = 6
 window-padding-y = 6
 mouse-hide-while-typing = false
 copy-on-select = false
+copy-format = rich
+cursor-click-to-move = true
 copy-animation = true
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
@@ -1050,11 +1052,22 @@ configuration bindings, and native Edit/View/Window menus.
   `clipboard-trim-trailing-spaces = false` to keep them. Rectangles keep theirs.
 - `copy-on-select = true` copies as soon as the mouse is released. It is off by
   default, since it replaces what is on the clipboard.
+- Copies keep colours, bold, italics, underlines and web links when pasted into
+  a document or mail, and stay plain text everywhere else. Default colours are
+  left out, so text stays readable on a white page. Selections over 1 MiB copy
+  as plain text. `copy-format = plain` always leaves the formatting out.
 - Copying a selection sends a shine across it. `copy-animation = false` turns it
   off, and it is skipped when macOS is set to reduce motion.
 - One copy or paste can hold up to 16 MiB.
 - Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.
+
+A plain click in the command you are typing moves the cursor there, including
+across a wrapped line. It needs shell integration. Kiwi sends the shell arrow
+keys, or the click itself to shells that ask for it, such as fish 4. Clicks on
+another line of a multi-line command, or on a greyed-out suggestion, do nothing
+unless the shell handles clicks itself. `cursor-click-to-move = false` turns it
+off.
 
 Command+C/V/A copy, paste, and select all; Command+F starts search;
 Command+G and Command+Shift+G navigate results; Command+K clears history;
@@ -1233,6 +1246,19 @@ Use Command in place of Ctrl for the default macOS shortcuts.
 - **Browse Command Blocks** (`Ctrl+Shift+Alt+B`) lists completed commands with
   their exit status and a retained output preview. Type to filter, use Up and
   Down to select a block, and press Enter to open its output.
+- **Compare With Previous Run** (no default key; bind `compare-command-output`)
+  shows what changed since the last time you ran the selected or most recent
+  command in this pane. Added lines are green and marked `+`, removed lines are
+  red and marked `-`, and long unchanged stretches are folded. The first line
+  counts the changes, and the next ones name tests that newly fail or newly
+  pass when both runs printed a result for them (Go `-v`, Cargo, pytest `-v`,
+  unittest `-v`, XCTest, TAP and Jest files). Durations, clock times, dates and
+  `0x` addresses are ignored when matching lines, and the new text is shown. A
+  bare `12:34` still counts as a change, because many tools print line and
+  column that way. Zsh, fish and Nushell tell Kiwi the exact command line. In
+  Bash the echoed prompt line has to match, so a clock in the prompt prevents a
+  comparison. Both outputs must still be in scrollback, be at most 256 KiB,
+  and differ by at most 500 lines.
 - **Open Result Table** (`Ctrl+Shift+B`) inspects the latest table in the pane.
   Type to filter, use Up and Down to select a row, and use Left and Right or
   click to select a column. Ctrl+S sorts by that column as text. Ctrl+C copies

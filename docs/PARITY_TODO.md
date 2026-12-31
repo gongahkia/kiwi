@@ -6,7 +6,8 @@ when deciding whether to adopt implementation changes by default.
 
 ## Next
 
-In suggested order.
+The agreed new features, their order and the reasoning are in
+[Next features](NEXT_FEATURES.md). The rest, in suggested order:
 
 1. **Desktop behavior that needs a person.** A real Chinese, Japanese or Korean
    input method, trackpad gestures, and moving windows between two displays.
@@ -99,6 +100,10 @@ Deferred unless asked: a native Windows build, and Linux.
   Allow a profile to set the launch command, directory, appearance, and
   label. Make profiles available to the palette, templates, and CLI.
   [Verification, on Linux](evidence/2026-12-07-launch-profiles.md)
+- [x] Compare a command's output with its previous run in the same pane, and
+  record the exact command line from zsh, fish and Nushell. Bash still uses the
+  echoed line. The live window step is written but has not run.
+  [Notes](evidence/2026-12-31-compare-runs.md)
 
 ## Automation and sessions
 

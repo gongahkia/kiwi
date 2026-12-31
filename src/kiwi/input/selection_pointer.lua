@@ -116,7 +116,9 @@ function SelectionPointer:handle(event, state, modes, mouse_shift_capture)
     end
     if event.kind == "button" and event.button == 0 and event.action == "release" then
       local changed = self:update_drag(state, event.selection_row, event.selection_column)
+      local drag = self.drag
       self.drag, self.edge = nil, nil
+      self.clicked = drag.unit == "cell" and not drag.moved and not drag.mode -- a plain click that selected nothing
       return true, changed
     end
   end

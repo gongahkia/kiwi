@@ -950,6 +950,11 @@ local function flush_input_correlations(windows)
   end
 end
 
+-- AppKit autoreleases closed windows. Without a pool per turn they would stay,
+-- with their drawing memory, until Kiwi quits.
+function Window.begin_turn() return ffi.C.objc_autoreleasePoolPush() end
+function Window.end_turn(pool) ffi.C.objc_autoreleasePoolPop(pool) end
+
 function Window.poll_events_for(windows)
   assert(type(windows) == "table", "event polling needs a window list")
   glfw.lib.glfwPollEvents()
@@ -1005,6 +1010,10 @@ function Window:clipboard_mime_read(primary, mime, maximum)
   if not bytes then return nil, reason end
   -- The shared Kitty state machine also accepts asynchronously fulfilled GDK reads.
   return { poll = function() return bytes end, destroy = function() end }
+end
+
+function Window:clipboard_write_rich(text, html)
+  return (self.cocoa_test_pasteboard or pasteboard):write({ { mime = "text/plain", bytes = text }, { mime = "text/html", bytes = html } })
 end
 
 function Window:clipboard_mime_write(primary, items)

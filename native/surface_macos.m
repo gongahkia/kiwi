@@ -1973,7 +1973,7 @@ int kiwi_cocoa_confirm_close(GLFWwindow *window, const char *message, const char
   }
 }
 
-/* Press Return's or Escape's button on the sheet that opens next, from inside its modal loop. */
+/* Press the confirming button or Cancel on the sheet that opens next, from inside its modal loop. */
 void kiwi_cocoa_confirm_answer_smoke(GLFWwindow *window, int accept, double delay) {
   @autoreleasepool {
     NSWindow *native_window = glfwGetCocoaWindow(window);
@@ -1983,7 +1983,8 @@ void kiwi_cocoa_confirm_answer_smoke(GLFWwindow *window, int accept, double dela
       if (native_window.attachedSheet.contentView != nil) [views addObject:native_window.attachedSheet.contentView];
       for (NSUInteger index = 0; index < views.count; index++) {
         NSButton *button = (NSButton *)views[index];
-        if ([button isKindOfClass:NSButton.class] && [button.keyEquivalent isEqualToString:accept ? @"\r" : @"\e"]) {
+        /* Newer AppKit takes Return away from a destructive button, so its key cannot identify it. */
+        if ([button isKindOfClass:NSButton.class] && (accept ? button.hasDestructiveAction : [button.keyEquivalent isEqualToString:@"\e"])) {
           [button performClick:nil];
           return;
         }

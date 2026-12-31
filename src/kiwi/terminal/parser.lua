@@ -23,6 +23,7 @@ function Parser.new(emit, options)
   local self = setmetatable({
     emit = assert(action_emit, "parser needs an action callback or terminal state sink"),
     print_sink = print_sink,
+    ascii_sink = print_sink and print_sink.write_ascii_run and print_sink or nil,
     mode = "ground",
     max_parameters = options.max_parameters or 32,
     max_parameter_value = options.max_parameter_value or 1000000,
@@ -463,7 +464,18 @@ function Parser:feed(bytes)
       if stop - index > take then self.string_overflow = true end
       index = stop
     end
-    if index <= length then self:process_byte(bytes:byte(index)) end
+    local byte = index <= length and bytes:byte(index)
+    if byte and byte >= 0x20 and byte <= 0x7e and self.ascii_sink and self.mode == "ground" and self.utf8.remaining == 0 then
+      local last = index
+      while last < length do
+        byte = bytes:byte(last + 1)
+        if byte < 0x20 or byte > 0x7e then break end
+        last = last + 1
+      end
+      self.stats.actions = self.stats.actions + last - index + 1
+      self.ascii_sink:write_ascii_run(bytes, index, last)
+      index = last
+    elseif byte then self:process_byte(byte) end
     index = index + 1
   end
 end

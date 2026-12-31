@@ -137,4 +137,22 @@ end
 
 Selection.snap = snap
 
+-- The columns of one document row that a selection covers: start included, finish not.
+function Selection.row_span(view, row, index, columns)
+  local block = view.mode == "block"
+  local start = (block or index == view.start.row_index) and view.start.column or 0
+  local finish = (block or index == view.finish.row_index) and view.finish.column or columns
+  if block then return Selection.snap(row, start, columns, false), Selection.snap(row, finish, columns, true) end
+  -- A selection through the right edge includes text, not unused cell padding.
+  -- Explicitly printed spaces carry codepoints and must survive copying.
+  if finish == columns then
+    while finish > start do
+      local cell = row.cells[finish - 1]
+      if cell and (cell.glyph ~= " " or cell.codepoints ~= nil or cell.continuation) then break end
+      finish = finish - 1
+    end
+  end
+  return start, finish
+end
+
 return Selection
