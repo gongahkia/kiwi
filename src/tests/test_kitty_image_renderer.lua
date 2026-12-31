@@ -221,4 +221,17 @@ return {
     Assert.equal(captured.resources["surface.color"].descriptor.access, "write")
     registry:destroy()
   end,
+  image_pixels_are_decoded_for_an_srgb_surface = function()
+    local ffi = require("ffi")
+    local handle, format = ffi.cast("void*", 1), nil
+    local api = setmetatable({ wgpuDeviceCreateTexture = function(_, descriptor) format = descriptor.format; return handle end },
+      { __index = function() return function() return handle end end })
+    for srgb, expected in pairs({ [true] = 0x17, [false] = 0x16 }) do
+      local images = KittyImages.new(1)
+      images.upload_pixels = function() end
+      images:create_texture({ native = { lib = api, constants = require("kiwi.ffi.wgpu").constants }, context = { surface_is_srgb = srgb },
+        resource_registry = { own_native = function() end } }, { id = 1, generation = 1, frame_revision = 1, width = 2, height = 2 })
+      Assert.equal(tonumber(format), expected)
+    end
+  end,
 }

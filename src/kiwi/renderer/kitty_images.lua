@@ -242,7 +242,7 @@ function KittyImages:create_texture(owner, image)
     texture_descriptor.size.width = image.width
     texture_descriptor.size.height = image.height
     texture_descriptor.size.depthOrArrayLayers = 1
-    texture_descriptor.format = c.texture_format_rgba8_unorm
+    texture_descriptor.format = owner.context.surface_is_srgb and c.texture_format_rgba8_unorm_srgb or c.texture_format_rgba8_unorm -- pixels are sRGB; an sRGB surface encodes them again
     texture_descriptor.mipLevelCount = 1
     texture_descriptor.sampleCount = 1
     entry.texture = assert_handle(api.wgpuDeviceCreateTexture(owner.context.device, texture_descriptor), "kitty image texture creation")
