@@ -35,6 +35,10 @@ if arg[1] == "sessions" then
   end
   return
 end
+if arg[1] == "pin" and arg[2] then -- the program Kiwi starts in a pinned command's pane
+  require("kiwi.app.pin_runner").main(arg[2])
+  return
+end
 local function run_replay(path)
   local Replay = require("kiwi.terminal.replay")
   local Snapshot = require("kiwi.terminal.snapshot")

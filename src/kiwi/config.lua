@@ -72,6 +72,7 @@ Config.edit_template = [[# Kiwi configuration
 # command-timer = true
 # command-timer-after = 5
 # widgets = true
+# fold-long-output = 0
 # mouse-shift-capture = false
 # osc52-read = deny
 # osc52-write = false
@@ -273,6 +274,7 @@ local function defaults()
     command_timer = true,
     command_timer_after = 5,
     widgets = true,
+    fold_long_output = 0, -- lines; 0 folds nothing by itself
     ambiguous_width = 1,
     foreground = nil,
     background = nil,
@@ -682,6 +684,8 @@ local function apply_value(config, key, raw, line)
     config.command_timer_after = parse_integer(raw, line, 1, 86400)
   elseif key == "widgets" then
     config.widgets = parse_boolean(raw, line)
+  elseif key == "fold-long-output" then
+    config.fold_long_output = parse_integer(raw, line, 0, 1000000)
   elseif key == "bell" then
     local bell = parse_string(raw, line):lower()
     if bell ~= "system" and bell ~= "attention" and bell ~= "off" then

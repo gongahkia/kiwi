@@ -34,7 +34,7 @@ function Input.pointer(state, event)
   if not state.vi or not state.vi:reconcile(state) then return false end
   if event.kind == "button" and event.button == 0 and event.action == "press" then
     state.vi:cancel(state)
-    state.vi:set_position(state, state:document():top() + event.selection_row, event.selection_column)
+    state.vi:set_position(state, state:document_row(event.selection_row), event.selection_column, false, false, true)
   elseif event.kind == "wheel" and type(event.delta) == "number" and event.delta ~= 0 and event.delta == event.delta then
     state.vi:motion(state, event.delta > 0 and "scroll-up" or "scroll-down",
       math.min(16, math.max(1, math.floor(math.abs(event.delta) * 3))))

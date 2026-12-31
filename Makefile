@@ -357,7 +357,7 @@ profile-text:
 bench-compare:
 	./script/compare-bench "$(BASELINE)" "$(CANDIDATE)"
 
-.PHONY: test-pty-watch test-file-watch pty-wake-smoke
+.PHONY: test-pty-watch test-file-watch test-tree-watch pty-wake-smoke
 test-pty-watch:
 	./script/test-pty-watch
 
@@ -367,6 +367,9 @@ test-child-watch:
 
 test-file-watch:
 	./script/test-file-watch
+
+test-tree-watch:
+	./script/test-tree-watch
 
 .PHONY: configuration-reload-smoke
 configuration-reload-smoke: native terminfo
@@ -379,7 +382,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

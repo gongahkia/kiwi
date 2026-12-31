@@ -57,7 +57,8 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(commands.command_map, false); Assert.equal(commands.command_timer, false); Assert.equal(commands.command_timer_after, 30)
     Assert.equal(Config.parse("", "test").widgets, true); Assert.equal(Config.parse("widgets = false", "test").widgets, false)
     Assert.equal(Config.parse("", "test").command_map, true); Assert.equal(Config.parse("", "test").command_timer_after, 5)
-    for _, bad in ipairs({ "command-map = 1", "command-timer-after = 0" }) do Assert.truthy(not pcall(Config.parse, bad, "test")) end
+    Assert.equal(Config.parse("", "test").fold_long_output, 0); Assert.equal(Config.parse("fold-long-output = 200", "test").fold_long_output, 200)
+    for _, bad in ipairs({ "command-map = 1", "command-timer-after = 0", "fold-long-output = -1" }) do Assert.truthy(not pcall(Config.parse, bad, "test")) end
     Assert.equal(Config.cursor_style(Config.parse("", "test")), 1)
     local fonts = Config.parse('font-features = "ss01, -zero, cv02=3"\nfont-family-bold = "Menlo"\nfont-family-bold-italic = "Monaco"', "test")
     Assert.equal(#fonts.font_features, 3)

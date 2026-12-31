@@ -35,7 +35,7 @@ jobs:
         timeout-minutes: 6
         run: |
           make test-core test-regex-oracle test-interactive-bench test-interactive-budget
-          CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-pty-watch test-child-watch test-file-watch test-process-metrics
+          CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics
           CFLAGS='-fsanitize=thread -fno-omit-frame-pointer' make test-pty-watch
       - name: Cocoa smoke checks
         timeout-minutes: 6

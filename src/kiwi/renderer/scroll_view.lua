@@ -1,10 +1,11 @@
 -- The terminal keeps integer document rows. A fractional WGPU view adds one
 -- history row above them and shifts the drawing inside the original pane.
 local Damage = require("kiwi.terminal.damage")
+local Folds = require("kiwi.terminal.folds")
 local ScrollView = {}
 
 local function document_top(document)
-  return document.state.scrollback:size() - document.scroll_offset + 1
+  return Folds.top(document.state, document.scroll_offset)
 end
 
 local function visible_document(view, scope)
@@ -38,7 +39,7 @@ end
 
 function ScrollView.shift(model)
   local fraction = model.history_fraction
-  if not fraction or model.active_screen ~= model.primary or model.history_offset >= model.scrollback:size() then
+  if not fraction or model.active_screen ~= model.primary or Folds.offset(model, model.history_offset) >= Folds.size(model) then
     return nil
   end
   local visible_pixels = math.floor(fraction * model.cell_height + 0.5)
@@ -47,7 +48,7 @@ function ScrollView.shift(model)
 end
 
 function ScrollView.update(view, model, shift)
-  local offset = model.history_offset + 1
+  local offset = Folds.document_offset(model, Folds.offset(model, model.history_offset) + 1)
   if view.history_offset ~= offset or model.damage.dirty_count > 0 then view.damage:mark_all() end
   if view.history_offset ~= offset or model.text_damage.dirty_count > 0 then view.text_damage:mark_all() end
   view.history_offset = offset

@@ -1,6 +1,7 @@
 -- What a pane's command regions say about its commands: which one runs, for how
 -- long, how long it should take, which failed, and where each one sits in the
 -- history. Views share this. It draws nothing and reads no clock; callers pass the time.
+local Folds = require("kiwi.terminal.folds")
 local Status = { history_limit = 256, sample_limit = 8, minimum_samples = 3, mark_step = 4 }
 local History = {}
 History.__index = History
@@ -142,7 +143,7 @@ function Status.marks(state, height)
   if state.active_screen ~= state.primary or steps < 1 or #state.command_regions.regions == 0 then return {} end
   local history, on_screen, slots = state.scrollback:size(), {}, {}
   for row = 0, state.rows - 1 do on_screen[state.primary.rows[row].line_id] = history + row + 1 end
-  local total = history + state.rows
+  local total = Folds.size(state) + state.rows -- the track the scroll bar shows
   local function row_of(position)
     return position and position.scope == "primary" and (on_screen[position.line_id] or state.scrollback:position(position.line_id))
   end
@@ -150,7 +151,7 @@ function Status.marks(state, height)
     local kind = Status.outcome(region)
     local row = kind and (row_of(region.prompt_start or region.start) or row_of(region.output_start))
     if row then
-      local step = math.min(steps - 1, math.floor((row - 1) / total * height / Status.mark_step))
+      local step = math.min(steps - 1, math.floor((Folds.shown(state, row) - 1) / total * height / Status.mark_step))
       local mark, count = slots[step], 1
       if mark then
         count = mark.count + 1

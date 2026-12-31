@@ -66,6 +66,7 @@ function Reload.prepare(options)
       state:set_cell_metrics(self.font.cell_width, self.font.cell_height)
       state:configure_palette(Config.profile_colors(candidate, session.profile))
       state:configure_appearance(Config.cursor_style(candidate), candidate.minimum_contrast)
+      state.fold_long_output = candidate.fold_long_output or 0
       state:configure_osc52_read(candidate.osc52_read == "allow")
       state:configure_osc52_write(candidate.osc52_write)
       state:configure_widgets(candidate.widgets ~= false)

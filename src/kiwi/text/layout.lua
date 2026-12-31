@@ -109,7 +109,7 @@ function Layout:remap_scrolled_rows(state)
   local moved_output = previous and state.row_motion_revision ~= previous.motion
   self.viewport = {
     state = state, screen = state.active_screen, generation = state.search_generation,
-    offset = state.history_offset, palette = state.palette_generation, columns = state.columns, rows = state.rows,
+    offset = state.view_offset and state:view_offset() or state.history_offset, palette = state.palette_generation, columns = state.columns, rows = state.rows,
     reverse = state.modes.reverse_video, width_policy = state.width_policy,
     motion = state.row_motion_revision, presentation = state.presentation_revision,
   }
@@ -131,7 +131,7 @@ function Layout:remap_scrolled_rows(state)
     return true
   end
   if previous.generation ~= state.search_generation then return false end
-  local shift = state.history_offset - previous.offset
+  local shift = self.viewport.offset - previous.offset
   if shift == 0 or math.abs(shift) >= state.rows then return false end
   local moved = {}
   for row = 0, state.rows - 1 do

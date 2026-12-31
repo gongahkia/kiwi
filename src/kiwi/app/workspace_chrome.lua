@@ -71,8 +71,8 @@ function Chrome:sync(spec, handler)
   end
   for id, layout in pairs(layouts) do
     local model = Terminal.state(spec.workspace.panes[id].session.terminal)
-    local size = spec.scrollbar == "always" and model.active_screen == model.primary and model.scrollback:size() or 0
-    local offset = model.history_offset + (model.history_fraction or 0)
+    local size = spec.scrollbar == "always" and model.active_screen == model.primary and model:view_history_size() or 0
+    local offset = model:view_offset() + (model.history_fraction or 0)
     local bar = self.scrollbars[id]
     if bar == nil or bar.size ~= size or bar.offset ~= offset then
       self.scrollbars[id] = { size = size, offset = offset }

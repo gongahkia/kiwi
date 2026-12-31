@@ -1,5 +1,6 @@
 -- Ephemeral, read-only access to retained rows. Never store this view in State:
 -- configuration transactions must not retain a closure pointing at live rows.
+local Folds = require("kiwi.terminal.folds")
 local Document = {}
 Document.__index = Document
 
@@ -47,7 +48,7 @@ function Document:position(line_id, hint)
 end
 
 function Document:top()
-  return self.scope == "primary" and self.state.scrollback:size() - self.state.history_offset + 1 or 1
+  return self.scope == "primary" and Folds.top(self.state, self.state.history_offset) or 1
 end
 
 return Document

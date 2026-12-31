@@ -1215,7 +1215,8 @@ end
 
 -- In the order of the texts in surface_macos.m.
 local clipboard_toasts = { copy = 1, paste = 2, copy_over_limit = 3, copy_failed = 4, paste_over_limit = 5, paste_failed = 6, paste_unavailable = 7,
-  input_dropped = 8 }
+  input_dropped = 8, fold_waits = 9, fold_none = 10, folded = 11, fold_opened = 12,
+  pin_none = 13, pin_unknown = 14, pin_elsewhere = 15, pin_room = 16 }
 
 function Window:clipboard_toast(kind)
   native.kiwi_cocoa_clipboard_toast(self.handle, clipboard_toasts[kind] or 0)

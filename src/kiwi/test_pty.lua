@@ -922,6 +922,147 @@ test("table_cli_streams_text_fields_through_a_real_pty", function()
   Assert.truthy(transcript:find("2 rows ready", 1, true))
 end)
 
+-- A pinned command's pane: the real runner, the real shell and real file events.
+local function with_pin(command, options, body)
+  local Json = require("kiwi.json")
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-pin.XXXXXX"))
+  local folder = temporary:read("*l")
+  temporary:close()
+  local work = folder .. "/work"
+  assert(os.execute("mkdir -p " .. work .. "/build") == 0)
+  local pin = { folder = work, state = State.new(options.columns or 60, 16) }
+  local parser = Parser.new(pin.state)
+  if options.prepare then options.prepare(pin) end
+  local rc = assert(io.open(folder .. "/.zshrc", "wb"))
+  assert(rc:write("echo NOISE from a startup file\nalias shout='echo loud'\n"))
+  rc:close()
+  pin.child = Pty.spawn({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "pin",
+    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false }, last = options.last }) },
+    options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder })
+  function pin.write(name, text)
+    local file = assert(io.open(work .. "/" .. name, "wb"))
+    file:write(text or tostring(Metrics.monotonic_seconds())); file:close()
+  end
+  function pin.screen()
+    local lines = {}
+    for row = 0, 15 do
+      local text = {}
+      for column = 0, pin.state.columns - 1 do text[#text + 1] = pin.state:get(column, row).glyph end
+      lines[#lines + 1] = (table.concat(text):gsub("%s+$", ""))
+    end
+    return table.concat(lines, "\n")
+  end
+  function pin.pump(seconds, wanted)
+    local deadline = Metrics.monotonic_seconds() + seconds
+    repeat
+      parser:feed(pin.child:read_available(65536))
+      pin.child:flush()
+      if wanted and wanted() then return true end
+      ffi.C.usleep(5000)
+    until Metrics.monotonic_seconds() >= deadline
+    return false
+  end
+  function pin.shows(text, seconds)
+    Assert.truthy(pin.pump(seconds or 10, function() return pin.screen():find(text, 1, true) end), "expected " .. text .. " in:\n" .. pin.screen())
+  end
+  function pin.runs()
+    local count = 0
+    for _, region in ipairs(pin.state.command_regions.regions) do if region.state == "completed" then count = count + 1 end end
+    return count
+  end
+  function pin.key(text) pin.child:enqueue(text); pin.child:flush() end
+  local ok, problem = xpcall(function() body(pin) end, debug.traceback)
+  pin.child:shutdown()
+  os.execute("rm -rf " .. folder)
+  assert(ok, problem)
+end
+
+test("pin_reruns_in_the_users_shell_when_a_file_changes", function()
+  with_pin("cat in.txt; shout; false", {}, function(pin)
+    pin.shows("p pause")
+    Assert.equal(pin.screen():find("NOISE", 1, true), nil)
+    pin.shows("loud"); pin.shows("Exit 1 at")
+    pin.pump(1.2)
+    pin.write("in.txt", "first\n")
+    pin.shows("first"); pin.shows("last change in.txt"); pin.shows("Changed: ")
+    Assert.equal(pin.runs(), 2)
+    Assert.equal(pin.state.command_regions.regions[2].command_text, "cat in.txt; shout; false")
+    Assert.equal(pin.state.command_regions.regions[2].exit_status, 1)
+    pin.pump(1.2)
+    pin.write("build/out.o"); pin.write(".in.txt.swp") -- neither is a reason
+    pin.pump(1.5)
+    Assert.equal(pin.runs(), 2)
+    pin.key("p"); pin.shows("Paused")
+    Assert.equal(pin.state.user_vars.kiwi_pin, "paused")
+    pin.write("in.txt", "second\n"); pin.pump(1.2)
+    Assert.equal(pin.runs(), 2)
+    pin.key("r"); pin.shows("second")
+    pin.key("q")
+    Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
+  end)
+end)
+
+test("pin_leaves_out_what_git_ignores", function()
+  with_pin("true", {}, function(pin)
+    pin.shows("p pause")
+    pin.key("q"); pin.pump(1)
+    assert(os.execute("cd " .. pin.folder .. " && git init -q . && printf 'skipped/\n' > .gitignore && mkdir skipped") == 0)
+    local ignored = require("kiwi.app.pin_runner").git_ignored(pin.folder, { "skipped/a b's.txt", "src/a.c", "build/rules.mk" })
+    Assert.truthy(ignored["skipped/a b's.txt"])
+    Assert.equal(ignored["src/a.c"], nil); Assert.equal(ignored["build/rules.mk"], nil)
+  end)
+end)
+
+test("pin_pauses_a_command_that_writes_its_own_files", function()
+  with_pin("date +%s%N > out.txt", {}, function(pin)
+    pin.shows("Paused: every run changes out.txt", 25)
+    local runs = pin.runs()
+    Assert.truthy(runs >= 3 and runs <= 6, "ran " .. runs .. " times")
+    pin.pump(1.5)
+    Assert.equal(pin.runs(), runs)
+    pin.key("i"); pin.shows("Watching")
+    pin.write("source.c")
+    Assert.truthy(pin.pump(10, function() return pin.runs() == runs + 1 end))
+    pin.pump(2.5)
+    Assert.equal(pin.runs(), runs + 1) -- its own file no longer counts
+  end)
+end)
+
+test("pin_asks_before_it_repeats_a_risky_command", function()
+  with_pin("rm -f victim.txt", { last = { status = 0, at = os.time() }, prepare = function(pin)
+    local file = assert(io.open(pin.folder .. "/victim.txt", "wb")); file:close()
+  end }, function(pin)
+    pin.shows("can change or delete"); pin.shows("rm -f victim.txt")
+    pin.pump(1.5)
+    pin.write("other.txt"); pin.pump(1.5)
+    Assert.equal(pin.runs(), 0)
+    pin.key("y")
+    Assert.truthy(pin.pump(10, function() return pin.runs() == 1 end))
+  end)
+end)
+
+test("pin_that_was_saved_paused_waits_to_be_asked", function()
+  with_pin("echo ran", { automatic = false }, function(pin)
+    pin.shows("Paused"); pin.pump(1)
+    Assert.equal(pin.runs(), 0)
+    pin.key("r")
+    Assert.truthy(pin.pump(10, function() return pin.runs() == 1 end))
+  end)
+end)
+
+test("pin_stops_its_command_when_the_pane_closes", function()
+  with_pin("trap '' TERM; echo $$ > pid.txt; echo started; sleep 300", {}, function(pin)
+    pin.shows("started")
+    pin.pump(0.3)
+    local file = assert(io.open(pin.folder .. "/pid.txt")); local pid = tonumber(file:read("*l")); file:close()
+    Assert.equal(ffi.C.kill(pid, 0), 0)
+    pin.child:shutdown()
+    local deadline = Metrics.monotonic_seconds() + 5
+    while ffi.C.kill(pid, 0) == 0 and Metrics.monotonic_seconds() < deadline do ffi.C.usleep(10000) end
+    Assert.truthy(ffi.C.kill(pid, 0) ~= 0, "the command outlived its pane")
+  end)
+end)
+
 -- Runs `kiwi widget ...` in a shell on a real PTY. `step` runs between reads and may click or type.
 local function widget_session(script, step, environment)
   local Widgets = require("kiwi.terminal.widgets")

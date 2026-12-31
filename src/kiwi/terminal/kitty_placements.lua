@@ -1,3 +1,4 @@
+local Folds = require("kiwi.terminal.folds")
 local KittyPlacements = {}
 KittyPlacements.__index = KittyPlacements
 
@@ -503,7 +504,7 @@ local function project_origin(placements, record, origins, by_line_id, document,
       local row = by_line_id[reference.line_id]
       if row == nil and document then
         local index = document:position(reference.line_id)
-        if index then row = index - document:top() end
+        if index and not Folds.at(document.state, index) then row = Folds.distance(document.state, document:top(), index) end
       end
       if row ~= nil then
         position = { x = record.column, y = row - reference.source_row }

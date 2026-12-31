@@ -1,5 +1,6 @@
 -- Bounded visible-link discovery. Jobs retain positions/strings, never rows or
 -- providers, so configuration transactions cannot mutate another State's job.
+local Folds = require("kiwi.terminal.folds") -- labels sit on shown rows, so matches count those
 local Hyperlink = require("kiwi.terminal.hyperlink")
 local Search = require("kiwi.input.search")
 local Hints = {}
@@ -61,7 +62,7 @@ local function fingerprint(document, columns, top, bottom)
   return table.concat(parts, "\1")
 end
 function Hints:snapshot(state)
-  local document = state:document(self.scope)
+  local document = Folds.document(state, self.scope)
   local spans, cells = {}, 0
   for index, match in ipairs(self.matches) do
     local top, bottom = line_rows(document, self.columns, self.first + match.first, self.first + match.finish)
@@ -81,7 +82,7 @@ end
 -- codes, and matches that leave the viewport are hidden rather than renumbered.
 function Hints:relocate(state)
   if not self.fingerprints then return false end
-  local document = state:document(self.scope)
+  local document = Folds.document(state, self.scope)
   local delta
   for _, saved in ipairs(self.fingerprints) do
     if not saved.line_id then return false end
@@ -109,7 +110,7 @@ function Hints:relocate(state)
 end
 function Hints:reconcile(state)
   if not self.active then return false end
-  local document = state:document()
+  local document = Folds.document(state)
   local directory = state.shell.current_directory
   local reason
   if self.scope ~= state:selection_scope() then reason = "screen-changed"
@@ -139,7 +140,7 @@ end
 function Hints:prepare(state, action, rules)
   assert(action == "open" or action == "copy" or action == "regex", "invalid hint action")
   self:clear()
-  local document = state:document()
+  local document = Folds.document(state)
   self.active, self.action, self.scope = true, action, state:selection_scope()
   self.columns, self.rows, self.top, self.generation = state.columns, state.rows, document:top(), state.search_generation
   self.first, self.finish = (self.top - 1) * state.columns, (self.top - 1 + state.rows) * state.columns
@@ -183,13 +184,13 @@ function Hints:finish_scan(status)
   self:changed()
 end
 
-local function regex_target(self, state, job, rule, match, first, finish)
+local function regex_target(self, state, document, job, rule, match, first, finish)
   local start, stop = math.max(first, self.first), math.min(finish, self.finish)
   if start >= stop or finish - first > Hyperlink.maximum_uri_bytes then return end
   for cell = start, stop - 1 do if job.occupied[cell] then return end end
   local text = state:range_text({ scope = self.scope,
-    start = { row_index = match.row_index, column = match.start_column },
-    finish = { row_index = match.finish_row_index, column = match.finish_column } }, Hyperlink.maximum_uri_bytes)
+    start = { row_index = document.source and document:source(match.row_index) or match.row_index, column = match.start_column },
+    finish = { row_index = document.source and document:source(match.finish_row_index) or match.finish_row_index, column = match.finish_column } }, Hyperlink.maximum_uri_bytes)
   if not text or text == "" or text:find("%c") then return end
   if rule.action == "open" and not Hyperlink.validate_uri(text) then return end
   for cell = start, stop - 1 do job.occupied[cell] = true end
@@ -228,7 +229,7 @@ function Hints:step_regex(state, document, budget)
         charged = math.min(available, cost - (job.credit or 0))
         job.credit = (job.credit or 0) + charged
         if job.credit == cost then
-          regex_target(self, state, job, rule, match, first, finish)
+          regex_target(self, state, document, job, rule, match, first, finish)
           job.index, job.credit = (job.index or 1) + 1, nil
         end
       elseif job.search.truncated then
@@ -261,7 +262,7 @@ function Hints:scan(state, budget)
   assert(type(budget) == "number" and budget >= 1 and budget <= Hints.step_budget and budget % 1 == 0)
   self.last_step_work = 0
   if not self:reconcile(state) or not self.job then return false end
-  local job, document = self.job, state:document(self.scope)
+  local job, document = self.job, Folds.document(state, self.scope)
   if self.rules then return self:step_regex(state, document, budget) end
   local cached_index, cached_row
   local function row(index)

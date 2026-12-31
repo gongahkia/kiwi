@@ -312,6 +312,7 @@ function Controller.run(window, host, options)
           colors = Config.profile_colors(configuration, profile),
           cursor_style = Config.cursor_style(configuration),
           minimum_contrast = configuration.minimum_contrast,
+          fold_long_output = configuration.fold_long_output,
           command_regions = { clock = window.clock },
         },
       })
@@ -552,13 +553,20 @@ function Controller.run(window, host, options)
       end
     end
 
+    panel.commands = require("kiwi.app.command_actions").new({
+      state = function() return state end,
+      changed = function() renderer:invalidate("terminal") end,
+      say = function(kind) if window.clipboard_toast then window:clipboard_toast(kind) end end,
+      clock = window.clock,
+      open_pin = function(...) return panel.open_pin(...) end,
+    })
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end
       local shape = hover_divider and (hover_divider.vertical and "col-resize" or "row-resize")
         or state and state.pointer_shape or "default"
       -- Mac terminals show the I-beam over text unless an application has taken the mouse.
       if shape == "default" and state and state.modes.mouse_tracking == "none" then
-        shape = "text"
+        shape = panel.commands.over_fold and "pointer" or "text"
       end
       if panel.widgets.pane then shape = "pointer" end
       if shape == last_pointer_shape then return end
@@ -798,19 +806,32 @@ function Controller.run(window, host, options)
       end, "New Tab from Profile")
     end
 
-    local function create_split(direction, profile, cwd)
+    local function create_split(direction, profile, cwd, command, ratio)
       if recorder then return nil, "splits are unavailable while --record is active" end
       local fits, fit_reason, grid = workspace:can_split(direction, workspace_columns, workspace_rows)
       if not fits then return nil, fit_reason end
       local child = PaneLayout.project(grid, font, workspace_columns, workspace_rows, inset, inset_y, gutter)
-      local session = new_session(child.columns, child.rows, nil, cwd, profile)
-      local pane, reason = workspace:split(direction, session)
+      local session = new_session(child.columns, child.rows, command, cwd, profile)
+      local pane, reason = workspace:split(direction, session, { ratio = ratio })
       if pane == nil then
         destroy_session(session)
         return nil, reason
       end
       assert(refresh_workspace_layout())
       return activate_pane(pane.id)
+    end
+
+    -- A pin's pane runs a small program from Kiwi's own folder, beside the pane it came from, which keeps the focus.
+    function panel.open_pin(definition, last, bytes)
+      local origin, wide = workspace:active_pane(), state.columns >= 100
+      local command = require("kiwi.app.pin").command(definition, last, arg[-1] or "luajit", assert(package.searchpath("kiwi.app.main", package.path)))
+      local opened, reason = create_split(wide and "vertical" or "horizontal", nil, false, command, wide and 0.62 or 0.6)
+      if not opened then return nil, reason end
+      local session = workspace:active_pane().session
+      session.pin = definition
+      session.pty.startup_command, session.pty.startup_directory = nil, definition.directory -- a saved template opens a shell here
+      if bytes then session.terminal:write(bytes) end
+      return activate_pane(origin.id)
     end
 
     local function remove_pane(pane)
@@ -931,7 +952,7 @@ function Controller.run(window, host, options)
       busy = function(pane)
         local session = pane.session
         local pty = session.pty
-        return not pty or pty.eof or pty.exited or session.child_status ~= nil or session.closed or running_jobs(pane) > 0
+        return session.pin or not pty or pty.eof or pty.exited or session.child_status ~= nil or session.closed or running_jobs(pane) > 0
       end,
       park = function(session)
         if options.application.control then
@@ -1739,8 +1760,9 @@ function Controller.run(window, host, options)
 
     function panel.act(key)
       local view = panel.view
-      local bytes, reason, follow = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
+      local bytes, reason, follow, pin = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
         foreground = pty:is_foreground(), clipboard = clipboard, hyperlink = hyperlink, scripting = options.application.scripting })
+      if pin then panel.close(); panel.commands:pin(state.command_regions.by_id[pin]); return end
       if not bytes then view.status, view.dirty = reason, true; return end
       panel.close()
       enqueue_input(bytes)
@@ -2037,6 +2059,7 @@ function Controller.run(window, host, options)
         return changed, reason
       end,
       perform_panel_action = panel.open,
+      perform_command_action = function(action) return panel.commands:perform(action) end,
       host = host,
       initial_working_directory = active_working_directory,
       report = function(message) io.stderr:write(message, "\n") end,
@@ -2464,8 +2487,8 @@ function Controller.run(window, host, options)
         if not pane_layouts[id] then return false end
         if workspace:active_pane().id ~= id then activate_pane(id) end
         scrollback_wheel:reset()
-        local offset = state.scrollback:size() - math.floor(x + 0.5)
-        if state:scroll_history(offset - state.history_offset) then renderer:invalidate("terminal") end
+        local offset = state:view_history_size() - math.floor(x + 0.5)
+        if state:scroll_history(offset - state:view_offset()) then renderer:invalidate("terminal") end
       elseif kind == native_chrome.map then
         if not pane_layouts[id] then return false end
         if workspace:active_pane().id ~= id then activate_pane(id) end
@@ -2668,9 +2691,13 @@ function Controller.run(window, host, options)
       if host.show_context_menu and require("kiwi.app.context_menu").requested(event, state.modes.mouse_tracking, glfw) then
         pointer_pane_id = nil
         local selection = state:selection_view()
+        local _, row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
+        local command = panel.commands:at(row)
         local chosen = host.show_context_menu(window, require("kiwi.app.context_menu").items(
-          selection.active and selection.visible and not selection.empty))
+          selection.active and selection.visible and not selection.empty, command))
+        panel.commands.target = command
         if chosen then handle_native_product_action(chosen) end
+        panel.commands.target = nil
         return
       end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
@@ -2690,7 +2717,7 @@ function Controller.run(window, host, options)
       if not scrollbar_handled and (event.kind == "button" or event.kind == "motion") and state.history_fraction then
         local view = renderer.scroll_view
         local scale = font.content_scale or 1
-        local shift = view and (view.history_offset - state.history_offset - view.scroll_row_shift) * font.cell_height or 0
+        local shift = view and (1 - view.scroll_row_shift) * font.cell_height or 0
         local adjusted_y = event.y - shift / scale
         if adjusted_y < 0 and (event.kind == "button" or selection_pointer.drag ~= nil) then
           -- The clipped upper row is outside the integer selection viewport.
@@ -2702,6 +2729,7 @@ function Controller.run(window, host, options)
           scale, font.cell_width, font.cell_height, state.columns, state.rows)
         event.column, event.row = event.selection_column + 1, event.selection_row + 1
       end
+      if panel.commands:hover(event.selection_row, event.selection_column) then sync_pointer_shape() end
       local row_points = font.cell_height / (font.content_scale or 1)
       event.overshoot = event.y < 0 and math.floor(event.y / row_points)
         or event.y >= state.rows * row_points and math.floor(event.y / row_points) - state.rows + 1 or 0
@@ -2713,7 +2741,9 @@ function Controller.run(window, host, options)
       if selection_changed then renderer:invalidate("selection") end
       if selection_pointer.clicked then
         selection_pointer.clicked = nil
-        if configuration.cursor_click_to_move and bit.band(event.modifiers or 0, 0x000f) == 0 and pty:is_foreground() then
+        if bit.band(event.modifiers or 0, 0x000f) == 0 and panel.commands:click(event.selection_row, event.selection_column) then
+          renderer:invalidate("terminal")
+        elseif configuration.cursor_click_to_move and bit.band(event.modifiers or 0, 0x000f) == 0 and pty:is_foreground() then
           local bytes, times = PromptClick.bytes(state, event.selection_row, event.selection_column)
           if bytes then enqueue_input(bytes:rep(times or 1)) end
         end
@@ -2738,10 +2768,10 @@ function Controller.run(window, host, options)
           scrollback_wheel:reset()
           if state:scroll_history_precisely(precise) then renderer:invalidate("terminal") end
         else
-          local history_lines = scrollback_wheel:consume(event, modes, cell_points, state.history_offset, state.scrollback:size())
+          local history_lines = scrollback_wheel:consume(event, modes, cell_points, state:view_offset(), state:view_history_size())
           if history_lines ~= nil then
             if state:scroll_history(history_lines) then renderer:invalidate("terminal") end
-            if state.history_offset == 0 or state.history_offset == state.scrollback:size() then scrollback_wheel:reset() end
+            if state.history_offset == 0 or state:view_offset() == state:view_history_size() then scrollback_wheel:reset() end
           else
             encoded = mouse:wheel(event, modes)
           end
@@ -3190,7 +3220,7 @@ function Controller.run(window, host, options)
             end
           else
             local consumed, status, first_report = configuration.host_effects:consume(effect, {
-              focused = window_focused and session == active_session,
+              focused = window_focused and session == active_session or session.pin ~= nil and effect.kind == "shell_marker",
               news = effect.kind == "program_status_changed" and Terminal.state(session.terminal).program_status:take_news() or nil,
               now = now,
               source = session,
@@ -3348,7 +3378,7 @@ function Controller.run(window, host, options)
             if prompt and not lifecycle.stages["shell-prompt-presented"] and state:selection_scope() == prompt.scope then
               local document = state:document(prompt.scope)
               local position = document:position(prompt.line_id)
-              local row = position and position - document:top()
+              local row = position and state:view_row(position)
               if row and row >= 0 and row < state.rows then
                 local visible = state:visible_row(row)
                 for column = prompt.column, state.columns - 1 do

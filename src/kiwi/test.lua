@@ -121,6 +121,8 @@ local suites = {
   "tests.test_kiwi_ssh",
   "tests.test_command_regions",
   "tests.test_command_status",
+  "tests.test_folds",
+  "tests.test_pin",
   "tests.test_command_panel",
   "tests.test_command_region_retention",
   "tests.test_compositor",
@@ -182,7 +184,7 @@ host_effects compatibility workspace window_manager layout_store terminal utf8
 unicode state terminal_session text_state text_fixtures parser reflow kitty_clipboard
 fuzz widgets poll_schedule output_service input_correlation mouse scrollback_wheel scrollbar
 selection history_actions selection_pointer clipboard shell_integration
-command_regions command_region_retention compositor command_region_navigation command_status command_panel
+command_regions command_region_retention compositor command_region_navigation command_status folds command_panel
 search search_input vi vi_input hints hints_input regex packing render_model pass_registry pass_api
 extensions pass_metrics pass_budgets invalidation gpu_timing gpu_recovery
 color json stats atlas glyph_cache color_bitmap pty_watch application_protocols underline decoration
