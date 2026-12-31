@@ -950,6 +950,11 @@ local function flush_input_correlations(windows)
   end
 end
 
+-- AppKit autoreleases closed windows. Without a pool per turn they would stay,
+-- with their drawing memory, until Kiwi quits.
+function Window.begin_turn() return ffi.C.objc_autoreleasePoolPush() end
+function Window.end_turn(pool) ffi.C.objc_autoreleasePoolPop(pool) end
+
 function Window.poll_events_for(windows)
   assert(type(windows) == "table", "event polling needs a window list")
   glfw.lib.glfwPollEvents()

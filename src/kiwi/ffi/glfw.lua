@@ -2,6 +2,8 @@ local ffi = require("ffi")
 
 ffi.cdef[[
 typedef struct GLFWwindow GLFWwindow;
+void *objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void *pool);
 typedef struct GLFWcursor GLFWcursor;
 typedef void (*GLFWframebuffersizefun)(GLFWwindow* window, int width, int height);
 typedef void (*GLFWkeyfun)(GLFWwindow* window, int key, int scancode, int action, int mods);
