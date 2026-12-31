@@ -735,3 +735,18 @@ cycle.
   `script/test-cli` checks the output of `--report` when no report exists yet.
 - **Not yet tested:** a real friend's use. No reports from other machines have
   been collected.
+
+### Closed tabs kept by the outer autorelease pool (2026-12-31)
+
+Soaks on `253c858e` that ran only some steps showed the growth was in opening
+and closing tabs: 0.237 MiB per cycle in CI, against 0.014 for everything else.
+On this Mac a tab-only run grew 142 MiB in 213 cycles after warm-up.
+
+`heap` counted 55 closed windows still alive after about 60 cycles, and
+`leaks --trace` on one found a single strong reference: the main thread's
+outermost autorelease pool. Kiwi never drained that pool while running, so
+anything AppKit autoreleased outside one of Kiwi's own pools stayed until quit.
+
+The main loop now drains a pool every turn. The same tab-only run then grew
+3.5 MiB in 163 cycles (physical footprint 267.5 to 271.0 MiB) and passed. The
+full mix of steps has not been run with the fix yet.
