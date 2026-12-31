@@ -1288,22 +1288,24 @@ function State:scroll_up(count)
     self.stats.mutations = self.stats.mutations + (bottom - top + 1) * (right - left + 1)
     return
   end
-  local preserve = screen == self.primary and top == 0 and bottom == self.rows - 1 and function(row)
-    -- History copies the text and styles, so the screen reuses these cells.
-    row.palette_generation = self.palette_generation
-    local evicted = self.scrollback:push(row)
-    while evicted do
-      self:release_command_regions(evicted)
-      self:release_kitty_placement_row("primary", evicted)
-      evicted = self.scrollback:trim()
+  if screen == self.primary and top == 0 and bottom == self.rows - 1 then
+    local scrollback = self.scrollback
+    for _ = 1, count do
+      -- History copies the row, so the screen reuses it and its cells.
+      local evicted, used = scrollback:push(screen.rows[0])
+      while evicted do
+        self:release_command_regions(evicted)
+        self:release_kitty_placement_row("primary", evicted)
+        evicted = scrollback:trim()
+      end
+      screen:recycle_top_row(used or self.columns, self.default_cell)
     end
-    return row.cells
-  end or nil
-  local discard = preserve == nil and function(row)
-    self:release_command_regions(row)
-    self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
-  end or nil
-  screen:scroll_up(top, bottom, count, preserve, discard)
+  else
+    screen:scroll_up(top, bottom, count, function(row)
+      self:release_command_regions(row)
+      self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
+    end)
+  end
   self:mark_region(top, bottom)
   self.stats.mutations = self.stats.mutations + (bottom - top + 1) * self.columns
   self:reconcile_selection()
@@ -1972,7 +1974,7 @@ function State:delete_lines(count)
   local bottom = self.active_screen.bottom_margin
   count = clamp(count or 1, 1, bottom - cursor.row + 1)
   if left == 0 and right == self.columns - 1 then
-    self.active_screen:scroll_up(cursor.row, bottom, count, nil, function(row)
+    self.active_screen:scroll_up(cursor.row, bottom, count, function(row)
       self:release_command_regions(row)
       self:release_kitty_placement_row(self:selection_scope(), row)
     end)

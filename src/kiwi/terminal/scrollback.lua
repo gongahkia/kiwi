@@ -148,8 +148,9 @@ function Scrollback:trim()
   if self.count > self.limit or (self.first_entry < self.last_entry and self:bytes() > self.memory_limit) then return evict(self) end
 end
 
--- Encode a row; its cells may be reused as soon as this returns. Returns the
--- metadata of a row this one pushed out. More may be due: call trim until nil.
+-- Encode a row; the caller may reuse it as soon as this returns. Returns the
+-- metadata of a row this one pushed out, and how many cells come before the
+-- default blanks at the end. More rows may be due: call trim until nil.
 function Scrollback:push(row)
   if self.limit == 0 then return row end
   local generation, _, blank = palette(self)
@@ -158,7 +159,8 @@ function Scrollback:push(row)
   local entry = open_entry(self, columns)
   local builder = self.builder
   if builder.generation ~= generation or blank and (builder.default_fg ~= blank.fg or builder.default_bg ~= blank.bg) then sync_palette(self, builder) end
-  if not (row.cells and builder:encode(row, columns)) then
+  local used = row.cells and builder:encode(row, columns)
+  if not used then
     seal(self)
     if entry.count == 0 then self.entries[self.last_entry], self.last_entry = nil, self.last_entry - 1 end
     local chunk = object_chunk(row)
@@ -167,7 +169,7 @@ function Scrollback:push(row)
     self.entries[self.last_entry], self.native = entry, self.native + chunk.bytes
   end
   entry.count, self.count = entry.count + 1, self.count + 1
-  return self:trim()
+  return self:trim(), used or columns
 end
 
 -- Line ids are unique, so the newest match is the only one.

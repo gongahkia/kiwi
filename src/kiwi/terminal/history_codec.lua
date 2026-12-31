@@ -369,7 +369,8 @@ local function encode_cluster(self, cells, column, cell, at)
 end
 
 -- Append a row object, reading its cells without keeping any of them.
--- Returns nil for a row this format cannot represent.
+-- Returns the number of cells before the default blanks that end the row, or
+-- nil for a row this format cannot represent.
 function Builder:encode(row, count)
   local cells, line_id = row.cells, row.line_id
   local regions, kitty, revision = row.command_region_ids, row.kitty_placement_ids, row.text_revision
@@ -437,7 +438,7 @@ function Builder:encode(row, count)
   if run > 0 then run_at, run_count = put_varint(runs, put_varint(runs, run_at, style), run), run_count + 1 end
   self:finish_row(line_id, last + 1, (row.wrapped and wrapped_flag or 0) + (row.command_regions_truncated and truncated_flag or 0)
     + (ascii and ascii_flag or 0) + (irregular and irregular_flag or 0), regions, kitty, revision, run_count, run_at, at)
-  return true
+  return last + 1
 end
 
 -- Append a stored row whose style runs are already in the scratch buffer.

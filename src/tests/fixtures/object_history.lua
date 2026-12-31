@@ -26,7 +26,9 @@ function History:clear() self.rows = {} end
 function History:trim() if #self.rows > self.limit then return table.remove(self.rows, 1) end end
 function History:push(row)
   if self.limit == 0 then return row end
-  self.rows[#self.rows + 1] = copy(row)
+  local stored = copy(row)
+  if self.owner then stored.palette_generation = self.owner.palette_generation end -- screen colours are current
+  self.rows[#self.rows + 1] = stored
   return self:trim()
 end
 function History:get(index)
