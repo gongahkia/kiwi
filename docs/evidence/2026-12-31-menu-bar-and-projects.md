@@ -1,8 +1,7 @@
 # Menu bar item and project spaces, 2026-12-31
 
-Features 12 and 11 of [Next features](../NEXT_FEATURES.md). No live run has
-happened yet: no window was opened and no status item was added while building
-this. The [user guide](../USER_GUIDE.md#menu-bar-item) says how they behave.
+Features 12 and 11 of [Next features](../NEXT_FEATURES.md). Both
+pass their live checks. The [user guide](../USER_GUIDE.md#menu-bar-item) says how they behave.
 
 ## Menu bar item: choices
 
@@ -69,12 +68,12 @@ format is described at the top of `src/kiwi/session/project_store.lua`.
 - The bookmark calls found a renamed folder and reported a deleted one.
 - The icons and the save sheet were rendered to images, in light and dark, and
   the menu's rows were printed from a menu that was never opened.
-- `make menu-bar-check` and `make projects-check` are the live checks. They have
-  not run.
+- `make menu-bar-check` and `make projects-check` pass on an Apple Silicon Mac
+  (2026-12-31), and their screenshots were looked at. In a full menu bar on a Mac
+  with a notch, macOS hides the item behind the notch, as it does any other.
 
 ## Not verified
 
-- Everything in a live window, including the two checks above.
 - The icon in a real light, dark and tinted menu bar, and beside a notch.
 - Choosing a pane that is minimized, in another Space or in the quick terminal.
 - VoiceOver on the menu and the save sheet.

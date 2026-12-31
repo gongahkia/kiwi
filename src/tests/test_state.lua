@@ -923,4 +923,11 @@ return {
     Assert.equal(state.cursor.column, 2)
     Assert.truthy(state.cursor.pending_wrap)
   end,
+  erasing_a_wrapped_row_to_its_end_separates_it_from_the_next = function()
+    for sequence, joined in pairs({ ["\27[H\27[2J"] = false, ["\27[H\27[J"] = false, ["\27[H\27[K"] = false, ["\27[2J"] = false, ["\27[H\27[1K"] = true, ["\27[K"] = true }) do
+      local state = State.new(10, 4)
+      Parser.new(state):feed("abcdefghijklm" .. sequence)
+      Assert.equal(state:visible_row(0).wrapped == true, joined, sequence:gsub("\27", "ESC "))
+    end
+  end,
 }

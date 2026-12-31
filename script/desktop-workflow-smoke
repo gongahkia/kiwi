@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -785,6 +786,168 @@ def run_command_map(root, work, report):
         (work / name).unlink(missing_ok=True)
 
 
+def exercise_overview(kiwi):
+    """Every pane as a card with the right state; the keyboard, a pinch and Escape."""
+    def overview(test, description, seconds=8):
+        def observe():
+            kiwi.send(0, "status")
+            state = kiwi.last_reply["overview"]
+            return state if test(state) else None
+        return wait_for(observe, description, seconds=seconds)
+
+    def card(state, title):
+        return next((item for item in state["cards"] if title in item["title"]), None)
+
+    def shot(state, name):
+        shot_number(kiwi, state["number"], name)
+
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
+    kiwi.send(1, "shell sleep 300")
+    kiwi.send(1, "action new-tab")
+    kiwi.until(2, lambda v: v["bracketed"] == [True], "second tab ready")
+    kiwi.send(2, "shell printf '\\033]7501;state=blocked:kind=permission:app=agent\\007'; sleep 301")
+    kiwi.send(2, "action split-right")
+    kiwi.until(2, lambda v: v["tree"]["kind"] == "split" and len(v["bracketed"]) == 2, "split ready")
+    kiwi.send(2, "shell false")
+    kiwi.send(2, "action new-window")
+    kiwi.until(3, lambda v: v["bracketed"] == [True], "second window ready")
+    assert not kiwi.last_reply["overview"]["active"] and not kiwi.last_reply["overview"].get("cards"), "the overview worked while closed"
+
+    kiwi.send(3, "menu show-overview")
+    state = overview(lambda s: s["open"] and s["keyboard"] and len(s["cards"]) == 4, "overview open with four panes")
+    states = {item["title"]: item["state"] for item in state["cards"]}
+    assert card(state, "agent")["state"] == "waiting" and card(state, "sleep 300")["state"] == "running", states
+    assert card(state, "false")["state"] == "failed" and card(state, "false")["note"] == "Exit 1", states
+    assert len({item["group"] for item in state["cards"]}) == 2, "two windows, two groups"
+    assert next(item for item in state["cards"] if item["current"])["id"] == state["selection"], "the pane in use is selected"
+    shot(state, "40-overview")
+    earlier = card(state, "sleep 300")["time"]
+    overview(lambda s: card(s, "sleep 300")["time"] != earlier, "the running command's time moved on")
+    kiwi.send(3, "overview-key 48 0 tab")
+    overview(lambda s: s["selection"] == card(s, "agent")["id"], "Tab goes to the pane that waits")
+    for code, letter in ((3, "f"), (0, "a"), (37, "l")):
+        kiwi.send(3, f"overview-key {code} 0 {letter}")
+    state = overview(lambda s: s["selection"] == card(s, "false")["id"], "typing filters")
+    shot(state, "41-overview-filter")
+    kiwi.send(3, "overview-key 53 0 escape")
+    overview(lambda s: not s["active"] and s["number"] == 0, "Escape closed it")
+    kiwi.until(3, lambda v: v["appkit"]["key"], "the keyboard went back")
+
+    kiwi.send(3, "pinch 0 0")
+    for _ in range(4):
+        kiwi.send(3, "pinch -0.08 1")
+    state = overview(lambda s: s["active"] and s["number"], "a pinch brings it up")
+    shot(state, "42-overview-half-pinched")
+    kiwi.send(3, "pinch -0.1 1")
+    kiwi.send(3, "pinch 0 2")
+    overview(lambda s: s["open"], "letting go opens it")
+    kiwi.send(3, "pinch 0 0")
+    for _ in range(6):
+        kiwi.send(3, "pinch 0.1 1")
+    kiwi.send(3, "pinch 0 2")
+    overview(lambda s: not s["active"], "a pinch out closes it")
+
+    kiwi.send(3, "menu show-overview")
+    overview(lambda s: s["open"] and s["keyboard"], "open again")
+    kiwi.send(3, "overview-key 48 0 tab")
+    overview(lambda s: s["selection"] == card(s, "agent")["id"], "the waiting pane selected again")
+    kiwi.send(3, "overview-key 36 0 return")
+    overview(lambda s: not s["active"], "Return closed it")
+    kiwi.until(2, lambda v: v["appkit"]["key"] and v.get("selected"), "Return went to the waiting pane's tab")
+    kiwi.shot(2, "43-overview-arrived")
+
+
+def exercise_peek(kiwi):
+    """Command over a path, image, color and commit shows a panel that takes nothing and leaves at once."""
+    command = 1 << 20
+    kiwi.send(3, "front")  # the overview left another window in front
+    kiwi.until(3, lambda v: v["appkit"]["key"], "the window to look in has the keyboard")
+
+    def peek(shown, description, seconds=5):
+        def observe():
+            kiwi.send(0, "status")
+            number = kiwi.last_reply["overview"]["peek"]
+            return (number or True) if bool(number) == shown else None
+        return wait_for(observe, description, seconds=seconds)
+
+    kiwi.send(3, "shell cd ~")
+    kiwi.send(3, "shell clear; print -l 'notes.txt:30: a note' dot.png folder/ '#1E90FF' $(git rev-parse --short=9 HEAD)")
+    view = kiwi.until(3, lambda v: any(line.startswith("folder/") for line in v["previews"][0]), "things to look at")
+    rows = view["previews"][0]
+    pane = view["panes"][0]
+
+    def move(row, column=3, modifiers=command):
+        x = pane["x"] + (column + 0.5) * pane["cell_width"]
+        y = pane["y"] + (row + 0.5) * pane["cell_height"]
+        kiwi.send(3, f"mouse move {x} {y} {modifiers}")
+
+    kiwi.send(3, f"modifier {command}")
+    first = next(index for index, line in enumerate(rows) if line.startswith("notes.txt:30"))
+    for offset, name in enumerate(("text", "image", "folder", "color", "commit")):
+        move(first + offset)
+        number = peek(True, f"peek at the {name}")
+        shot_number(kiwi, number, f"5{offset}-peek-{name}")
+        assert kiwi.send(0, "status")["3"]["appkit"]["key"], "the peek took the keyboard"
+        move(first + offset, column=60)
+        peek(False, f"the {name} goes when the pointer leaves")
+    move(first)
+    peek(True, "peek before letting go")
+    kiwi.send(3, "modifier 0")
+    peek(False, "letting go of Command puts it away")
+    kiwi.send(3, f"modifier {command}")
+    peek(True, "Command over a resting pointer")
+    kiwi.send(3, "modifier 0")
+    kiwi.send(3, "shell sleep 1; clear")
+    kiwi.send(3, f"modifier {command}")
+    move(first)
+    peek(True, "peek before the output changes")
+    peek(False, "new text under it puts it away")
+    kiwi.send(3, "modifier 0")
+    kiwi.send(3, "shell print notes.txt")
+    row = lambda v: next((index for index, line in enumerate(v["previews"][0]) if line.startswith("notes.txt")), None)
+    last = row(kiwi.until(3, lambda v: row(v) is not None, "a name to scroll away from"))
+    kiwi.send(3, f"modifier {command}")
+    move(last)
+    peek(True, "peek before scrolling")
+    kiwi.send(3, f"wheel 1 {pane['x'] + 20} {pane['y'] + 20} 0")
+    peek(False, "scrolling puts it away")
+    kiwi.send(3, "modifier 0")
+
+
+def shot_number(kiwi, number, name):
+    """Capture the screen while a panel shows: a window on its own is captured without the blur behind it."""
+    directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+    if directory and number:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        time.sleep(0.2)
+        subprocess.run(["screencapture", "-x", str(Path(directory) / f"{name}.png")], timeout=10, capture_output=True)
+
+
+def run_overview_and_peek(root, work, report):
+    config = work / "kiwi.conf"
+    original = config.read_text()
+    (work / "notes.txt").write_text("".join(f"note {line}\n" for line in range(1, 61)))
+    (work / "folder/inner").mkdir(parents=True)
+    (work / "folder/a.lua").write_text("return 1\n")
+    shutil.copy(root / "assets/kiwi-bird.png", work / "dot.png")
+    git = ["git", "-C", str(work), "-c", "user.name=Kiwi", "-c", "user.email=kiwi@example.invalid"]
+    for command in (["init", "-q"], ["add", "notes.txt"], ["commit", "-q", "-m", "Add the notes"]):
+        subprocess.run(git + command, check=True, timeout=20)
+    os.environ["KIWI_DESKTOP_WORKFLOW_PEEK"] = "1"
+    screenshots = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+    for appearance in ("dark", "light"):
+        config.write_text(original + f"theme = system\nappearance = {appearance}\nconfirm-close = false\n")
+        if screenshots:
+            os.environ["KIWI_DESKTOP_SCREENSHOTS"] = str(Path(screenshots) / appearance)
+        for name in ("layout.json", "ready"):
+            (work / name).unlink(missing_ok=True)
+        with Kiwi(root, work, report.parent, f"overview-{appearance}", max_seconds=180) as kiwi:
+            exercise_overview(kiwi)
+            exercise_peek(kiwi)
+            kiwi.quit(3)
+
+
 def capture(target, *options, delay=0.0):
     """Start a picture in KIWI_DESKTOP_SCREENSHOTS while Kiwi may be busy; a whole screen needs Screen Recording."""
     directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
@@ -934,6 +1097,99 @@ def run_projects(root, work, report):
         panes(kiwi)
         kiwi.quit()
     assert space()["folder"] == str(moved)
+
+
+def exercise_widgets(kiwi, config):
+    """Charts, progress and buttons drawn by `kiwi widget`, in both themes, resized, scrolled and clicked."""
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "widget window ready")
+
+    def lines(pane=0):
+        return kiwi.send(0, "status")["1"]["previews"][pane]
+
+    def row_of(text, pane=0):
+        return wait_for(lambda: next(((index, line) for index, line in enumerate(lines(pane)) if text in line), None), f"{text!r} on screen")
+
+    def click(text, target):
+        row, line = row_of(text)
+        pane = kiwi.send(0, "status")["1"]["panes"][0]
+        x = pane["x"] + (line.index(target) + 0.5) * pane["cell_width"]
+        y = pane["y"] + (row + 0.5) * pane["cell_height"]
+        kiwi.send(1, f"mouse move {x:.1f} {y:.1f} 0")
+        kiwi.shot(1, "23-widget-button-hover")
+        kiwi.send(1, f"click 1 {x:.1f} {y:.1f} 0")
+
+    (kiwi.work / "widgets.sh").write_text("""clear
+w progress 42 --label 'Building Kiwi' --id build
+w ring 68 --label 'Context window' --text '136k of 200k'
+w line --label 'Requests per second' --unit rps --cols 48 $(jot 40 1 40 | awk '{print 20 + 10 * sin($1 / 4)}')
+w bar --label 'Tokens per turn' --cols 48 --rows 4 --color magenta 3 5 8 2 9 12 7 4 15 11
+w card Branch main Tests '42 passed' --label Deploy --cols 40
+w progress 80 --id build
+printf yes > ~/widgets-drawn
+""")
+    kiwi.send(1, "shell source ~/widgets.sh")
+    kiwi.file("widgets-drawn", "yes")
+    row_of("Building Kiwi: 80%")
+    kiwi.shot(1, "21-widgets-dark")
+    original = config.read_text()
+    config.write_text(original + "theme = light\n")
+    kiwi.send(1, "action reload-config")
+    time.sleep(0.5)
+    row_of("Building Kiwi: 80%")
+    kiwi.shot(1, "22-widgets-light")
+    config.write_text(original)
+    kiwi.send(1, "action reload-config")
+
+    kiwi.send(1, "shell clear; w buttons Yes No --label 'Apply this change?' > ~/answer; printf done > ~/answered")
+    click("[ Yes ] [ No ]", "No ]")
+    kiwi.file("answered", "done")
+    assert (kiwi.work / "answer").read_text() == "No\n", "the click chose another button"
+    row_of("[✓No ]")
+    kiwi.shot(1, "24-widget-button-chosen")
+    before = kiwi.send(0, "status")["1"]["input_bytes"]
+    row, line = row_of("[✓No ]")
+    pane = kiwi.send(0, "status")["1"]["panes"][0]
+    kiwi.send(1, f"click 1 {pane['x'] + (line.index('Yes') + 0.5) * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} 0")
+    time.sleep(0.3)
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == before, "a finished button sent something to the shell"
+    # What `cat` of an untrusted file can do: draw a button nobody waits for.
+    kiwi.send(1, r"shell printf '\033]5494;type=buttons;label=Stale;items=Run\033\\'")
+    row_of("Stale [ Run ]")
+    before = kiwi.send(0, "status")["1"]["input_bytes"]
+    row, line = row_of("Stale [ Run ]")
+    kiwi.send(1, f"click 1 {pane['x'] + (line.index('Run') + 0.5) * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} 0")
+    time.sleep(0.3)
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == before, "a stale button sent something to the shell"
+    kiwi.shot(1, "25-widget-button-inert")
+
+    frames = kiwi.send(0, "status")["1"]["frame"]
+    began = time.monotonic()
+    kiwi.send(1, "shell clear; for i in {1..3000}; do print $((i % 50)); sleep 0.001; done | w line --label Live --cols 200; printf yes > ~/live-done")
+    row_of("Live:")
+    kiwi.shot(1, "26-widget-live-chart")
+    wait_for(lambda: (kiwi.work / "live-done").exists(), "the live chart ended", seconds=30)
+    drawn, seconds = kiwi.send(0, "status")["1"]["frame"] - frames, time.monotonic() - began
+    print(f"widgets: {drawn} frames in {seconds:.1f} s of a live chart", flush=True)
+    kiwi.send(1, "action split-right")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "split beside the chart")
+    row_of("Live: ")
+    kiwi.shot(1, "27-widget-after-split")
+
+
+def run_widgets(root, work, report):
+    config = work / "kiwi.conf"
+    original, rc = config.read_text(), (work / ".zshrc").read_text()
+    lua = shutil.which(os.environ.get("LUAJIT", "luajit")) or "luajit"
+    (work / ".zshrc").write_text(rc + f"w() {{ (cd {shlex.quote(str(root))} && LUA_PATH='src/?.lua;src/?/init.lua;;' {shlex.quote(lua)} src/kiwi/app/main.lua widget \"$@\") }}\n")
+    (work / "ready").unlink(missing_ok=True)
+    with Kiwi(root, work, report.parent, "widgets") as kiwi:
+        exercise_widgets(kiwi, config)
+        kiwi.quit()
+    config.write_text(original)
+    (work / ".zshrc").write_text(rc)
+    for name in ("layout.json", "ready", "widgets-drawn", "answered", "answer", "live-done", "widgets.sh"):
+        (work / name).unlink(missing_ok=True)
 
 
 def exercise_folds(kiwi, config):
@@ -2021,9 +2277,17 @@ finally:
             run_command_map(root, work, report)
             report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed"}) + "\n")
             return
+        if args.overview_peek_only:
+            run_overview_and_peek(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "pane_overview": "passed", "peek": "passed"}) + "\n")
+            return
         if args.menu_bar_only or args.projects_only:
             (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
             report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
+            return
+        if args.widgets_only:
+            run_widgets(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "widgets": "passed"}) + "\n")
             return
         if args.folds_and_pins_only:
             run_folds_and_pins(root, work, report)
@@ -2088,8 +2352,10 @@ def main():
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
+    modes.add_argument("--overview-peek-only", action="store_true", help="run the pane overview and peek in both appearances; leave the mouse alone meanwhile")
     modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
     modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
+    modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--folds-and-pins-only", action="store_true", help="run the folded output and pinned command workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")

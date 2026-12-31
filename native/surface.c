@@ -970,6 +970,12 @@ int kiwi_pty_reading_secret(int fd) {
   return tcgetattr(fd, &modes) == 0 && (modes.c_lflag & ICANON) && !(modes.c_lflag & ECHO);
 }
 
+/* Line input is off, so a program takes what it is sent at once. */
+int kiwi_pty_reading_keys(int fd) {
+  struct termios modes;
+  return tcgetattr(fd, &modes) == 0 && !(modes.c_lflag & ICANON);
+}
+
 typedef struct KiwiPtyReadResult {
   unsigned int calls;
   int eof;

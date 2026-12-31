@@ -2,6 +2,7 @@
 -- Texture residency, upload, and release remain backend responsibilities.
 local KittyPlacements = require("kiwi.terminal.kitty_placements")
 local Placeholders = require("kiwi.terminal.kitty_placeholders")
+local Widgets
 local PreparedImages = {}
 
 local function integer(value, minimum)
@@ -121,6 +122,15 @@ local function append_placeholders(model, under, over, virtual_origins)
   end
 end
 
+local function placements_in_view(model, origins)
+  local view = model:kitty_placements_view(origins)
+  if model.widgets then
+    Widgets = Widgets or require("kiwi.terminal.widgets")
+    Widgets.prepare(model, view)
+  end
+  return view
+end
+
 function PreparedImages.prepare(model)
   local graphics = model.kitty_graphics
   if graphics == nil or type(model.kitty_placements_view) ~= "function" then return nil end
@@ -130,7 +140,7 @@ function PreparedImages.prepare(model)
   if relative_virtual then
     local origins, placeholder_under, placeholder_over = {}, {}, {}
     append_placeholders(model, placeholder_under, placeholder_over, origins)
-    placement_view = model:kitty_placements_view(origins)
+    placement_view = placements_in_view(model, origins)
     under, over = PreparedImages.plan(placement_view)
     for _, layer in ipairs({ { under, placeholder_under }, { over, placeholder_over } }) do
       for _, item in ipairs(layer[2]) do
@@ -140,7 +150,7 @@ function PreparedImages.prepare(model)
       table.sort(layer[1], image_order)
     end
   else
-    placement_view = model:kitty_placements_view()
+    placement_view = placements_in_view(model)
     under, over = PreparedImages.plan(placement_view)
     append_placeholders(model, under, over)
   end
@@ -157,7 +167,7 @@ function PreparedImages.prepare(model)
   if type(graphics.set_active_images) == "function" then graphics:set_active_images(wanted) end
   local descriptors = {}
   for _, id in ipairs(wanted_ids) do
-    local image = graphics:upload_descriptor(id)
+    local image = model.widgets and Widgets.picture(model, id) or graphics:upload_descriptor(id)
     if image then descriptors[id] = image end
   end
   return {

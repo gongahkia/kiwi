@@ -125,8 +125,11 @@ contextual-alternates = true
 scrollback-limit = 4000
 scrollbar = always
 command-map = true
+overview-pinch = true
+peek = true
 command-timer = true
 command-timer-after = 5
+widgets = true
 fold-long-output = 0
 ambiguous-width = 1
 foreground = #d8dee9
@@ -464,7 +467,7 @@ Use up to 64 bounded `keybind` directives to replace that map. A directive has
 the form `keybind = chord = action`, or a sequence such as
 `keybind = ctrl+a > n = new-window`. A sequence has two or three chords;
 `ctrl`/`control`, `cmd`/`super`, `shift`, and `alt` are accepted modifiers.
-Keys are letters, digits, `F1` through `F12`, or `backspace`, `delete`, `down`,
+Keys are letters, digits, `F1` through `F12`, or `backslash`, `backspace`, `delete`, `down`,
 `end`, `enter`, `escape`, `home`, `insert`, `left`, `page-down`, `page-up`,
 `right`, `space`, `tab`, and `up`. The actions are `close-pane`,
 `command-palette`, `new-tab`, `new-window`, `next-tab`, `reload-config`,
@@ -755,6 +758,49 @@ Two sequences feed this:
   recently. Reports are untrusted: Kiwi refuses text with control
   characters, removes invisible formatting and direction overrides, and
   never writes a report back to the program.
+
+### Widgets
+
+Programs can draw charts, progress and buttons between lines of text. From a
+shell or a script:
+
+```sh
+kiwi widget progress 42 --label "Building"          # also 3/10
+kiwi widget ring 68 --label "Context" --text "136k of 200k"
+kiwi widget line 3 5 4 8 --label "Load"             # or spark, bar
+kiwi widget card Branch main Tests "42 passed" --label Deploy
+
+ping example.com | awk -F'time=' '/time=/ { print $2 + 0; fflush() }' |
+  kiwi widget line --label Ping --unit ms           # draws numbers as they come
+
+for i in $(seq 100); do kiwi widget progress $i --id build --label Build; sleep 0.1; done
+
+if [ "$(kiwi widget buttons Yes No --label 'Deploy now?')" = Yes ]; then ./deploy; fi
+```
+
+A widget with a name (`--id`) is updated by the next command that uses that
+name, wherever it is on screen. After a new prompt the name starts a new widget
+and the old one stays as it was; `--new` does that at once. `append ID VALUE...`
+adds to a chart and `remove ID` takes a widget away. `kiwi widget --help` lists
+the options.
+
+In another terminal, inside tmux, screen or Zellij, or when the output goes to a
+file or a pipe, the same command prints text, such as `Building: 42%`.
+`kiwi widget query` exits with 0 where widgets are drawn. Over SSH the command
+asks the terminal, which needs Kiwi on the other machine; set `KIWI_WIDGETS=1`
+there to skip the question or `KIWI_WIDGETS=0` for text.
+
+`buttons` waits for a click or a number key, prints the label chosen and exits
+with 0, or with 130 for Escape or Control-C. A button can be clicked only while the
+program that drew it waits for keys in the foreground. Otherwise it is drawn
+faint and does nothing. A click sends that program a number and nothing else, so
+a file you print cannot make a button that types, runs, opens or copies anything.
+
+Widgets use the theme's colors and scroll, resize and clear with the text around
+them. Copying, searching and VoiceOver read them as text. When a program writes over part
+of one, it turns into that text. `widgets = false` turns them off; open a
+new pane after changing it, as `kiwi widget` in an open one goes by the old value. Programs can also
+write [the sequence](REFERENCE.md#widgets) themselves.
 
 A waiting `events` read lets a script react without polling:
 
@@ -1507,6 +1553,66 @@ kiwi.view("todo", {
 - `parse` and `run` can use `kiwi.log` and `kiwi.quote` but not the rest of
   `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
   per command and 256 KiB of output.
+
+## Pane overview
+
+Pinch two fingers together on the trackpad, press Shift+Command+\ or choose
+**Window > Pane Overview** to see every pane of every Kiwi window at once, as
+live pictures grouped by window. Panes that share a tab sit on one tray. The
+command palette has it too, and `show-overview` is the action to bind.
+
+Each card says what the pane is, how long its command has run, and where:
+
+- An orange ring and **Waiting for you**: a program such as a coding agent
+  reported that it needs you, with its own words below. See
+  [program status](#program-status-and-progress).
+- Red: the last command failed, with its exit status, or a program reported an
+  error.
+- Blue: running. Green: a program finished and you have not looked yet.
+
+| Do this | To |
+| --- | --- |
+| Click a card, or press Return | Go to that pane |
+| Arrow keys | Move the selection |
+| Type | Show only panes whose title, folder, command or state match, such as `waiting` |
+| Tab, Shift+Tab | Go through the panes that wait for you, or all of them if none does |
+| Esc, a pinch out, a click beside the cards, or the shortcut again | Go back to where you were |
+
+Pictures are refreshed up to four times a second while the overview is open and
+only when a pane printed something. Closed, it does nothing. Inline images,
+ligatures and custom shaders do not appear in the pictures. With Reduce Motion
+on, it fades instead of moving. A quick terminal appears once you have shown it.
+`overview-pinch = false` leaves the pinch alone and keeps the rest.
+
+## Peek
+
+Hold Command and rest the pointer on something in the terminal to look at it
+without opening it:
+
+- **A file:** its first lines, or the lines around `path:line` with that line
+  marked. A file of another kind shows its type and size.
+- **An image:** the picture and its size.
+- **A folder:** what is in it.
+- **A color** such as `#1e90ff`, `rgb(30 144 255)` or `hsl(210 100% 56%)`: a
+  swatch and its values.
+- **A short git commit hash:** the subject, author and changed files.
+
+It leaves when the pointer moves off the item, and on any key, click or scroll,
+when you let go of Command, or when that text changes. It never takes the
+keyboard or a click, so Command-click works as before. In a
+[command view](#command-views), Space shows the selected row's item and Space or
+Esc puts it away.
+
+Peek only reads this Mac. It fetches nothing, so web links show nothing, and it
+leaves alone network volumes, iCloud files that are not downloaded, devices and
+named pipes. For a commit it runs `git show --stat` and turns off hooks, pagers
+and external diff programs. Large files are read only in part.
+
+**Over SSH** and in containers, files and commits belong to the other machine,
+so Peek shows only colors there. The same goes for text a remote command left
+behind, and for tmux, screen and Zellij, which do not say where a pane's text
+comes from. A program that uses the mouse itself, such as an editor, gets no
+peeks. `peek = false` turns it off.
 
 ## Quick terminal
 

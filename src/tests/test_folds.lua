@@ -402,4 +402,27 @@ return {
       end
     end
   end,
+  a_widget_in_a_fold_is_hidden_and_one_below_it_moves_up = function()
+    local Widgets = require("kiwi.terminal.widgets")
+    local state = State.new(60, 8, { cell_width = 8, cell_height = 16 })
+    local parser = Parser.new(state)
+    local function run(command, output) parser:feed("\27]133;A\7$ \27]133;B\7" .. command .. "\r\n\27]133;C\7" .. output .. "\27]133;D;0\7") end
+    run("first", ("x\r\n"):rep(4) .. "\27]5494;type=progress;value=10;label=Hidden\27\\\r\nend\r\n")
+    run("second", "\27]5494;type=progress;value=20;label=Below\27\\\r\nend\r\n")
+    run("third", ("y\r\n"):rep(20))
+    local function shown()
+      local view, places = state:kitty_placements_view(), {}
+      Widgets.prepare(state, view, function() return "pixels" end)
+      for _, placement in ipairs(view.placements) do if placement.visible then places[#places + 1] = placement.rows[1].row end end
+      return table.concat(places, " ")
+    end
+    state:scroll_history(state.scrollback:size())
+    Assert.equal(shown(), "5")
+    Folds.set(state, state.command_regions.regions[1], true)
+    state:scroll_history(state.scrollback:size())
+    Assert.equal(shown(), "3") -- under its own command, below the first one and its folded line
+    Folds.set(state, state.command_regions.regions[1], false)
+    state:scroll_history(state.scrollback:size())
+    Assert.equal(shown(), "5")
+  end,
 }

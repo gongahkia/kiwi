@@ -740,6 +740,30 @@ for _, shell in ipairs({ "bash", "zsh", "fish", "nu" }) do
 end
 
 -- The controller's part of a command view, over a real shell: open, press a key, follow the next prompt.
+test("integrated_zsh_keeps_history_in_the_home_folder", function()
+  local zsh = command_path("zsh")
+  if not zsh then io.stdout:write("SKIP zsh history check (zsh unavailable).\n"); return end
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-history.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local inject = shell_quote(assert(os.getenv("KIWI_ROOT")) .. "/integrations/v1/inject/zsh")
+  local function history(rc)
+    local file = assert(io.open(directory .. "/.zshrc", "wb"))
+    file:write(rc)
+    file:close()
+    local process = assert(io.popen("env -i HOME=" .. directory .. " TERM=xterm PATH=/usr/bin:/bin KIWI_SHELL_INTEGRATION_INJECT_DIR=" .. inject
+      .. " ZDOTDIR=" .. inject .. " KIWI_SHELL_INTEGRATION_ORIGINAL_ZDOTDIR=" .. directory .. " " .. shell_quote(zsh) .. " -i -c 'print -r -- $HISTFILE' 2>/dev/null"))
+    local text = process:read("*a")
+    process:close()
+    return text
+  end
+  local default, chosen = history(""), history("HISTFILE=/tmp/chosen\n")
+  os.execute("rm -rf " .. directory)
+  -- Only macOS's own /etc/zshrc sets a history file.
+  assert(default == directory .. "/.zsh_history\n" or default == "\n", "history went to " .. default)
+  assert(chosen == "/tmp/chosen\n", chosen)
+end)
+
 test("integrated_zsh_command_view_stages_a_file_and_reads_the_result", function()
   local zsh, git = command_path("zsh"), command_path("git")
   if not zsh or not git then io.stdout:write("SKIP command view PTY check (zsh or git unavailable).\n"); return end
@@ -1037,6 +1061,124 @@ test("pin_stops_its_command_when_the_pane_closes", function()
     while ffi.C.kill(pid, 0) == 0 and Metrics.monotonic_seconds() < deadline do ffi.C.usleep(10000) end
     Assert.truthy(ffi.C.kill(pid, 0) ~= 0, "the command outlived its pane")
   end)
+end)
+
+-- Runs `kiwi widget ...` in a shell on a real PTY. `step` runs between reads and may click or type.
+local function widget_session(script, step, environment)
+  local Widgets = require("kiwi.terminal.widgets")
+  local child_environment = { TERM = "xterm-kiwi", TERM_PROGRAM = "Kiwi", KIWI_WIDGETS = "1", TMUX = "", STY = "", ZELLIJ = "" }
+  for name, value in pairs(environment or {}) do child_environment[name] = value end
+  local pty = Pty.spawn({ "/bin/sh", "-c", 'widget() { "$LUA" src/kiwi/app/main.lua widget "$@"; }; ' .. script }, 80, 20, child_environment)
+  local state = State.new(80, 20)
+  state.widget_host = function() return pty end
+  local parser = Parser.new(state)
+  local session = { state = state, pty = pty, transcript = "" }
+  function session.click(column, row)
+    local taken = false
+    for _, action in ipairs({ "press", "release" }) do
+      taken = Widgets.pointer(state, { kind = "button", button = 0, action = action, selection_column = column, selection_row = row }) or taken
+    end
+    return taken
+  end
+  local deadline = Metrics.monotonic_seconds() + 10
+  while Metrics.monotonic_seconds() < deadline do
+    local output = pty:read_available()
+    session.transcript = session.transcript .. output
+    parser:feed(output)
+    for _, response in ipairs(state:pop_responses()) do pty:enqueue(response) end
+    if step then step(session) end
+    pty:flush()
+    local status = pty:poll_exit()
+    if status and pty.eof then pty:shutdown(); return session, status end
+    ffi.C.usleep(2000)
+  end
+  pty:shutdown()
+  error("widget session timed out: " .. session.transcript:gsub("\27", "ESC"))
+end
+
+local function widget_line(state, row)
+  local text = {}
+  for column = 0, state.columns - 1 do text[#text + 1] = state:get(column, row).glyph end
+  return (table.concat(text):gsub(" +$", ""))
+end
+
+test("widget_cli_draws_and_updates_through_a_real_pty", function()
+  local script = "widget progress 5 --id b --label Build && widget progress 80 --id b && printf '1 2\n3\n' | widget line --label Load --unit ms"
+  for _, environment in ipairs({ {}, { TERM_PROGRAM = "", KIWI_WIDGETS = "" } }) do -- told by the environment, then asked
+    environment.LUA = command_path(arg[-1] or "luajit")
+    local session, status = widget_session(script, nil, environment)
+    Assert.equal(status.code, 0, session.transcript)
+    Assert.equal(widget_line(session.state, 0), "Build: 80%")
+    Assert.equal(widget_line(session.state, 1), "Load: 3 ms")
+    Assert.equal(widget_line(session.state, 2), "(min 1, max 3, 3 values)")
+    Assert.equal(#session.state.widgets.list, 2)
+  end
+end)
+
+test("widget_cli_prints_text_in_other_terminals", function()
+  local session, status = widget_session("widget progress 50 --label Build; widget card a b; widget query", nil,
+    { LUA = command_path(arg[-1] or "luajit"), TERM_PROGRAM = "Apple_Terminal" })
+  Assert.equal(status.code, 1)
+  Assert.equal(session.state.widgets, nil)
+  Assert.truthy(session.transcript:find("[############------------] Build: 50%", 1, true), session.transcript)
+  Assert.truthy(not session.transcript:find("\27]", 1, true))
+end)
+
+test("widget_button_click_and_key_reach_the_waiting_program", function()
+  local lua = command_path(arg[-1] or "luajit")
+  local script = 'answer=$(widget buttons Yes No --label "Go?"); echo "code $? answer $answer"; stty -a | tr " " "\\n" | grep -x "icanon\\|echo\\|isig" | tr "\\n" " "'
+  local clicked
+  local session = widget_session(script, function(session)
+    if not clicked and session.state.widgets and #session.state.widgets.list == 1 then clicked = session.click(15, 0) end
+  end, { LUA = lua })
+  Assert.truthy(clicked)
+  Assert.truthy(session.transcript:find("code 0 answer No", 1, true), session.transcript)
+  for _, mode in ipairs({ "icanon", "echo", "isig" }) do Assert.truthy(session.transcript:find(mode, 1, true), "the terminal lost " .. mode) end
+  Assert.equal(widget_line(session.state, 0), "Go? [ Yes ] [✓No ]")
+  Assert.equal(session.click(5, 0), false)
+  for key, expected in pairs({ ["1"] = "code 0 answer Yes", ["\3"] = "code 130 answer", ["\27"] = "code 130 answer" }) do
+    local typed
+    session = widget_session(script, function(live)
+      if not typed and live.state.widgets then live.pty:enqueue(key); typed = true end
+    end, { LUA = lua })
+    Assert.truthy(session.transcript:find(expected, 1, true), session.transcript)
+  end
+end)
+
+test("widget_buttons_printed_by_a_plain_command_send_nothing", function()
+  -- What `cat` of a hostile file does: the program is gone, or reads whole lines.
+  local clicks, sent = 0, 0
+  local session = widget_session([[printf '\033]5494;type=buttons;items=Run\033\\'; read -r line; echo "got<$line>"]], function(session)
+    if session.state.widgets and clicks < 3 then
+      local enqueue = session.pty.enqueue
+      session.pty.enqueue = function(...) sent = sent + 1; return enqueue(...) end
+      Assert.equal(session.click(2, 0), false)
+      session.pty.enqueue = enqueue
+      clicks = clicks + 1
+      if clicks == 3 then session.pty:enqueue("done\r") end
+    end
+  end, { LUA = "" })
+  Assert.equal(clicks, 3)
+  Assert.equal(sent, 0)
+  Assert.truthy(session.transcript:find("got<done>", 1, true), session.transcript)
+end)
+
+test("widget_button_does_not_answer_a_shell_started_by_hand", function()
+  -- An inner shell waits at its prompt with line input off and marks nothing.
+  local clicked, tries = nil, 0
+  local session = widget_session([[PS1='in> ' /bin/bash --norc --noprofile -i; echo over]], function(session)
+    if session.state.widgets and session.transcript:find("in> .*in> ") then
+      tries = tries + 1
+      if tries <= 20 then clicked = session.click(2, tries % 6) or clicked
+      elseif tries == 21 then session.pty:enqueue("exit\r") end
+    elseif session.transcript:find("in> ", 1, true) and not session.sent then
+      session.sent = true
+      session.pty:enqueue([[printf '\033]5494;type=buttons;items=Run\033\\']] .. "\r")
+    end
+  end, { LUA = "" })
+  Assert.truthy(tries > 20)
+  Assert.equal(clicked, nil)
+  Assert.truthy(not session.transcript:find("5494:", 1, true))
 end)
 
 local function verify_compared_runs(shell, executable)
@@ -1635,6 +1777,83 @@ test("cocoa_private_pasteboard_transfers_rich_formats_to_a_real_pty_once", funct
   os.remove(directory .. "/rich-ready")
   os.remove(directory)
   assert(ok, message)
+end)
+
+-- What native/peek.swift reads, on this thread and without its panel.
+local function peek_library()
+  pcall(ffi.cdef, "int32_t kiwi_peek_describe(const uint8_t*, size_t, char*, size_t);")
+  local library = ffi.load(assert(os.getenv("KIWI_ROOT")) .. "/.build/native/libkiwi_surface.dylib")
+  return function(request)
+    local json, output = require("kiwi.json").encode(request), ffi.new("char[65536]")
+    assert(library.kiwi_peek_describe(ffi.cast("const uint8_t*", json), #json, output, 65536) >= 0, "the request did not decode")
+    return ffi.string(output)
+  end
+end
+
+local function peek_folder(script)
+  local directory = os.tmpname()
+  os.remove(directory)
+  assert(os.execute("mkdir -p '" .. directory .. "' && cd '" .. directory .. "' && export HOME='" .. directory .. "' GIT_CONFIG_GLOBAL=/dev/null && { " .. script:gsub("\n%s*", " ") .. "; } >/dev/null 2>&1") == 0, "the fixture failed")
+  return directory, function() os.execute("rm -rf '" .. directory .. "'") end
+end
+
+test("peek reads files, lines, folders and images within bounds", function()
+  local directory, clean = peek_folder([[seq 1 100 | sed 's/^/line /' > a.txt && mkdir -p sub/.hidden sub/inner && touch sub/b.lua && mkfifo pipe && printf 'a\0b' > data.bin
+    && : > empty && ln -s /dev/zero device && ln -s pipe link && seq 1 2000000 > big.txt &&
+    printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' | base64 -D > dot.png]])
+  local ok, message = xpcall(function()
+    local describe = peek_library()
+    local function show(path, line) return describe({ base = directory, home = "/nowhere", paths = { { path = path, line = line } } }) end
+    local text = show("a.txt", 50)
+    Assert.truthy(text:find("^text\na.txt:50\n") and text:find("\n50>line 50\n") and text:find("\n45 line 45\n") and text:find("100 lines"), text)
+    Assert.truthy(show("a.txt"):find("\n1 line 1\n"), show("a.txt"))
+    Assert.truthy(show("a.txt", 400):find("No line 400"), show("a.txt", 400))
+    Assert.truthy(show("big.txt", 100000):find("\n100000>100000\n"))
+    Assert.truthy(show("big.txt", 1900000):find("too far in"), show("big.txt", 1900000))
+    local folder = show("sub")
+    Assert.truthy(folder:find("folder.fill inner", 1, true) and folder:find("b.lua", 1, true) and folder:find("2 items, 1 hidden", 1, true), folder)
+    Assert.truthy(show("dot.png"):find("^image\n") and show("dot.png"):find("1 × 1", 1, true), show("dot.png"))
+    Assert.truthy(show("data.bin"):find("^note\n"), show("data.bin")); Assert.truthy(show("empty"):find("Empty"))
+    local started = Metrics.monotonic_seconds()
+    Assert.truthy(show("pipe"):find("Named pipe, not opened")); Assert.truthy(show("link"):find("Named pipe, not opened"))
+    Assert.truthy(show("device"):find("Device, not opened")); Assert.equal(show("/dev/zero"), "nothing"); Assert.equal(show("/net/host/x"), "nothing")
+    Assert.truthy(Metrics.monotonic_seconds() - started < 1, "a pipe or device was waited for")
+    Assert.equal(show("missing"), "nothing"); Assert.equal(describe({ paths = { { path = "a.txt" } } }), "nothing") -- no folder, no guess
+    Assert.equal(describe({ base = directory, paths = { { path = "missing" }, { path = "empty" } } }):match("\n(%w+)"), "empty")
+  end, debug.traceback)
+  clean()
+  assert(ok, message)
+end)
+
+test("peek asks git for one commit and runs nothing of the repository's", function()
+  local directory, clean = peek_folder([[git init -q . && git config user.name Kiwi && git config user.email kiwi@example.invalid && mkdir deep && echo one > deep/a.txt
+    && printf '*.txt diff=evil\n' > .gitattributes && git add . && git commit -q -m 'Add the first file'
+    && printf '#!/bin/sh\ntouch "%s/ran"\ncat "$@"\n' "$PWD" > evil.sh && chmod +x evil.sh
+    && for key in diff.external diff.evil.command diff.evil.textconv core.pager core.fsmonitor gpg.program core.sshCommand; do git config $key "$PWD/evil.sh"; done
+    && git config log.showSignature true && git config core.hooksPath "$PWD" && git rev-parse HEAD > hash]])
+  local ok, message = xpcall(function()
+    local source = assert(io.open(directory .. "/hash")); local hash = source:read("*l"); source:close()
+    local describe = peek_library()
+    local commit = describe({ base = directory .. "/deep", hash = hash:sub(1, 9) })
+    Assert.truthy(commit:find("^commit\nAdd the first file\n") and commit:find("deep/a.txt", 1, true) and commit:find("2 files changed", 1, true), commit)
+    Assert.equal(io.open(directory .. "/ran"), nil)
+    Assert.equal(describe({ base = directory, hash = "0123456789" }), "nothing"); Assert.equal(describe({ base = directory, hash = "--output=x" }), "nothing")
+    Assert.equal(describe({ base = "/", hash = hash }), "nothing")
+    Assert.truthy(describe({ base = directory .. "/deep", paths = { { path = "deep/a.txt" } } }):find("^text\n"), "a path from the top of the repository")
+  end, debug.traceback)
+  clean()
+  assert(ok, message)
+end)
+
+test("foreground names the programs in front of a terminal", function()
+  local Foreground = require("kiwi.process.foreground")
+  local directory, clean = peek_folder("echo 'int sleep(unsigned); int main(void) { sleep(5); return 0; }' | cc -x c -o ssh -")
+  local pty = Pty.spawn({ directory .. "/ssh", "5" }, 80, 24, { TERM = "xterm-kiwi" })
+  local names, deadline = nil, Metrics.monotonic_seconds() + 3
+  repeat names = Foreground.names(pty.fd); ffi.C.usleep(5000) until names and names[1] == "ssh" or Metrics.monotonic_seconds() > deadline
+  local remote = Foreground.is_remote(pty.fd)
+  pty:shutdown(); clean()
+  Assert.equal(names and names[1], "ssh"); Assert.equal(remote, true); Assert.equal(Foreground.is_remote(nil), true)
 end)
 
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))

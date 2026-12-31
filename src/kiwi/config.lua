@@ -66,8 +66,11 @@ Config.edit_template = [[# Kiwi configuration
 # restore-command-blocks = false
 # scrollbar = always
 # command-map = true
+# overview-pinch = true
+# peek = true
 # command-timer = true
 # command-timer-after = 5
+# widgets = true
 # fold-long-output = 0
 # mouse-shift-capture = false
 # osc52-read = deny
@@ -264,8 +267,11 @@ local function defaults()
     restore_command_blocks = false,
     scrollbar = "always",
     command_map = true,
+    overview_pinch = true,
+    peek = true,
     command_timer = true,
     command_timer_after = 5,
+    widgets = true,
     fold_long_output = 0, -- lines; 0 folds nothing by itself
     ambiguous_width = 1,
     foreground = nil,
@@ -367,7 +373,7 @@ end
 -- already follows macOS must, or the window could no longer tell when it changes.
 function Config.window_appearance(config)
   if config.window_theme == "light" or config.window_theme == "dark" then return config.window_theme end
-  if config.window_theme == "system" or config.theme_mode == "system" then return nil end
+  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" then return nil end
   return Contrast.is_dark(config.background) and "dark" or "light"
 end
 
@@ -662,12 +668,18 @@ local function apply_value(config, key, raw, line)
     config.restore_command_blocks = parse_boolean(raw, line)
   elseif key == "scrollbar" then
     config.scrollbar = parse_scrollbar_policy(raw, line)
+  elseif key == "peek" then
+    config.peek = parse_boolean(raw, line)
+  elseif key == "overview-pinch" then
+    config.overview_pinch = parse_boolean(raw, line)
   elseif key == "command-map" then
     config.command_map = parse_boolean(raw, line)
   elseif key == "command-timer" then
     config.command_timer = parse_boolean(raw, line)
   elseif key == "command-timer-after" then
     config.command_timer_after = parse_integer(raw, line, 1, 86400)
+  elseif key == "widgets" then
+    config.widgets = parse_boolean(raw, line)
   elseif key == "fold-long-output" then
     config.fold_long_output = parse_integer(raw, line, 0, 1000000)
   elseif key == "bell" then

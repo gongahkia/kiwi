@@ -316,6 +316,60 @@ validation matrix are in [ADR 0038](adr/0038-windows-native-feasibility.md).
 
 macOS Metal/Cocoa support uses a narrow Objective-C bridge, with historical Apple Silicon evidence and current bounded Intel source/native checks. It includes bounded `NSTextInputClient` preedit/commit handling, an `NSAccessibilityTextArea` adapter, and native AppKit tab containers: on macOS, `New Tab` creates a new GLFW/Cocoa controller that joins the AppKit group, while `New Window` is explicitly separate. Each native tab still renders Kiwi's custom split workspace; this is not native split content. `make cocoa-smoke`, `make cocoa-menu-smoke`, `make cocoa-toolbar-smoke`, `make voiceover-validation`, and `make kitty-framebuffer-smoke` exercise those seams. Broader Intel desktop qualification, real input-source and VoiceOver interaction, interactive native tab behavior, Developer ID signing, and notarization remain open; see [ADR 0039](adr/0039-macos-native-feasibility.md).
 
+## Widgets
+
+`OSC 5494` draws a widget in the terminal's cells. (5494 is KIWI on a phone's
+keypad; no other terminal sequence is known to use it, and it is away from the
+7501 that program status uses.) Terminals that do not know it ignore it.
+
+```
+ESC ] 5494 ; key=value ; key=value ... ESC \
+```
+
+The order of keys does not matter. Text is UTF-8 with `%XX` for `;` `,` `%`, control
+characters and, to be safe, every byte above 126. Lists are separated by commas. An unknown key is
+ignored; a known key with a bad value makes Kiwi ignore the whole sequence.
+
+| Key | Value |
+| --- | --- |
+| `a` | `show` (default): update the widget with this `id`, or place one. `place`: always a new one. `update`, `append`, `remove`: only if it exists. |
+| `id` | A name of up to 32 letters, digits, `_`, `.` and `-`. |
+| `type` | `progress`, `ring`, `spark` (one row), `line`, `bar`, `card` or `buttons`. |
+| `cols`, `rows` | Size in cells, up to 240 by 24, cut to the pane. Each type has a default. Fixed once placed. |
+| `label`, `text`, `unit` | Up to 80 characters each: title, note, unit of a chart's values. |
+| `value`, `min`, `max` | For `progress` and `ring`; the ends are 0 and 100. For charts `min` and `max` fix the axis. |
+| `values` | Numbers for a chart. They replace the series, or with `a=append` join it. |
+| `keep` | Values a chart keeps, 2 to 512 (120). |
+| `items` | A card's names and values in turn (up to 12 pairs), or up to 9 button labels. |
+| `ref` | A number from 0 to 65535 that comes back with a click. |
+| `done` | The button that was chosen, or 0 for none. The buttons stop working. |
+| `color` | `blue`, `green`, `yellow`, `red`, `magenta` or `cyan`, from the theme. |
+| `cursor` | `next` (default) goes to the start of the line below after placing; `stay` leaves the cursor. |
+
+Updating never moves the cursor. Numbers are plain decimals up to 1e15.
+
+`ESC ] 5494 ; ? ESC \` asks for support; Kiwi answers `ESC [ ? 5494 : 1 n`,
+where 1 is the version. Send a device attributes request (`ESC [ c`) after it:
+if only that is answered, there are no widgets.
+
+A click on button 2 sends `ESC [ ? 5494 : REF : 2 n` to the program: digits
+only, no text of the program's own and no line ending. It is sent only if the
+program that drew the buttons is still in the foreground, has turned line input
+off (as programs that read single keys do), no shell prompt came since, and
+`done` is not set. Turning bracketed paste on counts as a prompt, as shells do
+that at each one, so do it before drawing. A script that reads the keys itself is
+not told apart from a shell and gets nothing; let it run `kiwi widget buttons`. Turn line input off before drawing, so they look ready at once.
+
+```sh
+printf '\033]5494;id=job;type=progress;value=10;label=Copying\033\\'
+printf '\033]5494;a=update;id=job;value=60\033\\'
+printf '\033]5494;id=load;type=line;unit=ms;values=3,5,4\033\\\033]5494;a=append;id=load;values=8\033\\'
+```
+
+A pane keeps 64 widgets. A new one past that turns the oldest into text. A
+sequence is at most 4096 bytes. Pictures are drawn only for widgets in view, at
+most once a frame, and use up to 8 MiB each and 32 MiB in a pane.
+
 ## Replay
 
 `--record path.jsonl` records resize, PTY output, and input events at the terminal-kernel boundary. `--replay path.jsonl` performs headless state replay without a PTY or GPU. Records are versioned JSONL with base64 byte payloads; [a small sanitized live-session fixture](../src/tests/fixtures/replay/live-color-cr.jsonl) is tested in the deterministic suite.

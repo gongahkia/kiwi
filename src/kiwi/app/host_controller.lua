@@ -227,6 +227,7 @@ function Controller.run(window, host, options)
     options.application:configure_script(configuration.script, configuration.script_source)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
+  if options.application.configure_overview then options.application:configure_overview(configuration) end
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
   local started_at = window:time()
   if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
@@ -301,6 +302,7 @@ function Controller.run(window, host, options)
           ambiguous_width = configuration.ambiguous_width,
           osc52_read = configuration.osc52_read == "allow",
           osc52_write = configuration.osc52_write,
+          widgets = configuration.widgets,
           visibility_reporting = true,
           keyboard_supported_flags = host.keyboard_supported_flags_for and
             host.keyboard_supported_flags_for(window) or host.keyboard_supported_flags,
@@ -320,6 +322,7 @@ function Controller.run(window, host, options)
     local function spawn_child(command, child_columns, child_rows, cwd)
       local startup_command, integrated = command, false
       local environment = require("kiwi.process.environment").terminal(terminfo_directory)
+      environment.KIWI_WIDGETS = configuration.widgets and "1" or "0"
       if command == nil and configuration.shell_integration == "auto" then
         local integration_environment
         command, integration_environment = ShellIntegration.prepare(Pty.default_command(), integration_directory)
@@ -564,6 +567,7 @@ function Controller.run(window, host, options)
       if shape == "default" and state and state.modes.mouse_tracking == "none" then
         shape = panel.commands.over_fold and "pointer" or "text"
       end
+      if panel.widgets.pane then shape = "pointer" end
       if shape == last_pointer_shape then return end
       local applied, reason = host.set_pointer_shape(window, shape)
       if applied then
@@ -572,6 +576,7 @@ function Controller.run(window, host, options)
         io.stderr:write("Kiwi pointer shape unavailable: ", tostring(reason), "\n")
       end
     end
+    panel.widgets = require("kiwi.app.widget_pointer").new(sync_pointer_shape)
 
     local function bind_active_session(session)
       if active_session ~= session then
@@ -935,6 +940,7 @@ function Controller.run(window, host, options)
     local transferred_away
     options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
     panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
+    panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
       workspace = function() return workspace end,
@@ -1071,6 +1077,8 @@ function Controller.run(window, host, options)
     panel.bring_forward = options.quick_terminal and function() options.application:toggle_quick_terminal("show") end
       or window.request_focus and function() window:request_focus() end or nil
     assert(options.application:register_controller(options.controller_id, {
+      overview = panel.bring_forward and { focus = panel.focus_pane, raise = panel.bring_forward,
+        view = function() return { workspace = workspace, layouts = pane_layouts, font = font } end } or nil,
       workspace = function() return workspace end,
       focus_pane = panel.focus_pane,
       bring_forward = panel.bring_forward,
@@ -1806,6 +1814,7 @@ function Controller.run(window, host, options)
     local function handle_committed_text(text)
       -- AppKit sends plain letters as text, without a key event.
       if text and panel.view and panel.view.kind == "view" then
+        if text == " " then return panel.peek:row(panel.view, pane_layouts[workspace:active_pane().id].viewport, font) end
         local result, key = panel.view:view_text(text)
         if result == "act" then panel.act(key) end
         return
@@ -1908,6 +1917,7 @@ function Controller.run(window, host, options)
       perform_font_action = perform_font_action,
       perform_application_action = function(action)
         if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
+        if action == "show-overview" then return options.application:pane_overview():toggle(options.controller_id) end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
@@ -2437,6 +2447,7 @@ function Controller.run(window, host, options)
       local text = Keyboard.text_sequence(codepoints, ModalInput.encoding_modes(state))
       handle_committed_text(text)
     end, function(key, action, modifiers, variants)
+      panel.peek_key(key, action)
       if pane_gesture and key == glfw.key_escape then
         if action == glfw.press then pane_gesture, consume_pane_release = nil, true; renderer:invalidate("terminal") end
         return { handled = true, suppress_text = true }
@@ -2516,6 +2527,7 @@ function Controller.run(window, host, options)
       end
       return { handled = true, suppress_text = encoded.suppress_text }
     end, function(event)
+      if event.kind ~= "motion" or panel.view then panel.peek:cancel() end
       if event.kind == "wheel" and zoom_from_wheel(event) then return end
       if panel.view then
         if panel.view.native then return end
@@ -2553,6 +2565,8 @@ function Controller.run(window, host, options)
       end
       if route_pane_gesture(event) then return end
       local pane = pointer_pane(event)
+      if pane == nil or pointer_pane_id then panel.peek:cancel()
+      else panel.peek:pointer(event, pane.session, pane_layouts[pane.id].viewport, font, window:time(), glfw.mod_super) end
       if pane == nil then return end
       if host.show_context_menu and require("kiwi.app.context_menu").requested(event, state.modes.mouse_tracking, glfw) then
         pointer_pane_id = nil
@@ -2571,6 +2585,10 @@ function Controller.run(window, host, options)
       event.row = event.selection_row + 1
       if ModalInput.pointer(state, event) then
         renderer:invalidate("selection")
+        if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
+        return
+      end
+      if panel.widgets:handle(pane, event) then
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
       end
@@ -2647,9 +2665,11 @@ function Controller.run(window, host, options)
       if not window.is_active then report_window_focus(focused) end
       window_focused = focused
       if not focused then
+        panel.peek:cancel()
         terminal:cancel_paste_event()
         if pane_gesture then consume_pane_release = true end
         pane_gesture, hover_divider, pointer_pane_id, find_pointer = nil, nil, nil, nil
+        panel.widgets:leave()
         last_pointer_shape = false
         sync_pointer_shape()
         if window.is_active then product_actions:reset_sequence() else product_actions:exit_mode() end
@@ -2670,7 +2690,20 @@ function Controller.run(window, host, options)
       local encoded = mouse:focus(focused, state:input_modes())
       if encoded then enqueue_input(encoded) end
     end)
+    -- Command alone looks at what the pointer already rests on; any other key puts the peek away.
+    function panel.peek_key(key, action)
+      panel.peek:cancel()
+      if panel.view or action ~= glfw.press or key ~= glfw.key_left_super and key ~= glfw.key_right_super then return end
+      local x, y = window:cursor_position()
+      local scale = font.content_scale or 1
+      local pane = pane_at_pixels(x * scale, y * scale)
+      local viewport = pane and pane_layouts[pane.id] and pane_layouts[pane.id].viewport
+      if not viewport then return end
+      panel.peek:pointer({ kind = "motion", x = x - viewport.x / scale, y = y - viewport.y / scale, modifiers = glfw.mod_super, still = true },
+        pane.session, viewport, font, window:time(), glfw.mod_super)
+    end
     window.on_pre_key = function(key, modifiers, action)
+      panel.peek_key(key, action or glfw.press)
       if not panel.view then return claim_workspace_key(key, action or glfw.press, modifiers) end
     end
     if host.enable_text_input then
@@ -2787,7 +2820,7 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
-      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now),
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
@@ -2866,6 +2899,7 @@ function Controller.run(window, host, options)
             if options.application.configure_quick_terminal then
               local taken, key_reason = options.application:configure_quick_terminal(configuration)
               if not taken then configuration_status:set_error(key_reason) end
+              options.application:configure_overview(configuration)
             end
             if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
             configured_font_size = configuration.font_size
@@ -2935,6 +2969,7 @@ function Controller.run(window, host, options)
           if recorder then recorder:output(output) end
         end
         local session_state = Terminal.state(session.terminal)
+        session_state.widget_host = session_state.widget_host or function() return session.pty end
         local image_count = session_state.kitty_graphics:image_count()
         local image_generation = session_state.kitty_graphics.next_generation
         local placement_count = #session_state.kitty_placements.placements
@@ -3164,6 +3199,9 @@ function Controller.run(window, host, options)
       end
       update_search_title()
       panel.command_timer:step(workspace.panes, state, configuration, now, window_visible)
+      panel.peek.enabled = configuration.peek
+      if configuration.peek then panel.peek:watch(workspace.panes, now) end
+      panel.peek:step(now)
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
@@ -3381,6 +3419,7 @@ function Controller.run(window, host, options)
     accessibility = nil
   end
   if panel.session_picker then panel.session_picker:close() end
+  if panel.peek then panel.peek:cancel() end
   if pty then options.application:stop_child(pty) end
   if terminal then terminal:close() end
   if recorder then recorder:close() end

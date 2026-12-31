@@ -40,14 +40,14 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
 | 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
-| 5 | Peek | Hover a path, image or color to preview it | Not started |
-| 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Not started |
-| 7 | Live widgets | Programs draw charts, progress rings and buttons | Not started |
+| 5 | Peek | Hover a path, image or color to preview it | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
+| 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
+| 7 | Live widgets | Programs draw charts, progress rings and buttons | Built, not yet checked in a window ([note](evidence/2026-12-31-widgets.md)) |
 | 8 | Pinned commands | Output stays visible and reruns when files change | Built, needs a live run ([note](evidence/2026-12-31-folds-and-pins.md)) |
 | 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Built, needs a live run ([note](evidence/2026-12-31-folds-and-pins.md)) |
-| 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Built, needs a live run; pins are not saved yet ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
-| 12 | Menu bar Kiwi | Running commands and failures without switching windows | Built, needs a live run ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
+| 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Done, checked in a window; pins are not saved yet ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
+| 12 | Menu bar Kiwi | Running commands and failures without switching windows | Done, checked in a window ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
 
 Considered and left out: a warning before dangerous commands (shown too often,
 it just gets clicked through) and a share card (nice, rarely used).
@@ -67,8 +67,10 @@ it just gets clicked through) and a share card (nice, rarely used).
   running, Esc returns to now, and past text can be selected and copied.
   Nothing goes to disk unless the user turns that on. It depends on the
   compact history storage.
-- **Peek and overview:** use existing pane rendering for thumbnails, so what
-  is shown is live and not a stale picture.
+- **Peek and overview:** the overview draws each pane's cells natively at small
+  size, so what is shown is live and hidden tabs stay asleep. The
+  [notes](evidence/2026-12-31-overview-and-peek.md) say why the GPU renderer is
+  not used for this.
 - **Widgets:** need a small documented escape sequence. Treat what programs
   send as untrusted: bound the size and count, and a button may only send
   input to the program that drew it.

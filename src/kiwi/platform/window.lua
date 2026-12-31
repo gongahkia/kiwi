@@ -135,6 +135,21 @@ double kiwi_quick_idle_seconds(void);
 int kiwi_quick_set_key(int code, uint32_t modifiers);
 double kiwi_quick_take_press(void);
 int kiwi_quick_take_quit(void);
+void kiwi_overview_watch_pinch(int wanted);
+int kiwi_overview_take(int* pane);
+int kiwi_overview_begin(void* window, const char* font);
+int kiwi_overview_update(const uint8_t* json, size_t bytes);
+void kiwi_overview_place(int pane, void* window, double x, double y, double width, double height);
+void kiwi_overview_screen(int pane, const uint32_t* cells, int columns, int rows, double cell_width, double cell_height,
+  uint32_t background, int cursor_column, int cursor_row, uint32_t cursor_color);
+void kiwi_overview_present(int fingers);
+void kiwi_overview_close(int pane);
+int kiwi_overview_state(int* selection, int* number);
+void kiwi_overview_test_pinch(double amount, int part);
+void kiwi_peek_show(void* window, const uint8_t* json, size_t bytes, double x, double y, double width, double height, int stays);
+void kiwi_peek_hide(void);
+int kiwi_peek_visible(void);
+int kiwi_peek_ready(void* window, double seconds);
 void kiwi_cocoa_menu_bar_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 const char* kiwi_menu_bar_take(void);
@@ -1418,6 +1433,39 @@ function Window.quick_set_key(key)
   local code, modifiers = require("kiwi.app.actions").chord_codes(key, glfw.constants)
   return native.kiwi_quick_set_key(glfw.lib.glfwGetKeyScancode(code), modifiers)
 end
+
+-- The pane overview, driven by kiwi.app.overview.
+local overview_pane, overview_events = ffi.new("int[2]"), { "pinch", "choose", "closed" }
+function Window.overview_watch_pinch(wanted) native.kiwi_overview_watch_pinch(wanted and 1 or 0) end
+function Window.overview_take()
+  local event = native.kiwi_overview_take(overview_pane)
+  return overview_events[event], overview_pane[0]
+end
+function Window.overview_begin(window, font) return native.kiwi_overview_begin(glfw.lib.glfwGetCocoaWindow(window.handle), font) ~= 0 end
+function Window.overview_update(json) return native.kiwi_overview_update(ffi.cast("const uint8_t*", json), #json) ~= 0 end
+function Window.overview_place(pane, window, x, y, width, height)
+  native.kiwi_overview_place(pane, glfw.lib.glfwGetCocoaWindow(window.handle), x, y, width, height)
+end
+function Window.overview_screen(...) native.kiwi_overview_screen(...) end
+function Window.overview_present(fingers) native.kiwi_overview_present(fingers and 1 or 0) end
+function Window.overview_close(pane) native.kiwi_overview_close(pane) end
+function Window.overview_test_pinch(amount, part) native.kiwi_overview_test_pinch(amount, part) end
+-- Whether it is open, whether it has the keyboard, the selected pane and the panel's window number.
+function Window.overview_state()
+  local state = native.kiwi_overview_state(overview_pane, overview_pane + 1)
+  return state % 2 == 1, state >= 2, overview_pane[0], overview_pane[1]
+end
+
+-- Peek's panel, driven by kiwi.app.peek.
+function Window:peek_show(json, x, y, width, height, stays)
+  native.kiwi_peek_show(glfw.lib.glfwGetCocoaWindow(self.handle), ffi.cast("const uint8_t*", json), #json, x, y, width, height, stays and 1 or 0)
+end
+function Window:peek_hide() native.kiwi_peek_hide() end
+function Window:peek_visible()
+  local number = native.kiwi_peek_visible()
+  return number ~= 0, number
+end
+function Window:peek_ready(seconds) return native.kiwi_peek_ready(glfw.lib.glfwGetCocoaWindow(self.handle), seconds) ~= 0 end
 
 local function text(value) if value ~= nil then return ffi.string(value) end end
 

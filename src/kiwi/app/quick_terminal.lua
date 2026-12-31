@@ -216,7 +216,7 @@ function Quick:pump()
   if wanted then return self:hide(true) end
   if self.visible then
     if keyboard then self.had_keyboard = true
-    elseif self.had_keyboard and self.settings.quick_terminal_autohide then return self:hide(false) end
+    elseif self.had_keyboard and self.settings.quick_terminal_autohide and not (self.manager.overview and self.manager.overview.active) then return self:hide(false) end
     if self.awaiting_sight then
       local seen = self.api.quick_seen_at()
       if seen > 0 then
