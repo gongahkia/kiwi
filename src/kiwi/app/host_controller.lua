@@ -1391,7 +1391,7 @@ function Controller.run(window, host, options)
       return entries
     end
 
-    function panel.open(action, region_id)
+    function panel.open(action, region_id, command)
       local Panel = require("kiwi.app.command_panel")
       local kind, value, reason, details
       if action == "compose-command" then
@@ -1400,6 +1400,10 @@ function Controller.run(window, host, options)
       elseif action == "open-result-table" then
         kind, value = "table", state.command_table
         if not value then return nil, "no result table in this pane" end
+      elseif action == "view-command-output" then
+        kind = "view"
+        value = require("kiwi.app.command_view").open(state, region_id, { scripting = options.application.scripting, command = command,
+          exists = require("kiwi.platform.filesystem").kind, hostname = require("kiwi.process.local_directory").hostname() })
       elseif action == "page-command-output" then
         kind = "output"
         value, reason, details = state:command_output(Panel.output_limit, region_id, true)
@@ -1412,8 +1416,9 @@ function Controller.run(window, host, options)
       if panel.view and (panel.view.native_rows or panel.view.native) then panel.close() end
       find.hide_native()
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
+      panel.follow = nil
       -- The framebuffer smoke exercises the inline panels shared with GLFW.
-      if kind ~= "output" and window.show_command_tools and not options.command_tools_smoke then
+      if kind ~= "output" and kind ~= "view" and window.show_command_tools and not options.command_tools_smoke then
         panel.view.native = window:show_command_tools(panel.view, panel.native_action)
         panel.view.native_count = 0
       end
@@ -1570,6 +1575,29 @@ function Controller.run(window, host, options)
         if power then power:input(false) end
       end
       return sent, status
+    end
+
+    function panel.act(key)
+      local view = panel.view
+      local bytes, reason, follow = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
+        foreground = pty:is_foreground(), clipboard = clipboard, hyperlink = hyperlink, scripting = options.application.scripting })
+      if not bytes then view.status, view.dirty = reason, true; return end
+      panel.close()
+      enqueue_input(bytes)
+      if follow then follow.session = active_session end
+      panel.follow = follow
+    end
+
+    -- The prompt after a command a view ran: show the result, with the same item selected.
+    function panel.follow_prompt(session)
+      local follow, CommandView = panel.follow, require("kiwi.app.command_view")
+      if not follow or follow.session ~= session then return end
+      local region = CommandView.newest(state)
+      if session ~= active_session or panel.view then panel.follow = nil; return end
+      if region == follow.region_id then return end
+      if panel.open("view-command-output", region, follow.command) then
+        panel.view.index = follow.item and panel.view.view_model:find(follow.item) or 1
+      end
     end
 
     function panel.native_action(action, row, column, draft)
@@ -2349,6 +2377,9 @@ function Controller.run(window, host, options)
             local bytes, reason = panel.view:submission(state, panel.prompt, pty:is_foreground(), result == "run")
             if bytes then panel.close(); enqueue_input(bytes)
             else panel.view.status, panel.view.dirty = reason, true end
+          elseif result == "act" then
+            if action == glfw.press then panel.act(region_id) end
+            return { handled = true, suppress_text = true } -- the letter must not follow the command into the shell
           end
         end
         local suppress_text = key < 32 or key >= 256 or bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0
@@ -2416,7 +2447,7 @@ function Controller.run(window, host, options)
         if event.kind == "button" and event.button == 0 and event.action == "press" then
           if row >= 0 and row < placement.rows and column >= 0 and column < placement.columns then
             if panel.view.native_rows then window:focus_output_bar(false)
-            else panel.view:pointer(row, column) end
+            elseif panel.view:pointer(row, column, event) == "enter" then panel.act("enter") end
           else panel.close() end
         elseif event.kind == "wheel" then
           panel.view:scroll_wheel(event)
@@ -2907,6 +2938,7 @@ function Controller.run(window, host, options)
               options.application.control:publish("command-finished", options.controller_id, session, effect.value.exit_status)
             end
           end
+          if panel.follow and effect.kind == "shell_marker" and effect.value.kind == "prompt" then panel.follow_prompt(session) end
           if lifecycle and not lifecycle.prompt and session == active_session
             and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
             lifecycle.prompt = effect.value
