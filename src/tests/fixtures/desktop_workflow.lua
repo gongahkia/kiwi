@@ -537,6 +537,9 @@ local function dispatch(line)
   elseif verb == "pinch" then
     local amount, part = value:match("^(-?[%d.]+) (%d)$")
     Window.overview_test_pinch(tonumber(amount), tonumber(part))
+  elseif verb == "front" then
+    local _, _, selector, _, with_pointer = objc()
+    with_pointer(native_window(window), selector("makeKeyAndOrderFront:"), nil)
   elseif verb == "modifier" then appkit_key(window, 55, tonumber(value), "", { 12 }) -- the Command key on its own
   elseif verb == "layout-key" then
     local code, modifiers = value:match("^(%d+) (%d+)$")

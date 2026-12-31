@@ -860,6 +860,8 @@ def exercise_overview(kiwi):
 def exercise_peek(kiwi):
     """Command over a path, image, color and commit shows a panel that takes nothing and leaves at once."""
     command = 1 << 20
+    kiwi.send(3, "front")  # the overview left another window in front
+    kiwi.until(3, lambda v: v["appkit"]["key"], "the window to look in has the keyboard")
 
     def peek(shown, description, seconds=5):
         def observe():
@@ -868,6 +870,7 @@ def exercise_peek(kiwi):
             return (number or True) if bool(number) == shown else None
         return wait_for(observe, description, seconds=seconds)
 
+    kiwi.send(3, "shell cd ~")
     kiwi.send(3, "shell clear; print -l 'notes.txt:30: a note' dot.png folder/ '#1E90FF' $(git rev-parse --short=9 HEAD)")
     view = kiwi.until(3, lambda v: any(line.startswith("folder/") for line in v["previews"][0]), "things to look at")
     rows = view["previews"][0]
