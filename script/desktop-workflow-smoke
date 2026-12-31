@@ -915,12 +915,12 @@ def exercise_peek(kiwi):
 
 
 def shot_number(kiwi, number, name):
-    """Capture a panel by its window number, as `Kiwi.shot` does for a window."""
+    """Capture the screen while a panel shows: a window on its own is captured without the blur behind it."""
     directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
     if directory and number:
         Path(directory).mkdir(parents=True, exist_ok=True)
         time.sleep(0.2)
-        subprocess.run(["screencapture", "-x", "-o", "-l", str(number), str(Path(directory) / f"{name}.png")], timeout=10, capture_output=True)
+        subprocess.run(["screencapture", "-x", str(Path(directory) / f"{name}.png")], timeout=10, capture_output=True)
 
 
 def run_overview_and_peek(root, work, report):
@@ -936,7 +936,7 @@ def run_overview_and_peek(root, work, report):
     os.environ["KIWI_DESKTOP_WORKFLOW_PEEK"] = "1"
     screenshots = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
     for appearance in ("dark", "light"):
-        config.write_text(original + f"appearance = {appearance}\nconfirm-close = false\n")
+        config.write_text(original + f"theme = system\nappearance = {appearance}\nconfirm-close = false\n")
         if screenshots:
             os.environ["KIWI_DESKTOP_SCREENSHOTS"] = str(Path(screenshots) / appearance)
         for name in ("layout.json", "ready"):
