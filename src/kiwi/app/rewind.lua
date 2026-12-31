@@ -129,6 +129,7 @@ function Rewind:entry()
     local width, height = state.columns * self.font.cell_width, state.rows * self.font.cell_height
     self.viewport = { x = area.x + math.floor((area.width - width) / 2), y = area.y, width = width, height = height }
   end
+  state.cell_width, state.cell_height = self.font.cell_width, self.font.cell_height -- widgets are drawn to fit
   return { model = state, renderer = self.renderer, viewport = self.viewport }
 end
 
@@ -288,8 +289,8 @@ function Rewind:labels(now)
   local mark, running = recording:command_at(self.activity)
   local detail = os.date("%H:%M:%S", math.floor(os.time() - ago + 0.5))
   if mark then
+    if not running and mark.kind == "failed" then detail = detail .. " · exit " .. tostring(mark.exit_status) end -- first, as a long command is cut off
     detail = detail .. " · " .. (running and "" or "after ") .. mark.label:gsub("%s+", " ")
-    if not running and mark.kind == "failed" then detail = detail .. " · exit " .. tostring(mark.exit_status) end
   end
   return headline, detail, ago
 end

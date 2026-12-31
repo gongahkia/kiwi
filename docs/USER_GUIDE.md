@@ -1599,7 +1599,8 @@ prints on screen is, and **Clear Scrollback** does not remove it from the
 recording. Set `rewind-memory = 0` and reload to drop every recording.
 
 **Images are not kept.** Where a program drew a picture, the past shows
-empty space of the same size.
+empty space of the same size. [Widgets](#widgets) are kept, and their buttons do
+nothing there.
 
 Going back never repeats what a program asked for: no replies, clipboard
 access, notifications, sounds, title changes or file access.

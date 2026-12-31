@@ -1244,6 +1244,19 @@ def exercise_rewind(kiwi):
     kiwi.shot(1, "44-rewind-typing")
     assert view["input_bytes"] == typed, f"{view['input_bytes'] - typed} bytes reached the shell from the past"
 
+    kiwi.send(1, "appkit-key 53 0 escape")
+    kiwi.until(1, lambda v: not v.get("rewind"), "back to now")
+    kiwi.send(1, r"shell clear; printf '\033]5494;type=ring;id=r;label=Ring;value=25\033\\'; sleep 1; printf '\033]5494;a=update;id=r;value=75\033\\'")
+    kiwi.until(1, lambda v: shows(v, "Ring: 75%"), "a widget updated in place")
+    open_rewind()
+    for _ in range(12):
+        kiwi.send(1, "appkit-key " + left.format(arrow))
+        time.sleep(0.1)
+        if shows(kiwi.send(0, "status")["1"], "Ring: 25%"):
+            break
+    rewound("the widget's earlier value", lambda v: shows(v, "Ring: 25%"))
+    kiwi.shot(1, "44-rewind-widget")
+
     # Drag the knob from now to near the start with the mouse; the arithmetic is KiwiRewindBar.layout.
     kiwi.send(1, "appkit-key " + "119 {} \uf72b".format(arrow))  # End
     bar = rewound("End returns the knob to now", lambda v: v["rewind"]["position"] == 1)["rewind"]
@@ -1262,7 +1275,7 @@ def exercise_rewind(kiwi):
     rewound("playback reaches now", lambda v: v["rewind"]["headline"] == "Now" and not v["rewind"]["playing"], 40)
 
     kiwi.send(1, "appkit-key 53 0 escape")
-    kiwi.until(1, lambda v: not v.get("rewind") and shows(v, "after-clear"), "Esc returns to the present")
+    kiwi.until(1, lambda v: not v.get("rewind") and shows(v, "Ring: 75%"), "Esc returns to the present")
     kiwi.shot(1, "46-rewind-left")
     kiwi.send(1, "shell printf yes > ~/after-rewind")
     kiwi.file("after-rewind", "yes")

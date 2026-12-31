@@ -1354,7 +1354,12 @@ static char kiwi_cocoa_clipboard_toast_key;
   CGFloat height = 30;
   NSRect bounds = view.bounds;
   CGFloat y = view.isFlipped ? NSMaxY(bounds) - height - 14 : NSMinY(bounds) + 14;
-  self.frame = NSMakeRect(NSMidX(bounds) - width / 2, y, width, height);
+  NSRect place = NSMakeRect(NSMidX(bounds) - width / 2, y, width, height);
+  for (NSView *other in view.subviews) { // above rewind's timeline
+    if (![NSStringFromClass(other.class) hasSuffix:@"KiwiRewindBar"] || !NSIntersectsRect(other.frame, place)) continue;
+    place.origin.y = view.isFlipped ? NSMinY(other.frame) - height - 10 : NSMaxY(other.frame) + 10;
+  }
+  self.frame = place;
   self.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin |
     (view.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
   _message.frame = NSMakeRect(0, floor((height - NSHeight(_message.frame)) / 2), width, NSHeight(_message.frame));

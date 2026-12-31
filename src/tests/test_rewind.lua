@@ -90,6 +90,11 @@ local function generator(seed)
     function() return "\27_Ga=p,i=" .. random(9) + 1 .. ",c=2,r=3;\27\\" end,
     function() return ({ "\27_Gbroken\27x", "\27_Ga=d\27\\", "\27P$qm\27\\", "\27^ignored\27\\", "\195", "\226\130", "\27[c", "\27[6n" })[random(8) + 1] end,
     function() return random(20) == 0 and "\27c" or "" end,
+    function()
+      local kind = ({ "progress", "ring", "spark", "line", "card", "buttons" })[random(6) + 1]
+      return ("\27]5494;type=%s;id=w%d;label=W%d;value=%d;items=a,b%s;cols=%d;rows=%d\27\\"):format(kind, random(3), random(9), random(100), random(3) == 0 and ";cursor=stay" or "", random(12) + 4, random(3) + 1)
+    end,
+    function() return ("\27]5494;a=%s;id=w%d;value=%d;values=%d,%d\27\\"):format(({ "update", "append", "remove" })[random(3) + 1], random(3), random(100), random(9), random(9)) end,
   }
   return random, function() return makers[random(#makers) + 1]() end
 end
@@ -98,8 +103,8 @@ local tests = {
   ["any moment is rebuilt exactly as it was recorded live"] = function()
     for seed = tonumber(os.getenv("KIWI_REWIND_FROM")) or 1, tonumber(os.getenv("KIWI_REWIND_SEEDS")) or 8 do
       local terminal, rewind, write, clock, state = recorded({ memory = seed % 3 == 0 and 96 * 1024 or nil, state_options = { cell_width = 8, cell_height = 16 } })
-      local segment_bytes, resize_seconds = Rewind.segment_bytes, Rewind.resize_seconds
-      Rewind.segment_bytes, Rewind.resize_seconds = 300 + seed % 24 * 97, 0 -- many snapshots, at every kind of moment
+      local segment_bytes, resize_seconds, frame_seconds, flood_seconds = Rewind.segment_bytes, Rewind.resize_seconds, Rewind.frame_seconds, Rewind.flood_seconds
+      Rewind.segment_bytes, Rewind.resize_seconds, Rewind.frame_seconds, Rewind.flood_seconds = 300 + seed % 24 * 97, 0, 0, 0 -- many snapshots, at every kind of moment
       local random, piece = generator(seed)
       local moments, seen = {}, {}
       for _ = 1, 400 do
@@ -112,9 +117,9 @@ local tests = {
         if #bytes > 0 then terminal:write(bytes) else rewind:settle(state, terminal:parser()) end
         terminal:pop_responses(); terminal:pop_effects()
         moments[#moments + 1] = clock.now
-        seen[clock.now] = not rewind.pending and signature(terminal:state()) or nil -- a resize inside a sequence shows once it ends
+        seen[clock.now] = not rewind.pending and not rewind.flooding and signature(terminal:state()) or nil -- a resize inside a sequence shows once it ends
       end
-      Rewind.segment_bytes, Rewind.resize_seconds = segment_bytes, resize_seconds
+      Rewind.segment_bytes, Rewind.resize_seconds, Rewind.frame_seconds, Rewind.flood_seconds = segment_bytes, resize_seconds, frame_seconds, flood_seconds
       write("\24x", 9) -- end any sequence
       Assert.truthy(rewind.last > 1, "seed " .. seed .. " took " .. rewind.last .. " snapshots")
       local oldest = rewind:describe(rewind:oldest())
@@ -246,6 +251,21 @@ local tests = {
     row = rewind:seek(rewind:oldest(), state.colors).primary.rows[0].cells
     Assert.equal(row[0].bg, -0xfdfdfe)
     terminal:close()
+  end,
+  ["a widget updated in place shows its earlier value in the past"] = function()
+    local _, rewind, write, clock, state = recorded({ columns = 40 })
+    write("\27]5494;type=progress;id=p;label=Build;value=10\27\\", 1)
+    rewind:settle(state, { mode = "ground", utf8 = { remaining = 0 } })
+    local early = clock.now
+    write("text\r\n", 5)
+    write("\27]5494;a=update;id=p;value=90\27\\", 5)
+    for at, value in pairs({ [early] = 10, [clock.now] = 90 }) do
+      local past = rewind:seek(rewind:locate(at + 1e-4, "time"), state.colors)
+      Assert.equal(past.widgets.by_id.p.value, value)
+      Assert.truthy(text(past, 0):find(value .. "%%"), text(past, 0))
+      Assert.equal(past.widgets.list[1].record.index ~= nil, true)
+    end
+    Assert.equal(state.widgets.by_id.p.value, 90)
   end,
   ["commands leave marks, and steps follow what could be seen"] = function()
     local terminal, rewind, write, _, state = recorded({ columns = 40 })

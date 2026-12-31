@@ -39,7 +39,7 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | Done, checked in a window ([notes](evidence/2026-12-31-command-views.md)) |
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
-| 4 | Rewind | Scrub a pane back to what it showed earlier | Built, not yet checked in a window ([notes](evidence/2026-12-31-rewind.md)) |
+| 4 | Rewind | Scrub a pane back to what it showed earlier | Done, checked in a window ([notes](evidence/2026-12-31-rewind.md)) |
 | 5 | Peek | Hover a path, image or color to preview it | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
 | 7 | Live widgets | Programs draw charts, progress rings and buttons | Done, checked in a window ([note](evidence/2026-12-31-widgets.md)) |

@@ -17,6 +17,7 @@ local bit = require("bit")
 
 local Widgets = { maximum = 64, maximum_widget_bytes = 8 * 1024 * 1024, maximum_pane_bytes = 32 * 1024 * 1024 }
 local concealed = Attributes.flags.concealed
+local pictures = 0
 
 local function live_rows(state, scope)
   local screen = scope == "primary" and state.primary or state.alternate
@@ -162,10 +163,17 @@ end
 -- Whether naming this widget again means it, and not one from an earlier run. A
 -- shell that marks its prompts tells runs apart; otherwise it must be on screen.
 local function is_current(state, widget)
+  if widget.earlier then return false end -- put back by rewind
   if #state.command_regions.regions > 0 then return widget.prompts == state.widgets.prompts end
   local rows = live_rows(state, widget.record.scope)
   for _, reference in ipairs(widget.record.rows) do if not rows[reference.line_id] then return false end end
   return true
+end
+
+local function on_screen(state, widget)
+  local rows = live_rows(state, widget.record.scope)
+  for _, reference in ipairs(widget.record.rows) do if not rows[reference.line_id] then return false end end
+  return #widget.record.rows == widget.record.row_count
 end
 
 local function own(state, widget)
@@ -226,6 +234,7 @@ function Widgets.receive(state, payload)
   if store then prune(store) end
   if patch.a == "place" then return place(state, patch) end
   local widget = store and patch.id and store.by_id[patch.id]
+  if widget and state.image_log and not on_screen(state, widget) then state.widget_unseen = true end -- rewind keeps only the screen
   if widget and not is_whole(state, widget) then
     drop(state, widget)
     widget = nil
@@ -344,6 +353,63 @@ function Widgets.settle(state, lifted)
   end
 end
 
+local saved_fields = { "id", "type", "label", "text", "unit", "value", "max", "min", "color", "items", "ref", "done", "keep", "columns", "rows", "revision" }
+
+-- The widgets on screen, for rewind: enough to put them back in another State.
+function Widgets.save(state)
+  local store = state.widgets
+  if not store then return end
+  prune(store)
+  local saved, bytes = {}, 0
+  for _, widget in ipairs({ unpack(store.list) }) do
+    local record = widget.record
+    local screen, entry = state[record.scope], nil
+    for index = 0, state.rows - 1 do
+      for _, reference in ipairs(record.rows) do
+        if reference.line_id == screen.rows[index].line_id then
+          entry = entry or { row = index, source_row = reference.source_row, count = 0, texts = {} }
+          entry.count = entry.count + 1
+          entry.texts[reference.source_row] = reference.text
+        end
+      end
+    end
+    if entry and not is_whole(state, widget) then drop(state, widget) -- written over; drawing it does the same
+    elseif entry then
+      entry.scope, entry.column, entry.columns, entry.row_count = record.scope, record.column, record.columns, record.row_count
+      entry.named, entry.earlier, entry.fields = store.by_id[widget.id] == widget, not is_current(state, widget), {}
+      for _, field in ipairs(saved_fields) do entry.fields[field] = widget[field] end
+      if widget.values then entry.fields.values = { unpack(widget.values) } end
+      saved[#saved + 1], bytes = entry, bytes + 700 + 16 * #(widget.values or {})
+    end
+  end
+  return saved[1] and saved, bytes
+end
+
+function Widgets.restore(state, saved)
+  local store = store_of(state)
+  for _, entry in ipairs(saved) do
+    local widget = {}
+    for field, value in pairs(entry.fields) do widget[field] = value end
+    if widget.values then widget.values = { unpack(widget.values) } end
+    state.widget_serial = (state.widget_serial or 0) + 1
+    widget.image_id, widget.prompts, widget.earlier = KittyGraphics.widget_image_ids + state.widget_serial, 0, entry.earlier
+    local record = state.kitty_placements:place({
+      image_id = widget.image_id, placement_id = 0, z = 0, columns = entry.columns, rows = entry.row_count,
+      draw = { x = 0, y = 0, width = entry.columns, height = entry.row_count },
+    }, { column = entry.column, columns = state.columns, image = image, row = entry.row, rows = entry.row + entry.count, scope = entry.scope, screen = state[entry.scope] })
+    if record then
+      state:attach_kitty_placement(record, state[entry.scope], entry.row)
+      for index, reference in ipairs(record.rows) do
+        reference.source_row = reference.source_row + entry.source_row
+        reference.text, reference.columns, reference.revision = entry.texts[reference.source_row], entry.columns, state[entry.scope].rows[entry.row + index - 1].text_revision
+      end
+      record.widget, widget.record = true, record
+      store.list[#store.list + 1], store.by_image[widget.image_id] = widget, widget
+      if entry.named then store.by_id[widget.id] = widget end
+    end
+  end
+end
+
 local function contrast_color(state, index)
   local background = state.colors.background
   return Contrast.adjust(index and state.colors:indexed(index) or state.colors.foreground, background, 3, state.widgets.contrast)
@@ -383,8 +449,8 @@ function Widgets.prepare(state, view, draw)
         local picture = widget.picture
         if not picture or picture.key ~= key then
           if not picture or picture.width ~= width or picture.height ~= height then
-            state.widget_serial = state.widget_serial + 1
-            picture = { id = widget.image_id, generation = state.widget_serial, frame_revision = 0, width = width, height = height,
+            pictures = pictures + 1 -- never the same in two States: rewind shows several in one pane
+            picture = { id = widget.image_id, generation = pictures, frame_revision = 0, width = width, height = height,
               bytes = width * height * 4, frame_bytes = width * height * 4 }
             widget.picture = picture
           end

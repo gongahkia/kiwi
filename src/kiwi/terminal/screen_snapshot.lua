@@ -7,6 +7,7 @@ local Cell = require("kiwi.terminal.cell")
 local bit = require("bit")
 local Codec = require("kiwi.terminal.history_codec")
 local State = require("kiwi.terminal.state")
+local Widgets = require("kiwi.terminal.widgets")
 
 ffi.cdef[[
 size_t compression_encode_buffer(uint8_t *, size_t, const uint8_t *, size_t, void *, int);
@@ -133,7 +134,7 @@ end
 
 local screen_fields = { "top_margin", "bottom_margin", "left_margin", "right_margin", "hyperlink_id" }
 local state_fields = { "last_print_glyph", "last_print_codepoint", "cursor_color", "default_cursor_style", "minimum_contrast",
-  "width_policy", "max_cluster_codepoints", "max_repeat", "hyperlink_limit", "hyperlink_uri_maximum_bytes", "next_hyperlink_id", "terminal_version" }
+  "width_policy", "max_cluster_codepoints", "max_repeat", "hyperlink_limit", "hyperlink_uri_maximum_bytes", "next_hyperlink_id", "terminal_version", "widgets_enabled" }
 
 local function default_tabs(state)
   for column = 0, state.columns - 1 do
@@ -145,6 +146,8 @@ end
 -- Nil when a cell does not fit the compact format; terminal output makes none.
 function Snapshot.capture(state, previous)
   local usable = previous and previous.columns == state.columns and previous.rows == state.rows
+  local widgets, widget_bytes
+  if state.widgets then widgets, widget_bytes = Widgets.save(state) end -- first, as it may show hidden text
   local primary = pack_screen(state, state.primary, usable and previous.primary.chunks)
   local alternate = primary and pack_screen(state, state.alternate, usable and previous.alternate.chunks)
   if not alternate then
@@ -166,6 +169,7 @@ function Snapshot.capture(state, previous)
     target.cursor, target.saved_cursor, target.attributes = copy(screen.cursor), copy(screen.saved_cursor), copy(screen.attributes)
     for _, field in ipairs(screen_fields) do target[field] = screen[field] end
   end
+  snapshot.widgets, snapshot.widget_bytes = widgets, widget_bytes
   -- A combining mark in the next output may still join the last cluster.
   local context = state.grapheme_context
   if context then
@@ -248,6 +252,7 @@ function Snapshot.restore(snapshot, palette, first_line_id)
     context.codepoints = grapheme.joined and context.screen.rows[context.row].cells[context.column].codepoints or {}
     state.grapheme_context = context
   end
+  if snapshot.widgets then Widgets.restore(state, snapshot.widgets) end
   state.apply_apc = replay_image
   state:mark_all_dirty()
   return state

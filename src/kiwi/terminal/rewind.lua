@@ -79,16 +79,16 @@ local function begin(self, state, time, replace)
   local previous = self.segments[self.last]
   local snapshot = Snapshot.capture(state, previous and previous.snapshot)
   if not snapshot then self:clear(); self.pending = true; return end
-  if previous and replace and previous.count == 0 and time - previous.time < Rewind.resize_seconds then
-    dispose(self, previous) -- a window being resized
+  if previous and previous.count == 0 and (replace and time - previous.time < Rewind.resize_seconds or time <= previous.time) then
+    dispose(self, previous) -- a window being resized, or nobody could have seen it
     self.segments[self.last], self.last = nil, self.last - 1
   else seal(self, previous) end
   advance(self, time)
-  local size = Snapshot.size(snapshot)
-  self.used = self.used + size + Rewind.overhead
+  local size, overhead = Snapshot.size(snapshot), Rewind.overhead + (snapshot.widget_bytes or 0)
+  self.used = self.used + size + overhead
   self.last = self.last + 1
   self.segments[self.last] = { number = self.last, time = self.at, activity = self.activity, snapshot = snapshot, count = 0, bytes = 0,
-    pieces = {}, times = {}, finishes = {}, activities = {}, size = Rewind.overhead, images = { count = 0 } }
+    pieces = {}, times = {}, finishes = {}, activities = {}, size = overhead, images = { count = 0 } }
   self.primary, self.alternate, self.palette, self.pending = state.primary, state.alternate, state.palette_generation, nil
   trim(self)
 end
@@ -163,7 +163,13 @@ function Rewind:after(state, parser, bytes)
   self.primary, self.alternate, self.palette = state.primary, state.alternate, state.palette_generation
   advance(self, now)
   now = self.at
-  local flood = self.flooding
+  local flood, unseen = self.flooding, state.widget_unseen
+  if unseen then
+    -- A widget above the screen changed, which a replay cannot follow: start again after it.
+    state.widget_unseen = nil
+    flood = flood or { since = now, bytes = 0 }
+    self.flooding = flood
+  end
   if flood then
     flood.bytes = flood.bytes + #bytes
     observe_commands(self, state)

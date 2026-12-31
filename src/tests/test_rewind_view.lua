@@ -61,7 +61,7 @@ return {
     Assert.equal(#shown.marks, 2); Assert.equal(shown.marks[2].kind, "failed"); Assert.truthy(shown.marks[2].label:find("^false\nExit 1 at %d+:%d+:%d+$"))
     Assert.equal(shown.ticks[1].label, "now")
     view:key(keys.key_left, keys.press, keys.mod_alt, keys); view:update()
-    Assert.equal(shown.headline, "Viewing 2 minutes ago"); Assert.truthy(shown.detail:find("after false · exit 1", 1, true), shown.detail)
+    Assert.equal(shown.headline, "Viewing 2 minutes ago"); Assert.truthy(shown.detail:find("exit 1 · after false", 1, true), shown.detail)
     Assert.truthy(shown.position < 0.9 and shown.position > 0.4)
     view:key(keys.key_left, keys.press, keys.mod_alt, keys); view:update()
     Assert.equal(text(view.state, 1), "out of true"); Assert.equal(text(view.state, 2), "")

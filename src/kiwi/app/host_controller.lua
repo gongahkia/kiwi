@@ -2658,7 +2658,7 @@ function Controller.run(window, host, options)
       end
       if route_pane_gesture(event) then return end
       local pane = pointer_pane(event)
-      if pane == nil or pointer_pane_id then panel.peek:cancel()
+      if pane == nil or pointer_pane_id or panel.rewound then panel.peek:cancel()
       else panel.peek:pointer(event, pane.session, pane_layouts[pane.id].viewport, font, window:time(), glfw.mod_super) end
       if pane == nil then return end
       if panel.rewound then
@@ -2681,7 +2681,7 @@ function Controller.run(window, host, options)
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
       end
-      if panel.widgets:handle(pane, event) then
+      if not panel.rewound and panel.widgets:handle(pane, event) then
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
       end

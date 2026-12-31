@@ -4139,7 +4139,7 @@ function State:apply_osc(action)
 end
 
 function State:place_kitty_image(command)
-  local log = self.image_log -- rewind replays how text moved, not the image
+  local log = not command.image and self.image_log -- rewind replays how text moved, not the image; a widget is replayed itself
   local column, row = self.cursor.column, self.cursor.row
   local screen = self.active_screen
   local bottom = self.rows - 1
