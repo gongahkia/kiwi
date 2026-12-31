@@ -15,10 +15,14 @@ local Rewind = {
   step_seconds = 0.05, quiet_seconds = 0.02, settle_seconds = 0.25, resize_seconds = 0.25, overhead = 6500, -- Lua tables of one segment
 }
 Rewind.__index = Rewind
+ffi.cdef[[ uint64_t clock_gettime_nsec_np(int); ]]
 local event_array = ffi.typeof("struct { float time; uint32_t finish; }[?]")
 
+-- Counts time asleep, unlike GLFW's clock, so "2 hours ago" is right after opening the lid.
+function Rewind.now() return tonumber(ffi.C.clock_gettime_nsec_np(4)) / 1e9 end -- CLOCK_MONOTONIC_RAW
+
 function Rewind.new(options)
-  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = assert(options.clock, "rewind needs a clock"), line_id = 0 }, Rewind)
+  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = options.clock or Rewind.now, line_id = 0 }, Rewind)
   self:clear()
   return self
 end
@@ -252,11 +256,23 @@ function Rewind:locate(value, field)
   return { segment = segment, event = from }
 end
 
-local function beside(self, position, direction)
+-- The position after or before one, or nil.
+function Rewind:beside(position, direction)
+  position = clamp_position(self, position)
   local segment, event = position.segment, position.event + direction
   if event >= 0 and event <= segment.count then return { segment = segment, event = event } end
   segment = self.segments[segment.number + direction]
   return segment and { segment = segment, event = direction > 0 and 0 or segment.count }
+end
+
+-- The clock time at an activity time from `position` on, stretching a shortened pause back out.
+function Rewind:time_at(position, activity)
+  local time, from = self:describe(position)
+  local after = self:beside(position, 1)
+  local later, to = time, from
+  if after then later, to = self:describe(after) end
+  if activity <= from or to <= from then return time end
+  return time + (later - time) * math.min(1, (activity - from) / (to - from))
 end
 
 -- The next screen that stayed up long enough to see, or nil at either end.
@@ -268,19 +284,19 @@ function Rewind:step(position, direction)
     -- back to the start of this burst, then to the screen before it
     local candidate, time = position, start
     while true do
-      local before = beside(self, candidate, -1)
+      local before = self:beside(candidate, -1)
       if not before then return candidate ~= position and candidate or nil end
       local previous = self:describe(before)
       if time - previous > Rewind.quiet_seconds and start - previous >= Rewind.step_seconds or start - previous > Rewind.settle_seconds then return before end
       candidate, time = before, previous
     end
   end
-  local candidate = beside(self, position, 1)
+  local candidate = self:beside(position, 1)
   if not candidate then return nil end
   local first = self:describe(candidate)
   local time = first
   while true do
-    local after = beside(self, candidate, 1)
+    local after = self:beside(candidate, 1)
     if not after then return candidate end
     local following = self:describe(after)
     if following - time > Rewind.quiet_seconds and time - start >= Rewind.step_seconds or following - first > Rewind.settle_seconds then return candidate end

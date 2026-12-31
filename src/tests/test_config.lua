@@ -255,6 +255,12 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
       Assert.truthy(not pcall(Config.parse, "scrollback-memory = " .. value), value)
     end
   end,
+  configuration_bounds_rewind_and_can_turn_it_off = function()
+    Assert.equal(Config.parse("").rewind_memory, 8 * 1024 * 1024)
+    Assert.equal(Config.parse("rewind-memory = 0").rewind_memory, 0)
+    Assert.equal(Config.parse("rewind-memory = 64").rewind_memory, 64 * 1024 * 1024)
+    for _, value in ipairs({ "-1", "1025", "1.5", "lots" }) do Assert.truthy(not pcall(Config.parse, "rewind-memory = " .. value), value) end
+  end,
   configuration_command_line_overrides_are_bounded_and_take_precedence = function()
     local config = Config.load(nil, function(name)
       return ({ KIWI_FONT_PX = "16" })[name]
