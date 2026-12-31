@@ -1000,12 +1000,17 @@ def exercise_marks_modes_and_undo(kiwi):
         title(window, lambda t: not t.startswith(mark), f"{name} title mark cleared")
 
     # A result finished in a background tab is marked until the tab is seen.
+    # It alerts once and counts on the Dock icon. The marks above were in view, so they did not.
+    assert not kiwi.send(0, "status")[str(window)].get("alerts"), "work in the focused pane sent an alert"
     kiwi.send(window, "shell sleep 1.5; printf '\\033]7501;state=done:app=probe\\007'")
     kiwi.ctl("focus-tab", 1, 1)
     title(window, lambda t: t.startswith("\u2713 "), "unseen result mark on a background tab")
+    kiwi.until(window, lambda v: v["alerts"] == ["bell true false", "probe finished"] and v["dock_badge"] == "1",
+               "a background result alerted once")
     kiwi.shot(1, "09-background-tab-mark")
     kiwi.ctl("focus", pane)
     title(window, lambda t: not t.startswith("\u2713 "), "result mark cleared once seen")
+    kiwi.until(window, lambda v: v["dock_badge"] == "", "Dock badge cleared once seen")
 
     # A key mode: a real chord enters it, its keys act and are not typed, Escape leaves it.
     split = kiwi.ctl("split", pane, "right")["pane_id"]
@@ -1328,6 +1333,7 @@ def run_native_workspace(root, work, report):
     profile = {"name": "automation", "label": "Automation Fixture", "directory": str(work)}
     (work / "hooks.lua").write_text(HOOKS)
     (work / "kiwi.conf").write_text('import = "workspace-settings.conf"\nscript = "hooks.lua"\n'
+                                    'notify-on-program-status = unfocused\nprogram-status-sound = true\n'
                                     'keybind = ctrl+alt+m = enter-mode:panes\nkeybind = panes/l = focus-pane-right\nprofile = '
                                     + json.dumps(profile) + "\n")
     with (work / ".zshrc").open("a") as rc:

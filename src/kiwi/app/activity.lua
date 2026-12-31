@@ -57,4 +57,29 @@ function Activity.badge(states)
   return ""
 end
 
+-- How many of these terminals wait for the user: blocked, or with a failure or
+-- result not yet looked at.
+function Activity.attention(states)
+  local count = 0
+  for _, state in ipairs(states) do
+    local summary = state.program_status:summary(true)
+    if summary and symbols[summary.state] then count = count + 1 end
+  end
+  return count
+end
+
+local blocked_text = { permission = "needs your permission", question = "has a question", auth = "needs you to sign in" }
+
+-- One line describing a program status record, for a notification.
+function Activity.alert_text(record, maximum)
+  local text = (record.app or "A program") .. " " .. (record.state == "blocked" and (blocked_text[record.kind] or "needs you")
+    or record.state == "error" and "failed" or "finished")
+  local detail = record.message ~= "" and record.message or record.title
+  if detail and detail ~= "" then text = text .. ": " .. detail end
+  if #text <= maximum then return text end
+  local cut = maximum - #"…"
+  while cut > 0 and text:byte(cut + 1) >= 0x80 and text:byte(cut + 1) < 0xc0 do cut = cut - 1 end
+  return text:sub(1, cut) .. "…"
+end
+
 return Activity

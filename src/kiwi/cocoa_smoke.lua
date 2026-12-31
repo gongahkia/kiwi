@@ -69,6 +69,7 @@ local ok, message = xpcall(function()
 local host_effects = HostEffects.new({
   notify_on_command_finish = "never",
   notify_on_command_finish_after = 5,
+  notify_on_program_status = "never",
   osc9_notifications = "off",
   osc9_progress = "system",
 }, GLFWHost, window)

@@ -10,7 +10,7 @@ local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, tool_probe, input_bytes = {}, {}, {}, 0
-local titles, inks, cursors, carets = {}, {}, {}, {}
+local titles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
@@ -51,6 +51,16 @@ end
 -- GLFW reads the real mouse for a button press or wheel turn; answer with the
 -- place of the last event sent here instead.
 local cursor_position = Window.cursor_position
+-- Record alerts instead of sending them: no permission prompt and no sound.
+local function record_alert(window, text)
+  alerts[window] = alerts[window] or {}
+  table.insert(alerts[window], text)
+  return true
+end
+function Window:cocoa_prepare_notifications() return true end
+function Window:cocoa_notify(_, body) return record_alert(self, body) end
+function Window:ring_cocoa_bell(audible, seen) return record_alert(self, "bell " .. tostring(audible) .. " " .. tostring(seen)) end
+
 function Window:cursor_position()
   local at = cursors[self]
   if at then return at.x, at.y end
@@ -143,7 +153,7 @@ local function forget_closed()
   end
 end
 
-local responder_class
+local responder_class, dock_badge
 local function status(manager)
   forget_closed()
   local result = { windows = {}, lua_heap_kib = lua_heap_kib }
@@ -191,7 +201,7 @@ local function status(manager)
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
           geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
-          cell_heights = cell_heights, title = titles[window], ink = inks[window], panes = panes, caret = carets[window], responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
+          cell_heights = cell_heights, title = titles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
           labels = labels, details = details, previews = previews, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -284,6 +294,14 @@ local function layout_key(window, code, modifiers)
   end
 end
 jit.off(layout_key)
+
+-- What the Dock icon's badge says, or "".
+function dock_badge()
+  local ffi, class, selector, message = objc()
+  local label = message(message(message(class("NSApplication"), selector("sharedApplication")), selector("dockTile")), selector("badgeLabel"))
+  return label ~= nil and ffi.string(ffi.cast("const char*", message(label, selector("UTF8String")))) or ""
+end
+jit.off(dock_badge)
 
 -- The class of the view that receives typing.
 function responder_class(window)

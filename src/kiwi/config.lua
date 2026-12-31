@@ -27,6 +27,7 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-toast = true
 # confirm-close = true
 # activity-indicators = true
+# dock-badge = true
 # undo-close-seconds = 10
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
@@ -47,6 +48,8 @@ Config.edit_template = [[# Kiwi configuration
 # osc52-write = false
 # shell-integration = auto
 # macos-applescript = true
+# notify-on-program-status = never
+# program-status-sound = false
 # notify-on-command-finish = never
 # notify-on-command-finish-after = 5
 # keybind = ctrl+shift+t = new-tab
@@ -255,6 +258,9 @@ local function defaults()
     clipboard_toast = true,
     confirm_close = true,
     activity_indicators = true,
+    dock_badge = true,
+    program_status_sound = false,
+    notify_on_program_status = "never",
     undo_close_seconds = 10,
     bell = "system",
     osc9_progress = "off",
@@ -328,10 +334,10 @@ local function parse_osc9_policy(value, line)
   return value
 end
 
-local function parse_command_finish_policy(value, line)
+local function parse_notify_policy(value, line, key)
   value = parse_string(value, line)
   if value ~= "never" and value ~= "unfocused" and value ~= "always" then
-    error("configuration line " .. line .. " notify-on-command-finish must be never, unfocused, or always")
+    error("configuration line " .. line .. " " .. key .. " must be never, unfocused, or always")
   end
   return value
 end
@@ -466,6 +472,12 @@ local function apply_value(config, key, raw, line)
     config.confirm_close = parse_boolean(raw, line)
   elseif key == "undo-close-seconds" then
     config.undo_close_seconds = parse_integer(raw, line, 0, 600)
+  elseif key == "dock-badge" then
+    config.dock_badge = parse_boolean(raw, line)
+  elseif key == "program-status-sound" then
+    config.program_status_sound = parse_boolean(raw, line)
+  elseif key == "notify-on-program-status" then
+    config.notify_on_program_status = parse_notify_policy(raw, line, key)
   elseif key == "activity-indicators" then
     config.activity_indicators = parse_boolean(raw, line)
   elseif key == "font-size" then
@@ -588,7 +600,7 @@ local function apply_value(config, key, raw, line)
   elseif key == "osc9-progress" then
     config.osc9_progress = parse_osc9_policy(raw, line)
   elseif key == "notify-on-command-finish" then
-    config.notify_on_command_finish = parse_command_finish_policy(raw, line)
+    config.notify_on_command_finish = parse_notify_policy(raw, line, key)
   elseif key == "notify-on-command-finish-after" then
     config.notify_on_command_finish_after = parse_integer(raw, line, 0, 86400)
   elseif key == "shell-integration" then

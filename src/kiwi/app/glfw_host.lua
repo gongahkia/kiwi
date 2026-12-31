@@ -97,6 +97,7 @@ function Host.configure_host_effects(window, configuration)
   assert(type(configuration) == "table", "Cocoa host effects need configuration")
   local notifications_enabled = configuration.osc9_notifications == "system"
     or configuration.notify_on_command_finish ~= "never"
+    or configuration.notify_on_program_status ~= "never"
   if not notifications_enabled then return true end
   return window:cocoa_prepare_notifications()
 end
@@ -139,6 +140,10 @@ end
 
 function Host.ring_bell(window, audible, seen)
   return window:ring_cocoa_bell(audible, seen)
+end
+
+function Host.set_attention(window, count)
+  window:set_attention(count)
 end
 
 function Host.show_context_menu(window, items)

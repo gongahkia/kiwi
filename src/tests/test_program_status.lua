@@ -199,4 +199,28 @@ return {
     Assert.equal(state.progress_report, nil)
     Assert.equal(count("progress_changed"), before + 1)
   end,
+
+  news_is_reported_once_per_change = function()
+    local state, feed = terminal()
+    local function news(...)
+      for _, report in ipairs({ ... }) do feed("\27]7501;" .. report .. "\7") end
+      local record = state.program_status:take_news()
+      return record and record.state .. (record.id and ":" .. record.id or "") or "none"
+    end
+    Assert.equal(news("state=working"), "none")
+    Assert.equal(news("state=blocked:kind=question"), "blocked")
+    Assert.equal(news("state=blocked:kind=question:progress=5"), "none")
+    Assert.equal(news("state=blocked:kind=auth"), "blocked")
+    -- Finished subtasks stay quiet until nothing else runs; failures do not.
+    Assert.equal(news("state=working", "state=done:id=one"), "none")
+    Assert.equal(news("state=error:id=two"), "error:two")
+    Assert.equal(news("state=done"), "done")
+    Assert.equal(news("state=done"), "none")
+    -- The same result again is news once the last one was seen.
+    state.program_status:mark_seen()
+    Assert.equal(news("state=done"), "done")
+    -- What needs the user most wins within one read, and cleared work is not news.
+    Assert.equal(news("state=blocked:id=a", "state=done:id=b"), "blocked:a")
+    Assert.equal(news("state=error:id=c", "state=clear:id=c"), "none")
+  end,
 }

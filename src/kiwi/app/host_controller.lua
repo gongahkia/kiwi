@@ -1650,11 +1650,14 @@ function Controller.run(window, host, options)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
       if product_actions.mode then title = "[" .. product_actions.mode .. "] " .. title end
+      local states = {}
+      for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
+      if host.set_attention then
+        host.set_attention(window, configuration.dock_badge and require("kiwi.app.activity").attention(states) or 0)
+      end
       if configuration.activity_indicators then
         -- Each AppKit tab is a window, so the window title
         -- carries what this window's panes report.
-        local states = {}
-        for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
         title = require("kiwi.app.activity").badge(states) .. title
       end
       if title ~= last_title then
@@ -2855,6 +2858,7 @@ function Controller.run(window, host, options)
           else
             local consumed, status, first_report = configuration.host_effects:consume(effect, {
               focused = window_focused and session == active_session,
+              news = effect.kind == "program_status_changed" and Terminal.state(session.terminal).program_status:take_news() or nil,
               now = now,
               source = session,
             })
@@ -2862,6 +2866,7 @@ function Controller.run(window, host, options)
             if consumed and status == "submitted" then notified_pane_id = pane.id end
             if consumed and first_report and (status == "invalid" or status == "unavailable" or status == "rejected") then
               local subject = effect.kind == "shell_marker" and "command-finish notification"
+                or effect.kind == "program_status_changed" and "program status notification"
                 or effect.kind == "notification_requested" and "OSC 9 notification" or "OSC 9 progress"
               io.stderr:write("Kiwi ", subject, " ignored: ", status, "\n")
             end

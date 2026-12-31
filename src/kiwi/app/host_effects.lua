@@ -55,6 +55,7 @@ function Effects.new(configuration, host, window)
   assert(policies[configuration.osc9_notifications] == true, "host effects need an OSC 9 notification policy")
   assert(policies[configuration.osc9_progress] == true, "host effects need an OSC 9 progress policy")
   assert(command_finish_policies[configuration.notify_on_command_finish] == true, "host effects need a command-finish notification policy")
+  assert(command_finish_policies[configuration.notify_on_program_status] == true, "host effects need a program status notification policy")
   assert(type(configuration.notify_on_command_finish_after) == "number"
     and configuration.notify_on_command_finish_after % 1 == 0
     and configuration.notify_on_command_finish_after >= 0
@@ -109,6 +110,25 @@ function Effects:consume_shell_marker(effect, context)
   return true, status, first_report, diagnostic
 end
 
+-- `context.news` is the program status record that newly needs the user, if any.
+function Effects:consume_program_status(context)
+  local news = context.news
+  if not news then return true, "quiet", false end
+  local unfocused = context.focused == false
+  if self.configuration.program_status_sound and unfocused and type(self.host.ring_bell) == "function"
+    and context.now - (self.status_sounded_at or -math.huge) >= 1 then
+    self.status_sounded_at = context.now
+    self.host.ring_bell(self.window, true, false)
+  end
+  local policy = self.configuration.notify_on_program_status
+  if policy == "never" then return true, "disabled", false end
+  if policy == "unfocused" and not unfocused then return true, "focused", false end
+  local _, status = submit(self.host.notify, self.window, "Kiwi terminal",
+    require("kiwi.app.activity").alert_text(news, Effects.maximum_notification_bytes))
+  local diagnostic, first_report = self:record("program-status", status)
+  return true, status, first_report, diagnostic
+end
+
 function Effects:record(kind, status)
   assert(statuses[status] == true, "host effect status is invalid")
   local diagnostic = { kind = kind, status = status }
@@ -158,6 +178,7 @@ function Effects:consume(effect, context)
     local diagnostic, first_report = self:record("progress", status)
     return true, status, first_report, diagnostic
   end
+  if effect.kind == "program_status_changed" then return self:consume_program_status(context) end
   if effect.kind == "shell_marker" then return self:consume_shell_marker(effect, context) end
   return false
 end

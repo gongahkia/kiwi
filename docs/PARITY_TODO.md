@@ -18,8 +18,8 @@ In suggested order.
 3. **Accessibility.** The external client needs an existing Accessibility
    grant, and VoiceOver needs a person. Commands are under
    [MacBook verification](#macbook-verification-on-resume).
-4. **Program status.** Sounds, notifications and a Dock badge, then the
-   smaller CLI items, from the [Rex audit](evidence/2026-12-16-rex-audit.md).
+4. **Smaller CLI items** from the [Rex audit](evidence/2026-12-16-rex-audit.md):
+   distinct exit statuses, shell completion, and sending a named key.
 5. **Session picker against a real remote host** listed with
    `session-ssh-host`: attach, and see what happens when the session is killed
    before attaching. [Notes](evidence/2026-12-07-session-recovery.md)
@@ -32,7 +32,8 @@ In suggested order.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
 control API; OSC 9;4 progress and OSC 7501 program status (revision 0.4) as
-tab marks, `list` fields and events; key modes; undo close; and pane swap
+tab marks, `list` fields and events, with a Dock badge and optional
+notifications and sound ([notes](evidence/2026-12-30-program-status-alerts.md)); key modes; undo close; and pane swap
 ([notes](evidence/2026-12-30-pane-swap.md)).
 
 Deferred unless asked: a native Windows build, and Linux.

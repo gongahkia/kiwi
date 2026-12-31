@@ -31,6 +31,7 @@ int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
 int kiwi_cocoa_menu_set_shortcut(uint32_t action, const char* key, uint32_t modifiers);
 int kiwi_cocoa_prepare_window(void* window);
 int kiwi_cocoa_bell(void* window, int audible, int seen);
+void kiwi_cocoa_dock_badge(int count);
 uint32_t kiwi_cocoa_context_menu(void* window, const char* spec);
 uint32_t kiwi_cocoa_context_menu_smoke(void* window, const char* spec, uint32_t index);
 int kiwi_cocoa_confirm_close(void* window, const char* message, const char* informative, const char* button);
@@ -515,6 +516,18 @@ end
 -- Install the toolbar and fit the frame to the screen before the terminal sizes its grid.
 function Window:cocoa_prepare_window()
   return native.kiwi_cocoa_prepare_window(self.handle) ~= 0
+end
+
+local attention = {}
+
+-- How many of this window's panes wait for the user. The Dock icon shows the
+-- total for every window.
+function Window:set_attention(count)
+  if (attention[self] or 0) == count then return end
+  attention[self] = count > 0 and count or nil
+  local total = 0
+  for _, waiting in pairs(attention) do total = total + waiting end
+  native.kiwi_cocoa_dock_badge(total)
 end
 
 function Window:ring_cocoa_bell(audible, seen)
@@ -1148,6 +1161,7 @@ function Window:destroy()
   if self.pty_watch then self.pty_watch:destroy(); self.pty_watch = nil end
   if self.file_watch then self.file_watch:destroy(); self.file_watch = nil end
   self.input_correlation:flush()
+  self:set_attention(0)
   if self.cocoa_text_input ~= nil then
     native.kiwi_cocoa_text_input_destroy(self.cocoa_text_input)
     self.cocoa_text_input = nil

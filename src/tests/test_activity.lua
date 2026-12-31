@@ -54,4 +54,21 @@ return {
     Assert.equal(Activity.status(state).state, "done")
     Assert.equal(Activity.progress(pane("\27]9;4;1;7\7")).state, "normal")
   end,
+
+  attention_counts_panes_that_wait_for_the_user = function()
+    local done = pane("\27]7501;state=done\7")
+    local states = { pane(), pane("\27]7501;state=working\7"), pane("\27]7501;state=blocked\7"), done, pane("\27]9;4;2;5\7") }
+    Assert.equal(Activity.attention(states), 2)
+    done.program_status:mark_seen()
+    Assert.equal(Activity.attention(states), 1)
+  end,
+
+  alert_text_is_one_bounded_line = function()
+    Assert.equal(Activity.alert_text({ state = "done" }, 100), "A program finished")
+    Assert.equal(Activity.alert_text({ state = "error", app = "brew", title = "Upgrade", message = "" }, 100), "brew failed: Upgrade")
+    Assert.equal(Activity.alert_text({ state = "blocked", kind = "auth" }, 100), "A program needs you to sign in")
+    local long = Activity.alert_text({ state = "done", app = "a", message = ("é"):rep(50) }, 30)
+    Assert.truthy(#long <= 30)
+    Assert.equal(long, "a finished: " .. ("é"):rep(7) .. "…")
+  end,
 }

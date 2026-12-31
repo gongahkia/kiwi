@@ -129,6 +129,10 @@ Kiwi on macOS follows these AppKit conventions:
 - **Notifications.** Clicking a Kiwi notification brings its window forward
   and focuses the pane that posted it. While that window is in front, the
   notification goes to Notification Center without a banner.
+- **Dock badge.** The Dock icon counts panes whose programs report that they
+  need you, failed or finished (`dock-badge`). Notifications and a sound for
+  the same reports are off by default; see the
+  [user guide](USER_GUIDE.md).
 - **Close and quit confirmation.** Kiwi asks before you close a pane or
   window, or quit, if that would end a running process. A process counts as
   running when a program other than the idle shell owns the terminal. Closing

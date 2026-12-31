@@ -1880,6 +1880,14 @@ int kiwi_cocoa_bell(GLFWwindow *window, int audible, int seen) {
   }
 }
 
+/* Show on the Dock icon how many panes wait for the user; zero removes the badge. */
+void kiwi_cocoa_dock_badge(int count) {
+  @autoreleasepool {
+    if (![NSThread isMainThread]) return;
+    NSApp.dockTile.badgeLabel = count > 0 ? [NSString stringWithFormat:@"%d", count] : nil;
+  }
+}
+
 /* Ask before closing something that would terminate a running job, as Terminal does.
    With a visible window the alert is a sheet; the call still waits for the answer so the
    Lua caller can act on it. Returns 1 to close, 0 to keep, -1 when no alert can be shown. */

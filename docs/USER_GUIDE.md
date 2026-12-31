@@ -139,6 +139,9 @@ osc52-write = false
 osc9-notifications = off
 osc9-progress = off
 activity-indicators = true
+dock-badge = true
+notify-on-program-status = never
+program-status-sound = false
 undo-close-seconds = 10
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
@@ -554,6 +557,22 @@ A tab shows its most urgent pane, in that order. A `✓` or `✕` from a program
 status report clears once the pane has been in front of you in a focused
 window. Set `activity-indicators = false` to keep titles plain; reports still
 reach `list`, `program-status` and the events above.
+
+Program status reports (OSC 7501, below) can also reach you outside the window:
+
+- **Dock badge.** The number of panes that are blocked, or that failed or
+  finished and have not been looked at. `dock-badge = false` turns it off.
+- **Notification.** `notify-on-program-status = unfocused` sends one when a
+  pane you are not looking at becomes blocked, fails or finishes; `always`
+  sends it for the focused pane too. The default is `never`, because macOS asks
+  for permission when a notification setting is on. The text names the program
+  and includes its message.
+- **Sound.** `program-status-sound = true` plays the system alert sound and
+  bounces the Dock icon for a pane you are not looking at, at most once a
+  second. It is off by default, and separate from `bell`.
+
+Each change alerts once: repeating a report does not, and a finished task
+stays quiet while others in the same pane still run.
 
 Two sequences feed this:
 

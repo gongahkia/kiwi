@@ -32,6 +32,7 @@ local kinds = { permission = true, question = true, auth = true }
 -- Which record a summary shows first: what needs the user, then what failed,
 -- then what is running, then what finished.
 Status.priority = { blocked = 5, error = 4, working = 3, done = 2, idle = 1 }
+local alerting = { blocked = true, error = true, done = true }
 
 local limits = { msg = 2732, title = 256, app = 32, id = 128 }
 local decoded_limits = { msg = 2048, title = 192 }
@@ -179,6 +180,11 @@ function Status:apply(report)
     app = report.app, title = report.title, message = report.message, updated = self.clock }
   if not existing then self.count = self.count + 1 end
   self.records[report.id] = record
+  local changed = not existing or existing.seen or existing.state ~= record.state or existing.kind ~= record.kind
+  local pending = self.news and self.records[self.news.id] == self.news and self.news
+  if alerting[record.state] and changed and (not pending or Status.priority[record.state] >= Status.priority[pending.state]) then
+    self.news = record
+  end
   return true
 end
 
@@ -225,6 +231,20 @@ function Status:summary(attention_only)
     end
   end
   return best and view(self, best) or nil
+end
+
+-- The record that newly needs the user since the last call, or nil. Repeating
+-- a report is not news, and neither is a finished task while others run.
+function Status:take_news()
+  local news = self.news
+  self.news = nil
+  if not news or self.records[news.id] ~= news then return nil end
+  if news.state == "done" then
+    for _, record in pairs(self.records) do
+      if record.state == "working" or record.state == "blocked" then return nil end
+    end
+  end
+  return view(self, news)
 end
 
 -- Every record, sorted by id (the root first).
