@@ -125,6 +125,8 @@ contextual-alternates = true
 scrollback-limit = 4000
 scrollbar = always
 command-map = true
+overview-pinch = true
+peek = true
 command-timer = true
 command-timer-after = 5
 ambiguous-width = 1
@@ -399,7 +401,7 @@ Use up to 64 bounded `keybind` directives to replace that map. A directive has
 the form `keybind = chord = action`, or a sequence such as
 `keybind = ctrl+a > n = new-window`. A sequence has two or three chords;
 `ctrl`/`control`, `cmd`/`super`, `shift`, and `alt` are accepted modifiers.
-Keys are letters, digits, `F1` through `F12`, or `backspace`, `delete`, `down`,
+Keys are letters, digits, `F1` through `F12`, or `backslash`, `backspace`, `delete`, `down`,
 `end`, `enter`, `escape`, `home`, `insert`, `left`, `page-down`, `page-up`,
 `right`, `space`, `tab`, and `up`. The actions are `close-pane`,
 `command-palette`, `new-tab`, `new-window`, `next-tab`, `reload-config`,
@@ -1442,6 +1444,66 @@ kiwi.view("todo", {
 - `parse` and `run` can use `kiwi.log` and `kiwi.quote` but not the rest of
   `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
   per command and 256 KiB of output.
+
+## Pane overview
+
+Pinch two fingers together on the trackpad, press Shift+Command+\ or choose
+**Window > Pane Overview** to see every pane of every Kiwi window at once, as
+live pictures grouped by window. Panes that share a tab sit on one tray. The
+command palette has it too, and `show-overview` is the action to bind.
+
+Each card says what the pane is, how long its command has run, and where:
+
+- An orange ring and **Waiting for you**: a program such as a coding agent
+  reported that it needs you, with its own words below. See
+  [program status](#program-status-and-progress).
+- Red: the last command failed, with its exit status, or a program reported an
+  error.
+- Blue: running. Green: a program finished and you have not looked yet.
+
+| Do this | To |
+| --- | --- |
+| Click a card, or press Return | Go to that pane |
+| Arrow keys | Move the selection |
+| Type | Show only panes whose title, folder, command or state match, such as `waiting` |
+| Tab, Shift+Tab | Go through the panes that wait for you, or all of them if none does |
+| Esc, a pinch out, a click beside the cards, or the shortcut again | Go back to where you were |
+
+Pictures are refreshed up to four times a second while the overview is open and
+only when a pane printed something. Closed, it does nothing. Inline images,
+ligatures and custom shaders do not appear in the pictures. With Reduce Motion
+on, it fades instead of moving. A quick terminal appears once you have shown it.
+`overview-pinch = false` leaves the pinch alone and keeps the rest.
+
+## Peek
+
+Hold Command and rest the pointer on something in the terminal to look at it
+without opening it:
+
+- **A file:** its first lines, or the lines around `path:line` with that line
+  marked. A file of another kind shows its type and size.
+- **An image:** the picture and its size.
+- **A folder:** what is in it.
+- **A color** such as `#1e90ff`, `rgb(30 144 255)` or `hsl(210 100% 56%)`: a
+  swatch and its values.
+- **A short git commit hash:** the subject, author and changed files.
+
+It leaves when the pointer moves off the item, and on any key, click or scroll,
+when you let go of Command, or when that text changes. It never takes the
+keyboard or a click, so Command-click works as before. In a
+[command view](#command-views), Space shows the selected row's item and Space or
+Esc puts it away.
+
+Peek only reads this Mac. It fetches nothing, so web links show nothing, and it
+leaves alone network volumes, iCloud files that are not downloaded, devices and
+named pipes. For a commit it runs `git show --stat` and turns off hooks, pagers
+and external diff programs. Large files are read only in part.
+
+**Over SSH** and in containers, files and commits belong to the other machine,
+so Peek shows only colors there. The same goes for text a remote command left
+behind, and for tmux, screen and Zellij, which do not say where a pane's text
+comes from. A program that uses the mouse itself, such as an editor, gets no
+peeks. `peek = false` turns it off.
 
 ## Quick terminal
 

@@ -50,6 +50,8 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
 1. **Quick terminal**: built, waiting for its first live run. Run
    `make quick-terminal-check`, then the steps by hand in the
    [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
+   The same goes for the **pane overview and peek**:
+   [command and steps](evidence/2026-12-31-overview-and-peek.md#not-verified).
 2. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
