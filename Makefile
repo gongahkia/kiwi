@@ -294,6 +294,10 @@ bench-burst: native
 	mkdir -p bench/results
 	$(LUAJIT) src/kiwi/bench/burst.lua
 
+.PHONY: bench-rewind
+bench-rewind: native
+	$(LUAJIT) src/kiwi/bench/rewind.lua
+
 .PHONY: test-burst-bench
 test-burst-bench: native
 	LUAJIT="$(LUAJIT)" ./script/test-burst-bench
