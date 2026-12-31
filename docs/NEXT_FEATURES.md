@@ -42,7 +42,7 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
 | 5 | Peek | Hover a path, image or color to preview it | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
-| 7 | Live widgets | Programs draw charts, progress rings and buttons | Built, not yet checked in a window ([note](evidence/2026-12-31-widgets.md)) |
+| 7 | Live widgets | Programs draw charts, progress rings and buttons | Done, checked in a window ([note](evidence/2026-12-31-widgets.md)) |
 | 8 | Pinned commands | Output stays visible and reruns when files change | Not started |
 | 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Not started |
