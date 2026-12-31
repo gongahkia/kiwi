@@ -6,7 +6,8 @@ when deciding whether to adopt implementation changes by default.
 
 ## Next
 
-In suggested order.
+The agreed new features, their order and the reasoning are in
+[Next features](NEXT_FEATURES.md). The rest, in suggested order:
 
 1. **Desktop behavior that needs a person.** A real Chinese, Japanese or Korean
    input method, trackpad gestures, and moving windows between two displays.
