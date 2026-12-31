@@ -1001,12 +1001,17 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
   return used;
 }
 
-enum { KIWI_PTY_READER_CAPACITY = 512 * 1024, KIWI_PTY_READER_CHUNK = 16 * 1024 };
+/* Capacity: what a fast program prints while a frame is processed and drawn.
+   Retries: macOS passes 1 KiB at a time, and sleeping in poll between pieces
+   halves the speed, so look again this often first, only after a full piece: a short one is typing. */
+enum { KIWI_PTY_READER_CAPACITY = 2 * 1024 * 1024, KIWI_PTY_READER_CHUNK = 16 * 1024, KIWI_PTY_READER_RETRIES = 200, KIWI_PTY_PIECE = 1024 };
 
 typedef struct KiwiPtyReader {
   pthread_t thread;
   pthread_mutex_t mutex;
   pthread_cond_t room;
+  pthread_cond_t gathered;
+  size_t wanted;
   int master;
   int ready[2];
   int stop[2];
@@ -1037,6 +1042,17 @@ static void kiwi_pty_reader_notify(int fd) {
   while (write(fd, &byte, 1) < 0 && errno == EINTR) {}
 }
 
+static size_t kiwi_pty_read_burst(int fd, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result) {
+  size_t used = 0;
+  for (int retries = 0; used < capacity && retries < KIWI_PTY_READER_RETRIES; ++retries) {
+    const size_t amount = kiwi_pty_read_available(fd, buffer + used, capacity - used, result);
+    if (amount) retries = 0;
+    used += amount;
+    if (result->eof || result->error_number || used < KIWI_PTY_PIECE) break;
+  }
+  return used;
+}
+
 static void *kiwi_pty_reader_worker(void *argument) {
   KiwiPtyReader *reader = argument;
   struct pollfd fds[] = { { .fd = reader->stop[0], .events = POLLIN },
@@ -1062,7 +1078,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
     if (!poll_error) {
       /* Only this thread fills the free part, so take can go on meanwhile. */
       pthread_mutex_unlock(&reader->mutex);
-      received = kiwi_pty_read_available(reader->master, reader->bytes + tail, span, &result);
+      received = kiwi_pty_read_burst(reader->master, reader->bytes + tail, span, &result);
       pthread_mutex_lock(&reader->mutex);
     }
     const int was_empty = reader->length == 0;
@@ -1071,6 +1087,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
     reader->error_number = result.error_number;
     const int finished = reader->eof || reader->error_number;
     if (was_empty && (reader->length || finished)) kiwi_pty_reader_notify(reader->ready[1]);
+    if (reader->wanted && (reader->length >= reader->wanted || finished)) pthread_cond_signal(&reader->gathered);
     pthread_mutex_unlock(&reader->mutex);
     if (finished) return NULL;
   }
@@ -1084,6 +1101,8 @@ KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd) {
   if (error) goto free_reader;
   error = pthread_cond_init(&reader->room, NULL);
   if (error) goto destroy_mutex;
+  error = pthread_cond_init(&reader->gathered, NULL);
+  if (error) goto destroy_room_only;
   if (!kiwi_pty_reader_pipe(reader->ready)) { error = errno; goto destroy_room; }
   if (!kiwi_pty_reader_pipe(reader->stop)) { error = errno; goto close_ready; }
   error = pthread_create(&reader->thread, NULL, kiwi_pty_reader_worker, reader);
@@ -1097,6 +1116,8 @@ close_ready:
   close(reader->ready[0]);
   close(reader->ready[1]);
 destroy_room:
+  pthread_cond_destroy(&reader->gathered);
+destroy_room_only:
   pthread_cond_destroy(&reader->room);
 destroy_mutex:
   pthread_mutex_destroy(&reader->mutex);
@@ -1104,6 +1125,25 @@ free_reader:
   free(reader);
   errno = error;
   return NULL;
+}
+
+/* Wait until `target` bytes are there, but not past `timeout_us`, nor once a
+   program has printed nothing for `quiet_us`. */
+void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us) {
+  const uint64_t end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + (uint64_t)timeout_us * 1000;
+  if (target > KIWI_PTY_READER_CAPACITY) target = KIWI_PTY_READER_CAPACITY;
+  pthread_mutex_lock(&reader->mutex);
+  reader->wanted = target;
+  while (reader->length < target && !reader->eof && !reader->error_number) {
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (now >= end) break;
+    const uint64_t left = end - now, quiet = (uint64_t)quiet_us * 1000;
+    const struct timespec slice = { .tv_nsec = (long)(left < quiet ? left : quiet) };
+    const size_t before = reader->length;
+    if (pthread_cond_timedwait_relative_np(&reader->gathered, &reader->mutex, &slice) == ETIMEDOUT && reader->length == before) break;
+  }
+  reader->wanted = 0;
+  pthread_mutex_unlock(&reader->mutex);
 }
 
 size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result) {
@@ -1140,6 +1180,7 @@ void kiwi_pty_reader_destroy(KiwiPtyReader *reader) {
   close(reader->stop[1]);
   close(reader->ready[0]);
   close(reader->ready[1]);
+  pthread_cond_destroy(&reader->gathered);
   pthread_cond_destroy(&reader->room);
   pthread_mutex_destroy(&reader->mutex);
   free(reader);

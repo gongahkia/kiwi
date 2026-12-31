@@ -27,6 +27,7 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
 typedef struct KiwiPtyReader KiwiPtyReader;
 KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd);
 size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
+void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us);
 void kiwi_pty_reader_destroy(KiwiPtyReader *reader);
 int kiwi_child_watch_open(int pid);
 typedef struct { int fd; short events; short revents; } KiwiPollFd;
@@ -224,13 +225,22 @@ function Pty.local_working_directory(directory)
   return LocalDirectory.path(directory)
 end
 
+-- Let the reader thread collect up to `bytes`, for at most `seconds`.
+function Pty:gather(bytes, seconds)
+  if self.reader and seconds > 0 then native.kiwi_pty_reader_gather(self.reader, bytes, seconds * 1e6, 300) end
+end
+
+local large_buffer
+Pty.reader_bytes = 2 * 1024 * 1024 -- KIWI_PTY_READER_CAPACITY in surface.c
+
 function Pty:start_reader()
   assert(self.fd ~= nil and not self.eof and self.reader == nil, "reader requires an open PTY")
   local ready_fd = ffi.new("int[1]")
   local reader = native.kiwi_pty_reader_new(self.fd, ready_fd)
   if reader == nil then return nil, errno_message("PTY reader") end
   self.reader = reader
-  self.read_buffer, self.read_capacity = ffi.new("uint8_t[65536]"), 65536 -- the thread is for a pane that prints a lot
+  large_buffer = large_buffer or ffi.new("uint8_t[?]", Pty.reader_bytes)
+  self.read_buffer, self.read_capacity = large_buffer, Pty.reader_bytes -- shared: it is empty again after every read
   self.read_fd = tonumber(ready_fd[0])
   return true
 end
