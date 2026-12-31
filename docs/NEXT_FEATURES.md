@@ -46,8 +46,8 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 8 | Pinned commands | Output stays visible and reruns when files change | Not started |
 | 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Not started |
-| 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Not started |
-| 12 | Menu bar Kiwi | Running commands and failures without switching windows | Not started |
+| 11 | Project spaces | Open a folder and get its tabs, layout and pins back | Built, needs a live run; pins wait for feature 8 ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
+| 12 | Menu bar Kiwi | Running commands and failures without switching windows | Built, needs a live run ([note](evidence/2026-12-31-menu-bar-and-projects.md)) |
 
 Considered and left out: a warning before dangerous commands (shown too often,
 it just gets clicked through) and a share card (nice, rarely used).

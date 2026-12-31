@@ -50,11 +50,14 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
 1. **Quick terminal**: built, waiting for its first live run. Run
    `make quick-terminal-check`, then the steps by hand in the
    [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
-2. **Mac app behavior.** Stay open after the last window closes, reopen from the
+2. **Menu bar item and project spaces**: built, waiting for their first live
+   run. Run `make menu-bar-check` and `make projects-check`, then the steps in the
+   [notes](evidence/2026-12-31-menu-bar-and-projects.md#not-verified).
+3. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-3. **Looks.** Background blur, a background image, and a full-screen action.
-4. **A signed, notarized app and automatic updates.** Needs a paid Apple
+4. **Looks.** Background blur, a background image, and a full-screen action.
+5. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
