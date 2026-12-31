@@ -66,10 +66,10 @@ local function codepoints_from_utf8(text)
   return invalid and nil or codepoints
 end
 
-local function new_font(window, configuration)
+local function new_font(window, configuration, pixels)
   local scale = content_scale(window)
   local font = FontSystem.new({
-    pixel_height = math.max(1, math.floor(configuration.font_size * scale + 0.5)),
+    pixel_height = pixels or math.max(1, math.floor(configuration.font_size * scale + 0.5)),
     font_path = configuration.font_path,
     primary_family = configuration.font_family,
     ligatures = configuration.ligatures,
@@ -285,6 +285,7 @@ function Controller.run(window, host, options)
       return Terminal.new({
         columns = child_columns,
         rows = child_rows,
+        rewind_memory = configuration.rewind_memory,
         clipboard_mime_supported = window.clipboard_mime_read ~= nil,
         clipboard_paste_supported = window.clipboard_mime_revision ~= nil,
         drag_drop_supported = window.enable_drop_events ~= nil and not recorder,
@@ -579,6 +580,7 @@ function Controller.run(window, host, options)
       recovery = session.recovery
       scrollback_wheel = session.scrollback_wheel
       selection_pointer = session.selection_pointer
+      if panel.rewound then panel.show_rewound() end
       sync_pointer_shape()
       sync_represented_directory()
     end
@@ -1197,7 +1199,7 @@ function Controller.run(window, host, options)
     local function sync_accessibility()
       if accessibility == nil then return end
       local editing_find = not panel.view and find.viewport and state.search.editing
-      local visible = panel.view and panel.view.model or editing_find and find.model or Terminal.state(active_session.terminal)
+      local visible = panel.view and panel.view.model or editing_find and find.model or panel.rewound and state or Terminal.state(active_session.terminal)
       local projection = accessibility_projection:project(visible)
       local title = last_title or default_title
       if editing_find then title = "Find · " .. title end
@@ -1283,6 +1285,7 @@ function Controller.run(window, host, options)
     end
 
     function panel.release()
+      if panel.rewound then panel.leave_rewind(false) end
       if panel.renderer then panel.renderer:destroy(); panel.renderer = nil end
       if panel.view then panel.view.model = nil end
       if find.renderer then find.renderer:destroy(); find.renderer = nil end
@@ -1347,6 +1350,7 @@ function Controller.run(window, host, options)
 
     function panel.entries()
       if not panel.view then
+        local pane_entries = panel.rewound and panel.rewound_entries() or pane_entries
         local search = state:search_view(true)
         local active = workspace:active_pane()
         local placement = active and pane_layouts[active.id]
@@ -1414,7 +1418,109 @@ function Controller.run(window, host, options)
       return entries
     end
 
+    -- Rewind: while a pane shows its past, `state` and `renderer` are the past's, so selecting,
+    -- copying and finding work on it. The live ones go on underneath and come back on leaving.
+    function panel.toggle_rewind()
+      if panel.rewound then panel.leave_rewind(true); return true end
+      if not window.place_rewind then return nil, "rewind needs the macOS timeline" end
+      if panel.view then panel.close() end
+      find.hide_native()
+      local view, reason = require("kiwi.app.rewind").open({ window = window, recording = terminal.rewind, state = state, parser = Terminal.parser(terminal),
+        new_font = function(pixels) return new_font(window, configuration, pixels) end,
+        new_renderer = function(view_font, model)
+          local view_options = {}
+          for name, value in pairs(render_options) do view_options[name] = value end
+          view_options.scrollbar_policy, view_options.command_region_visual_enabled = "never", false
+          return Renderer.new(context, view_font, model, view_options)
+        end })
+      if not view then return nil, reason end
+      state.ime_preedit = nil
+      view.session, panel.rewound, panel.follow = active_session, view, nil
+      local placed, why = panel.place_rewound()
+      if not placed then panel.leave_rewind(false); return nil, why end
+      selection_pointer:reset()
+      panel.show_rewound()
+      return true
+    end
+
+    function panel.place_rewound()
+      local pane = workspace:active_pane()
+      local placement = pane and pane_layouts[pane.id]
+      if not placement then return nil, "this pane is hidden" end
+      local rect, scale = placement.bounds, font.content_scale or 1
+      -- At the window's edges the timeline covers the padding too.
+      local left = rect.x <= inset and 0 or rect.x
+      local right = rect.x + rect.width + inset + gutter + font.cell_width > context.width and context.width or rect.x + rect.width
+      local bottom = rect.y + rect.height + inset_y + font.cell_height > context.height and context.height or rect.y + rect.height
+      return panel.rewound:place({ x = left, y = rect.y, width = right - left, height = bottom - rect.y }, placement.viewport, scale,
+        math.max(1, math.floor(configuration.font_size * scale + 0.5)), function(action, value)
+          if panel.rewound and panel.rewound:act(action, value) == "close" then panel.leave_rewind(true) end
+        end)
+    end
+
+    function panel.show_rewound()
+      local view = panel.rewound
+      if view.session ~= active_session or view.recording ~= terminal.rewind then return panel.leave_rewind(false) end
+      local entry = view:entry()
+      if not entry then return panel.leave_rewind(false) end
+      state, renderer = entry.model, entry.renderer
+    end
+
+    function panel.leave_rewind(animated)
+      local view = panel.rewound
+      if not view then return end
+      panel.rewound, panel.rewound_layouts = nil, nil
+      find.hide_native()
+      view:close(animated)
+      selection_pointer:reset()
+      if terminal and active_session.renderer then
+        state, renderer = Terminal.state(terminal), active_session.renderer
+        renderer:invalidate("terminal")
+      end
+    end
+
+    -- Once a turn, before drawing.
+    function panel.step_rewound()
+      if not panel.rewound then return end
+      if not panel.place_rewound() then return panel.leave_rewind(false) end
+      panel.rewound:update()
+      panel.show_rewound()
+    end
+
+    function panel.rewound_entries()
+      local entries, live = {}, active_session.renderer
+      for _, entry in ipairs(pane_entries) do
+        if entry.renderer ~= live then entries[#entries + 1] = entry end
+      end
+      entries[#entries + 1] = panel.rewound:entry() -- last: the first one clears the window to its background
+      return entries
+    end
+
+    -- The past has no scroll bar or command map of its own.
+    function panel.chrome_layouts()
+      if panel.rewound_from ~= pane_layouts or not panel.rewound_layouts then
+        panel.rewound_from, panel.rewound_layouts = pane_layouts, {}
+        for id, layout in pairs(pane_layouts) do
+          if id ~= workspace:active_pane().id then panel.rewound_layouts[id] = layout end
+        end
+      end
+      return panel.rewound_layouts
+    end
+
+    function panel.rewound_key(key, action, modifiers)
+      local search = state:search_view(true)
+      if not (search.visible and (search.editing or key == glfw.key_escape)) then
+        if panel.rewound:key(key, action, modifiers, glfw) == "close" then
+          modal_input:claim(key) -- its release is not for the program either
+          panel.leave_rewind(true)
+        end
+        return { handled = true, suppress_text = key ~= 32 and (key < 32 or key >= 256 or bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0) }
+      end
+    end
+
     function panel.open(action, region_id, command)
+      if action == "rewind" then return panel.toggle_rewind() end
+      panel.leave_rewind(false)
       local Panel = require("kiwi.app.command_panel")
       local kind, value, reason, details
       if action == "compose-command" then
@@ -1513,6 +1619,7 @@ function Controller.run(window, host, options)
         }
       end
       bind_active_session(assert(workspace:active_pane()).session)
+      for _, pane in pairs(workspace.panes) do pane.session.terminal:set_rewind(configuration.rewind_memory) end
       for _, message in ipairs(plan:finish()) do
         io.stderr:write("Kiwi configuration applied with cleanup/resize error: ", message, "\n")
       end
@@ -1561,6 +1668,7 @@ function Controller.run(window, host, options)
     end
 
     local function enqueue_input(bytes, synthetic)
+      if panel.rewound then return false end -- nothing reaches the program from the past
       if pacing then pacing:input(window:time()) end
       if power then power:input(synthetic) end
       PromptClick.note_input(state)
@@ -1712,6 +1820,7 @@ function Controller.run(window, host, options)
     end
 
     local function apply_preedit(text, selection_start, selection_end)
+      if panel.rewound and not state.search.editing then return end
       if not composition.focused then composition:enter() end
       local accepted, status = composition:offer_preedit(text, selection_start, selection_end)
       if not accepted then
@@ -1773,6 +1882,7 @@ function Controller.run(window, host, options)
         return
       end
       if text == nil or #text == 0 then return end
+      if panel.rewound and not state.search.editing then panel.rewound:text(text); return end
       if panel.view then
         if not panel.view.native_rows and not panel.view.native then panel.view:insert(text) end
         return
@@ -1884,6 +1994,10 @@ function Controller.run(window, host, options)
             panel.output_action(action == "search-next" and "next" or "previous")
             return true
           end
+        end
+        if panel.rewound and action ~= "copy" and action ~= "select-all" and not action:match("^search") then
+          panel.rewound:hint()
+          return true
         end
         if panel.view and (action == "copy" or action == "paste") then
           panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
@@ -2163,7 +2277,7 @@ function Controller.run(window, host, options)
         if kind == "leave" then leave_drag(); return 0 end
         local scale = font.content_scale or 1
         local pixel_x, pixel_y = x * scale, y * scale
-        local pane = not panel.view and pane_at_pixels(pixel_x, pixel_y) or nil
+        local pane = not panel.view and not panel.rewound and pane_at_pixels(pixel_x, pixel_y) or nil
         local placement = pane and pane_layouts[pane.id] and pane_layouts[pane.id].viewport
         local session_terminal = pane and pane.session.terminal
         if drag_pane_id and (pane == nil or pane.id ~= drag_pane_id) then leave_drag() end
@@ -2361,7 +2475,7 @@ function Controller.run(window, host, options)
     if window.set_drop_handler then
       -- Dropped files become escaped paths in the active pane, pasted like any other text.
       window:set_drop_handler(function(paths)
-        if panel.view or state.vi.active or state.hints.active then return end
+        if panel.view or panel.rewound or state.vi.active or state.hints.active then return end
         local text = require("kiwi.input.dropped_paths").text(paths)
         if text == nil then return end
         if state.modes.bracketed_paste then text = "\27[200~" .. text .. "\27[201~" end
@@ -2369,7 +2483,7 @@ function Controller.run(window, host, options)
       end)
     end
     window:set_input_handlers(function(codepoints, key_event)
-      if panel.view then
+      if panel.view or panel.rewound and not state.search.editing then
         handle_committed_text(Keyboard.text_sequence(codepoints, {}))
         return
       end
@@ -2427,6 +2541,8 @@ function Controller.run(window, host, options)
       end
       local workspace_key = claim_workspace_key(key, action, modifiers)
       if workspace_key then return workspace_key end
+      local rewound_key = panel.rewound and panel.rewound_key(key, action, modifiers)
+      if rewound_key then return rewound_key end
       local search_key = handle_search_key(key, action, modifiers)
       if search_key then renderer:invalidate("search"); return search_key end
       if Keyboard.should_defer_text(key, action, modifiers, state.modes, glfw, variants) then
@@ -2512,6 +2628,10 @@ function Controller.run(window, host, options)
       if route_pane_gesture(event) then return end
       local pane = pointer_pane(event)
       if pane == nil then return end
+      if panel.rewound then
+        if event.kind == "wheel" then return panel.rewound:scroll(event.precise_points or (event.delta or 0) * 20) end
+        panel.rewound:map_pointer(event, pane_layouts[pane.id].viewport, font)
+      end
       if host.show_context_menu and require("kiwi.app.context_menu").requested(event, state.modes.mouse_tracking, glfw) then
         pointer_pane_id = nil
         local selection = state:selection_view()
@@ -2618,8 +2738,8 @@ function Controller.run(window, host, options)
       else
         composition:enter()
       end
-      local encoded = mouse:focus(focused, state:input_modes())
-      if encoded then enqueue_input(encoded) end
+      local encoded = mouse:focus(focused, Terminal.state(terminal):input_modes())
+      if encoded and panel.rewound then pty:enqueue(encoded) elseif encoded then enqueue_input(encoded) end
     end)
     window.on_pre_key = function(key, modifiers, action)
       if not panel.view then return claim_workspace_key(key, action or glfw.press, modifiers) end
@@ -2636,7 +2756,7 @@ function Controller.run(window, host, options)
     local function sync_text_input_caret()
       local pane = workspace:active_pane()
       local layout = pane and pane_layouts[pane.id]
-      if layout == nil then return end
+      if layout == nil or panel.rewound and not state.search.editing then return end
       local scale = font.content_scale or 1
       if find.viewport and not panel.view and state.search.editing and host.set_text_input_caret then
         local caret = find.model.cursor
@@ -2736,7 +2856,7 @@ function Controller.run(window, host, options)
       local requested_wait = PollSchedule.timeout(now, deadline, budget_exhausted, window.minimized)
       requested_wait = math.min(requested_wait, selection_pointer:scroll_wait(now))
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
-      requested_wait = math.min(requested_wait, clipboard_wait)
+      requested_wait = math.min(requested_wait, clipboard_wait, panel.rewound and panel.rewound:wait() or math.huge)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
       requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
@@ -3108,12 +3228,13 @@ function Controller.run(window, host, options)
             require("kiwi.app.activity").event_fields(state))
         end
       end
+      panel.step_rewound()
       update_search_title()
       panel.command_timer:step(workspace.panes, state, configuration, now, window_visible)
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
-        native_chrome:sync({ workspace = workspace, state = state, layouts = pane_layouts, font = font,
+        native_chrome:sync({ workspace = workspace, state = state, layouts = panel.rewound and panel.chrome_layouts() or pane_layouts, font = font,
           dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
           command_map = configuration.command_map, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
