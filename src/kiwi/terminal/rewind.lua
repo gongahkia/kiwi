@@ -22,7 +22,7 @@ local event_array = ffi.typeof("struct { float time; uint32_t finish; }[?]")
 function Rewind.now() return tonumber(ffi.C.clock_gettime_nsec_np(4)) / 1e9 end -- CLOCK_MONOTONIC_RAW
 
 function Rewind.new(options)
-  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = options.clock or Rewind.now, line_id = 0 }, Rewind)
+  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = options.clock or Rewind.now, line_id = 0, spans = {} }, Rewind)
   self:clear()
   return self
 end
@@ -114,7 +114,7 @@ end
 function Rewind:before(state, parser)
   self.now = self:settle(state, parser)
   local segment = self.segments[self.last]
-  parser.image_spans, state.image_log = {}, segment and segment.images
+  parser.image_spans, state.image_log = self.spans, segment and segment.images
 end
 
 local function without(bytes, spans)
@@ -152,8 +152,8 @@ local function observe_commands(self, state)
 end
 
 function Rewind:after(state, parser, bytes)
-  local now, segment = self.now, self.segments[self.last]
-  local spans = parser.image_spans
+  local now, segment, spans = self.now, self.segments[self.last], self.spans
+  if spans[1] then self.spans = {} end
   parser.image_spans, state.image_log = nil, nil
   if self.pending then -- resized mid-sequence: start again as soon as it ends
     if ready(parser) then begin(self, state, now) end
@@ -175,7 +175,7 @@ function Rewind:after(state, parser, bytes)
     end
     return
   end
-  if #spans > 0 then bytes = without(bytes, spans) end
+  if spans[1] then bytes = without(bytes, spans) end
   local count = segment.count
   segment.bytes, segment.pieces[#segment.pieces + 1] = segment.bytes + #bytes, bytes
   if count == 0 or segment.times[count] < now then count = count + 1 end
