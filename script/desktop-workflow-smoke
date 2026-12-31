@@ -660,8 +660,8 @@ def restore(kiwi, saved):
                                      if all("group" in v or v.get("geometry") for v in e)), None), "the lone window drawn")
     grouped = {index for group in saved["native_groups"] for index in group["windows"]}
     lone = next(w["geometry"] for index, w in enumerate(saved["windows"], 1) if index not in grouped)
-    places = [(e["geometry"]["x"], e["geometry"]["y"]) for e in entries if "group" not in e]
-    assert places == [(lone["x"], lone["y"])], f"saved at {lone}, reopened at {places}"
+    places = [{key: e["geometry"][key] for key in ("x", "y", "width", "height")} for e in entries if "group" not in e]
+    assert places == [{key: lone[key] for key in ("x", "y", "width", "height")}], f"saved at {lone}, reopened at {places}"
     groups = {}
     separate = 0
     for entry in entries:

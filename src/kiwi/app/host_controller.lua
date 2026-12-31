@@ -231,6 +231,7 @@ function Controller.run(window, host, options)
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
   local started_at = window:time()
   if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
+    window:set_size(options.geometry.width, options.geometry.height) -- styling the window added its title bar to the height
     window:restore_position(options.geometry.x, options.geometry.y)
   end
   local context
