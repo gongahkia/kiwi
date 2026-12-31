@@ -223,4 +223,31 @@ return {
     Assert.equal(service:exchange({ target }, function() end, reply), 25)
     Assert.equal(pty.replied, nil)
   end,
+  output_service_gives_a_streaming_pane_one_block_a_turn = function()
+    local now, gathered = 0, {}
+    local stream = session(string.rep("x", 40 * 1024 * 1024))
+    local pty = stream.pty
+    pty.fd = 1
+    pty.start_reader = function(self) self.reader = true; return true end
+    pty.gather = function(_, bytes) gathered[#gathered + 1] = bytes end
+    local read = pty.read_available
+    pty.read_available = function(self, bytes) local output = read(self, bytes); self.last_read_bytes = #output; return output end
+    local rate = 200 * 1024 * 1024
+    local service = Service.new({ clock = function() return now end })
+    local function turn() return (service:drain({ stream }, function(target, output) consume(target, output); now = now + #output / rate end)) end
+    turn()
+    Assert.truthy(pty.reader, "a thread reads ahead")
+    for _ = 1, 4 do turn() end
+    Assert.near(pty.block, rate * Service.block_seconds, 4096, "as much as its speed allows")
+    Assert.near(turn(), pty.block, 4096, "and one block a turn")
+    rate = 1024 * 1024 -- now it prints something slow to process
+    turn(); turn()
+    Assert.equal(pty.block, Service.minimum_block)
+    pty.bytes = "echo"
+    turn()
+    local before = #gathered
+    pty.bytes = "echo"
+    turn()
+    Assert.equal(#gathered, before, "typing does not wait for more")
+  end,
 }

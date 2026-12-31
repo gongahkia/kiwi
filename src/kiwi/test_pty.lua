@@ -491,7 +491,7 @@ test("pty_cooperative_service_preserves_flood_output_and_another_child_reply", f
     while Metrics.monotonic_seconds() < deadline do
       for _, target in ipairs(sessions) do target.pty:flush() end
       local bytes = service:drain(sessions, consume)
-      Assert.truthy(bytes <= OutputService.default_max_bytes)
+      Assert.truthy(bytes <= OutputService.default_max_bytes + (sessions[1].pty.reader and OutputService.maximum_block or 0))
       local finished = true
       for _, target in ipairs(sessions) do
         target.status = target.pty:poll_exit()

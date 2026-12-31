@@ -10,12 +10,16 @@ Service.input_seconds = 0.004
 Service.stream_seconds = 0.008
 Service.stream_bytes = 512 -- a shorter read is typing or a finished program, not a stream
 
--- A pane that fills every read gets larger ones, up to maximum_block, as long as
--- each takes less than block_seconds to process: kiwi.terminal.flood is fast only
--- on large blocks. Past reader_bytes in one exchange, a thread reads ahead for it.
-Service.maximum_block = 256 * 1024
-Service.block_seconds = 0.003
+-- A pane that prints more than reader_bytes in a turn gets a thread that reads
+-- ahead, and then one large block a turn: as much as was processed lately in
+-- block_seconds. Every block costs a screenful of ordinary work however large it
+-- is (see kiwi.terminal.flood), and only the last one before a frame is seen.
 Service.reader_bytes = 8 * 1024
+Service.first_block = 64 * 1024 -- until its speed is known
+Service.minimum_block = 8 * 1024
+Service.maximum_block = 2 * 1024 * 1024
+Service.block_seconds = 0.006
+Service.gather_seconds = 0.004
 
 function Service.new(options)
   options = options or {}
@@ -31,6 +35,12 @@ function Service.new(options)
     clock = options.clock, pending = false }, Service)
 end
 
+function Service:read_ahead(pty, bytes)
+  pty.streamed = (pty.streamed or 0) + bytes
+  if pty.streamed < Service.reader_bytes or not pty.start_reader or not pty.fd or pty.eof then return end
+  if pty.reader or pty:start_reader() then pty.block = Service.first_block end
+end
+
 function Service:drain(sessions, consume)
   local count = #sessions
   self.pending = false
@@ -41,7 +51,8 @@ function Service:drain(sessions, consume)
   end
   local quantum = math.min(Service.chunk_bytes, math.max(1, math.floor(self.max_bytes / count)))
   local remaining, extra = self.max_bytes, self.transfer_bytes
-  local calls, total, drained, skipped, empty, blocks = 0, 0, 0, 0, {}, {}
+  local calls, total, drained, skipped, empty, streams = 0, 0, 0, 0, {}, 0
+  for _, session in ipairs(sessions) do if session.pty.block then streams = streams + 1 end end
   local started = self.clock()
   local previous = started
   while (remaining > 0 or extra > 0) and drained < count and skipped < count do
@@ -50,7 +61,12 @@ function Service:drain(sessions, consume)
     if not empty[index] and (ordinary or self.transfer_active(session)) then
       skipped = 0
       local allowance = ordinary and math.min(quantum, remaining) or math.min(Service.chunk_bytes, extra)
-      local requested = ordinary and math.max(allowance, session.pty.block or 0) or allowance
+      local block = ordinary and session.pty.block
+      local requested = math.max(allowance, block or 0)
+      if block and (session.pty.last_read_bytes or 0) >= Service.chunk_bytes then -- not for an echo or a short command
+        session.pty:gather(block, Service.gather_seconds - (self.clock() - started))
+        previous = self.clock()
+      end
       local output = session.pty:read_available(requested)
       assert(type(output) == "string" and #output <= requested, "PTY exceeded its output service allowance")
       calls = calls + 1
@@ -67,20 +83,17 @@ function Service:drain(sessions, consume)
       if #output > 0 then consume(session, output) end
       local now = self.clock()
       assert(now >= previous, "output service clock moved backwards")
-      if ordinary and #output > 0 then
-        local took, block = now - previous, session.pty.block or allowance
-        if took > Service.block_seconds then blocks[session.pty] = block > 2 * quantum and math.floor(block / 2) or 0
-        elseif #output == requested and requested >= Service.chunk_bytes and took < Service.block_seconds / 2 then blocks[session.pty] = math.min(Service.maximum_block, requested * 4) end
-        session.pty.streamed = (session.pty.streamed or 0) + #output
-      end
+      if block and #output >= Service.chunk_bytes then
+        local size = math.floor(#output * Service.block_seconds / math.max(1, streams) / math.max(now - previous, 1e-5))
+        session.pty.block = math.max(Service.minimum_block, math.min(Service.maximum_block, size))
+      elseif ordinary and not block then self:read_ahead(session.pty, #output) end
       previous = now
-      if now - started >= Service.max_seconds then break end
+      if now - started >= (block and Service.gather_seconds or Service.max_seconds) then break end
     else
       index = index % count + 1
       skipped = skipped + 1
     end
   end
-  for pty, block in pairs(blocks) do pty.block = block > 0 and block or nil end -- so one turn keeps its bounds
   -- Arrange an immediate host turn when work was deferred, even if a skipped
   -- session's previous read happened to empty its descriptor.
   self.pending = drained < count
@@ -94,6 +107,10 @@ local function blocked_writer(sessions, written)
   end
 end
 
+local function has_block(sessions)
+  for _, session in ipairs(sessions) do if session.pty.block then return true end end
+end
+
 local function streaming_reader(sessions)
   for _, session in ipairs(sessions) do
     local pty = session.pty
@@ -103,28 +120,15 @@ local function streaming_reader(sessions)
   end
 end
 
-local function read_ahead(sessions)
-  for _, session in ipairs(sessions) do
-    local pty = session.pty
-    if (pty.streamed or 0) >= Service.reader_bytes and not pty.reader and pty.start_reader and pty.fd and not pty.eof then pty:start_reader() end
-    pty.streamed = nil
-  end
-end
-
-function Service:exchange(sessions, flush, consume)
-  local bytes, calls = self:alternate(sessions, flush, consume)
-  read_ahead(sessions)
-  return bytes, calls
-end
-
 -- Deliver input, then drain output. macOS passes about 1 KiB each way at a time,
 -- and a child echoing a paste reads no more until its echo is drained, so keep
 -- alternating for a few milliseconds while a child is still taking input. A
 -- program printing a lot refills that 1 KiB at once, so an empty descriptor does
 -- not mean it is done: keep reading, or each piece would wait for its own frame.
 -- The same goes for a program that just got a reply and may ask again.
-function Service:alternate(sessions, flush, consume)
+function Service:exchange(sessions, flush, consume)
   local started, bytes, calls, written = self.clock(), 0, 0, {}
+  for _, session in ipairs(sessions) do session.pty.streamed = nil end
   while true do
     for index, session in ipairs(sessions) do
       written[index] = session.pty.bytes_written
@@ -135,7 +139,7 @@ function Service:alternate(sessions, flush, consume)
     local elapsed = self.clock() - started
     local writer = not self.pending and blocked_writer(sessions, written)
     if not writer or not writer:wait_exchange(Service.input_seconds - elapsed) then
-      if elapsed >= Service.stream_seconds then return bytes, calls end
+      if elapsed >= (has_block(sessions) and Service.gather_seconds or Service.stream_seconds) then return bytes, calls end
       if not self.pending then
         local reader = streaming_reader(sessions)
         if not reader or not reader:wait_output() then return bytes, calls end
