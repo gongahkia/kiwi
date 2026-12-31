@@ -130,6 +130,12 @@ Deferred unless asked: a native Windows build, and Linux.
 - [x] Add opt-in local Zellij reconnect and explicit resurrection, and
   checkpoint local tmux window/split layouts for recovery with fresh shells.
   [Verification, on Linux](evidence/2026-12-07-session-recovery.md)
+- [x] Clickable output: list the files, commits and other items in any
+  command's output, with keys to act on them, built-in lists for git and common
+  tools, and `kiwi.view` in hooks. The step in `make cocoa-input-e2e` has not
+  been run yet. [Notes](evidence/2026-12-31-command-views.md)
+- [ ] Command views: match on the exact command line. Zsh can send it with the
+  OSC 133 `C` mark; Kiwi drops it and reads the command from the screen.
 ## Desktop platform coverage
 
 | Feature | Current state |
