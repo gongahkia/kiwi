@@ -1648,8 +1648,23 @@ int kiwi_cocoa_secure_input(int wanted, int checked) {
 
 int kiwi_cocoa_secure_input_holding(void) { return kiwi_secure_input_holding; }
 
+// Started from a shell there is no app bundle, so the Dock and alerts would show a blank icon.
+static void kiwi_cocoa_set_icon(void) {
+  if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleIconFile"] != nil) return;
+  NSString *root = NSProcessInfo.processInfo.environment[@"KIWI_ROOT"] ?: NSFileManager.defaultManager.currentDirectoryPath;
+  for (NSString *path in @[@"Kiwi.app/Contents/Resources/Kiwi.icns", @"packaging/macos/Kiwi.icns"]) {
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:[root stringByAppendingPathComponent:path]];
+    if (icon == nil) continue;
+    for (NSImageRep *size in icon.representations.copy) if (size.pixelsWide > 256) [icon removeRepresentation:size]; // several MiB each
+    NSApp.applicationIconImage = icon;
+    return;
+  }
+}
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
+  // after the first window, which should not wait for it
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ kiwi_cocoa_set_icon(); });
   kiwi_cocoa_menu_registrations = [[NSMutableDictionary alloc] init];
   kiwi_cocoa_menu_dispatcher = [[KiwiCocoaMenuDispatcher alloc] init];
   [[NSNotificationCenter defaultCenter] addObserver:kiwi_cocoa_menu_dispatcher

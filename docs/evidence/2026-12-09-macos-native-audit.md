@@ -80,8 +80,8 @@ These items are open, highest value first:
   - Templates are saved without `NSSavePanel`.
 - **Text services.** There are no Services, Look Up or Force Touch lookups,
   and no `CFBundleDocumentTypes`.
-- **App icon.** There is no `.icns`, so alerts and the Dock show a blank icon.
-  The close-confirmation sheet shows it.
+- **App icon.** Added on 2026-12-31: `packaging/macos/Kiwi.icns`, drawn by
+  `swift packaging/macos/icon.swift`.
 - **Smaller items.**
   - `activateIgnoringOtherApps:` is deprecated.
   - There is no document-edited dot.

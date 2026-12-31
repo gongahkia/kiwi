@@ -35,6 +35,7 @@ plutil -lint "$WORK/$NAME/Kiwi.app/Contents/Info.plist" >/dev/null
 [[ "$(plutil -extract NSAppleScriptEnabled raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "true" ]]
 [[ "$(plutil -extract OSAScriptingDefinition raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "Kiwi.sdef" ]]
 [[ -f "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef" ]]
+[[ -f "$WORK/$NAME/Kiwi.app/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist").icns" ]]
 sdp -fh -o "$WORK/Kiwi.h" "$WORK/$NAME/Kiwi.app/Contents/Resources/Kiwi.sdef"
 rg -q 'newTerminalWindow' "$WORK/Kiwi.h"
 otool -l "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" | rg -q 'LC_UUID'
