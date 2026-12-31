@@ -66,6 +66,7 @@ Config.edit_template = [[# Kiwi configuration
 # command-map = true
 # command-timer = true
 # command-timer-after = 5
+# widgets = true
 # mouse-shift-capture = false
 # osc52-read = deny
 # osc52-write = false
@@ -263,6 +264,7 @@ local function defaults()
     command_map = true,
     command_timer = true,
     command_timer_after = 5,
+    widgets = true,
     ambiguous_width = 1,
     foreground = nil,
     background = nil,
@@ -658,6 +660,8 @@ local function apply_value(config, key, raw, line)
     config.command_timer = parse_boolean(raw, line)
   elseif key == "command-timer-after" then
     config.command_timer_after = parse_integer(raw, line, 1, 86400)
+  elseif key == "widgets" then
+    config.widgets = parse_boolean(raw, line)
   elseif key == "bell" then
     local bell = parse_string(raw, line):lower()
     if bell ~= "system" and bell ~= "attention" and bell ~= "off" then
