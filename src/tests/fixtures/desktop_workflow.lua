@@ -169,7 +169,7 @@ local function status(manager)
         local rich_paste = false
         for entry_index, entry in ipairs(frame and frame.entries or {}) do
           local model, preview = entry.model, {}
-          for row = 0, math.min(model.rows, 6) - 1 do
+          for row = 0, model.rows - 1 do
             local glyphs = {}
             for column = 0, math.min(model.columns, 80) - 1 do
               glyphs[#glyphs + 1] = model:get(column, row).glyph
@@ -216,6 +216,14 @@ local function key(window, code, modifiers)
   window.on_key(code, keys.release, modifiers or 0)
 end
 
+-- LuaJIT keeps every C type it parses, and runs out if each poll parses its own.
+local sends = {}
+local function send_as(signature)
+  local ffi = require("ffi")
+  sends[signature] = sends[signature] or ffi.cast(signature, ffi.C.objc_msgSend)
+  return sends[signature]
+end
+
 local function objc()
   local ffi = require("ffi")
   pcall(ffi.cdef, [[
@@ -230,8 +238,8 @@ local function objc()
   ]])
   local function class(name) return ffi.C.objc_getClass(name) end
   local function selector(name) return ffi.C.sel_registerName(name) end
-  local message = ffi.cast("void* (*)(void*, void*)", ffi.C.objc_msgSend)
-  local with_pointer = ffi.cast("void* (*)(void*, void*, const void*)", ffi.C.objc_msgSend)
+  local message = send_as("void* (*)(void*, void*)")
+  local with_pointer = send_as("void* (*)(void*, void*, const void*)")
   return ffi, class, selector, message, with_pointer
 end
 jit.off(objc)
@@ -241,8 +249,7 @@ jit.off(objc)
 -- Kinds are NSEventType; 12 is a modifier key on its own.
 local function appkit_key(window, code, modifiers, characters, kinds, repeats)
   local ffi, class, selector, message, with_pointer = objc()
-  local key_event = ffi.cast("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, void*, void*, bool, unsigned short)",
-    ffi.C.objc_msgSend)
+  local key_event = send_as("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, void*, void*, bool, unsigned short)")
   local application = message(class("NSApplication"), selector("sharedApplication"))
   local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", characters))
   local number = assert(window:cocoa_desktop_probe().window_number)
@@ -261,8 +268,7 @@ jit.off(appkit_key)
 local mouse_kinds = { down = 1, up = 2, move = 5, drag = 6 }
 local function appkit_mouse(window, phase, x, y, modifiers, clicks)
   local ffi, class, selector, message, with_pointer = objc()
-  local mouse_event = ffi.cast("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, long, long, float)",
-    ffi.C.objc_msgSend)
+  local mouse_event = send_as("void* (*)(void*, void*, unsigned long, KiwiTestPoint, unsigned long, double, long, void*, long, long, float)")
   local probe = assert(window:cocoa_desktop_probe())
   cursors[window] = { x = x, y = y }
   local event = mouse_event(class("NSEvent"),
@@ -275,7 +281,7 @@ jit.off(appkit_mouse)
 
 local function native_window(window)
   local ffi, class, selector, message = objc()
-  local by_number = ffi.cast("void* (*)(void*, void*, long)", ffi.C.objc_msgSend)
+  local by_number = send_as("void* (*)(void*, void*, long)")
   return assert(by_number(message(class("NSApplication"), selector("sharedApplication")), selector("windowWithWindowNumber:"),
     assert(window:cocoa_desktop_probe()).window_number))
 end
