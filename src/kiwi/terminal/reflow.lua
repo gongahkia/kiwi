@@ -56,26 +56,6 @@ local function start_segment(output, segments, logical, new_row, context, offset
   return segment, 0
 end
 
-local function reuse_packed_row(row, output, map, membership, old_columns, new_columns, is_blank, context)
-  -- A physical line packed on entry to history can transfer as a whole
-  -- once its content width is known. Its padding and identity are reusable.
-  local packed_columns = row.reflow_packed_columns
-  if not packed_columns then return false end
-  local length = row.reflow_content_columns
-  if not length and packed_columns == old_columns then
-    local last = last_content_column(row, old_columns, is_blank, context)
-    length = last and last + (row.cells[last].width or 1) or 0
-  end
-  if not length or length > old_columns then return false end
-  row.reflow_content_columns = length
-  if length > new_columns then return false end
-  local id = row.line_id
-  map[id] = length
-  membership[id] = id
-  retain_row(output, row)
-  return true
-end
-
 local function flush(logical, output, map, membership, old_columns, new_columns,
     new_row, is_blank, context, options)
   if #logical == 0 then return end
@@ -84,14 +64,10 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
   -- With a destination at least two columns wide, gaps are linear up to the
   -- retained content length even when the logical line wraps.
   local linear_gaps = options.normalized_rows and new_columns > 1
-  local transfer_packed = linear_gaps and options.transfer_packed
   local offsets, length, segments = {}, 0, {}
   local segment, column = start_segment(output, segments, logical, new_row, context, 0)
   for _, source in ipairs(logical) do
-    local cached_width = transfer_packed and source.reflow_packed_columns == old_columns
-      and source.reflow_content_columns
-    local last = cached_width and cached_width <= old_columns and cached_width - 1
-      or last_content_column(source, old_columns, is_blank, context)
+    local last = last_content_column(source, old_columns, is_blank, context)
     local gaps, base = not linear_gaps and {}, length
     local end_column = linear_gaps and (last or -1) or old_columns - 1
     -- Emit directly into destination rows. The old implementation allocated
@@ -111,18 +87,12 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
         if retained then
           if column > 0 and column + width > new_columns then
             segment.row.wrapped = true
-            if transfer_packed then segment.row.reflow_packed_columns = column end
             segment, column = start_segment(output, segments, logical, new_row, context, length)
           end
-          local cell
-          if transfer_packed and width == original_width and Cell.is_compact(original) then
-            cell = original
-          else
-            cell = transfer_packed and Cell.pack(original) or copy_cell(original)
-            cell.width = width
-            if cell.continuation ~= nil then cell.continuation = nil end
-            if cell.anchor_column ~= nil then cell.anchor_column = nil end
-          end
+          local cell = copy_cell(original)
+          cell.width = width
+          if cell.continuation ~= nil then cell.continuation = nil end
+          if cell.anchor_column ~= nil then cell.anchor_column = nil end
           segment.row.cells[column] = cell
           if width == 2 and column + 1 < new_columns then
             local continuation = copy_cell(cell)
@@ -135,8 +105,6 @@ local function flush(logical, output, map, membership, old_columns, new_columns,
     end
     offsets[source.line_id] = { base = base, gaps = gaps, length = length - base }
   end
-  if linear_gaps then segment.row.reflow_content_columns = column end
-  if transfer_packed then segment.row.reflow_packed_columns = column end
   if blank_cell then
     for _, destination in ipairs(segments) do
       for gap = 0, new_columns - 1 do
@@ -190,16 +158,12 @@ function Reflow.transform(rows, old_columns, new_columns, new_row, is_blank, opt
     "reflow row retention must be a positive integer")
 
   local output, map, membership, logical = { rows = {}, count = 0, limit = retain_rows }, {}, {}, {}
-  local reuse = options.transfer_packed and options.normalized_rows and options.compact_map and new_columns > 1
   for _, row in ipairs(rows) do
-    if #logical ~= 0 or row.wrapped or not reuse
-      or not reuse_packed_row(row, output, map, membership, old_columns, new_columns, is_blank, context) then
-      logical[#logical + 1] = row
-      if not row.wrapped then
-        flush(logical, output, map, membership, old_columns, new_columns,
-          new_row, is_blank, context, options)
-        logical = {}
-      end
+    logical[#logical + 1] = row
+    if not row.wrapped then
+      flush(logical, output, map, membership, old_columns, new_columns,
+        new_row, is_blank, context, options)
+      logical = {}
     end
   end
   flush(logical, output, map, membership, old_columns, new_columns,
@@ -217,9 +181,6 @@ end
 
 function Reflow.remap_position(map, line_id, column, fallback)
   local entries = map[line_id]
-  if type(entries) == "number" then
-    return { column = math.max(0, math.min(entries, math.floor(column))), line_id = line_id }
-  end
   if entries and entries.segments then
     local gap = math.max(0, math.min(entries.old_columns, math.floor(column)))
     local offset = entries.gaps and (entries.gaps[gap] or entries.length) or math.min(gap, entries.length)

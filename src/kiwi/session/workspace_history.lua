@@ -75,10 +75,11 @@ function History.restore(state, entry, policy)
   decoder:finish()
   if text:sub(-1) ~= "\n" then newline() end
   for index = 1, scratch.scrollback:size() do
-    local row = scratch.scrollback:peek(index)
+    local row = scratch.scrollback:get(index)
     row.line_id = state:allocate_line_id()
     state.scrollback:push(row)
   end
+  scratch:release_history()
 end
 
 return History

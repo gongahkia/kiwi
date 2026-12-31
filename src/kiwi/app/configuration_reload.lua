@@ -16,7 +16,11 @@ function Reload:abort()
   assert(not self.activated, "cannot abort an activated configuration")
   self.finished = true
   local errors = {}
-  for index = #self.entries, 1, -1 do dispose(self.entries[index].renderer, errors) end
+  for index = #self.entries, 1, -1 do
+    local entry = self.entries[index]
+    dispose(entry.renderer, errors)
+    if entry.transaction then entry.transaction:abort() end
+  end
   if self.owns_font then dispose(self.font, errors) end
   return errors
 end

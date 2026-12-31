@@ -46,12 +46,12 @@ return {
     for id = 1, 5 do history:push({ line_id = id }) end
     Assert.equal(history:position(1), nil); Assert.equal(history:position(3), 1)
     Assert.equal(history:position(5), 3)
-    local fork = history:fork(function(row) return { line_id = row.line_id } end)
+    local fork = history:fork()
     fork:push({ line_id = 6 })
     Assert.equal(fork:position(3), nil); Assert.equal(fork:position(6), 3)
     Assert.equal(history:position(3), 1); Assert.equal(history:position(6), nil)
-    fork:adopt(); fork:clear(); Assert.equal(fork:position(6), nil)
-    Assert.equal(next(fork.line_slots), nil)
+    fork:clear(); Assert.equal(fork:position(6), nil)
+    Assert.equal(history:position(5), 3)
   end,
   selection_normalizes_forward_reverse_and_returns_a_detached_view = function()
     local state = State.new(6, 2)

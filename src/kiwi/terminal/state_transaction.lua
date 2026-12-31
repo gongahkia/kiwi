@@ -1,9 +1,7 @@
 -- Synchronous configuration staging. Preserve the live State object's identity
 -- because the parser and host hold references to it. Strings/image byte buffers
 -- and cluster arrays are immutable here. Screen cells and image residency are
--- private copies; history rows are copied on access through Scrollback:get.
--- Neither the original nor rows returned by Scrollback:peek may be mutated
--- during staging. Activation transfers exclusive ownership of unread history.
+-- private copies; history shares its immutable chunks through Scrollback:fork.
 local Cell = require("kiwi.terminal.cell")
 local Transaction = {}
 Transaction.__index = Transaction
@@ -44,9 +42,7 @@ end
 function Transaction.new(state, dimensions)
   local seen = {}
   local resized = dimensions and (dimensions.columns ~= state.columns or dimensions.rows ~= state.rows)
-  if not resized then
-    seen[state.scrollback] = state.scrollback:fork(function(row) return copy(row, {}) end)
-  end
+  seen[state.scrollback] = state.scrollback:fork()
   local direct_reflow = resized and dimensions.columns ~= state.columns and state.reflow_on_resize
     and not state:can_keep_primary_rows_on_resize(dimensions.columns, dimensions.rows)
   if direct_reflow then
@@ -56,10 +52,6 @@ function Transaction.new(state, dimensions)
     for _, screen in ipairs({ state.primary, state.alternate }) do
       for _, row in pairs(screen.rows) do seen[row.cells] = row.cells end
     end
-    for _, row in pairs(state.scrollback.rows) do
-      -- Resolving a pending palette must not write borrowed source cells.
-      if row.palette_generation == state.palette_generation then seen[row.cells] = row.cells end
-    end
   end
   local self = setmetatable({ original = state, state = copy(state, seen), effects = {} }, Transaction)
   bind(self.state, self.state)
@@ -67,7 +59,7 @@ function Transaction.new(state, dimensions)
     self.effects[#self.effects + 1] = { kind = kind, value = value }
   end
   if resized then
-    self.state:resize(dimensions.columns, dimensions.rows, { shared_reflow_cells = direct_reflow })
+    self.state:resize(dimensions.columns, dimensions.rows)
     self.state.grapheme_context_storage = {}
   end
   return self
@@ -82,10 +74,16 @@ end
 
 function Transaction:commit()
   assert(self.sealed and not self.committed, "state transaction must be sealed exactly once")
-  self.state.scrollback:adopt()
+  local previous = self.original.scrollback
   for key in pairs(self.original) do self.original[key] = nil end
   for key, value in pairs(self.state) do self.original[key] = value end
   self.committed = true
+  previous:clear()
+end
+
+-- Give up staged history at once when the configuration is not used.
+function Transaction:abort()
+  if not self.committed then self.state.scrollback:clear() end
 end
 
 function Transaction:publish_effects()

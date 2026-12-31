@@ -201,6 +201,7 @@ function Terminal:close()
   if self.kitty_clipboard then self.kitty_clipboard:reset(); self.kitty_clipboard = nil end
   self.effects = {}
   self.responses = {}
+  self._state:release_history()
 end
 
 return Terminal

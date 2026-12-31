@@ -71,6 +71,17 @@ function Cell.pack(source)
     source.bg_slot, source.flags, source.codepoints, source.width }, cell_metatable)
 end
 
+-- A packed cell from a style (any table with the style fields) and its text.
+function Cell.compact(style, glyph, codepoints, width, continuation, anchor_column, display_text)
+  if continuation ~= nil or anchor_column ~= nil or display_text ~= nil or style.underline_style ~= nil
+      or style.underline_color ~= nil or style.underline_slot ~= nil or style.hyperlink_id ~= nil then
+    return setmetatable({ glyph, style.fg, style.bg, style.fg_slot, style.bg_slot, style.flags, codepoints, width,
+      style.underline_style, style.underline_color, style.underline_slot, continuation, anchor_column,
+      display_text, style.hyperlink_id }, cell_metatable)
+  end
+  return setmetatable({ glyph, style.fg, style.bg, style.fg_slot, style.bg_slot, style.flags, codepoints, width }, cell_metatable)
+end
+
 function Cell.expand(source)
   local cell = {
     glyph = source.glyph, fg = source.fg, bg = source.bg,
@@ -84,17 +95,6 @@ end
 function Cell.clone(source)
   if Cell.is_compact(source) then return Cell.pack(source) end
   return Cell.expand(source)
-end
-
--- When scrolling, detach the live cell array so the screen can reset and reuse
--- it after history owns independent packed copies. Reflow only needs packing.
-function Cell.pack_row(row, detach)
-  local previous = row.cells
-  if detach then row.cells = {} end
-  for column, cell in pairs(previous) do
-    if detach or not Cell.is_compact(cell) then row.cells[column] = Cell.pack(cell) end
-  end
-  if detach then return previous end
 end
 
 return Cell
