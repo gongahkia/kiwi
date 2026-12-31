@@ -477,7 +477,8 @@ local option_as_alt = { [false] = 0, [true] = 1, left = 2, right = 3 }
 
 function Window:set_option_as_alt(value)
   if self.cocoa_text_input == nil then return end
-  native.kiwi_cocoa_text_input_set_option_as_alt(self.cocoa_text_input, assert(option_as_alt[value], "unknown Option setting"))
+  local setting = assert(option_as_alt[value], "unknown Option setting") -- assert also returns its message
+  native.kiwi_cocoa_text_input_set_option_as_alt(self.cocoa_text_input, setting)
 end
 
 function Window:set_cocoa_text_input_caret(x, y, width, height)
