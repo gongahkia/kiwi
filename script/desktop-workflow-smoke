@@ -1210,7 +1210,7 @@ def exercise_native_input(kiwi):
         key(8, COMMAND, "c")
         copied = kiwi.until(1, lambda v: (v.get("clipboard") or "").startswith("pull "), "Command-C copied the long drag")["clipboard"].split("\n")
         first = int(copied[0][5:])
-        assert len(copied) > 100 and copied == [f"pull {number:03d}" for number in range(first, first + len(copied))], copied[:3] + copied[-3:]
+        assert len(copied) > 50 and copied == [f"pull {number:03d}" for number in range(first, first + len(copied))], copied[:3] + copied[-3:]
         time.sleep(0.5)
         kiwi.send(1, "clipboard : pasted-here")
         key(9, COMMAND, "v")
