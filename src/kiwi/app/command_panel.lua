@@ -1,6 +1,7 @@
 local bit = require("bit")
 local Clipboard = require("kiwi.input.clipboard")
 local Chrome = require("kiwi.app.chrome")
+local SelectionPointer = require("kiwi.input.selection_pointer")
 local OutputSearch = require("kiwi.app.command_output_search")
 local Grapheme = require("kiwi.unicode.grapheme")
 local State = require("kiwi.terminal.state")
@@ -82,6 +83,8 @@ function Panel.new(kind, value, details)
     for line in (value .. "\n"):gmatch("([^\n]*)\n") do panel.lines[#panel.lines + 1] = line end
   elseif kind == "table" then
     panel.result = value
+  elseif kind == "view" then
+    panel.view_model, panel.status, panel.clicks = value, value.status, SelectionPointer.new()
   end
   return panel
 end
@@ -129,6 +132,7 @@ local function valid_text(text)
 end
 
 function Panel:insert(text)
+  if self.kind == "view" then return false end
   text = normalized_text(text, self.kind)
   local limit = self.kind == "edit" and Panel.edit_limit or Panel.query_limit
   if (self.kind == "output" and not self.search_output) or #self.text + #text > limit or not valid_text(text) then return false end
@@ -185,6 +189,10 @@ end
 function Panel:copy_text(whole)
   if self.kind == "output" then return self.output end
   if self.kind == "edit" then return self.text end
+  if self.kind == "view" then
+    local row = self.view_model.rows[self.index]
+    return row and row.text
+  end
   local row = self:table_rows()[self.index]
   if row then return whole and table.concat(row, "\t") or row[self.column] end
 end
@@ -220,10 +228,16 @@ local function closest(positions, row, column)
   return best
 end
 
-function Panel:pointer(row, column)
+function Panel:pointer(row, column, event)
   if self.kind == "edit" and self.positions then
     local position = closest(self.positions, row - 1 + self.offset, column)
     if position then self.gap, self.dirty = position.gap, true end
+  elseif self.kind == "view" then
+    local index = row - 1 + self.offset
+    if row < 2 or row >= self.model.rows - 1 or not self.view_model.rows[index] then self.clicks:reset(); return end
+    local again = self.clicks:next_click(event) == 2 and self.index == index
+    self.index, self.status, self.dirty = index, nil, true
+    if again then return "enter" end
   elseif self.kind == "output" and row == 1 then
     self:begin_output_search()
   elseif self.kind == "table" and row >= 2 and row < self.model.rows - 1 then
@@ -243,6 +257,8 @@ function Panel:scroll(lines)
   local page = self.page or 1
   if self.kind == "table" then
     self.index = math.max(1, math.min(#self:table_rows(), self.index + lines))
+  elseif self.kind == "view" then
+    self.index, self.status = math.max(1, math.min(#self.view_model.rows, self.index + lines)), nil
   elseif self.kind == "output" then
     local filtered = self:output_rows()
     self.offset = math.max(0, math.min(math.max(0, #(filtered or self.lines) - page), self.offset + lines))
@@ -255,7 +271,27 @@ function Panel:scroll_wheel(event)
   if lines then self:scroll(-lines) end
 end
 
+-- Letters act only without modifiers, so shortcuts never run a command.
+function Panel:view_key(key, modifiers, keys, clipboard)
+  local page = self.page or 1
+  local step = key == keys.key_up and -1 or key == keys.key_down and 1 or key == keys.key_page_up and -page or key == keys.key_page_down and page
+  if step then self:scroll(step)
+  elseif bit.band(modifiers, bit.bor(keys.mod_control, keys.mod_super)) ~= 0 and key == string.byte("C") then
+    local text = self:copy_text()
+    self.status, self.dirty = text and clipboard:copy_text(text) and "Copied" or "Nothing copied", true
+  elseif bit.band(modifiers, 15) ~= 0 then return
+  elseif key == keys.key_home or key == keys.key_end then self:scroll(key == keys.key_home and -#self.view_model.rows or #self.view_model.rows)
+  elseif key == keys.key_left or key == keys.key_right then
+    if self.view_model:move_part(self.index, key == keys.key_left and -1 or 1) then self.status, self.dirty = nil, true end
+  elseif key == keys.key_enter or key == keys.key_kp_enter then return "act", "enter"
+  elseif key >= 48 and key <= 90 then
+    local name = string.char(key):lower()
+    if name:match("%w") then return "act", name end
+  end
+end
+
 function Panel:key(key, modifiers, keys, clipboard)
+  if self.kind == "view" and key ~= keys.key_escape then return self:view_key(key, modifiers, keys, clipboard) end
   local command = bit.band(modifiers, bit.bor(keys.mod_control, keys.mod_super)) ~= 0
   local shift = bit.band(modifiers, keys.mod_shift) ~= 0
   local output = self.kind == "output"
@@ -434,6 +470,38 @@ function Panel:layout_output(lines, columns, policy, modifier)
   return caret, highlight
 end
 
+function Panel:layout_view(lines, columns, rows, policy, modifier, enter)
+  local model = self.view_model
+  self.index = math.max(1, math.min(self.index, #model.rows))
+  self.offset = math.max(0, math.min(self.offset, self.index - 1), self.index - self.page)
+  lines[1] = ("%s  %d/%d  ·  %s"):format(model.title, math.min(self.index, #model.rows), #model.rows, model.label)
+  local legend, parts = {}, { "Esc  Close" }
+  for _, key in ipairs(model:keys(self.index)) do
+    if key.key ~= "i" and key.key ~= "y" then
+      legend[#legend + 1] = (key.key == "enter" and enter or key.key) .. " " .. key.title .. ((key.confirm or model.unsure and not key.action) and "…" or "")
+    end
+  end
+  lines[2] = #legend > 0 and table.concat(legend, "   ") or "Nothing to do for this row"
+  for index = 1, rows - 3 do
+    local row = model.rows[self.offset + index]
+    lines[index + 2] = row and row.text
+  end
+  local data, row = model:data(self.index), model.rows[self.index]
+  local highlight
+  if data and data.item then
+    parts[2] = "y Copy   i Insert   " .. data.item
+    if #row.parts > 1 then table.insert(parts, 2, ("←→ %d/%d"):format(row.part, #row.parts)) end
+    local first, last = row.text:find(data.item, 1, true)
+    if first then
+      local start, finish = match_columns(row.text, first, last, policy)
+      finish = math.min(finish or 0, columns)
+      if start < finish then highlight = { row = self.index - self.offset + 2, first = start, last = finish } end
+    end
+  end
+  lines[rows] = self.status or table.concat(parts, "   ")
+  return nil, highlight
+end
+
 function Panel:layout(columns, rows, policy, platform)
   local lines, caret, highlight = {}, nil, nil
   local modifier, enter, shift = "Ctrl+", "Enter", "Shift+"
@@ -451,6 +519,8 @@ function Panel:layout(columns, rows, policy, platform)
     for index = 1, rows - 3 do lines[index + 2] = content[self.offset + index] end
   elseif self.kind == "output" then
     caret, highlight = self:layout_output(lines, columns, policy, modifier)
+  elseif self.kind == "view" then
+    caret, highlight = self:layout_view(lines, columns, rows, policy, modifier, enter)
   else
     local view, labels = self:table_rows(), self.result.columns
     self.visible_columns, self.column_widths = table_columns(self, columns, policy)
@@ -475,7 +545,7 @@ function Panel:layout(columns, rows, policy, platform)
       if row then lines[index + 2] = row_text(row) end
     end
   end
-  if rows >= 3 and not self.native_rows then
+  if rows >= 3 and not self.native_rows and self.kind ~= "view" then
     local help = "Esc  Close"
     if self.kind == "table" then
       local selected = self:table_rows()[self.index]
@@ -508,7 +578,7 @@ function Panel:draw(source, configuration, platform)
   local selection, field = Chrome.tint(background, foreground, 0.14), Chrome.tint(background, foreground, 0.30)
   for index = 1, model.rows do
     local text = lines[index] or ""
-    local selected = self.kind == "table" and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
+    local selected = (self.kind == "table" or self.kind == "view") and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
     local active_field = selected and self.column or 0
     local match = highlight and index == highlight.row and highlight
     local signature = match and (match.first .. ":" .. match.last .. ":" .. text) or (active_field .. ":" .. text)
@@ -519,7 +589,7 @@ function Panel:draw(source, configuration, platform)
       if match then
         Chrome.write(model, index - 1, match.first, clip(text, match.last - match.first, policy, match.first), field, true, true)
       end
-      if selected then
+      if selected and self.kind == "table" then
         local start = 0
         local row = self:table_rows()[self.index]
         for slot, column in ipairs(self.visible_columns) do
