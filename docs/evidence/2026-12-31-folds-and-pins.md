@@ -58,7 +58,7 @@ nothing folded, and 0.37 ms with folds in view. A pin's runner used 18 MB.
 
 ## Checks
 
-- `test_folds`: 17 tests. One builds random histories, folds, scrolls, resizes
+- `test_folds`: 18 tests. One builds random histories, folds, scrolls, resizes
   and reflows, and compares search, selection, copy and every row position with
   the same history unfolded. `KIWI_FOLD_ROUNDS` sets the rounds; 2,000 passed once.
 - `test_pin`: definitions, risk, ignored paths, the schedule, the first screen
