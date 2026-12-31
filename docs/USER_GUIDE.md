@@ -124,6 +124,9 @@ ligatures = true
 contextual-alternates = true
 scrollback-limit = 4000
 scrollbar = always
+command-map = true
+command-timer = true
+command-timer-after = 5
 ambiguous-width = 1
 foreground = #d8dee9
 background = #2e3440
@@ -178,7 +181,7 @@ rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
-actions, and the `scrollbar` policy reload in the same session.
+actions, the command map and timer, and the `scrollbar` policy reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
 resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
 follow activation. Staging temporarily
@@ -229,6 +232,28 @@ Each pane uses a native AppKit scrollbar. The alternate screen hides the control
 When macOS is set to keep scroll bars visible, each pane
 leaves room for its bar beside the text; `never` gives those columns back.
 `KIWI_SCROLLBAR` accepts the same two values.
+
+The **command map** is a slim strip of marks beside the text, one for each
+command, placed where it sits in the history. A failed command (any exit status
+but 0) is wide and red, the running one is wide and blue, and the others are
+small and gray. Click a mark to scroll to its command; hover it to see the
+command, its exit status and how long it took. When several commands share a
+place, a failure is the one shown. The strip keeps 8 points clear beside each
+pane's text, part of which is the window's padding, so it covers neither text
+nor the scroll bar. It is hidden on the alternate screen. The map covers the last
+256 commands that are still in the history. `command-map = false` turns it off
+and gives the room back.
+
+The **command timer** shows how long the active pane's command has been running,
+beside the window title, once it passes `command-timer-after` seconds (5 by
+default). After three successful runs of the same command line in the same
+directory it adds an estimate, the middle of the last eight: `1:12 of about
+2:30`. When the command ends, the time stays as `Took 1:12` or `Failed after
+1:12` until the next command starts, and afterwards in the map's tooltip. Editors,
+pagers and other full-screen programs are not timed. Earlier times are kept
+in memory only, for up to 256 command lines, and are gone when Kiwi quits.
+`command-timer = false` turns it off. Both need [shell integration](SHELL_INTEGRATION.md),
+and both settings apply on reload.
 
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
