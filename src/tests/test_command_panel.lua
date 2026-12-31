@@ -325,4 +325,40 @@ return {
     panel:key(string.byte("C"), keys.mod_control + keys.mod_shift, keys, clipboard)
     Assert.equal(panel.status, "Copied")
   end,
+  compare_heading_shows_exit_change_and_counts = function()
+    local function heading(details, native)
+      local panel = Panel.new("output", "x", details)
+      panel.native_rows = native
+      return panel:output_heading()
+    end
+    Assert.equal(heading({ label = "make", exit_status = 0 }), "Exit 0  ·  make")
+    Assert.equal(heading({ title = "Compare", label = "make", exit_status = 0, previous_exit_status = 1, added = 2, removed = 9 }),
+      "Exit 1 → 0  ·  +2 −9  ·  make")
+    Assert.equal(heading({ title = "Compare", label = "make", exit_status = 1, previous_exit_status = 1 }, 2), "Compare  ·  Exit 1  ·  make")
+    local panel = Panel.new("output", "x", { title = "Compare", label = "make" })
+    Assert.equal(panel:layout(60, 6, State.new(60, 6).width_policy)[1], "Compare  ·  make")
+  end,
+  compare_lines_take_the_themes_red_and_green_through_scrolling_and_filtering = function()
+    local state = State.new(40, 7)
+    local green, red, plain = state.colors:resolve_color({ kind = "indexed", index = 2 }, "foreground"),
+      state.colors:resolve_color({ kind = "indexed", index = 1 }, "foreground"), state.colors.foreground
+    local panel = Panel.new("output", "1 line added\n\n  12345678same\n- 12345678same\n+ 12345678same\n  end",
+      { title = "Compare", label = "t", tones = { [4] = "removed", [5] = "added" } })
+    local function colors() -- of the first character in rows 3 to 6
+      local model, result = panel:draw(state, {}, "OSX"), {}
+      for row = 2, 5 do result[#result + 1] = model:get(0, row).fg end
+      return result
+    end
+    local function expect(...) for index, color in ipairs(colors()) do Assert.equal(color, (select(index, ...))) end end
+    expect(plain, plain, plain, red)
+    panel:scroll(2)
+    expect(plain, red, green, plain)
+    panel:key(263, 0, setmetatable({ key_right = 263 }, { __index = keys })) -- past the marks, the rows read the same
+    expect(plain, red, green, plain)
+    panel:set_output_query("same")
+    panel:key(string.byte("L"), keys.mod_control, keys)
+    panel.offset = 0
+    expect(plain, red, green, plain)
+    Assert.equal(panel.model:get(0, 6).fg, plain)
+  end,
 }
