@@ -84,6 +84,17 @@ lifecycle record. When fish or Nushell already emits OSC 133, Kiwi consumes thos
 markers directly. Their `B` marker can arrive while the shell is still taking
 input, so the composer accepts it until the command starts at `C`.
 
+`C` can carry the command line, percent-encoded, as `C;cmdline_url=…`. Kiwi
+labels the block with it and uses it to find the previous run of a command.
+Command lines over 1,024 bytes are left out.
+
+| Shell | Sends the command line |
+| --- | --- |
+| Zsh | Yes, from its `preexec` hook. |
+| fish | Yes. fish 4 sends it itself; Kiwi's hook does for older versions. |
+| Nushell | Yes. Beside Nushell's own markers, Kiwi adds one `pre_execution` hook. |
+| Bash | No. `PS0` is not given the command, and history omits or merges lines under `HISTCONTROL` and `HISTIGNORE`, so it can name the wrong one. Kiwi uses the echoed prompt line. macOS's Bash 3.2 has no `PS0` at all. |
+
 The current directory is URI-percent-encoded and emitted only when it is an
 absolute path at most 2,048 bytes. A hostname is included only when it is
 ASCII `A-Z`, `a-z`, `0-9`, `.`, `_`, or `-`, and no longer than 255 bytes.

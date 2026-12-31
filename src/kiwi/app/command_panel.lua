@@ -361,7 +361,22 @@ end
 function Panel:output_heading()
   local details = self.output_details
   if not details then return "" end
-  return details.exit_status ~= nil and ("Exit " .. details.exit_status .. "  ·  " .. details.label) or details.label
+  local parts, before, after = {}, details.previous_exit_status, details.exit_status
+  if details.title and self.native_rows then parts[1] = details.title end -- the drawn header adds its own title
+  if after ~= nil then parts[#parts + 1] = "Exit " .. (before ~= nil and before ~= after and before .. " → " or "") .. after end
+  if details.added then parts[#parts + 1] = "+" .. details.added .. " −" .. details.removed end
+  parts[#parts + 1] = details.label
+  return table.concat(parts, "  ·  ")
+end
+
+local tone_colors = { added = { kind = "indexed", index = 2 }, removed = { kind = "indexed", index = 1 } }
+
+function Panel:line_color(index)
+  local tones = self.output_details and self.output_details.tones
+  local visible = index - (self.native_rows or 2)
+  if not tones or visible < 1 or visible > self.page then return end
+  local filtered, row = self:output_rows(), self.offset + visible
+  return tone_colors[tones[filtered and filtered[row] or not filtered and row]]
 end
 
 function Panel:output_search_status()
@@ -378,7 +393,8 @@ end
 function Panel:layout_output(lines, columns, policy, modifier)
   if not self.native_rows then
     local heading = self:output_heading()
-    lines[1] = heading == "" and "Command Output" or ("Command Output  ·  " .. heading)
+    local title = self.output_details and self.output_details.title or "Command Output"
+    lines[1] = heading == "" and title or (title .. "  ·  " .. heading)
     lines[2] = modifier .. "F  Find in output"
   end
   local header_rows = self.native_rows or 2
@@ -511,11 +527,14 @@ function Panel:draw(source, configuration, platform)
     local selected = self.kind == "table" and index >= 3 and index <= model.rows - 1 and index - 2 + self.offset == self.index and lines[index] ~= nil
     local active_field = selected and self.column or 0
     local match = highlight and index == highlight.row and highlight
-    local signature = match and (match.first .. ":" .. match.last .. ":" .. text) or (active_field .. ":" .. text)
+    local color = self:line_color(index)
+    local signature = (color and color.index or "") .. ":" .. (match and (match.first .. ":" .. match.last .. ":" .. text) or (active_field .. ":" .. text))
     if self.previous[index] ~= signature then
       local band = selected and selection or not self.native_rows
         and (index == 1 and heading or (index == 2 or index == model.rows) and footer)
+      model.active_screen.attributes.fg = color
       Chrome.write(model, index - 1, 0, clip(text, model.columns, policy), band or nil, index == 1)
+      model.active_screen.attributes.fg = nil
       if match then
         Chrome.write(model, index - 1, match.first, clip(text, match.last - match.first, policy, match.first), field, true, true)
       end

@@ -99,6 +99,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 80, action = "toggle-secure-input", kind = "application", title = "Secure Keyboard Entry",
   description = "Keep other apps from reading what you type while Kiwi is in front, or stop doing so.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 82, action = "compare-command-output", kind = "panel", title = "Compare With Previous Run",
+  description = "Show what changed in a command's output since the last time you ran it.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

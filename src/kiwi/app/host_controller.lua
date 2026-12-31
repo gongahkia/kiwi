@@ -1404,6 +1404,10 @@ function Controller.run(window, host, options)
         kind = "output"
         value, reason, details = state:command_output(Panel.output_limit, region_id, true)
         if value == nil then return nil, reason end
+      elseif action == "compare-command-output" then
+        kind = "output"
+        value, reason, details = require("kiwi.app.command_compare").build(state, region_id, Panel.output_limit)
+        if value == nil then return nil, reason end
       elseif action == "browse-command-blocks" then
         kind = "table"
         value, reason = state:command_blocks()

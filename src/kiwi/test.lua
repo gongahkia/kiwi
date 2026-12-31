@@ -55,6 +55,8 @@ local suites = {
   "tests.test_unicode",
   "tests.test_state",
   "tests.test_terminal_session",
+  "tests.test_line_diff",
+  "tests.test_command_compare",
   "tests.test_text_state",
   "tests.test_text_fixtures",
   "tests.test_text_layout",

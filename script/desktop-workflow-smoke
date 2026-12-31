@@ -315,6 +315,32 @@ def exercise_native_split(kiwi):
     print("Native Find and Command Output passed: AppKit editing, composition, split focus, navigation, filter, copy, and no PTY input.", flush=True)
 
 
+def exercise_compare(kiwi):
+    def run(command, last):
+        kiwi.send(1, "shell " + command)
+        kiwi.until(1, lambda v: any(output.strip() == last and prompt.strip() == "Kiwi ❯"
+                                  for preview in v["previews"] for output, prompt in zip(preview, preview[1:])), f"{last!r} and the next prompt")
+    results = kiwi.work / "compare-results"
+    results.write_text("started\nPASS one\nPASS two\nran in 0.12s\n")
+    run("cat ~/compare-results", "ran in 0.12s")
+    run("printf '%s\\n' compare-''other", "compare-other")
+    results.write_text("started\nPASS one\nFAIL two\nran in 3.4s\n")
+    run("cat ~/compare-results", "ran in 3.4s")
+    input_before = kiwi.send(0, "status")["1"]["input_bytes"]
+    kiwi.send(1, "action compare-command-output")
+    kiwi.until(1, lambda v: (v.get("bar", {}).get("command") or "").startswith("Compare  ·  Exit 0  ·  +1 −1  ·  cat ~/compare-results"), "comparison heading")
+    shown = kiwi.until(1, lambda v: any("+ FAIL two" in line for lines in v["previews"] for line in lines), "comparison lines")
+    text = [line.rstrip() for lines in shown["previews"] for line in lines]
+    assert "1 line added, 1 removed, 3 unchanged since the previous run." in text, text
+    assert "Newly failing (1): two" in text and "- PASS two" in text and "  ran in 3.4s" in text, text
+    kiwi.shot(1, "02b-compare-runs")
+    kiwi.send(1, "native terminal-focus")
+    kiwi.send(1, "native escape")
+    result = kiwi.until(1, lambda v: "bar" not in v, "Escape closes the comparison")
+    assert result["input_bytes"] == input_before
+    print("Compare With Previous Run passed: heading, summary, changed lines, and no PTY input.", flush=True)
+
+
 def exercise_composer(kiwi):
     kiwi.file("ready", "yes")
     kiwi.send(1, "shell export KIWI_TEST_PANE=first")
@@ -542,6 +568,7 @@ def exercise(kiwi):
     exercise_tables(kiwi)
 
     exercise_native_split(kiwi)
+    exercise_compare(kiwi)
 
     kiwi.send(1, "action new-tab")
     kiwi.until(2, lambda v: v.get("count") == 2, "first native tab group")
@@ -1586,6 +1613,7 @@ finally:
             if args.native_find_only:
                 exercise_native_find(kiwi)
                 exercise_native_split(kiwi)
+                exercise_compare(kiwi)
                 kiwi.quit()
                 report.write_text(json.dumps({"status": "passed", "native_find_command_output": "passed"}) + "\n")
                 return

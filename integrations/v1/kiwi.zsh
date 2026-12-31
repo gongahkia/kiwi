@@ -12,18 +12,28 @@ __kiwi_zsh_marker() {
   printf '\e]133;%s\a' "$1"
 }
 
-__kiwi_zsh_cwd() {
+# percent-encode $1 into REPLY, or fail when it is longer than $2 bytes.
+__kiwi_zsh_encode() {
   emulate -L zsh
-  local LC_ALL=C value=$PWD result='' character hex host=${HOSTNAME-}
-  [[ $value == /* ]] || return 0
-  (( ${#value} <= 2048 )) || return 0
+  local LC_ALL=C value=$1 character hex
+  local -i index
+  REPLY=''
+  (( ${#value} <= $2 )) || return 1
   for ((index = 1; index <= ${#value}; index++)); do
     character=${value[index]}
     case $character in
-      [A-Za-z0-9._~/-]) result+=$character ;;
-      *) printf -v hex '%%%02X' "'$character"; result+=$hex ;;
+      [A-Za-z0-9._~/-]) REPLY+=$character ;;
+      *) printf -v hex '%%%02X' "'$character"; REPLY+=$hex ;;
     esac
   done
+}
+
+__kiwi_zsh_cwd() {
+  emulate -L zsh
+  local LC_ALL=C REPLY result host=${HOSTNAME-}
+  [[ $PWD == /* ]] || return 0
+  __kiwi_zsh_encode "$PWD" 2048 || return 0
+  result=$REPLY
   [[ $host =~ '^[A-Za-z0-9._-]+$' ]] || host=''
   (( ${#host} <= 255 && ${#result} + ${#host} + 7 <= 2048 )) || return 0
   printf '\e]7;file://%s%s\a' "$host" "$result"
@@ -39,8 +49,13 @@ __kiwi_zsh_precmd() {
 }
 
 __kiwi_zsh_preexec() {
+  local REPLY
   __kiwi_zsh_marker B
-  __kiwi_zsh_marker C
+  if [[ -n ${1-} ]] && __kiwi_zsh_encode "$1" 1024 && (( ${#REPLY} <= 2048 )); then
+    __kiwi_zsh_marker "C;cmdline_url=$REPLY"
+  else
+    __kiwi_zsh_marker C
+  fi
 }
 
 add-zsh-hook precmd __kiwi_zsh_precmd
@@ -49,6 +64,6 @@ add-zsh-hook preexec __kiwi_zsh_preexec
 kiwi_shell_integration_uninstall() {
   add-zsh-hook -d precmd __kiwi_zsh_precmd
   add-zsh-hook -d preexec __kiwi_zsh_preexec
-  unfunction __kiwi_zsh_marker __kiwi_zsh_cwd __kiwi_zsh_precmd __kiwi_zsh_preexec kiwi_shell_integration_uninstall
+  unfunction __kiwi_zsh_marker __kiwi_zsh_encode __kiwi_zsh_cwd __kiwi_zsh_precmd __kiwi_zsh_preexec kiwi_shell_integration_uninstall
   unset __kiwi_zsh_prompt_seen
 }

@@ -9,6 +9,21 @@ local function marker(state, value)
 end
 
 return {
+  command_text_labels_the_block_and_stays_out_of_snapshots = function()
+    local state = State.new(40, 6)
+    local parser = Parser.new(state)
+    parser:feed("\27]133;A\0079:41 $ make\r\n\27]133;B\7\27]133;C;cmdline_url=make%20%20test%0Als\7ok\r\n\27]133;D;0\7")
+    local region = state.command_regions.regions[1]
+    Assert.equal(region.command_text, "make  test\nls")
+    local _, _, details = state:command_output(1024, nil, true)
+    Assert.equal(details.label, "make  test ls")
+    Assert.equal(state.command_regions:view().regions[1].command_text, nil)
+    Assert.equal(state.shell:view().events[3].command, nil)
+    parser:feed("\27]133;A\7\27]133;B\7\27]133;C;cmdline_url=" .. ("x"):rep(255) .. "%C3%A9\7\27]133;D;0\7") -- the cut keeps whole characters
+    Assert.equal(assert(state:command_blocks()).rows[1][1], ("x"):rep(255))
+    parser:feed("\27]133;A\7$ \27]133;B\7ls\27]133;C;cmdline_url=ls\7\27]133;C\7\27]133;C;cmdline_url=other\7") -- Nushell repeats C
+    Assert.equal(state.command_regions.open.command_text, "ls")
+  end,
   command_regions_model_prompt_command_output_and_completion = function()
     local state = State.new(20, 3)
     Parser.new(state):feed("\27]7;file://host.example/work\7\27]133;A\7P> \27]133;B\7run\27]133;C\7\r\nout\r\n\27]133;D;7\7")
