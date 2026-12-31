@@ -213,6 +213,19 @@ function Manager:toggle_quick_terminal(wanted)
   return true
 end
 
+-- Shows every pane of every window; see overview.lua.
+function Manager:pane_overview()
+  if not self.overview then
+    self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+    self.overview = require("kiwi.app.overview").new(self, self.window_api, self.clock)
+  end
+  return self.overview
+end
+
+function Manager:configure_overview(configuration)
+  if self.window_api.overview_watch_pinch then self:pane_overview():configure(configuration.overview_pinch) end
+end
+
 function Manager:start_quick_terminal(frame)
   local options = copy_options(self.options)
   options.application, options.quick_terminal, options.geometry = self, true, frame
@@ -567,6 +580,7 @@ function Manager:_wait_for_controllers()
   if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
   if self.quick then timeout = self.quick:timeout(timeout) end
+  if self.overview then timeout = self.overview:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -652,6 +666,7 @@ local function run(self)
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
     if self.quick then self.quick:pump() end
+    if self.overview then self.overview:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end

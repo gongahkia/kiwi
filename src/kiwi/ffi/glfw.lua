@@ -93,6 +93,7 @@ return {
     mod_alt = 0x0004,
     mod_super = 0x0008,
     key_space = 32,
+    key_backslash = 92,
     key_grave = 96,
     key_escape = 256,
     key_enter = 257,

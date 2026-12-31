@@ -111,6 +111,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 83, action = "toggle-quick-terminal", kind = "application", title = "Quick Terminal",
   description = "Show or hide the quick terminal over whatever is in front.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 90, action = "show-overview", kind = "application", title = "Pane Overview",
+  description = "Show every pane of every window at once, and what waits for you.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

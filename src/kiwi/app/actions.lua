@@ -123,6 +123,7 @@ local modifier_aliases = {
 }
 
 local special_keys = {
+  backslash = "key_backslash",
   comma = "key_comma",
   grave = "key_grave",
   equal = "key_equal",
@@ -498,7 +499,7 @@ function Actions.new(configured, keymap, platform)
       "cmd+minus=decrease-font-size", "cmd+kp-subtract=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration", "cmd+shift+comma=reload-config",
       "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
       "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
-      "cmd+shift+alt+b=browse-command-blocks",
+      "cmd+shift+alt+b=browse-command-blocks", "cmd+shift+backslash=show-overview",
     }) do apply(specification, "macOS default") end
     for index = 1, 9 do apply("cmd+" .. index .. "=goto-tab-" .. index, "macOS default") end
   end
@@ -606,7 +607,7 @@ function Actions.names()
 end
 
 local mac_keys = { left = "←", right = "→", up = "↑", down = "↓", backspace = "⌫", delete = "⌦",
-  escape = "⎋", tab = "⇥", enter = "↩", page_up = "⇞", page_down = "⇟", equal = "=", minus = "-", comma = "," }
+  escape = "⎋", tab = "⇥", enter = "↩", page_up = "⇞", page_down = "⇟", equal = "=", minus = "-", comma = ",", backslash = "\\" }
 local modifiers = { "control", "alt", "shift", "super" }
 local mac_modifiers = { control = "⌃", alt = "⌥", shift = "⇧", super = "⌘" }
 local other_modifiers = { control = "Ctrl", alt = "Alt", shift = "Shift", super = "Super" }
@@ -644,7 +645,7 @@ function Actions:shortcut_labels()
   return labels
 end
 
-local menu_keys = { comma = ",", equal = "=", minus = "-", plus = "+", enter = "\r", tab = "\t",
+local menu_keys = { comma = ",", backslash = "\\", equal = "=", minus = "-", plus = "+", enter = "\r", tab = "\t",
   escape = "\27", backspace = "\8", delete = "\127" }
 local menu_modifier_bits = { shift = 1, control = 2, alt = 4, super = 8 }
 

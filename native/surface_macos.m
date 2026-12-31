@@ -1743,6 +1743,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to New Window", KIWI_COCOA_MENU_DUPLICATE_SESSION_NEW_WINDOW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Duplicate Session to Window…", KIWI_COCOA_MENU_DUPLICATE_SESSION_SELECT_WINDOW)];
   [window_menu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Pane Overview", KIWI_ACTION_SHOW_OVERVIEW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_standard_item(@"Bring All to Front", @selector(arrangeInFront:), @"", 0)];
