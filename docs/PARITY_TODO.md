@@ -43,8 +43,9 @@ Kiwi's code on 2026-12-31. Option as Alt, paste protection, secure keyboard
 entry, copy and paste, and cursor, contrast, padding and font settings are done
 ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
 
-1. **Quick terminal** with a global hotkey. Reopened: it was dropped for redraw
-   stalls on Linux. First check whether macOS has them.
+1. **Quick terminal**: built, waiting for its first live run. Run
+   `make quick-terminal-check`, then the steps by hand in the
+   [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
 2. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
@@ -72,8 +73,8 @@ Deferred unless asked: a native Windows build, and Linux.
   [Patch and reproduction](../integrations/yazi/README.md)
 - [ ] Verify stock Yazi previews on macOS, and its automatic Kitty adapter
   selection inside tmux when it recognizes Kiwi or probes for placeholders.
-- [ ] Ghostty-style quick terminal. Disabled after intermittent redraw stalls in
-  manual testing on Linux, and reopened for macOS (see Next).
+- [ ] Ghostty-style quick terminal. Built for macOS with unit tests; no live run
+  yet. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
 
 ## Everyday workflow
 
@@ -148,7 +149,7 @@ Deferred unless asked: a native Windows build, and Linux.
 | Lua workspace automation | AppleScript and a same-user control socket, with AppKit tab actions and group metadata |
 | Kitty OSC 5522 | Bounded AppKit MIME transfers and one-use rich paste |
 | Kitty OSC 72 drops | Programs receive drag position, drop and `text/uri-list` or `text/plain` data. Protocol tested headlessly; live drag pending. A crash this bridge caused when a second window opened was found by the live workspace check and fixed in `5f99e4ad`. Starting drags and remote files not implemented |
-| Drop-down quick terminal | Disabled |
+| Drop-down quick terminal | AppKit panel with a global key, kept warm while hidden. Needs live verification |
 
 ## macOS parity pass
 

@@ -143,6 +143,10 @@ dock-badge = true
 notify-on-program-status = never
 program-status-sound = false
 undo-close-seconds = 10
+quick-terminal-position = top
+quick-terminal-size = 50%
+quick-terminal-autohide = true
+quick-terminal-animation-duration = 0
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
@@ -159,6 +163,7 @@ copy-animation = true
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
+# quick-terminal-key = ctrl+grave
 # keybind = ctrl+alt+t = new-tab
 # keybind = ctrl+a > n = new-window
 # command-palette-entry = title:"Reload, safely", description:"Reload the trusted \"theme\".", action:reload-config
@@ -1278,8 +1283,43 @@ Kiwi terminal session is the supported route for the table control sequence.
 
 ## Quick terminal
 
-The drop-down quick terminal is disabled on all platforms. Existing
-shortcuts that call `kiwi --quick-terminal` report that it is disabled.
+A terminal that drops over whatever app is in front, on the screen with the
+pointer and over full-screen apps. Choose a key that works everywhere:
+
+```ini
+quick-terminal-key = ctrl+grave
+```
+
+Press it to show the terminal, and again to hide it. Whatever had the keyboard
+before gets it back. **Window > Quick Terminal** and the `toggle-quick-terminal`
+action do the same from inside Kiwi, with or without a key.
+
+| Setting | Meaning |
+| --- | --- |
+| `quick-terminal-key` | One key with Control, Option or Command, or F1 to F12, written as in `keybind`. `grave` is the key above Tab on a US keyboard; keys go by their place on that layout. Off by default; `none` turns it off again. |
+| `quick-terminal-position` | `top` (default), `bottom`, `left`, `right` or `center`. |
+| `quick-terminal-size` | How far it comes out from its edge, as `50%` of the screen (default) or `400px`. A second size after a comma sets the other side, which otherwise fills the screen. In the center the first is the height and both default to the same. |
+| `quick-terminal-autohide` | Hide it when another window gets the keyboard. On by default. |
+| `quick-terminal-animation-duration` | Seconds it takes to slide in or out, up to 1. The default 0 is instant, as is any value with Reduce Motion on. |
+
+With a key set, Kiwi starts the quick terminal hidden shortly after launch, its
+shell included, so the key only has to show it. While hidden it draws nothing,
+and its programs keep running. Kiwi also stays open after its last window
+closes, so the key keeps working; quit it with Command+Q or from the Dock.
+Without a key, the quick terminal starts when you first ask for it, and Kiwi
+quits with the last window unless the quick terminal is showing or running a job.
+
+If macOS or another app already uses the key, the window title says so. A
+second copy of Kiwi cannot take the same key. Kiwi leaves the key alone when
+launched for one command, directory or session, and with `--record`.
+
+Splits work; tabs do not, because the panel has no tab bar. New Tab beeps.
+Move Session to New Window takes a session out. When its last shell ends, the
+quick terminal closes and a fresh one takes its place. It is not part of the
+saved layout, and `kiwi ctl list` shows it as a window, hidden or not.
+
+The `--quick-terminal` options of earlier versions are rejected with a message
+that names the setting.
 
 ## Explicit launches
 
