@@ -32,7 +32,7 @@ MINIMUM_INK = 60
 
 
 class Kiwi:
-    def __init__(self, root, work, artifacts, name, template=None, tmux_root=None, control=None, max_seconds=90):
+    def __init__(self, root, work, artifacts, name, template=None, tmux_root=None, control=None, max_seconds=90, project=None):
         self.work = work
         self.root, self.control = root, control
         self.lua = os.environ.get("LUAJIT", "luajit")
@@ -53,6 +53,9 @@ class Kiwi:
             env.pop("TMUX", None)
         env.pop("KIWI_DESKTOP_WORKFLOW_TEMPLATE", None)
         env.pop("KIWI_DESKTOP_WORKFLOW_CONTROL", None)
+        env.pop("KIWI_DESKTOP_WORKFLOW_PROJECT", None)
+        if project is not None:
+            env["KIWI_DESKTOP_WORKFLOW_PROJECT"] = str(project)
         if control is not None:
             env["KIWI_DESKTOP_WORKFLOW_CONTROL"] = control
         if template is not None:
@@ -650,9 +653,14 @@ def exercise(kiwi):
             "pty_rows": grid[0], "pty_columns": grid[1]}
 
 
-def restore(kiwi):
+def restore(kiwi, saved):
     kiwi.until(5, lambda _: True, "five restored windows", seconds=20)
-    entries = list(kiwi.send(0, "status").values())
+    entries = wait_for(lambda: next((e for e in [list(kiwi.send(0, "status").values())]
+                                     if all("group" in v or v.get("geometry") for v in e)), None), "the lone window drawn")
+    grouped = {index for group in saved["native_groups"] for index in group["windows"]}
+    lone = next(w["geometry"] for index, w in enumerate(saved["windows"], 1) if index not in grouped)
+    places = [(e["geometry"]["x"], e["geometry"]["y"]) for e in entries if "group" not in e]
+    assert places == [(lone["x"], lone["y"])], f"saved at {lone}, reopened at {places}"
     groups = {}
     separate = 0
     for entry in entries:
@@ -775,6 +783,157 @@ def run_command_map(root, work, report):
     (work / ".zshrc").write_text(rc)
     for name in ("layout.json", "ready"):
         (work / name).unlink(missing_ok=True)
+
+
+def capture(target, *options, delay=0.0):
+    """Start a picture in KIWI_DESKTOP_SCREENSHOTS while Kiwi may be busy; a whole screen needs Screen Recording."""
+    directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+    if directory:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["sh", "-c", 'sleep "$1"; shift; exec screencapture -x "$@"', "shot", str(delay), *options,
+                          str(Path(directory) / f"{target}.png")])
+
+
+def exercise_menu_bar(kiwi, config):
+    """The menu bar item with running, waiting and failed panes. `describe` reads the menu without opening it."""
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
+
+    def describe(test, description, seconds=8):
+        def read():
+            kiwi.send(1, "menu-bar describe")
+            text = kiwi.last_reply["native_text"]
+            return text.split("\n") if test(text) else None
+        return wait_for(read, description, seconds)
+
+    def tab(number, command):
+        kiwi.send(1, "action new-tab")
+        kiwi.until(number, lambda v: v["bracketed"] == [True] and v.get("selected"), f"tab {number} ready")
+        kiwi.send(number, "shell " + command)
+
+    idle = describe(lambda t: "Nothing is running" in t, "an idle menu")
+    assert idle[0] == "idle", idle
+    kiwi.send(1, "shell sleep 45")
+    running = describe(lambda t: t.startswith("running") and "sleep 45" in t, "a running command")
+    assert "sleep" not in running[2], f"the tooltip shows a command: {running[2]}"
+    tab(2, r"printf '\033]7501;state=blocked:kind=permission:app=claude\033\\'; sleep 40")
+    describe(lambda t: t.startswith("waiting") and "Needs your permission" in t, "a program waiting for the user")
+    tab(3, "sleep 3; false")
+    kiwi.send(1, "menu-bar choose sleep 45")
+    kiwi.until(1, lambda v: v.get("selected"), "choosing a running pane selected its tab")
+    full = describe(lambda t: "Recently failed" in t, "a failure in another tab")
+    assert [line for line in full if line in ("Waiting for you||", "Running||", "Recently failed||")] == [
+        "Waiting for you||", "Running||", "Recently failed||"], full
+    widths = {idle[1], running[1], full[1]}
+    assert len(widths) == 1, f"the item changed width: {widths}"
+    print("menu bar item:", *full, sep="\n  ", flush=True)
+
+    # The real menu, open for four seconds: two pictures show the time counting.
+    capture("21-menu-bar-open", delay=1)
+    capture("22-menu-bar-two-seconds-later", delay=3)
+    frame = kiwi.send(0, "status")["1"]["frame"]
+    kiwi.send(1, "menu-bar open 4")
+    after = kiwi.send(0, "status")["1"]["frame"]
+    print(f"frames while the menu was open: {after - frame}", flush=True)
+
+    kiwi.send(1, "menu-bar choose claude")
+    kiwi.until(2, lambda v: v.get("selected"), "choosing the waiting program selected its tab")
+    original = config.read_text()
+    config.write_text(original + "menu-bar-commands = false\n")
+    kiwi.send(2, "action reload-config")
+    hidden = describe(lambda t: "Command|" in t, "commands hidden by the setting")
+    assert not any("sleep" in line for line in hidden), hidden
+    config.write_text(original)
+    kiwi.send(2, "action toggle-menu-bar-item")
+    describe(lambda t: t == "", "the item is gone")
+    kiwi.send(2, "action toggle-menu-bar-item")
+    describe(lambda t: t != "", "the item is back")
+
+
+def run_menu_bar(root, work, report):
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
+    with Kiwi(root, work, report.parent, "menu-bar") as kiwi:
+        exercise_menu_bar(kiwi, config)
+        kiwi.quit()
+
+
+def run_projects(root, work, report):
+    """Save a window as a project, open it from the command line, and find it after a move."""
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + "confirm-close = false\n")
+    folder = work.resolve() / "demo"
+    (folder / ".git").mkdir(parents=True)
+    (folder / "web").mkdir()
+    store = work / "Library/Application Support/io.github.gongahkia.kiwi/projects"
+
+    def space():
+        files = list(store.glob("*.json"))
+        assert len(files) == 1, files
+        return json.loads(files[0].read_text())
+
+    def sheet(kiwi, request, test, description, window=1):
+        def read():
+            kiwi.send(window, "project-sheet " + request)
+            text = kiwi.last_reply["native_text"]
+            return text.split("\n") if test(text) else None
+        return wait_for(read, description)
+
+    def panes(kiwi, window=1):
+        return kiwi.until(window, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "two panes at a prompt", 15)
+
+    with Kiwi(root, work, report.parent, "project-save") as kiwi:
+        kiwi.file("ready", "yes")
+        kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
+        kiwi.send(1, "shell cd ~/demo")
+        kiwi.send(1, "action split-right")
+        panes(kiwi)
+        kiwi.send(1, "shell cd ~/demo/web && print there > ~/moved-in")
+        kiwi.file("moved-in", "there\n")
+        kiwi.send(1, "shell sleep 300")
+        time.sleep(0.5)
+        kiwi.send(1, "action save-project")
+        shown = sheet(kiwi, "describe", lambda t: "Save Project" in t, "the save sheet")
+        assert "demo" in shown and any("sleep 300" in line for line in shown), shown
+        time.sleep(0.5)
+        capture("23-save-project", "-o", "-l", shown[0])
+        time.sleep(1)
+        sheet(kiwi, "type 1 pwd > ~/started", lambda t: t != "", "a command for the first pane")
+        sheet(kiwi, "press Save again", lambda t: t != "", "the save again box")
+        sheet(kiwi, "press Save", lambda t: t != "", "the save button")
+        wait_for(lambda: list(store.glob("*.json")), "the saved project")
+        saved = space()
+        assert saved["folder"] == str(folder) and saved["save_on_close"] is True, saved
+        assert [(pane["directory"], pane.get("command")) for pane in saved["panes"]] == [(".", "pwd > ~/started"), ("web", None)], saved
+        kiwi.send(1, "action open-project")
+        time.sleep(0.5)
+        kiwi.shot(1, "24-open-project")
+        kiwi.choose_palette(1, "demo")
+        time.sleep(0.5)
+        assert set(kiwi.send(0, "status")) == {"1"}, "an open project opened a second window"
+        kiwi.quit()
+    assert not (work / "started").exists(), "saving a project ran its command"
+    assert space()["workspace"] == saved["workspace"], "saving on close changed the layout"
+    (work / "layout.json").unlink(missing_ok=True)
+
+    with Kiwi(root, work, report.parent, "project-open", project=folder) as kiwi:
+        kiwi.file("started", str(folder) + "\n")
+        opened = panes(kiwi)  # both at a prompt, so nothing reran `sleep 300`
+        kiwi.shot(1, "25-project-opened")
+        print(f"project opened with {opened['labels']}", flush=True)
+        env = dict(os.environ, HOME=str(work), KIWI_ROOT=str(root), LUA_PATH="src/?.lua;src/?/init.lua;;")
+        second = subprocess.run([kiwi.lua, "src/kiwi/app/main.lua", "--project", str(folder)], cwd=root, env=env,
+                                capture_output=True, text=True, timeout=10)
+        assert second.returncode == 0 and "already open" in second.stderr, second
+        kiwi.quit()
+
+    (work / "started").unlink()
+    moved = folder.rename(work.resolve() / "renamed")
+    with Kiwi(root, work, report.parent, "project-moved", project=folder) as kiwi:
+        kiwi.file("started", str(moved) + "\n")
+        panes(kiwi)
+        kiwi.quit()
+    assert space()["folder"] == str(moved)
 
 
 def exercise_folds(kiwi, config):
@@ -1862,6 +2021,10 @@ finally:
             run_command_map(root, work, report)
             report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed"}) + "\n")
             return
+        if args.menu_bar_only or args.projects_only:
+            (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
+            return
         if args.folds_and_pins_only:
             run_folds_and_pins(root, work, report)
             report.write_text(json.dumps({"status": "passed", "folds": "passed", "pins": "passed"}) + "\n")
@@ -1901,7 +2064,16 @@ finally:
         assert saved["schema_version"] == 3 and len(saved["windows"]) == 5
         assert sorted((len(group["windows"]), group["selected"]) for group in saved["native_groups"]) == [(2, 1), (2, 2)], saved["native_groups"]
         with Kiwi(root, work, report.parent, "restored-launch") as kiwi:
-            restore(kiwi)
+            restore(kiwi, saved)
+        for window in saved["windows"]:
+            window["geometry"].update(x=9000, y=7000)
+        (work / "layout.json").write_text(json.dumps(saved))
+        with Kiwi(root, work, report.parent, "display-gone") as kiwi:
+            kiwi.until(5, lambda _: True, "five windows from a display that is gone", seconds=20)
+            shown = wait_for(lambda: [v for v in kiwi.send(0, "status").values() if v.get("geometry")], "a drawn window")
+            for view in shown:
+                assert view["geometry"]["x"] < 9000 and view["geometry"]["y"] < 7000, f"unreachable window: {view['geometry']}"
+            kiwi.quit()
     evidence.update(status="passed", native_tab_groups=2, restored_windows=5,
                     resize_scope="programmatic resizes with real WGPU presents")
     report.write_text(json.dumps(evidence, indent=2) + "\n")
@@ -1916,6 +2088,8 @@ def main():
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
+    modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
+    modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
     modes.add_argument("--folds-and-pins-only", action="store_true", help="run the folded output and pinned command workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")

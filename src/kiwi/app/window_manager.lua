@@ -20,6 +20,7 @@ end
 local function clear_one_shot_smokes(options)
   options.startup_tabs = nil
   options.startup_template = nil
+  options.project = nil
   options.attach_session_name = nil
   options.profile_name = nil
   options.initial_profile = nil
@@ -211,6 +212,48 @@ function Manager:toggle_quick_terminal(wanted)
   if not self.quick then quick_terminal(self):configure(assert(self.quick_settings, "quick terminal settings are missing")) end
   self.quick:request(wanted or "toggle")
   return true
+end
+
+-- Every window applies the configuration. A launch for one command shows no item unless asked.
+function Manager:configure_menu_bar(configuration)
+  self.menu_bar = self.menu_bar or require("kiwi.app.menu_bar").new(self, self.window_api)
+  local wanted = configuration.menu_bar_item and not (self.options.command or self.options.initial_cwd or self.options.record)
+  self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
+end
+
+function Manager:toggle_menu_bar()
+  self.menu_bar:toggle()
+  return true
+end
+
+function Manager:projects()
+  self.project_spaces = self.project_spaces or require("kiwi.app.projects").new(self, self.window_api)
+  return self.project_spaces
+end
+
+-- One tab of a project. `required` means Kiwi was launched for it and fails with it.
+function Manager:start_project_window(template, geometry, source, required)
+  local options = copy_options(self.options)
+  options.application = self
+  options.command = nil
+  options.multi_window_smoke_requester = false
+  options.session_move_smoke_requester = false
+  options.workspace_smoke = false
+  clear_one_shot_smokes(options)
+  options.startup_template, options.project = template, true
+  options.initial_cwd = template.launches[template.initial_pane].directory
+  options.geometry = geometry
+  options.host_tab = source ~= nil
+  options.host_tab_source_id = source and source.id
+  local controller, reason = self:_start(options)
+  if controller and not required then controller.requested_window = true end
+  return controller, reason
+end
+
+-- Once a group's windows exist, show this one of its tabs.
+function Manager:select_tab_later(controller, index)
+  self.pending_selections = self.pending_selections or {}
+  self.pending_selections[#self.pending_selections + 1] = { controller = controller, index = index }
 end
 
 function Manager:start_quick_terminal(frame)
@@ -459,6 +502,7 @@ function Manager:request_window(configuration_path, request)
   local controller, reason = self:_start(options)
   if controller == nil then return nil, reason end
   controller.requested_window = true
+  controller.project = intent.source_controller_id and self:controller(intent.source_controller_id).project
   return true, controller.id
 end
 
@@ -481,6 +525,7 @@ function Manager:reopen_tab(source_id, configuration_path)
   options.reopened_tab = entry
   local controller = assert(self:_start(options))
   controller.requested_window = true
+  controller.project = self:controller(source_id) and self:controller(source_id).project
   return true, controller.id
 end
 
@@ -501,6 +546,7 @@ function Manager:_remove(index)
   -- A window that failed to open never took over the shells it was given.
   if controller.options.reopened_tab then self.closed_tabs:discard(controller.options.reopened_tab) end
   table.remove(self.controllers, index)
+  if controller.project then self:projects():release(controller.project) end
   if self.quick then self.quick.wake_at = true end
 end
 
@@ -567,6 +613,8 @@ function Manager:_wait_for_controllers()
   if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
   if self.quick then timeout = self.quick:timeout(timeout) end
+  if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
+  if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -592,9 +640,11 @@ end
 
 local function run(self)
   if self.options.record and self.options.multi_window_smoke then error("--multi-window-smoke is unavailable while --record is active") end
-  local restored = self:_read_layout()
-  local restore_selection
-  if restored then
+  local restored = not self.project_plan and self:_read_layout()
+  if self.project_plan then
+    local started, reason = self:projects():start(self.project_plan, true)
+    if started == nil then error(reason) end
+  elseif restored then
     local grouped = {}
     local function start_window(index, source)
       local item = restored.windows[index]
@@ -614,14 +664,13 @@ local function run(self)
       if started == nil then error(reason) end
       return started
     end
-    restore_selection = {}
     for _, group in ipairs(restored.native_groups or {}) do
       local source
       for _, index in ipairs(group.windows) do
         grouped[index] = true
         source = start_window(index, source)
       end
-      restore_selection[#restore_selection + 1] = { controller = source, index = group.selected }
+      self:select_tab_later(source, group.selected)
     end
     for index in ipairs(restored.windows) do
       if not grouped[index] then start_window(index) end
@@ -640,21 +689,24 @@ local function run(self)
     local pool = window_api.begin_turn and window_api.begin_turn()
     local pending, pending_reason = self:_start_pending()
     if not pending then error(pending_reason) end
-    if restore_selection then
-      for _, group in ipairs(restore_selection) do
+    if self.pending_selections then
+      for _, group in ipairs(self.pending_selections) do
         local window = group.controller.window
         if window and window.cocoa_select_window_tab and group.controller.adapter and group.controller.adapter.native_tab then
           window:cocoa_select_window_tab(group.index)
         end
       end
-      restore_selection = nil
+      self.pending_selections = nil
     end
     local waited, wait_reason = self:_wait_for_controllers()
     if not waited then error(wait_reason) end
     if self.quick then self.quick:pump() end
+    if self.menu_bar then self.menu_bar:pump() end
+    if self.project_spaces then self.project_spaces:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
+    if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()
@@ -669,6 +721,7 @@ function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
+  if self.menu_bar then self.menu_bar:remove() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end
     if self.window_api.hold then self.window_api.hold(false) end

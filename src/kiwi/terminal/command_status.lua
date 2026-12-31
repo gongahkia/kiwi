@@ -113,6 +113,12 @@ function Status.duration(seconds)
   return seconds < 60 and math.floor(seconds) .. " s" or Status.clock(seconds)
 end
 
+-- An estimate rounded to what it is worth, or nil when too short to show.
+function Status.about(estimate)
+  if not estimate or estimate < 1 then return nil end
+  return Status.clock(estimate < 60 and estimate + 0.5 or math.floor(estimate / 5 + 0.5) * 5)
+end
+
 -- The timer's text, and the seconds until it reads differently (nil: never).
 function Status.timer(current, threshold)
   local elapsed = current and not current.full_screen and current.elapsed
@@ -123,10 +129,8 @@ function Status.timer(current, threshold)
   end
   if elapsed < threshold then return nil, threshold - elapsed end
   local text, estimate = Status.clock(elapsed), current.estimate
-  if estimate and estimate >= 1 then
-    local about = Status.clock(estimate < 60 and estimate + 0.5 or math.floor(estimate / 5 + 0.5) * 5)
-    text = text .. (elapsed <= estimate and " of about " or ", usually about ") .. about
-  end
+  local about = Status.about(estimate)
+  if about then text = text .. (elapsed <= estimate and " of about " or ", usually about ") .. about end
   local unit = elapsed < 3600 and 1 or 60 -- hours show no seconds, so they need no wake each second
   return text, unit - elapsed % unit
 end

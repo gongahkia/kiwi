@@ -8,6 +8,11 @@ local Window = require("kiwi.platform.window")
 local Pty = require("kiwi.process.pty")
 local keys = Host.keymap
 local directory = assert(os.getenv("KIWI_DESKTOP_WORKFLOW"))
+-- LuaJIT keeps every C type it parses, even one it then rejects as a duplicate.
+local declared = {}
+local function declare(text)
+  if not declared[text] then declared[text] = true; pcall(require("ffi").cdef, text) end
+end
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, rich, tool_probe, input_bytes = {}, {}, {}, {}, 0
 local titles, subtitles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}, {}
@@ -142,7 +147,7 @@ local hal_names = { "buffers", "textures", "texture_views", "bind_groups", "bind
   "compute_pipelines", "pipeline_layouts", "samplers", "command_encoders", "shader_modules", "query_sets", "fences" }
 local function hal_counters(context)
   local ffi = require("ffi")
-  pcall(ffi.cdef, "void kiwiDeviceHalCounters(void *device, intptr_t *out);")
+  declare("void kiwiDeviceHalCounters(void *device, intptr_t *out);")
   if not pcall(function() return context.native.lib.kiwiDeviceHalCounters end) then return nil end
   local out = ffi.new("intptr_t[13]")
   context.native.lib.kiwiDeviceHalCounters(context.device, out)
@@ -179,10 +184,10 @@ local function forget_closed()
   end
 end
 
-local responder_class, dock_badge
+local responder_class, dock_badge, native_text
 local function status(manager)
   forget_closed()
-  local result = { windows = {}, lua_heap_kib = lua_heap_kib }
+  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text }
   local quick = manager.quick
   if quick then
     local live = quick.window and quick.window.handle and quick:controller()
@@ -268,7 +273,7 @@ end
 
 local function objc()
   local ffi = require("ffi")
-  pcall(ffi.cdef, [[
+  declare([[
     typedef struct { double x, y; } KiwiTestPoint;
     typedef struct { unsigned long location, length; } KiwiTestRange;
     void* CGEventCreateScrollWheelEvent2(void* source, uint32_t units, uint32_t wheels, int32_t first, int32_t second, int32_t third);
@@ -381,11 +386,11 @@ local function input_method(window, operation, value)
   local text = with_pointer(class("NSString"), selector("stringWithUTF8String:"), ffi.cast("const char*", value))
   local none = ffi.new("KiwiTestRange", 0x7fffffffffffffffULL, 0)
   if operation == "mark" then
-    local length = tonumber(ffi.cast("unsigned long (*)(void*, void*)", ffi.C.objc_msgSend)(text, selector("length")))
-    ffi.cast("void (*)(void*, void*, void*, KiwiTestRange, KiwiTestRange)", ffi.C.objc_msgSend)(responder,
+    local length = tonumber(send_as("unsigned long (*)(void*, void*)")(text, selector("length")))
+    send_as("void (*)(void*, void*, void*, KiwiTestRange, KiwiTestRange)")(responder,
       selector("setMarkedText:selectedRange:replacementRange:"), text, ffi.new("KiwiTestRange", length, 0), none)
   else
-    ffi.cast("void (*)(void*, void*, void*, KiwiTestRange)", ffi.C.objc_msgSend)(responder,
+    send_as("void (*)(void*, void*, void*, KiwiTestRange)")(responder,
       selector("insertText:replacementRange:"), text, none)
   end
 end
@@ -397,7 +402,7 @@ jit.off(input_method)
 -- without the Screen Recording permission.
 local function shown_ink(window)
   local ffi = require("ffi")
-  pcall(ffi.cdef, [[
+  declare([[
     typedef struct { double x, y, width, height; } KiwiTestRect;
     void* CGWindowListCreateImage(KiwiTestRect bounds, uint32_t options, uint32_t window, uint32_t image);
     size_t CGImageGetWidth(void* image);
@@ -591,6 +596,8 @@ local function dispatch(line)
     local ok = window:cocoa_tools_test_input(operation, payload)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
+  elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
+  elseif verb == "project-sheet" then native_text = Window.project_test(value) or ""
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")
     resize_requests[window] = { time = window:time(), width = tonumber(width), height = tonumber(height) }
@@ -619,6 +626,8 @@ end
 
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
 local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
+local project = os.getenv("KIWI_DESKTOP_WORKFLOW_PROJECT")
+if project then arg[#arg + 1], arg[#arg + 2] = "--project", project end
 if template then arg[#arg + 1], arg[#arg + 2] = "--workspace-file", template end
 local control = os.getenv("KIWI_DESKTOP_WORKFLOW_CONTROL")
 if control then arg[#arg + 1], arg[#arg + 2] = "--control", control end

@@ -1,0 +1,161 @@
+local Assert = require("tests.assert")
+local Config = require("kiwi.config")
+local Json = require("kiwi.json")
+local MenuBar = require("kiwi.app.menu_bar")
+local Status = require("kiwi.terminal.command_status")
+local Terminal = require("kiwi.session.terminal")
+local WindowTitle = require("kiwi.app.window_title")
+
+-- A manager with one window of `count` panes over a pretend clock and menu bar.
+local function world(count, commands)
+  local w = { now = 100, sent = {}, log = {}, history = Status.new_history() }
+  local panes = {}
+  for id = 1, count do
+    local terminal = Terminal.new({ columns = 60, rows = 10, state_options = { command_regions = { clock = function() return w.now end } } })
+    panes[id] = { session = { terminal = terminal } }
+  end
+  w.panes = panes
+  function w.feed(id, text) panes[id].session.terminal:write(text); Status.observe(Terminal.state(panes[id].session.terminal), w.history) end
+  function w.start(id, command) w.feed(id, "\27]133;A\7$ \27]133;B\7\27]133;C;cmdline_url=" .. command:gsub(" ", "%%20") .. "\7") end
+  function w.finish(id, status) w.feed(id, "\27]133;D;" .. status .. "\7") end
+  local controller = { id = 1, options = {}, adapter = {
+    workspace = function() return { panes = panes } end, looked_at = function() return w.looked_at end,
+    focus_pane = function(id) if not panes[id] then return nil, "unknown-pane" end w.log[#w.log + 1] = "focus " .. id; return true end,
+    bring_forward = function() w.log[#w.log + 1] = "forward" end,
+  } }
+  w.manager = { controllers = { controller }, command_history = w.history,
+    request_window = function(_, _, request) w.log[#w.log + 1] = "window " .. request.kind; return true end,
+    toggle_quick_terminal = function() w.log[#w.log + 1] = "quick"; return true end }
+  w.bar = MenuBar.new(w.manager, {
+    clock = function() return w.now end,
+    menu_bar_set = function(text) w.sent[#w.sent + 1] = text and Json.decode(text) or "removed" end,
+    menu_bar_take = function() local choice = w.choice; w.choice = nil; return choice end,
+    menu_bar_checked = function(shown) w.checked = shown end,
+  })
+  w.bar:configure(true, commands ~= false)
+  function w.step(seconds) w.now = w.now + seconds; w.bar:update(); return w.sent[#w.sent] end
+  return w
+end
+
+return {
+  menu_bar_settings_are_off_and_show_commands_by_default = function()
+    local config = Config.parse("", "test")
+    Assert.equal(config.menu_bar_item, false)
+    Assert.equal(config.menu_bar_commands, true)
+    config = Config.parse("menu-bar-item = true\nmenu-bar-commands = false", "test")
+    Assert.equal(config.menu_bar_item, true)
+    Assert.equal(config.menu_bar_commands, false)
+    Assert.truthy(not pcall(Config.parse, "menu-bar-item = maybe", "test"))
+  end,
+
+  menu_bar_groups_what_waits_runs_and_failed = function()
+    local w = world(5)
+    w.feed(1, "\27]7;file:///work/app\7"); w.start(1, "make all")
+    w.start(2, "agent"); w.feed(2, "\27]7501;state=blocked:kind=permission:app=claude\27\\")
+    w.start(3, "npm test"); w.now = w.now + 1; w.finish(3, 1)
+    w.start(4, "sleep 9"); w.finish(4, 130) -- Control-C
+    w.start(5, "agent"); w.feed(5, "\27]7501;state=done:app=codex\27\\")
+    local listing = w.step(3)
+    Assert.equal(listing.icon, "waiting")
+    Assert.equal(listing.summary, "2 waiting, 1 failed, 1 running")
+    Assert.equal(#listing.items, 4)
+    local running, blocked, failed, done = unpack(listing.items)
+    Assert.equal(running.group, "running"); Assert.equal(running.title, "make all"); Assert.equal(running.elapsed, 4); Assert.equal(running.place, "/work/app")
+    Assert.equal(blocked.group, "waiting"); Assert.equal(blocked.title, "claude"); Assert.equal(blocked.note, "Needs your permission")
+    Assert.equal(failed.group, "failed"); Assert.equal(failed.note, "Exit 1"); Assert.equal(failed.ago, 3)
+    Assert.equal(done.group, "waiting"); Assert.equal(done.kind, "done"); Assert.equal(done.title, "codex")
+  end,
+
+  menu_bar_is_quiet_while_nothing_changes = function()
+    local w = world(1)
+    w.step(0)
+    Assert.equal(w.sent[1].icon, "idle"); Assert.equal(w.bar:timeout(math.huge), math.huge)
+    w.start(1, "make")
+    w.step(1)
+    Assert.equal(#w.sent, 1) -- too short to mention, and one wake is due when it no longer is
+    Assert.near(w.bar:timeout(math.huge), 1, 1e-6)
+    w.step(1)
+    Assert.equal(#w.sent, 2); Assert.equal(w.sent[2].icon, "running")
+    Assert.equal(w.bar:timeout(math.huge), math.huge) -- no wakes for seconds passing
+    for _ = 1, 50 do w.step(1) end
+    Assert.equal(#w.sent, 2)
+    w.finish(1, 0); w.bar:update()
+    Assert.equal(#w.sent, 2) -- held back, with a wake to catch up
+    Assert.truthy(w.bar:timeout(math.huge) <= MenuBar.interval)
+    w.step(MenuBar.interval)
+    Assert.equal(w.sent[3].icon, "idle")
+  end,
+
+  menu_bar_estimates_and_leaves_editors_and_idle_agents_out = function()
+    local w = world(3)
+    for _ = 1, 3 do w.start(1, "make"); w.now = w.now + 65; w.finish(1, 0) end
+    w.start(1, "make")
+    w.start(2, "vim"); w.feed(2, "\27[?1049h")
+    w.start(3, "agent"); w.feed(3, "\27]7501;state=idle:app=claude\27\\")
+    local listing = w.step(5)
+    Assert.equal(#listing.items, 1)
+    Assert.equal(listing.items[1].note, "usually 1:05")
+  end,
+
+  menu_bar_failures_stop_alerting_once_seen = function()
+    local w = world(2)
+    w.start(1, "make"); w.now = w.now + 1; w.finish(1, 2)
+    Assert.equal(w.step(1).icon, "failed")
+    w.looked_at = w.panes[1].session
+    local listing = w.step(1)
+    Assert.equal(listing.icon, "idle"); Assert.equal(listing.items[1].seen, true)
+    w.looked_at = w.panes[2].session
+    w.start(1, "make"); w.finish(1, 2)
+    Assert.equal(w.step(1).icon, "failed") -- the next failure is news again
+  end,
+
+  menu_bar_never_sends_command_text_when_told_not_to = function()
+    local w = world(3, false)
+    w.start(1, "deploy --token s3cret")
+    w.start(2, "deploy --token s3cret"); w.now = w.now + 1; w.finish(2, 1)
+    w.start(3, "agent"); w.feed(3, "\27]7501;state=blocked:kind=question:app=claude:msg=" .. "czNjcmV0" .. "\27\\") -- "s3cret"
+    local text = Json.encode(w.step(3))
+    Assert.equal(text:find("s3cret", 1, true), nil)
+    Assert.equal(text:find("deploy", 1, true), nil)
+    Assert.truthy(text:find("Has a question", 1, true))
+    local shown = world(1)
+    shown.start(1, "deploy --token s3cret")
+    local listing = shown.step(3)
+    Assert.equal(listing.items[1].title, "deploy --token s3cret")
+    Assert.equal(listing.summary:find("s3cret", 1, true), nil) -- the tooltip only counts
+  end,
+
+  menu_bar_choices_reach_the_listed_pane_wherever_it_went = function()
+    local w = world(2)
+    w.start(2, "make"); w.step(3)
+    w.choice = "1"; w.bar:pump()
+    Assert.equal(table.concat(w.log, ", "), "focus 2, forward")
+    w.log, w.panes[7], w.panes[2] = {}, w.panes[2], nil -- moved in its workspace since the menu opened
+    w.choice = "1"; w.bar:pump()
+    w.choice = "new-window"; w.bar:pump()
+    w.choice = "quick-terminal"; w.bar:pump()
+    Assert.equal(table.concat(w.log, ", "), "focus 7, forward, window standalone, quick")
+  end,
+
+  menu_bar_toggle_lasts_until_the_setting_changes = function()
+    local w = world(1)
+    w.step(0)
+    w.bar:toggle()
+    Assert.equal(w.sent[#w.sent], "removed"); Assert.equal(w.checked, false)
+    w.bar:configure(true, true) -- another window applies the same configuration
+    Assert.equal(w.bar:shown(), false)
+    w.bar:configure(false, true); w.bar:toggle()
+    Assert.equal(w.bar:shown(), true)
+    w.bar:configure(true, true); w.bar:configure(false, true)
+    Assert.equal(w.bar:shown(), false)
+  end,
+
+  menu_bar_long_text_is_cut_between_characters = function()
+    local w = world(1)
+    w.start(1, string.rep("%C3%A9", 150))
+    local title = w.step(3).items[1].title
+    Assert.truthy(#title <= MenuBar.maximum_bytes + 3)
+    Assert.equal(title:sub(-5), "é…")
+    Assert.equal(WindowTitle.fallback("/home/me/x", "/home/me"), "~/x")
+  end,
+}

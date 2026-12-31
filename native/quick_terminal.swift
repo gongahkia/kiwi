@@ -3,9 +3,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// GLFW owns the window, so its class is changed rather than a second window made. Only a panel
-/// that does not activate its app can appear over another app's full-screen Space.
-/// No stored properties: the object was allocated as GLFW's class.
+/// GLFW owns the window, so it is made to allocate this class rather than a second window made. Only
+/// a panel that does not activate its app can appear over another app's full-screen Space.
 final class KiwiQuickPanel: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
@@ -35,6 +34,7 @@ final class KiwiQuickPanel: NSPanel {
   var handlerInstalled = false
   var pressedAt = 0.0
   var watchesQuit = false, quitAsked = false
+  var nextIsPanel = false, watchesAllocation = false
 }
 @MainActor private let quick = QuickState()
 
@@ -45,15 +45,34 @@ private func monotonic() -> Double { Double(clock_gettime_nsec_np(CLOCK_MONOTONI
   return Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue() as? KiwiQuickPanel
 }
 
-/// Turn GLFW's new, still hidden window into the quick terminal's panel. Returns 0 if it cannot be.
+/// Make the next window GLFW allocates a panel. Changing the class of a finished window instead
+/// breaks key-value observing: AppKit files its observers under the class of that moment, does not
+/// find them when the window is freed, and raises.
+@MainActor @_cdecl("kiwi_quick_expect")
+public func kiwi_quick_expect() -> Int32 {
+  guard let window: AnyClass = NSClassFromString("GLFWWindow"), let meta: AnyClass = object_getClass(window) else { return 0 }
+  if !quick.watchesAllocation {
+    let selector = NSSelectorFromString("allocWithZone:")
+    guard let inherited = class_getClassMethod(window, selector) else { return 0 }
+    typealias Allocate = @convention(c) (AnyClass, Selector, OpaquePointer?) -> UnsafeMutableRawPointer?
+    let original = unsafeBitCast(method_getImplementation(inherited), to: Allocate.self)
+    let allocate: @convention(block) (AnyClass, OpaquePointer?) -> UnsafeMutableRawPointer? = { kind, zone in
+      let panel = MainActor.assumeIsolated { defer { quick.nextIsPanel = false }; return quick.nextIsPanel }
+      return original(panel ? KiwiQuickPanel.self : kind, selector, zone)
+    }
+    guard class_addMethod(meta, selector, imp_implementationWithBlock(allocate), method_getTypeEncoding(inherited)) else { return 0 }
+    quick.watchesAllocation = true
+  }
+  quick.nextIsPanel = true
+  return 1
+}
+
+/// Set up GLFW's new, still hidden window. Returns 0 if it is not a panel; see kiwi_quick_expect.
 @MainActor @_cdecl("kiwi_quick_prepare")
 public func kiwi_quick_prepare(_ pointer: UnsafeMutableRawPointer?) -> Int32 {
-  guard let pointer, let window = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue() as? NSWindow,
-        let current = object_getClass(window), NSStringFromClass(current) == "GLFWWindow",
-        class_getInstanceSize(current) == class_getInstanceSize(KiwiQuickPanel.self) else { return 0 }
-  let responder = window.firstResponder
-  object_setClass(window, KiwiQuickPanel.self)
+  quick.nextIsPanel = false
   guard let panel = panel(pointer) else { return 0 }
+  let responder = panel.firstResponder
   panel.styleMask = [.borderless, .nonactivatingPanel]
   panel.level = .floating
   panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]

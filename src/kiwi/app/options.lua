@@ -36,6 +36,7 @@ Without a command, Kiwi starts your default shell.
   sessions restore NAME PATH  Recreate a local tmux session from a checkpoint
   --workspace NAME            Save and restore a separate named workspace
   --workspace-file PATH       Open tabs from an explicit JSON template
+  --project FOLDER            Open a folder with the tabs saved for it, or show its window
   --profile NAME              Launch a profile defined in the Kiwi configuration
   --control NAME              Enable a named local workspace control socket
   --table                     Send a TSV result from stdin to the current Kiwi pane
@@ -142,6 +143,10 @@ function Options.parse(arguments, environment, release_mode)
     elseif value == "--workspace-file" then
       options.workspace_file = option_value(arguments, index, value)
       index = index + 1
+    elseif value == "--project" then
+      assert(options.project_folder == nil, "--project may be given once")
+      options.project_folder = option_value(arguments, index, value)
+      index = index + 1
     elseif value == "--profile" then
       assert(options.profile_name == nil, "--profile may be given once")
       options.profile_name = option_value(arguments, index, value)
@@ -234,8 +239,12 @@ function Options.parse(arguments, environment, release_mode)
     assert(not (utility or options.command or options.workspace_name or options.workspace_file or options.record),
       "--profile cannot be combined with another launch mode")
   end
+  if options.project_folder then
+    assert(not (utility or options.command or options.workspace_name or options.workspace_file or options.record or options.initial_cwd or options.profile_name),
+      "--project cannot be combined with another launch mode")
+  end
   -- An explicit launch intent must never silently restore unrelated shells.
-  if options.command or options.initial_cwd or options.workspace_file or options.profile_name then
+  if options.command or options.initial_cwd or options.workspace_file or options.profile_name or options.project_folder then
     options.layout_restore = false
     options.layout_persistence = false
   end
