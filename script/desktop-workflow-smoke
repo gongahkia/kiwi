@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -774,6 +775,99 @@ def run_command_map(root, work, report):
     config.write_text(original)
     (work / ".zshrc").write_text(rc)
     for name in ("layout.json", "ready"):
+        (work / name).unlink(missing_ok=True)
+
+
+def exercise_widgets(kiwi, config):
+    """Charts, progress and buttons drawn by `kiwi widget`, in both themes, resized, scrolled and clicked."""
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "widget window ready")
+
+    def lines(pane=0):
+        return kiwi.send(0, "status")["1"]["previews"][pane]
+
+    def row_of(text, pane=0):
+        return wait_for(lambda: next(((index, line) for index, line in enumerate(lines(pane)) if text in line), None), f"{text!r} on screen")
+
+    def click(text, target):
+        row, line = row_of(text)
+        pane = kiwi.send(0, "status")["1"]["panes"][0]
+        x = pane["x"] + (line.index(target) + 0.5) * pane["cell_width"]
+        y = pane["y"] + (row + 0.5) * pane["cell_height"]
+        kiwi.send(1, f"mouse move {x:.1f} {y:.1f} 0")
+        kiwi.shot(1, "23-widget-button-hover")
+        kiwi.send(1, f"click 1 {x:.1f} {y:.1f} 0")
+
+    (kiwi.work / "widgets.sh").write_text("""clear
+w progress 42 --label 'Building Kiwi' --id build
+w ring 68 --label 'Context window' --text '136k of 200k'
+w line --label 'Requests per second' --unit rps --cols 48 $(jot 40 1 40 | awk '{print 20 + 10 * sin($1 / 4)}')
+w bar --label 'Tokens per turn' --cols 48 --rows 4 --color magenta 3 5 8 2 9 12 7 4 15 11
+w card Branch main Tests '42 passed' --label Deploy --cols 40
+w progress 80 --id build
+printf yes > ~/widgets-drawn
+""")
+    kiwi.send(1, "shell source ~/widgets.sh")
+    kiwi.file("widgets-drawn", "yes")
+    row_of("Building Kiwi: 80%")
+    kiwi.shot(1, "21-widgets-dark")
+    original = config.read_text()
+    config.write_text(original + "theme = light\n")
+    kiwi.send(1, "action reload-config")
+    time.sleep(0.5)
+    row_of("Building Kiwi: 80%")
+    kiwi.shot(1, "22-widgets-light")
+    config.write_text(original)
+    kiwi.send(1, "action reload-config")
+
+    kiwi.send(1, "shell clear; w buttons Yes No --label 'Apply this change?' > ~/answer; printf done > ~/answered")
+    click("[ Yes ] [ No ]", "No ]")
+    kiwi.file("answered", "done")
+    assert (kiwi.work / "answer").read_text() == "No\n", "the click chose another button"
+    row_of("[✓No ]")
+    kiwi.shot(1, "24-widget-button-chosen")
+    before = kiwi.send(0, "status")["1"]["input_bytes"]
+    row, line = row_of("[✓No ]")
+    pane = kiwi.send(0, "status")["1"]["panes"][0]
+    kiwi.send(1, f"click 1 {pane['x'] + (line.index('Yes') + 0.5) * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} 0")
+    time.sleep(0.3)
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == before, "a finished button sent something to the shell"
+    # What `cat` of an untrusted file can do: draw a button nobody waits for.
+    kiwi.send(1, r"shell printf '\033]5494;type=buttons;label=Stale;items=Run\033\\'")
+    row_of("Stale [ Run ]")
+    before = kiwi.send(0, "status")["1"]["input_bytes"]
+    row, line = row_of("Stale [ Run ]")
+    kiwi.send(1, f"click 1 {pane['x'] + (line.index('Run') + 0.5) * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} 0")
+    time.sleep(0.3)
+    assert kiwi.send(0, "status")["1"]["input_bytes"] == before, "a stale button sent something to the shell"
+    kiwi.shot(1, "25-widget-button-inert")
+
+    frames = kiwi.send(0, "status")["1"]["frame"]
+    began = time.monotonic()
+    kiwi.send(1, "shell clear; for i in {1..3000}; do print $((i % 50)); sleep 0.001; done | w line --label Live --cols 200; printf yes > ~/live-done")
+    row_of("Live:")
+    kiwi.shot(1, "26-widget-live-chart")
+    wait_for(lambda: (kiwi.work / "live-done").exists(), "the live chart ended", seconds=30)
+    drawn, seconds = kiwi.send(0, "status")["1"]["frame"] - frames, time.monotonic() - began
+    print(f"widgets: {drawn} frames in {seconds:.1f} s of a live chart", flush=True)
+    kiwi.send(1, "action split-right")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "split beside the chart")
+    row_of("Live: ")
+    kiwi.shot(1, "27-widget-after-split")
+
+
+def run_widgets(root, work, report):
+    config = work / "kiwi.conf"
+    original, rc = config.read_text(), (work / ".zshrc").read_text()
+    lua = shutil.which(os.environ.get("LUAJIT", "luajit")) or "luajit"
+    (work / ".zshrc").write_text(rc + f"w() {{ (cd {shlex.quote(str(root))} && LUA_PATH='src/?.lua;src/?/init.lua;;' {shlex.quote(lua)} src/kiwi/app/main.lua widget \"$@\") }}\n")
+    (work / "ready").unlink(missing_ok=True)
+    with Kiwi(root, work, report.parent, "widgets") as kiwi:
+        exercise_widgets(kiwi, config)
+        kiwi.quit()
+    config.write_text(original)
+    (work / ".zshrc").write_text(rc)
+    for name in ("layout.json", "ready", "widgets-drawn", "answered", "answer", "live-done", "widgets.sh"):
         (work / name).unlink(missing_ok=True)
 
 
@@ -1714,6 +1808,10 @@ finally:
             run_command_map(root, work, report)
             report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed"}) + "\n")
             return
+        if args.widgets_only:
+            run_widgets(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "widgets": "passed"}) + "\n")
+            return
         if args.native_parity_only:
             run_command_map(root, work, report)
             run_native_parity(root, work, report)
@@ -1764,6 +1862,7 @@ def main():
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
+    modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
     args = parser.parse_args()
