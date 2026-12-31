@@ -777,6 +777,154 @@ def run_command_map(root, work, report):
         (work / name).unlink(missing_ok=True)
 
 
+def exercise_folds(kiwi, config):
+    """Folding by key, click, palette and setting, and what stays reachable inside a fold."""
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "fold window ready")
+
+    def lines(view=None):
+        return (view or kiwi.send(0, "status")["1"])["views"][0]
+
+    def shows(text, description):
+        return kiwi.until(1, lambda v: any(text in line for line in lines(v)), description)
+
+    def click(text, last=False):
+        view = shows(text, f"{text} before a click")
+        row = next(index for index, line in enumerate(lines(view)) if text in line)
+        pane, column = view["panes"][0], lines(view)[row].index(text) + 1
+        kiwi.send(1, f"click 1 {pane['x'] + (column + 0.5) * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} 0")
+        time.sleep(0.6)  # a second click would count as a double click
+
+    for index, command in enumerate(("build 1284", "seq 1 60", "failing", "seq 1 40")):
+        kiwi.send(1, f"shell {command}; print done-{index} > ~/folded-{index}")
+        kiwi.file(f"folded-{index}", f"done-{index}\n")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "the prompt returned")
+    depth = kiwi.send(0, "status")["1"]["history_depth"][0]
+
+    kiwi.send(1, "action fold-all")
+    kiwi.send(1, "action scroll-to-top")
+    folded = shows("1,284 lines · 3 errors · click to open", "the build folded to one line")
+    assert sum("▸" in line for line in lines(folded)) >= 3, lines(folded)
+    assert folded["history_depth"][0] == depth, "folding changed the history"
+    kiwi.shot(1, "40-folded")
+    click("▸ 1,284")
+    opened = shows("▾ 1,284 lines", "a click opened the build")
+    assert any("compiling 2 " in line for line in lines(opened)), lines(opened)
+    kiwi.shot(1, "41-fold-opened")
+    click("▾ 1,284")
+    shows("▸ 1,284 lines", "a click on the mark closed it")
+
+    kiwi.send(1, "resize 640 420")
+    shows("▸ 1,284 lines", "the fold survived a narrower window")
+    kiwi.shot(1, "42-fold-narrow")
+    kiwi.send(1, "resize 900 560")
+    shows("▸ 1,284 lines", "the fold survived the way back")
+
+    kiwi.send(1, "native find")
+    kiwi.until(1, lambda v: v.get("bar") is not None, "Find opened")
+    kiwi.send(1, "native paste compiling 777 of")
+    kiwi.send(1, "native enter")
+    shows("compiling 777 of", "Find opened the fold around its match")
+    kiwi.shot(1, "43-fold-found")
+    kiwi.send(1, "native escape")
+    kiwi.until(1, lambda v: v.get("bar") is None, "Find closed")
+    kiwi.send(1, "action scroll-to-bottom")
+
+    kiwi.send(1, "action fold-all")  # the build again, so the oldest history fits on one screen
+    original = config.read_text()
+    config.write_text(original + "fold-long-output = 50\ntheme = light\n")
+    kiwi.send(1, "action reload-config")
+    time.sleep(0.5)
+    kiwi.send(1, "shell seq 500 600; print done > ~/folded-a")
+    kiwi.file("folded-a", "done\n")
+    kiwi.send(1, "shell seq 700 800; print done > ~/folded-b")
+    kiwi.file("folded-b", "done\n")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "the prompt returned after the setting")
+    view = kiwi.send(0, "status")["1"]
+    assert view["history"][0] == 0, "automatic folding moved the view"
+    assert any("800" in line for line in lines(view)), "the last command folded by itself"
+    kiwi.send(1, "action scroll-to-top")
+    shows("▸ 101 lines", "an earlier long command folded by itself")
+    kiwi.shot(1, "44-fold-automatic-light")
+    config.write_text(original)
+
+
+def exercise_pin(kiwi):
+    """Pin a command, change a file, pause, a command that triggers itself, a risky one, and closing."""
+    project = kiwi.work / "project"
+    project.mkdir()
+    (project / "in.txt").write_text("alpha\n")
+    kiwi.file("ready", "yes")
+    first = kiwi.until(1, lambda v: v["bracketed"] == [True], "pin window ready")["tree"]["pane_id"]
+    kiwi.send(1, "shell cd ~/project")
+    kiwi.send(1, "shell cat in.txt; wc -l in.txt")
+    kiwi.until(1, lambda v: any("alpha" in line for line in v["previews"][0]), "the command to pin ran")
+    time.sleep(1)
+    kiwi.send(1, "action pin-command")
+
+    def pin(text, description, seconds=15):
+        def shown(view):
+            return any(text in "\n".join(pane) for pane in view["previews"][1:])
+        return kiwi.until(1, lambda v: len(v["previews"]) > 1 and shown(v), description, seconds)
+
+    view = pin("Runs again when a file", "the pin says what it will run")
+    assert view["tree"]["kind"] == "split" and view["tree"]["ratio"] > 0.55, view["tree"]
+    assert any("alpha" in line for line in view["previews"][1]), "the pin does not show the output there was"
+    kiwi.shot(1, "50-pinned")
+    time.sleep(1.5)
+    (project / "in.txt").write_text("alpha\nbeta\n")
+    pin("last change in.txt", "a file change ran it again")
+    pin("beta", "the new output")
+    kiwi.shot(1, "51-pin-changed")
+
+    # Typing still goes to the pane it was pinned from.
+    kiwi.send(1, "shell pwd -P > ~/still-here")
+    kiwi.file("still-here", str(project.resolve()) + "\n")
+    second = next(pane for pane in pane_identity(kiwi.send(0, "status")["1"]["tree"]) if pane != first)
+    kiwi.send(1, "action next-pane")
+    kiwi.send(1, "text p")
+    pin("Paused", "p paused it")
+    kiwi.shot(1, "52-pin-paused")
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", f"pin pane {second} closed")
+
+    kiwi.send(1, "shell date +%s%N > stamp.txt; cat stamp.txt")
+    time.sleep(1)
+    kiwi.send(1, "action pin-command")
+    pin("Runs again when a file", "the second pin")
+    time.sleep(1.5)
+    (project / "in.txt").write_text("go\n")
+    pin("every run changes stamp.txt", "a command that triggers itself was paused", 30)
+    kiwi.shot(1, "53-pin-loop")
+    kiwi.send(1, "action next-pane")
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", "the second pin closed")
+
+    kiwi.send(1, "shell rm -f gone.txt; echo cleaned")
+    time.sleep(1)
+    kiwi.send(1, "action pin-command")
+    pin("can change", "a risky command asks first")
+    kiwi.shot(1, "54-pin-asks")
+    kiwi.send(1, "action next-pane")
+    kiwi.send(1, "action close-pane")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", "the third pin closed")
+
+
+def run_folds_and_pins(root, work, report):
+    config = work / "kiwi.conf"
+    original, rc = config.read_text(), (work / ".zshrc").read_text()
+    (work / ".zshrc").write_text(rc + "build() { for i in {1..$1}; do (( i % 400 )) && print compiling $i of $1 || print error: step $i; done }\n"
+                                 "failing() { seq 1 30; return 2 }\n")
+    for name, exercise_one in (("folds", lambda kiwi: exercise_folds(kiwi, config)), ("pins", exercise_pin)):
+        for file in ("layout.json", "ready"):
+            (work / file).unlink(missing_ok=True)
+        with Kiwi(root, work, report.parent, name, max_seconds=180) as kiwi:
+            exercise_one(kiwi)
+            kiwi.quit()
+        config.write_text(original)
+    (work / ".zshrc").write_text(rc)
+
+
 def exercise_rich_paste(kiwi):
     kiwi.send(1, 'shell python3 "$KIWI_ROOT/src/tests/fixtures/cocoa_rich_paste.py" "$HOME"')
     kiwi.file("rich-ready", "ready")
@@ -1714,6 +1862,10 @@ finally:
             run_command_map(root, work, report)
             report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed"}) + "\n")
             return
+        if args.folds_and_pins_only:
+            run_folds_and_pins(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "folds": "passed", "pins": "passed"}) + "\n")
+            return
         if args.native_parity_only:
             run_command_map(root, work, report)
             run_native_parity(root, work, report)
@@ -1764,6 +1916,7 @@ def main():
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
     modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
+    modes.add_argument("--folds-and-pins-only", action="store_true", help="run the folded output and pinned command workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
     args = parser.parse_args()

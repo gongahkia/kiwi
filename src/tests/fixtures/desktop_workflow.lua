@@ -196,7 +196,7 @@ local function status(manager)
       local controller, frame = manager:controller(id), frames[window]
       if controller and controller.adapter then
         local workspace = controller.adapter.snapshot().workspace
-        local labels, details, previews, renderers, history, history_depth, scroll_pixels = {}, {}, {}, {}, {}, {}, {}
+        local labels, details, previews, renderers, history, history_depth, scroll_pixels, views = {}, {}, {}, {}, {}, {}, {}, {}
         local bracketed, table_rows, hint_ids, cell_heights, panes = {}, {}, {}, {}, {}
         local scale = window:content_scale()
         local rich_paste = false
@@ -208,6 +208,15 @@ local function status(manager)
               glyphs[#glyphs + 1] = model:get(column, row).glyph
             end
             preview[row + 1] = table.concat(glyphs)
+          end
+          if model.visible_row and model.shell then -- what the pane shows while scrolled up, folded lines included
+            local shown = {}
+            for row = 0, model.rows - 1 do
+              local source, glyphs = model:visible_row(row), {}
+              for column = 0, model.columns - 1 do local cell = source and source.cells[column]; glyphs[#glyphs + 1] = cell and cell.glyph or " " end
+              shown[row + 1] = table.concat(glyphs)
+            end
+            views[#views + 1] = shown
           end
           local view_at = entry.viewport
           if model.selection_text and model.cell_width then panes[#panes + 1] = { x = view_at.x / scale, y = view_at.y / scale, width = view_at.width / scale,
@@ -235,7 +244,7 @@ local function status(manager)
           geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
           cell_heights = cell_heights, title = titles[window], subtitle = subtitles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
-          labels = labels, details = details, previews = previews, renderers = renderers,
+          labels = labels, details = details, previews = previews, views = views, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
       end
