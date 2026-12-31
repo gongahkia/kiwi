@@ -8,6 +8,7 @@ local Attributes = require("kiwi.terminal.attributes")
 local Codec = require("kiwi.terminal.history_codec")
 local KittyPlaceholders = require("kiwi.terminal.kitty_placeholders")
 local Properties = require("kiwi.unicode.properties")
+local Utf8 = require("kiwi.terminal.utf8")
 local Width = require("kiwi.terminal.width")
 
 ffi.cdef[[
@@ -25,6 +26,7 @@ typedef struct {
   uint32_t codepoint, sequence, sequence_length, attached, wrapped, widest;
   uint32_t starts, stop, keep;
   int32_t keep_style, column;
+  uint32_t last_at, last_size;
 } KiwiFlood; /* the public part */
 KiwiFlood *kiwi_flood_new(void);
 void kiwi_flood_free(KiwiFlood *);
@@ -131,7 +133,7 @@ local function ready(state)
     and modes.autowrap and not modes.insert and not modes.newline and not modes.origin
     and state.character_sets[state.character_sets.gl] == "ascii" and not state.text_counters
     and state.history_offset == 0 and not state.history_fraction and not state.selection.scope and not state.vi.active
-    and screen.hyperlink_id == nil and not state.image_log
+    and screen.hyperlink_id == nil
     and cursor.row == state.rows - 1 and cursor.column == 0 and not cursor.pending_wrap
     and bottom.line_id == state.next_line_id and bottom.text_revision == nil and not bottom.command_region_ids and not bottom.kitty_placement_ids and not bottom.wrapped
 end
@@ -166,8 +168,12 @@ function Flood:run(bytes, index)
   end
   local passing, stop = lane.starts - rows, lane.stop + 1
   if passing < Flood.least_rows then return index, math.max(stop, index) + 1 end
-  lane.at, lane.style = index - 1, start
+  lane.at, lane.style, lane.last_size = index - 1, start, 0
   state:flood(self, passing)
+  if lane.last_size > 0 then
+    local glyph = bytes:sub(lane.last_at + 1, lane.last_at + lane.last_size)
+    state.last_print_glyph, state.last_print_codepoint = glyph, Utf8.decode_one(glyph)
+  end
   state.primary.attributes = Attributes.copy(self.attributes[lane.keep_style])
   return lane.keep + 1, stop + 1
 end

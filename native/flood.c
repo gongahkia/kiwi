@@ -34,6 +34,7 @@ typedef struct {
   uint32_t codepoint, sequence, sequence_length, attached, wrapped, widest;
   uint32_t starts, stop, keep;  /* rows begun, where the lane ends, where Lua goes on */
   int32_t keep_style, column;   /* `column`: where the scan goes on after a question */
+  uint32_t last_at, last_size;  /* the last character written, for a repeat (REP) after blank lines */
   /* private */
   int32_t *known;               /* style in this chunk, by style; -1 unknown. 0 is a cell nobody wrote */
   transition *slots;
@@ -213,6 +214,7 @@ static inline __attribute__((always_inline)) int walk(KiwiFlood *f, const int em
           restyle(f, &w, f->known[style], take);
           memcpy(f->text + w.text, bytes + at, take);
           w.text += take; w.revision += take;
+          f->last_at = at + take - 1; f->last_size = 1;
         }
         column += (int32_t)take; at += take; run -= take;
       }
@@ -233,6 +235,7 @@ static inline __attribute__((always_inline)) int walk(KiwiFlood *f, const int em
         if (width == 2) f->text[w.text++] = 1;
         memcpy(f->text + w.text, bytes + at, size);
         w.text += size; w.revision += width; w.plain = 0;
+        f->last_at = at; f->last_size = size;
       }
       column += (int32_t)width; at += size;
     } else if (byte == 0x0d) {
