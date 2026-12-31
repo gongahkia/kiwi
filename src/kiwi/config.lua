@@ -369,7 +369,7 @@ end
 -- already follows macOS must, or the window could no longer tell when it changes.
 function Config.window_appearance(config)
   if config.window_theme == "light" or config.window_theme == "dark" then return config.window_theme end
-  if config.window_theme == "system" or config.theme_mode == "system" then return nil end
+  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" then return nil end
   return Contrast.is_dark(config.background) and "dark" or "light"
 end
 
