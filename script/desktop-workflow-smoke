@@ -650,9 +650,14 @@ def exercise(kiwi):
             "pty_rows": grid[0], "pty_columns": grid[1]}
 
 
-def restore(kiwi):
+def restore(kiwi, saved):
     kiwi.until(5, lambda _: True, "five restored windows", seconds=20)
-    entries = list(kiwi.send(0, "status").values())
+    entries = wait_for(lambda: next((e for e in [list(kiwi.send(0, "status").values())]
+                                     if all("group" in v or v.get("geometry") for v in e)), None), "the lone window drawn")
+    grouped = {index for group in saved["native_groups"] for index in group["windows"]}
+    lone = next(w["geometry"] for index, w in enumerate(saved["windows"], 1) if index not in grouped)
+    places = [(e["geometry"]["x"], e["geometry"]["y"]) for e in entries if "group" not in e]
+    assert places == [(lone["x"], lone["y"])], f"saved at {lone}, reopened at {places}"
     groups = {}
     separate = 0
     for entry in entries:
@@ -1749,7 +1754,16 @@ finally:
         assert saved["schema_version"] == 3 and len(saved["windows"]) == 5
         assert sorted((len(group["windows"]), group["selected"]) for group in saved["native_groups"]) == [(2, 1), (2, 2)], saved["native_groups"]
         with Kiwi(root, work, report.parent, "restored-launch") as kiwi:
-            restore(kiwi)
+            restore(kiwi, saved)
+        for window in saved["windows"]:
+            window["geometry"].update(x=9000, y=7000)
+        (work / "layout.json").write_text(json.dumps(saved))
+        with Kiwi(root, work, report.parent, "display-gone") as kiwi:
+            kiwi.until(5, lambda _: True, "five windows from a display that is gone", seconds=20)
+            shown = wait_for(lambda: [v for v in kiwi.send(0, "status").values() if v.get("geometry")], "a drawn window")
+            for view in shown:
+                assert view["geometry"]["x"] < 9000 and view["geometry"]["y"] < 7000, f"unreachable window: {view['geometry']}"
+            kiwi.quit()
     evidence.update(status="passed", native_tab_groups=2, restored_windows=5,
                     resize_scope="programmatic resizes with real WGPU presents")
     report.write_text(json.dumps(evidence, indent=2) + "\n")

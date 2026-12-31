@@ -29,6 +29,7 @@ int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
 int kiwi_cocoa_system_appearance(void* window);
 void kiwi_cocoa_wait(double seconds);
 void kiwi_cocoa_set_appearance(void* window, int dark);
+int kiwi_cocoa_restore_position(GLFWwindow* window, int x, int y);
 int kiwi_cocoa_menu_install(void* window, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
@@ -936,6 +937,11 @@ function Window:set_position(x, y)
   assert(type(x) == "number" and x % 1 == 0, "window x position must be an integer")
   assert(type(y) == "number" and y % 1 == 0, "window y position must be an integer")
   glfw.lib.glfwSetWindowPos(self.handle, x, y)
+end
+
+-- Moves to a saved position, or onto a display when that one is gone.
+function Window:restore_position(x, y)
+  return native.kiwi_cocoa_restore_position(self.handle, x, y) ~= 0
 end
 
 function Window:geometry()

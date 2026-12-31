@@ -228,7 +228,9 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   local started_at = window:time()
-  if geometry then window:set_position(geometry.x, geometry.y) end
+  if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
+    window:restore_position(options.geometry.x, options.geometry.y)
+  end
   local context
   local compositor
   local renderer

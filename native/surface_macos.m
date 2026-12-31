@@ -2696,6 +2696,27 @@ static CFRunLoopSourceRef kiwi_cocoa_wake_source(void) {
   return source;
 }
 
+// Put the content's top left where a saved layout had it, in GLFW coordinates.
+// If the title bar would be out of reach, as on a display that is gone, fit the
+// window to the main one instead. Returns whether the saved place was kept.
+int kiwi_cocoa_restore_position(GLFWwindow *window, int x, int y) {
+  NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
+  if (native_window == nil) return 0;
+  glfwSetWindowPos(window, x, y);
+  NSRect frame = native_window.frame;
+  const NSRect handle = NSMakeRect(NSMinX(frame), NSMaxY(frame) - 28, NSWidth(frame), 28);
+  for (NSScreen *screen in NSScreen.screens) {
+    const NSRect reach = NSIntersectionRect(handle, screen.visibleFrame);
+    if (NSWidth(reach) >= 100 && NSHeight(reach) >= 14) return 1;
+  }
+  const NSRect room = (NSScreen.mainScreen ?: NSScreen.screens.firstObject).visibleFrame;
+  if (NSIsEmptyRect(room)) return 0;
+  frame.size = NSMakeSize(MIN(NSWidth(frame), NSWidth(room)), MIN(NSHeight(frame), NSHeight(room)));
+  frame.origin = NSMakePoint(NSMidX(room) - NSWidth(frame) / 2, NSMidY(room) - NSHeight(frame) / 2);
+  [native_window setFrame:frame display:NO];
+  return 0;
+}
+
 // Any thread. An event posted to AppKit instead can take a frame to arrive.
 void kiwi_cocoa_wake(void) {
   CFRunLoopSourceSignal(kiwi_cocoa_wake_source());
