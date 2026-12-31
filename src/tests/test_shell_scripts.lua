@@ -157,6 +157,27 @@ return {
     if has_nushell then assert_capture(capture(scripts.nu), "/tmp") end
   end,
 
+  shell_integration_scripts_report_the_command_line_percent_encoded = function()
+    local command = 'echo "a b; é%"\nls'
+    local function check(shell, output, expected)
+      local state = State.new(60, 4)
+      Parser.new(state):feed(output)
+      local region = assert(state.command_regions.open, shell)
+      Assert.equal(region.state, "output")
+      Assert.equal(region.command_text, expected)
+    end
+    local prefix = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 "
+    for _, case in ipairs({ { command, command }, { ("x"):rep(1024), ("x"):rep(1024) }, { ("x"):rep(2049), nil }, { "", nil } }) do
+      if available.zsh then
+        check("zsh", capture(prefix .. "zsh -dfic " .. quote("source integrations/v1/kiwi.zsh; __kiwi_zsh_precmd; __kiwi_zsh_preexec " .. quote(case[1]))), case[2])
+      end
+      if available.fish then
+        check("fish", capture(prefix .. "fish_features=no-mark-prompt fish --no-config -ic "
+          .. quote("source integrations/v1/kiwi.fish; emit fish_prompt; emit fish_preexec " .. quote(case[1]))), case[2])
+      end
+    end
+  end,
+
   shell_integration_scripts_are_silent_outside_kiwi = function()
     for index, command in ipairs(disabled) do if available[({ "bash", "zsh", "fish", "nu" })[index]] then Assert.equal(capture(command), "") end end
   end,

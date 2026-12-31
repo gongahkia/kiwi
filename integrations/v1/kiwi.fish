@@ -57,7 +57,12 @@ end
 function __kiwi_fish_preexec --on-event fish_preexec
     set -l exit_status $status
     __kiwi_fish_marker B
-    __kiwi_fish_marker C
+    set -l command (string escape --style=url -- "$argv[1]")
+    if test -n "$command"; and test (string length -- "$command") -le 2048
+        __kiwi_fish_marker "C;cmdline_url=$command"
+    else
+        __kiwi_fish_marker C
+    end
     return $exit_status
 end
 

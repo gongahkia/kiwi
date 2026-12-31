@@ -890,7 +890,21 @@ function State:selection_text(maximum_bytes)
   return self:range_text(view, maximum_bytes)
 end
 
+local function clean_label(text)
+  return text:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
+    :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
+end
+
 local function command_label(state, document, region, first_output_row)
+  if region.command_text then
+    local label = clean_label(region.command_text)
+    if #label > 256 then
+      local last = 256
+      while label:find("^[\128-\191]", last + 1) do last = last - 1 end
+      label = label:sub(1, last)
+    end
+    if label ~= "" then return label end
+  end
   local command = region.command_start
   local row = command and document:position(command.line_id)
   local start = command and command.column
@@ -910,8 +924,7 @@ local function command_label(state, document, region, first_output_row)
     if finish > start then
       local label = state:range_text({ scope = "primary", start = { row_index = row, column = start },
         finish = { row_index = row, column = math.min(finish, start + 96) } }, 512)
-      label = label and label:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
-        :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
+      label = label and clean_label(label)
       if label and label ~= "" then return label end
     end
   end
@@ -4014,9 +4027,10 @@ function State:apply_osc(action)
   elseif action.command == 1337 then
     if not self:apply_osc1337(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == 133 then
-    local event = self.shell:apply_marker(action.payload, self:shell_position(true))
+    local event, _, command = self.shell:apply_marker(action.payload, self:shell_position(true))
     if event then
       local region = self.command_regions:apply(event)
+      if command and region and region.state == "output" and not region.command_text then region.command_text = command end
       if region then self:attach_command_region(self.active_screen.rows[self.active_screen.cursor.row], region.id) end
       self:emit_effect("shell_marker", {
         column = event.column,
