@@ -274,6 +274,7 @@ return {
       return table.concat(folded, " "), other
     end
     Assert.equal((auto()), "closed - - -")
+    Assert.equal((auto(function(state) state:set_selection(2, 3, 2, 3) end)), "closed - - -", "a click selects nothing")
     local text, other = auto()
     local first = region(other.state, 1)
     Folds.toggle(other.state, first)

@@ -407,7 +407,9 @@ end
 -- Called when a command finishes. Folds earlier long successes, and only while the user is at the
 -- prompt with nothing selected, searched or navigated. A command the user opened stays open.
 function Folds.automatic(state, lines)
-  if state.active_screen ~= state.primary or state.history_offset ~= 0 or state.history_fraction or state.selection.scope
+  local anchor, focus = state.selection.anchor, state.selection.focus
+  local selected = anchor and focus and (anchor.line_id ~= focus.line_id or anchor.column ~= focus.column) -- a plain click leaves an empty one
+  if state.active_screen ~= state.primary or state.history_offset ~= 0 or state.history_fraction or selected
     or state.vi.active or state.hints.active or state.search.editing or state.search.query ~= "" then return 0 end
   local document, regions, folded = state:document("primary"), state.command_regions.regions, 0
   local latest
