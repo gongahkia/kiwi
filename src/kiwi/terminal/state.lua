@@ -1770,6 +1770,12 @@ function State:erase_cell(column, row, selective)
   return self:set_cell(column, row, self:cell_from_attributes(" "))
 end
 
+-- A row erased to its end no longer continues on the next one.
+function State:erase_span(row, first, last, selective)
+  for column = first, last do self:erase_cell(column, row, selective) end
+  if last == self.columns - 1 and not selective then self.active_screen.rows[row].wrapped = false end
+end
+
 function State:erase_in_line(mode, selective)
   local cursor = self.active_screen.cursor
   local first, last = cursor.column, self.columns - 1
@@ -1778,9 +1784,7 @@ function State:erase_in_line(mode, selective)
   elseif mode == 2 then
     first, last = 0, self.columns - 1
   end
-  for column = first, last do
-    self:erase_cell(column, cursor.row, selective)
-  end
+  self:erase_span(cursor.row, first, last, selective)
   cursor.pending_wrap = false
 end
 
@@ -1792,24 +1796,14 @@ function State:erase_in_display(mode, selective)
     return
   end
   if mode == 2 then
-    for row = 0, self.rows - 1 do
-      for column = 0, self.columns - 1 do
-        self:erase_cell(column, row, selective)
-      end
-    end
+    for row = 0, self.rows - 1 do self:erase_span(row, 0, self.columns - 1, selective) end
   elseif mode == 1 then
     for row = 0, cursor.row do
-      local last = row == cursor.row and cursor.column or self.columns - 1
-      for column = 0, last do
-        self:erase_cell(column, row, selective)
-      end
+      self:erase_span(row, 0, row == cursor.row and cursor.column or self.columns - 1, selective)
     end
   else
     for row = cursor.row, self.rows - 1 do
-      local first = row == cursor.row and cursor.column or 0
-      for column = first, self.columns - 1 do
-        self:erase_cell(column, row, selective)
-      end
+      self:erase_span(row, row == cursor.row and cursor.column or 0, self.columns - 1, selective)
     end
   end
   if not selective and mode == 2 then self:clear_visible_kitty_placements() end
