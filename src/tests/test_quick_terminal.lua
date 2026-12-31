@@ -23,6 +23,7 @@ local function world(source, plan, options)
     hold = function(held) w.held = held end,
     quick_set_key = function(key) w.key = key and key.text; return w.key_status end,
     quick_take_press = function() local at = w.pressed; w.pressed = 0; return at end,
+    quick_take_quit = function() local asked = w.quit_asked; w.quit_asked = nil; return asked end,
     quick_idle_seconds = function() return w.idle end,
     quick_screen = function() return { x = 0, y = 0, width = 1000, height = 800 } end,
     quick_seen_at = function() return w.seen or 0 end,
@@ -224,6 +225,12 @@ return {
       Assert.equal(#snapshot.windows, 1)
       Assert.equal(snapshot.windows[1].geometry.id, 1)
     end
+  end,
+
+  quick_terminal_does_not_keep_kiwi_from_quitting = function()
+    local w = world(keyed, { { 10, function(w) w.quit_asked = true end } })
+    Assert.equal(w.quick_starts, 1)
+    Assert.equal(#w.saved[#w.saved].windows, 1)
   end,
 
   quick_terminal_opened_by_the_action_ends_with_the_last_window = function()

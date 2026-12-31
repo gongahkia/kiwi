@@ -126,6 +126,7 @@ double kiwi_quick_seen_at(void);
 double kiwi_quick_idle_seconds(void);
 int kiwi_quick_set_key(int code, uint32_t modifiers);
 double kiwi_quick_take_press(void);
+int kiwi_quick_take_quit(void);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
@@ -1346,6 +1347,7 @@ end
 
 function Window.quick_seen_at() return native.kiwi_quick_seen_at() end
 function Window.quick_idle_seconds() return native.kiwi_quick_idle_seconds() end
+function Window.quick_take_quit() return native.kiwi_quick_take_quit() ~= 0 end
 function Window.quick_take_press() return native.kiwi_quick_take_press() end
 
 -- Listen for a key everywhere, or stop for nil. Returns 0, 1 when macOS uses it, or Carbon's error.

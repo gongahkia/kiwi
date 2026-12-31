@@ -34,6 +34,7 @@ final class KiwiQuickPanel: NSPanel {
   var hotKey: EventHotKeyRef?
   var handlerInstalled = false
   var pressedAt = 0.0
+  var watchesQuit = false, quitAsked = false
 }
 @MainActor private let quick = QuickState()
 
@@ -256,6 +257,7 @@ public func kiwi_quick_set_key(_ keyCode: Int32, _ modifiers: UInt32) -> Int32 {
   if modifiers & 2 != 0 { carbon |= controlKey }
   if modifiers & 4 != 0 { carbon |= optionKey }
   if modifiers & 8 != 0 { carbon |= cmdKey }
+  watchQuit()
   if usedBySystem(UInt32(keyCode), UInt32(carbon)) { return 1 }
   if !quick.handlerInstalled {
     var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -274,6 +276,28 @@ public func kiwi_quick_set_key(_ keyCode: Int32, _ modifiers: UInt32) -> Int32 {
   }
   return RegisterEventHotKey(UInt32(keyCode), UInt32(carbon), EventHotKeyID(signature: 0x4B697769, id: 1),
                              GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &quick.hotKey)
+}
+
+/// GLFW answers Quit in the Dock by closing every window. With a key Kiwi outlives its windows, so
+/// that would only start a fresh quick terminal; let Lua quit as the menu item does.
+@MainActor private func watchQuit() {
+  guard !quick.watchesQuit, let delegate = NSApp.delegate,
+        let method = class_getInstanceMethod(object_getClass(delegate), #selector(NSApplicationDelegate.applicationShouldTerminate(_:)))
+  else { return }
+  let answer: @convention(block) (AnyObject, AnyObject) -> UInt = { _, _ in
+    MainActor.assumeIsolated { quick.quitAsked = true }
+    glfwPostEmptyEvent()
+    return NSApplication.TerminateReply.terminateCancel.rawValue
+  }
+  method_setImplementation(method, imp_implementationWithBlock(answer))
+  quick.watchesQuit = true
+}
+
+/// Whether macOS asked Kiwi to quit since the last call.
+@MainActor @_cdecl("kiwi_quick_take_quit")
+public func kiwi_quick_take_quit() -> Int32 {
+  defer { quick.quitAsked = false }
+  return quick.quitAsked ? 1 : 0
 }
 
 /// The time of a key press not yet taken, or 0.

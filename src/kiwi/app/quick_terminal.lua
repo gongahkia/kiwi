@@ -185,6 +185,7 @@ function Quick:pump()
     local taken, reason = self:sync_key()
     if not taken then self:report(reason) end
   end
+  if self.api.quick_take_quit() then self.manager:quit() end
   if self.registered then
     if self.manager.quit_layout then self:sync_key()
     else
