@@ -35,6 +35,14 @@ local function stub_model(start_line, finish_line)
 end
 
 return {
+  a_pass_that_draws_nothing_is_skipped_unless_it_clears_or_is_timed = function()
+    local renderer = setmetatable({ native = { constants = { load_clear = 1, load_load = 2 } }, gpu_timing = { active = false } }, Renderer)
+    Assert.truthy(renderer:skips_empty({ load_op = 2 }))
+    Assert.truthy(not renderer:skips_empty({ load_op = 1 }), "it clears the target")
+    renderer.gpu_timing.active = true
+    Assert.truthy(not renderer:skips_empty({ load_op = 2 }), "timing expects a stamp from each")
+  end,
+
   selection_renderer_derives_grapheme_safe_visible_ranges = function()
     local state = State.new(6, 1)
     write_row(state, 0, { 0x41, 0x4e2d, 0x5a })

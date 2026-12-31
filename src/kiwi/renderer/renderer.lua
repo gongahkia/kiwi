@@ -676,8 +676,16 @@ function Renderer:pass_load_op(pass_info)
   return pass_info.load_op
 end
 
+-- Every pass costs graphics memory even if it draws nothing. One that clears the
+-- target still has to run, and timing expects a stamp from each.
+function Renderer:skips_empty(pass_info)
+  return not (self.gpu_timing and self.gpu_timing.active) and self:pass_load_op(pass_info) == self.native.constants.load_load
+end
+
 function Renderer:encode_semantic_pass(pass_info, encoder, view, model, resources)
   assert(resources["surface.color"] ~= nil, "semantic pass requires a presentation target")
+  local instances = pass_info.instances(model)
+  if instances == 0 and self:skips_empty(pass_info) then return end
   local attachment = ffi.new("WGPURenderPassColorAttachment")
   attachment.view = view
   attachment.depthSlice = 0xffffffff
@@ -704,7 +712,7 @@ function Renderer:encode_semantic_pass(pass_info, encoder, view, model, resource
   self:configure_pass_viewport(pass)
   self.native.lib.wgpuRenderPassEncoderSetPipeline(pass, pass_info.pipeline)
   self.native.lib.wgpuRenderPassEncoderSetBindGroup(pass, 0, self.bind_group, 0, nil)
-  self.native.lib.wgpuRenderPassEncoderDraw(pass, 6, pass_info.instances(model), 0,
+  self.native.lib.wgpuRenderPassEncoderDraw(pass, 6, instances, 0,
     pass_info.first_instance and pass_info.first_instance(model) or 0)
   self.native.lib.wgpuRenderPassEncoderEnd(pass)
   self.native.lib.wgpuRenderPassEncoderRelease(pass)
@@ -712,6 +720,7 @@ end
 
 function Renderer:encode_kitty_image_pass(pass_info, encoder, view, model, resources)
   assert(resources["surface.color"] ~= nil, "kitty image pass requires a presentation target")
+  if pass_info.instances(model) == 0 and self:skips_empty(pass_info) then return end
   local attachment = ffi.new("WGPURenderPassColorAttachment")
   attachment.view = view
   attachment.depthSlice = 0xffffffff
