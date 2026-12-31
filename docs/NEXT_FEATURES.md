@@ -12,8 +12,13 @@ status column as work lands, and put test results in `docs/evidence/`.
   be over-optimized for that or turn into a multiplexer.
 - It should feel like a native Mac product. The look and feel matters as much
   as the feature, above all for the pane overview and rewind.
-- Speed should be at least around Ghostty's standard. It is not yet: see the
-  [comparison](evidence/2026-12-31-ghostty-comparison.md).
+- **Ghostty's speed is the minimum, not the goal.** Reaching it is a basic
+  requirement; after that, keep going past it. Kiwi matches it for long plain
+  and styled output, and is behind on short prints, Unicode, reply time and
+  memory: see the [comparison](evidence/2026-12-31-ghostty-comparison.md#after-the-fixes).
+- **Anyone should be able to see inside Kiwi with one command.** Use
+  `script/debug` ([guide](DEBUGGING.md)) before guessing, and add to it when a
+  question needs a probe it does not have.
 - Ghostty and Rex features come first where they are missing. The features
   below are meant to go beyond both.
 

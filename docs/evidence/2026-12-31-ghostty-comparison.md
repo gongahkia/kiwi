@@ -92,7 +92,7 @@ One plain long run was an outlier at 54 MiB/s; the cause is unknown.
 
 ## Why Kiwi is still slower
 
-Diagnosis only; nothing below is fixed yet. Measured with separate probes for
+This is the diagnosis; [the next section](#after-the-fixes) says what was fixed. Measured with separate probes for
 each layer, then with an instrumented copy of Kiwi in a live window.
 
 - **Reading.** macOS returns 1 KiB per read. Kiwi's reader thread calls `poll`
@@ -115,3 +115,45 @@ each layer, then with an instrumented copy of Kiwi in a live window.
 were 44 whether Kiwi drew eight passes or one. Six of the eight passes draw
 nothing in an idle window, and skipping them brought idle memory from 219 to
 204 MiB. What the driver blocks are for is unknown.
+
+## After the fixes
+
+Same method as the matched comparison: five runs each, 182×51 cells, on the
+M-series MacBook, commit `68577a6e`. Medians, with ranges in brackets.
+
+| | Kiwi | Ghostty |
+| --- | --- | --- |
+| Plain, long | 312 MiB/s (306–342) | 365 (346–367) |
+| Styled, long | 126 (125–130) | 123 (120–123) |
+| Unicode, long | 172 (167–176) | 346 (345–348) |
+| Plain, short | 92 (63–112) | 222 (212–232) |
+| Styled, short | 65 (59–71) | 99 (96–100) |
+| Unicode, short | 92 (44–118) | 215 (193–222) |
+| Plain, short, after a pause | 71 (69–85) | 101 (98–102) |
+| Styled, short, after a pause | 46 (44–49) | 60 (58–61) |
+| Unicode, short, after a pause | 43 (40–47) | 73 (70–73) |
+| Reply, median | 0.39 ms (0.38–0.42) | 0.22 (0.17–0.23) |
+| Reply, 95th percentile | 0.90 ms (0.74–1.23) | 0.37 (0.33–0.45) |
+| Idle memory | 203 MiB (203–204) | 157 (157–158) |
+| Memory after output | 281 MiB (276–305) | 158 (158–158) |
+| Time to a window | 249 ms (243–563) | 304 (292–313) |
+
+What changed:
+
+- **Reading:** the reader retries a full 1 KiB read before it sleeps. Alone it
+  went from 145–250 to about 410–425 MiB/s.
+- **Blocks:** a streaming pane's output is handled as one block a frame, up to
+  2 MiB, so the per-block work is done once. Bursts reach large blocks sooner.
+- **Styles:** what a style means is remembered between history chunks.
+- **A lost wake-up.** Output that arrived while Kiwi was looking for window
+  events did not wake it, so it could sleep up to 40 ms with output waiting. This
+  was a bug, and explains the untraced time at the start of a burst. After the
+  fix, no wake was missed in about 730 waits over five runs.
+- **Memory:** render passes that draw nothing are skipped. The first version of
+  that check never took effect, and only this comparison showed it; it now has a
+  test.
+
+Still behind, with what is known: short prints spend their time in the last
+screenful (Lua) and in `model-update` steps of 12 to 21 ms; Unicode costs about
+twice as much as plain text in the native lane. Why memory stays high after
+output was not investigated.

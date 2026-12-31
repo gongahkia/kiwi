@@ -59,9 +59,11 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    Dock, and a Dock menu. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
 6. **Looks.** Background blur, a background image, and a full-screen action.
-7. **Output speed and idle memory.** Large output runs at about half of Ghostty's
-   speed, a third for Unicode, and idle memory is 219 against 157 MiB
-   ([comparison](evidence/2026-12-31-ghostty-comparison.md#matched-comparison)).
+7. **Output speed and memory.** Ghostty is the minimum
+   ([comparison](evidence/2026-12-31-ghostty-comparison.md#after-the-fixes)). In order of
+   the gap: memory after heavy output (281 against 158 MiB), short prints (about
+   40% of its speed for plain and Unicode, 65% for styled), long Unicode (half), reply time (0.39 against 0.22 ms),
+   idle memory (203 against 157 MiB). Start with `script/debug trace`.
 8. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
