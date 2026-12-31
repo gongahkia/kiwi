@@ -123,6 +123,7 @@ font-size = 18
 ligatures = true
 contextual-alternates = true
 scrollback-limit = 4000
+rewind-memory = 8
 scrollbar = always
 command-map = true
 overview-pinch = true
@@ -193,7 +194,7 @@ rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
-actions, the command map and timer, and the `scrollbar` policy reload in the same session.
+actions, the command map and timer, `rewind-memory`, and the `scrollbar` policy reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
 resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
 follow activation. Staging temporarily
@@ -240,6 +241,9 @@ Each pane keeps up to `scrollback-limit` lines (50,000 by default) in at most
 when either is reached. Ordinary shell output needs 3 to 8 MiB for 50,000
 lines; only output that changes colour in almost every cell reaches the memory
 limit first.
+
+`rewind-memory` is how many MiB each pane keeps for [rewind](#rewind): 8 by
+default, up to 1024, and 0 to record nothing.
 
 `scrollbar = always|never` controls the primary-screen scrollback scrollbar
 and defaults to `always`. It appears when the primary screen has retained
@@ -1613,6 +1617,55 @@ so Peek shows only colors there. The same goes for text a remote command left
 behind, and for tmux, screen and Zellij, which do not say where a pane's text
 comes from. A program that uses the mouse itself, such as an editor, gets no
 peeks. `peek = false` turns it off.
+
+## Rewind
+
+Kiwi keeps a recording of what each pane showed, so you can go back to a screen
+that scrolled away, was cleared, or belonged to a full-screen program such as an
+editor, a coding agent or `htop`. Press `Command+Shift+R`, or choose **View >
+Rewind** or `Rewind` in the palette (action `rewind`). A timeline slides up from
+the bottom of the pane, and the pane shows what was on screen at that moment.
+
+| To | Do |
+| --- | --- |
+| Move freely | Drag the knob, or scroll over the pane or the timeline |
+| Go to the previous or next change on screen | `Left`, `Right`; hold to go faster |
+| Go to the previous or next command | `Option+Left`, `Option+Right`, or click a mark |
+| Go to the oldest moment, or to now | `Home`, `End` |
+| Play or pause | `Space`, or the play button; the button beside it switches between 1×, 4× and 16× |
+| Return to the present | `Esc`, `Command+Shift+R`, or **Now** |
+
+The label says how far back you are, for example "Viewing 2 minutes ago", with
+the time and the command. Each mark is a command: red failed, blue is running,
+gray is anything else, as in the command map. Marks need shell integration.
+
+- **Your programs keep running** and their output keeps being recorded. While
+  you look at the past, nothing you type, paste or drop reaches them.
+- You can select, copy and find text in the past. Find looks at the moment
+  shown, and keeps its query as you move.
+- The text is drawn a little smaller, so the whole screen fits above the timeline.
+- Pauses longer than 3 seconds are shortened to 3 seconds on the timeline and
+  in playback. The times in the labels are the real ones.
+- Choosing another pane, opening a command tool or reloading the configuration
+  returns to the present.
+
+**How far back.** 8 MiB usually covers 2 to 6 hours of a coding agent, an editor
+or `htop`, and about 40 minutes of a build that prints 40 lines every second. The
+oldest part goes first. When a program prints faster than anyone can read, Kiwi
+keeps about 20 screens a second, falling to one a second, and not every line.
+
+**Privacy.** The recording is only in memory. It is never written to disk, is not
+part of a saved layout, and goes when its pane closes, or, if Undo Close can still
+bring the pane back, when that ends. Kiwi records what programs print and not what you type, so
+a password typed at a prompt that hides it is not recorded. Anything a program
+prints on screen is, and **Clear Scrollback** does not remove it from the
+recording. Set `rewind-memory = 0` and reload to drop every recording.
+
+**Images are not kept.** Where a program drew a picture, the past shows
+empty space of the same size.
+
+Going back never repeats what a program asked for: no replies, clipboard
+access, notifications, sounds, title changes or file access.
 
 ## Quick terminal
 

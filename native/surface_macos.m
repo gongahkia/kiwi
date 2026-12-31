@@ -1752,6 +1752,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [view_menu addItem:[NSMenuItem separatorItem]];
   [view_menu addItem:kiwi_cocoa_menu_item(@"Scroll to Top", KIWI_ACTION_SCROLL_TO_TOP)];
   [view_menu addItem:kiwi_cocoa_menu_item(@"Scroll to Bottom", KIWI_ACTION_SCROLL_TO_BOTTOM)];
+  [view_menu addItem:kiwi_cocoa_menu_item(@"Rewind", KIWI_ACTION_REWIND)];
   [view_menu addItem:[NSMenuItem separatorItem]];
   // AppKit appends Show Tab Bar, Show All Tabs and Enter Full Screen to a menu titled View.
 

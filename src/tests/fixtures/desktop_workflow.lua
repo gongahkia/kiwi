@@ -41,6 +41,27 @@ function Window:hide_output_bar()
   return hide_bar(self)
 end
 
+-- What rewind's timeline shows, and where it is.
+local rewinds, place_rewind, update_rewind, mark_rewind, hide_rewind = {}, Window.place_rewind, Window.update_rewind, Window.mark_rewind, Window.hide_rewind
+function Window:place_rewind(x, y, width, height, handler)
+  local tall = Window.rewind_height(width)
+  rewinds[self] = { x = x, y = y + height - tall, width = width, height = tall, marks = {} }
+  return place_rewind(self, x, y, width, height, handler)
+end
+function Window:update_rewind(position, playing, speed, headline, detail)
+  local shown = rewinds[self]
+  shown.position, shown.playing, shown.speed, shown.headline, shown.detail = position, playing, speed, headline, detail
+  return update_rewind(self, position, playing, speed, headline, detail)
+end
+function Window:mark_rewind(marks)
+  rewinds[self].marks = marks
+  return mark_rewind(self, marks)
+end
+function Window:hide_rewind(animated)
+  rewinds[self] = nil
+  return hide_rewind(self, animated)
+end
+
 function Window:clipboard_write(text)
   if #text ~= 0 then assert(self:cocoa_private_clipboard_round_trip(text)) end
   clipboard[self] = text
@@ -264,7 +285,7 @@ local function status(manager)
           cell_heights = cell_heights, title = titles[window], subtitle = subtitles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
           labels = labels, details = details, previews = previews, views = views, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
-          bar = bars[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
+          bar = bars[window], rewind = rewinds[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
       end
     end
   end

@@ -68,7 +68,7 @@ nothing folded, and 0.37 ms with folds in view. A pin's runner used 18 MB.
   rerun, exit status, startup noise, ignored files, pause, a command that
   triggers itself, a risky one, and closing during a run that ignores SIGTERM.
 - `./script/desktop-workflow-smoke --folds-and-pins-only` covers both in a live
-  window with screenshots 40 to 44 and 50 to 54. It was written but **not run**.
+  window with screenshots 50 to 54 (pins) and 55 to 59 (folds). It was written but **not run**.
 
 ## Not verified
 

@@ -128,6 +128,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 91, action = "rewind", kind = "panel", title = "Rewind",
+  description = "Scrub back through what this pane showed, full-screen programs included.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 96, action = "toggle-fold", kind = "command", title = "Fold Command Output",
   description = "Show a finished command's output as one line, or open it again.",
 }

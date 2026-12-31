@@ -39,10 +39,10 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | Done, checked in a window ([notes](evidence/2026-12-31-command-views.md)) |
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
-| 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
+| 4 | Rewind | Scrub a pane back to what it showed earlier | Built, not yet checked in a window ([notes](evidence/2026-12-31-rewind.md)) |
 | 5 | Peek | Hover a path, image or color to preview it | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Done, checked in a window ([notes](evidence/2026-12-31-overview-and-peek.md)) |
-| 7 | Live widgets | Programs draw charts, progress rings and buttons | Built, not yet checked in a window ([note](evidence/2026-12-31-widgets.md)) |
+| 7 | Live widgets | Programs draw charts, progress rings and buttons | Done, checked in a window ([note](evidence/2026-12-31-widgets.md)) |
 | 8 | Pinned commands | Output stays visible and reruns when files change | Built, needs a live run ([note](evidence/2026-12-31-folds-and-pins.md)) |
 | 9 | Command timer | Live timer on long commands, with an estimate from earlier runs | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 10 | Smart folding | Long output collapses to one line; click to open | Built, needs a live run ([note](evidence/2026-12-31-folds-and-pins.md)) |
@@ -65,8 +65,7 @@ it just gets clicked through) and a share card (nice, rarely used).
 - **Rewind:** a slim timeline slides up from the bottom of the pane, with a
   mark per command. A label says how far back the view is. Programs keep
   running, Esc returns to now, and past text can be selected and copied.
-  Nothing goes to disk unless the user turns that on. It depends on the
-  compact history storage.
+  Nothing goes to disk. Images are not kept.
 - **Peek and overview:** the overview draws each pane's cells natively at small
   size, so what is shown is live and hidden tabs stay asleep. The
   [notes](evidence/2026-12-31-overview-and-peek.md) say why the GPU renderer is

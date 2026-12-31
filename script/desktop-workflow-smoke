@@ -1192,6 +1192,108 @@ def run_widgets(root, work, report):
         (work / name).unlink(missing_ok=True)
 
 
+def exercise_rewind(kiwi):
+    kiwi.file("ready", "yes")
+    kiwi.label(1, "Kiwi ❯")
+    left, option, arrow = "123 {} \uf702", 0x80000, 0xa00000
+
+    def rewound(description, predicate=lambda view: True, seconds=8):
+        return kiwi.until(1, lambda v: v.get("rewind") and predicate(v), description, seconds)
+
+    def shows(view, text):
+        return any(text in line for line in view["previews"][-1])
+
+    def open_rewind():
+        kiwi.send(1, f"appkit-key 15 {0x120000} r")  # Shift+Command+R through the menu
+        rewound("timeline open at now", lambda v: v["rewind"].get("headline") == "Now")
+        time.sleep(0.4)  # the slide
+
+    kiwi.send(1, "shell echo early-''output")
+    kiwi.until(1, lambda v: shows(v, "early-output"), "early output")
+    kiwi.send(1, "shell sh -c 'echo broken-''build; exit 3'")
+    kiwi.until(1, lambda v: shows(v, "broken-build"), "failed command")
+    kiwi.send(1, "shell printf '\\033[?1049h\\033[2J\\033[HFULL-''SCREEN'; sleep 1; printf '\\033[?1049l'")
+    kiwi.until(1, lambda v: shows(v, "FULL-SCREEN"), "full-screen program")
+    kiwi.until(1, lambda v: not shows(v, "FULL-SCREEN"), "full-screen program left")
+    kiwi.send(1, "shell clear; printf '\\033[3J'; echo after-''clear")
+    kiwi.until(1, lambda v: shows(v, "after-clear") and not shows(v, "early-output"), "cleared")
+    kiwi.shot(1, "40-rewind-before")
+
+    open_rewind()
+    view = rewound("a mark per command", lambda v: any(mark["kind"] == "failed" for mark in v["rewind"]["marks"]))
+    assert len(view["rewind"]["marks"]) >= 4, view["rewind"]["marks"]
+    assert shows(view, "after-clear"), view["previews"]
+    kiwi.shot(1, "41-rewind-now")
+    typed = view["input_bytes"]
+    for _ in range(60):
+        view = kiwi.send(1, "appkit-key " + left.format(arrow))["1"]
+        time.sleep(0.05)
+        if shows(kiwi.send(0, "status")["1"], "FULL-SCREEN"):
+            break
+    view = rewound("the full-screen program is back", lambda v: shows(v, "FULL-SCREEN") and v["rewind"]["headline"].startswith("Viewing "))
+    kiwi.shot(1, "42-rewind-full-screen")
+    kiwi.send(1, "appkit-key " + left.format(arrow | option))
+    rewound("Option+Left goes to the failed command", lambda v: shows(v, "broken-build") and "exit 3" in v["rewind"]["detail"])
+    kiwi.shot(1, "43-rewind-failed-command")
+    kiwi.send(1, "action select-all")
+    kiwi.send(1, "action copy")
+    kiwi.until(1, lambda v: "broken-build" in (v.get("clipboard") or ""), "text copied from the past")
+    kiwi.send(1, "text ls")
+    kiwi.send(1, "enter")
+    view = rewound("typing says how to leave", lambda v: v["rewind"]["headline"].startswith("Press Esc"))
+    kiwi.shot(1, "44-rewind-typing")
+    assert view["input_bytes"] == typed, f"{view['input_bytes'] - typed} bytes reached the shell from the past"
+
+    # Drag the knob from now to near the start with the mouse; the arithmetic is KiwiRewindBar.layout.
+    kiwi.send(1, "appkit-key " + "119 {} \uf72b".format(arrow))  # End
+    bar = rewound("End returns the knob to now", lambda v: v["rewind"]["position"] == 1)["rewind"]
+    first = bar["x"] + 102 + min(230, round(bar["width"] * 0.27)) + 10 + 8
+    last, y = bar["x"] + bar["width"] - 82, bar["y"] + 23
+    kiwi.send(1, f"mouse down {last} {y} 0")
+    began = time.monotonic()
+    for step in range(1, 21):
+        kiwi.send(1, f"mouse drag {last + (first - last) * step * 0.045} {y} 0")
+    print(f"rewind: 20 drag steps in {(time.monotonic() - began) * 1000:.0f} ms", flush=True)
+    view = rewound("dragged near the start", lambda v: abs(v["rewind"]["position"] - 0.1) < 0.03)
+    kiwi.shot(1, "45-rewind-dragged")
+    kiwi.send(1, f"mouse up {last + (first - last) * 0.9} {y} 0")
+    kiwi.send(1, "text  ")  # the space bar
+    rewound("playing", lambda v: v["rewind"]["playing"])
+    rewound("playback reaches now", lambda v: v["rewind"]["headline"] == "Now" and not v["rewind"]["playing"], 40)
+
+    kiwi.send(1, "appkit-key 53 0 escape")
+    kiwi.until(1, lambda v: not v.get("rewind") and shows(v, "after-clear"), "Esc returns to the present")
+    kiwi.shot(1, "46-rewind-left")
+    kiwi.send(1, "shell printf yes > ~/after-rewind")
+    kiwi.file("after-rewind", "yes")
+
+    # Output goes on underneath, in a narrow window, beside another pane.
+    kiwi.send(1, "resize 480 420")
+    kiwi.send(1, "shell for i in 1 2 3 4 5 6 7 8; do sleep 0.4; echo tick-$i; done")
+    kiwi.until(1, lambda v: shows(v, "tick-2"), "ticking")
+    open_rewind()
+    kiwi.send(1, "appkit-key " + left.format(arrow))
+    held = rewound("one tick back", lambda v: v["rewind"]["position"] < 1)["previews"]
+    time.sleep(2.5)
+    view = rewound("the past stays put while output goes on")
+    assert view["previews"] == held, (held, view["previews"])
+    kiwi.shot(1, "47-rewind-narrow")
+    kiwi.send(1, f"appkit-key 15 {0x120000} r")
+    kiwi.until(1, lambda v: not v.get("rewind") and shows(v, "tick-8"), "the shortcut closes it and the output is there")
+    kiwi.send(1, "resize 1100 620")
+    kiwi.send(1, "action split-right")
+    kiwi.until(1, lambda v: len(v["previews"]) == 2 and v["bracketed"] == [True, True], "two panes")
+    kiwi.send(1, "shell echo right-''one")
+    kiwi.until(1, lambda v: any("right-one" in line for pane in v["previews"] for line in pane), "right pane output")
+    kiwi.send(1, "menu rewind")
+    rewound("one pane rewinds")
+    kiwi.send(1, "appkit-key " + left.format(arrow))
+    time.sleep(0.4)
+    kiwi.shot(1, "48-rewind-split")
+    kiwi.send(1, "action previous-pane")
+    kiwi.until(1, lambda v: not v.get("rewind"), "choosing another pane returns to now")
+
+
 def exercise_folds(kiwi, config):
     """Folding by key, click, palette and setting, and what stays reachable inside a fold."""
     kiwi.file("ready", "yes")
@@ -1221,17 +1323,17 @@ def exercise_folds(kiwi, config):
     folded = shows("1,284 lines · 3 errors · click to open", "the build folded to one line")
     assert sum("▸" in line for line in lines(folded)) >= 3, lines(folded)
     assert folded["history_depth"][0] == depth, "folding changed the history"
-    kiwi.shot(1, "40-folded")
+    kiwi.shot(1, "55-folded")
     click("▸ 1,284")
     opened = shows("▾ 1,284 lines", "a click opened the build")
     assert any("compiling 2 " in line for line in lines(opened)), lines(opened)
-    kiwi.shot(1, "41-fold-opened")
+    kiwi.shot(1, "56-fold-opened")
     click("▾ 1,284")
     shows("▸ 1,284 lines", "a click on the mark closed it")
 
     kiwi.send(1, "resize 640 420")
     shows("▸ 1,284 lines", "the fold survived a narrower window")
-    kiwi.shot(1, "42-fold-narrow")
+    kiwi.shot(1, "57-fold-narrow")
     kiwi.send(1, "resize 900 560")
     shows("▸ 1,284 lines", "the fold survived the way back")
 
@@ -1240,7 +1342,7 @@ def exercise_folds(kiwi, config):
     kiwi.send(1, "native paste compiling 777 of")
     kiwi.send(1, "native enter")
     shows("compiling 777 of", "Find opened the fold around its match")
-    kiwi.shot(1, "43-fold-found")
+    kiwi.shot(1, "58-fold-found")
     kiwi.send(1, "native escape")
     kiwi.until(1, lambda v: v.get("bar") is None, "Find closed")
     kiwi.send(1, "action scroll-to-bottom")
@@ -1260,7 +1362,7 @@ def exercise_folds(kiwi, config):
     assert any("800" in line for line in lines(view)), "the last command folded by itself"
     kiwi.send(1, "action scroll-to-top")
     shows("▸ 101 lines", "an earlier long command folded by itself")
-    kiwi.shot(1, "44-fold-automatic-light")
+    kiwi.shot(1, "59-fold-automatic-light")
     config.write_text(original)
 
 
@@ -2289,6 +2391,12 @@ finally:
             run_widgets(root, work, report)
             report.write_text(json.dumps({"status": "passed", "widgets": "passed"}) + "\n")
             return
+        if args.rewind_only:
+            with Kiwi(root, work, report.parent, "rewind") as kiwi:
+                exercise_rewind(kiwi)
+                kiwi.quit()
+            report.write_text(json.dumps({"status": "passed", "rewind": "passed"}) + "\n")
+            return
         if args.folds_and_pins_only:
             run_folds_and_pins(root, work, report)
             report.write_text(json.dumps({"status": "passed", "folds": "passed", "pins": "passed"}) + "\n")
@@ -2356,6 +2464,7 @@ def main():
     modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
     modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
     modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
+    modes.add_argument("--rewind-only", action="store_true", help="run the rewind timeline workflow")
     modes.add_argument("--folds-and-pins-only", action="store_true", help="run the folded output and pinned command workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
