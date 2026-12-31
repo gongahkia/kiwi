@@ -197,7 +197,7 @@ function State.new(columns, rows, options)
     },
     saved_private_modes = {},
     tab_stops = {},
-    scrollback = Scrollback.new(options.scrollback_limit or 2000, options.scrollback_memory),
+    scrollback = Scrollback.new(options.scrollback_limit or 50000, options.scrollback_memory),
     palette_generation = 0,
     search = Search.new(),
     search_generation = 0,

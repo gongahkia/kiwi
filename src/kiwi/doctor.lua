@@ -63,7 +63,7 @@ local function configuration(getenv)
     },
     terminal = {
       ambiguous_width = bounded(getenv("KIWI_AMBIGUOUS_WIDTH") or "1", 32),
-      scrollback_lines = bounded(getenv("KIWI_SCROLLBACK") or "2000", 32),
+      scrollback_lines = bounded(getenv("KIWI_SCROLLBACK") or "50000", 32),
       term = "xterm-kiwi",
     },
   }

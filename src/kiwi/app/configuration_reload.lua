@@ -27,8 +27,9 @@ end
 
 function Reload.prepare(options)
   local current, candidate = options.current, options.candidate
-  if current.ambiguous_width ~= candidate.ambiguous_width or current.scrollback_limit ~= candidate.scrollback_limit then
-    return nil, "ambiguous-width and scrollback-limit require a new terminal session"
+  if current.ambiguous_width ~= candidate.ambiguous_width or current.scrollback_limit ~= candidate.scrollback_limit
+    or current.scrollback_memory ~= candidate.scrollback_memory then
+    return nil, "ambiguous-width, scrollback-limit and scrollback-memory require a new terminal session"
   end
   local self = setmetatable({ entries = {}, previous_font = options.font, font = options.font }, Reload)
   local ok, message = pcall(function()
