@@ -26,6 +26,7 @@ Config.edit_template = [[# Kiwi configuration
 # diagnostics-report = false
 # clipboard-toast = true
 # confirm-close = true
+# clipboard-paste-protection = true
 # activity-indicators = true
 # dock-badge = true
 # undo-close-seconds = 10
@@ -258,6 +259,7 @@ local function defaults()
     osc9_notifications = "off",
     clipboard_toast = true,
     confirm_close = true,
+    clipboard_paste_protection = true,
     macos_option_as_alt = false,
     activity_indicators = true,
     dock_badge = true,
@@ -476,6 +478,8 @@ local function apply_value(config, key, raw, line)
     config.diagnostics_report = parse_boolean(raw, line)
   elseif key == "clipboard-toast" then
     config.clipboard_toast = parse_boolean(raw, line)
+  elseif key == "clipboard-paste-protection" then
+    config.clipboard_paste_protection = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
   elseif key == "macos-option-as-alt" then

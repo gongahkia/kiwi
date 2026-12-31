@@ -51,6 +51,8 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(Config.parse("", "test").confirm_close, true)
     Assert.equal(Config.parse("confirm-close = false", "test").confirm_close, false)
     Assert.equal(Config.parse("", "test").activity_indicators, true)
+    Assert.equal(Config.parse("", "test").clipboard_paste_protection, true)
+    Assert.equal(Config.parse("clipboard-paste-protection = false", "test").clipboard_paste_protection, false)
     Assert.equal(Config.parse("", "test").macos_option_as_alt, false)
     for raw, value in pairs({ ["true"] = true, ["false"] = false, left = "left", ["\"right\""] = "right" }) do
       Assert.equal(Config.parse("macos-option-as-alt = " .. raw, "test").macos_option_as_alt, value)

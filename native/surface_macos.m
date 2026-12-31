@@ -1925,6 +1925,27 @@ int kiwi_cocoa_confirm_close(GLFWwindow *window, const char *message, const char
   }
 }
 
+/* Press Return's or Escape's button on the sheet that opens next, from inside its modal loop. */
+void kiwi_cocoa_confirm_answer_smoke(GLFWwindow *window, int accept, double delay) {
+  @autoreleasepool {
+    NSWindow *native_window = glfwGetCocoaWindow(window);
+    NSTimer *timer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *unused) {
+      (void)unused;
+      NSMutableArray<NSView *> *views = [NSMutableArray array];
+      if (native_window.attachedSheet.contentView != nil) [views addObject:native_window.attachedSheet.contentView];
+      for (NSUInteger index = 0; index < views.count; index++) {
+        NSButton *button = (NSButton *)views[index];
+        if ([button isKindOfClass:NSButton.class] && [button.keyEquivalent isEqualToString:accept ? @"\r" : @"\e"]) {
+          [button performClick:nil];
+          return;
+        }
+        [views addObjectsFromArray:views[index].subviews];
+      }
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+  }
+}
+
 int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, void *userdata) {
   @autoreleasepool {
     if (![NSThread isMainThread] || window == NULL || callback == NULL) {

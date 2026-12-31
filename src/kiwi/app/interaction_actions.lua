@@ -129,7 +129,7 @@ function Interaction.workspace(action, workspace, columns, rows)
   return nil, "unknown workspace action"
 end
 
-function Interaction.terminal(action, state, clipboard, enqueue, hint_regexes, paste_event)
+function Interaction.terminal(action, state, clipboard, enqueue, hint_regexes, paste_event, confirm_paste)
   if action == "open-url-hints" or action == "copy-url-hints" then
     state:hints_begin(action == "copy-url-hints" and "copy" or "open"); return true
   end
@@ -150,7 +150,7 @@ function Interaction.terminal(action, state, clipboard, enqueue, hint_regexes, p
     if SearchInput.editing(state) then return SearchInput.paste(state, clipboard) end
     if state.vi and state.vi.active then return nil, "vi-active" end
     if paste_event and state.modes.clipboard_paste_events then return paste_event() end
-    local bytes, reason = clipboard:paste(state)
+    local bytes, reason = clipboard:paste(state, nil, confirm_paste)
     if bytes == nil then return nil, reason end
     enqueue(bytes)
     return true

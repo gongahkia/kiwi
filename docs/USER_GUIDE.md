@@ -144,6 +144,7 @@ notify-on-program-status = never
 program-status-sound = false
 undo-close-seconds = 10
 macos-option-as-alt = false
+clipboard-paste-protection = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
 # keybind = ctrl+alt+t = new-tab
@@ -234,6 +235,22 @@ with the latter choosing an existing window),
 `Ctrl+Shift+W` (close pane), `Ctrl+Shift+Alt+T` (undo close),
 `Ctrl+Shift+Enter` (split right), and `Ctrl+Shift+J` (split down).
 `Ctrl+Shift+P` opens the command palette.
+
+### Paste protection
+
+Pasted text can run commands before you have read it. Kiwi asks first, and
+shows the first lines, when you paste:
+
+- text with a line break into a program that does not mark pasted text
+  (bracketed paste), where each line could run at once. Current versions of
+  zsh, Bash and fish mark it at their prompts, so they do not ask;
+- text that contains the sequence that ends a marked paste, which could make
+  the rest run.
+
+**Paste** sends the text and **Cancel** sends nothing. Output waits while the
+question is open. Set `clipboard-paste-protection = false` to paste without
+asking. Text pasted into Find, programs that read the clipboard themselves
+(mode 5522) and `kiwi ctl ... send-text` never ask.
 
 ### Undo close
 

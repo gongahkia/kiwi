@@ -36,6 +36,7 @@ int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
 uint32_t kiwi_cocoa_context_menu(void* window, const char* spec);
 uint32_t kiwi_cocoa_context_menu_smoke(void* window, const char* spec, uint32_t index);
+void kiwi_cocoa_confirm_answer_smoke(void* window, int accept, double delay);
 int kiwi_cocoa_confirm_close(void* window, const char* message, const char* informative, const char* button);
 int kiwi_cocoa_menu_shortcut(uint32_t action, char* output, size_t capacity);
 int kiwi_cocoa_toolbar_invoke_smoke(void* window, uint32_t action);
@@ -559,6 +560,11 @@ end
 function Window:cocoa_context_menu_smoke(items, index)
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
   return cocoa_menu_actions[tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index))]
+end
+
+-- Press a button of the next sheet, so an automated run can answer it.
+function Window:cocoa_confirm_answer_smoke(accept, delay)
+  native.kiwi_cocoa_confirm_answer_smoke(self.handle, accept and 1 or 0, delay)
 end
 
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,

@@ -455,6 +455,7 @@ local function dispatch(line)
     key(window, string.byte("U"), keys.mod_control)
     enter_text(window, value)
     key(window, keys.key_enter)
+  elseif verb == "clipboard-lines" then assert(window:clipboard_write((value:gsub("|", "\n"))))
   elseif verb == "clipboard" then assert(window:clipboard_write(value))
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
@@ -465,6 +466,9 @@ local function dispatch(line)
   elseif verb == "zoom-wheel" then
     window.on_pointer({ kind = "wheel", x = 20, y = 20, delta = assert(tonumber(value)),
       modifiers = keys.mod_super, time = window:time() })
+  elseif verb == "answer-sheet" then
+    local answer, delay = value:match("^(%a+) ([%d.]+)$")
+    window:cocoa_confirm_answer_smoke(answer == "accept", tonumber(delay))
   elseif verb == "appkit-key" then
     local code, modifiers, characters = value:match("^(%d+) (%d+) (%S+)$")
     appkit_key(window, tonumber(code), tonumber(modifiers), characters == "escape" and "\27" or characters == "dead" and "" or characters == "return" and "\r" or characters)

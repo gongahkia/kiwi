@@ -207,6 +207,15 @@ class Kiwi:
         if captured.returncode or not target.exists():
             print(f"screenshot {name} unavailable: {captured.stderr.strip() or captured.returncode}", flush=True)
 
+    def shot_later(self, window, name, delay):
+        """Capture a window while a sheet holds up Kiwi's own replies."""
+        directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+        if directory:
+            Path(directory).mkdir(parents=True, exist_ok=True)
+            number = self.send(0, "status")[str(window)]["appkit"]["window_number"]
+            subprocess.Popen(["sh", "-c", 'sleep "$1"; exec screencapture -x -o -l "$2" "$3"', "shot", str(delay), str(number),
+                              str(Path(directory) / f"{name}.png")])
+
     def quit(self, window=1):
         self.send(window, "quit")
         status = self.process.wait(timeout=15)
@@ -1193,6 +1202,28 @@ def exercise_native_input(kiwi):
         kiwi.file("pasted", "pasted")
     check("Command-V paste", paste)
 
+    def risky_paste():
+        # cat does not mark pasted text, so a paste with line breaks asks first.
+        for answer, expected in (("cancel", "typed\n"), ("accept", "one\ntwo\ntyped\n")):
+            kiwi.send(1, f"shell cat > ~/risky-{answer}")
+            kiwi.until(1, lambda v: v["bracketed"] == [False], "cat owns the terminal")
+            kiwi.send(1, "clipboard-lines one|two|")
+            kiwi.send(1, f"answer-sheet {answer} 1.5")
+            if answer == "accept":
+                kiwi.shot_later(1, "paste-sheet", 0.9)
+            key(9, COMMAND, "v")
+            for code, character in ((17, "t"), (16, "y"), (35, "p"), (14, "e"), (2, "d")):
+                key(code, 0, character)
+            key(36, 0, "return")
+            key(2, CONTROL, "d")
+            kiwi.file(f"risky-{answer}", expected)
+            kiwi.until(1, lambda v: v["bracketed"] == [True], "back at the prompt")
+        kiwi.send(1, "clipboard-lines echo one|echo two")
+        key(9, COMMAND, "v")
+        screen("echo two") # zsh marks pasted text, so nothing asks
+        key(8, CONTROL, "c")
+    check("risky paste asks", risky_paste)
+
     height = view()["cell_heights"][0]
 
     def wheel_zoom():
@@ -1347,7 +1378,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, clipboard, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
+    print("AppKit input passed: selection, clipboard, risky paste, wheel, scroll bar, divider, focus, composition, Option as Alt, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):

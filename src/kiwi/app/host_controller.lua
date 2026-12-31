@@ -1526,6 +1526,17 @@ function Controller.run(window, host, options)
       if trace then trace:record("input-queued", trace_window, trace.clock(), #bytes) end
     end
 
+    -- The sheet runs AppKit's event loop, so the pane can close or lose focus while it is up.
+    local function confirm_paste(text, risk)
+      if not configuration.clipboard_paste_protection then return true end
+      local session = active_session
+      local message, informative = require("kiwi.app.paste_protection").question(text, risk)
+      local answer
+      if window.confirm_close then answer = window:confirm_close(message, informative, "Paste") end
+      if answer == nil then io.stderr:write("Kiwi clipboard paste rejected: could not ask about risky text\n") end
+      return answer == true and session == active_session and not session.pty.exited
+    end
+
     function panel.paste_event()
       local sent, status = terminal:paste_event(window, pty, window:time(), false)
       if sent then
@@ -1779,7 +1790,7 @@ function Controller.run(window, host, options)
           panel.view:key(string.byte(action == "copy" and "C" or "V"), glfw.mod_control, glfw, clipboard)
           return true
         end
-        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, configuration.hint_regexes, panel.paste_event)
+        local changed, reason = Interaction.terminal(action, state, clipboard, enqueue_input, configuration.hint_regexes, panel.paste_event, confirm_paste)
         if changed then renderer:invalidate("terminal") end
         return changed, reason
       end,
@@ -2332,8 +2343,8 @@ function Controller.run(window, host, options)
         if not copied then report_clipboard_failure("copy", status) end
       elseif encoded.local_action == "paste" then
         if state.modes.clipboard_paste_events then modal_input:claim(key) end
-        local pasted, status = Interaction.terminal("paste", state, clipboard, enqueue_input, nil, panel.paste_event)
-        if not pasted and status ~= "empty" then report_clipboard_failure("paste", status) end
+        local pasted, status = Interaction.terminal("paste", state, clipboard, enqueue_input, nil, panel.paste_event, confirm_paste)
+        if not pasted and status ~= "empty" and status ~= "cancelled" then report_clipboard_failure("paste", status) end
       elseif encoded.local_action == "search_begin" then
         state:search_begin("forward")
         renderer:invalidate("search")

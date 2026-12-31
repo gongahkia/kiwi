@@ -61,6 +61,7 @@ function Clipboard.new(bridge, options)
       osc52_read_platform_error = 0,
       paste_success = 0,
       paste_empty = 0,
+      paste_cancelled = 0,
       paste_over_limit = 0,
       paste_invalid_utf8 = 0,
       paste_unavailable = 0,
@@ -141,7 +142,14 @@ function Clipboard:read_osc52_reply(selection, maximum_bytes)
   return "\27]52;" .. selection .. ";" .. Base64.encode(text) .. "\27\\", "success"
 end
 
-function Clipboard:paste(state, maximum_bytes)
+-- Why pasting text could run something the user did not mean to, or nil.
+function Clipboard.paste_risk(text, modes)
+  if text:find(closing, 1, true) then return "marker" end -- would end a bracketed paste early
+  if not modes.bracketed_paste and text:find("[\r\n]") then return "lines" end
+end
+
+-- `confirm(text, risk)` is asked about risky text; anything but true cancels.
+function Clipboard:paste(state, maximum_bytes, confirm)
   maximum_bytes = maximum_bytes or self.maximum_bytes
   assert(type(maximum_bytes) == "number" and maximum_bytes >= 1 and maximum_bytes % 1 == 0,
     "paste limit must be a positive integer")
@@ -163,6 +171,11 @@ function Clipboard:paste(state, maximum_bytes)
   if #text == 0 then
     self:record("paste", "empty")
     return nil, "empty"
+  end
+  local risk = confirm and Clipboard.paste_risk(text, state.modes)
+  if risk and confirm(text, risk) ~= true then
+    self:record("paste", "cancelled")
+    return nil, "cancelled"
   end
   if state.modes.bracketed_paste then text = opening .. text .. closing end
   self:record("paste", "success")
