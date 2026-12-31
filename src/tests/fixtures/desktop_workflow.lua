@@ -487,7 +487,7 @@ local function dispatch(line)
     for _ = 1, tonumber(times) do appkit_key(window, tonumber(code), 0, characters, { 10 }, true) end
     appkit_key(window, tonumber(code), 0, characters, { 11 })
   elseif verb == "mouse" then
-    local phase, x, y, modifiers = value:match("^(%a+) ([%d.]+) ([%d.]+) (%d+)$")
+    local phase, x, y, modifiers = value:match("^(%a+) (-?[%d.]+) (-?[%d.]+) (%d+)$")
     appkit_mouse(window, phase, tonumber(x), tonumber(y), tonumber(modifiers), 1)
   elseif verb == "click" then
     local count, x, y, modifiers = value:match("^(%d) ([%d.]+) ([%d.]+) (%d+)$")
