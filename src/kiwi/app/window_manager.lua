@@ -575,7 +575,9 @@ local function run(self)
     local started, reason = self:_start(initial)
     if started == nil then error(reason) end
   end
+  local window_api = self.window_api
   while #self.controllers > 0 do
+    local pool = window_api.begin_turn and window_api.begin_turn()
     local pending, pending_reason = self:_start_pending()
     if not pending then error(pending_reason) end
     if restore_selection then
@@ -596,6 +598,7 @@ local function run(self)
     if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
+    if pool then window_api.end_turn(pool) end
   end
   local written, write_reason = self:_write_layout()
   if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
