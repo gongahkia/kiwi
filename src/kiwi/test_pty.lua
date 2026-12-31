@@ -739,6 +739,154 @@ for _, shell in ipairs({ "bash", "zsh", "fish", "nu" }) do
   else io.stdout:write("SKIP integrated composer PTY check (", shell, " unavailable).\n") end
 end
 
+-- The controller's part of a command view, over a real shell: open, press a key, follow the next prompt.
+test("integrated_zsh_command_view_stages_a_file_and_reads_the_result", function()
+  local zsh, git = command_path("zsh"), command_path("git")
+  if not zsh or not git then io.stdout:write("SKIP command view PTY check (zsh or git unavailable).\n"); return end
+  local Terminal = require("kiwi.session.terminal")
+  local Panel = require("kiwi.app.command_panel")
+  local CommandView = require("kiwi.app.command_view")
+  local Integration = require("kiwi.process.shell_integration")
+  local Filesystem = require("kiwi.platform.filesystem")
+  local root = assert(os.getenv("KIWI_ROOT"))
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-view.XXXXXX"))
+  local directory = assert(Filesystem.realpath(assert(temporary:read("*l"))))
+  temporary:close()
+  local terminal, child
+  local function write(name, text)
+    local file = assert(io.open(directory .. "/" .. name, "wb"))
+    assert(file:write(text))
+    file:close()
+  end
+  local function index_of()
+    local process = assert(io.popen("cd " .. shell_quote(directory) .. " && git -c core.quotepath=false diff --cached --name-only"))
+    local text = process:read("*a")
+    process:close()
+    return text
+  end
+  local ok, problem = xpcall(function()
+    write(".zshrc", "unset HISTFILE\nPROMPT='%~ %% '\n")
+    write(".gitignore", ".*\n")
+    write("my file.txt", "one\n")
+    write("-dash 'ü'.txt", "one\n")
+    write("*.txt", "one\n")
+    local environment = require("kiwi.process.environment").terminal(root .. "/.build/terminfo")
+    for name, value in pairs({ HOME = directory, ZDOTDIR = directory, XDG_CONFIG_HOME = directory, XDG_STATE_HOME = directory, XDG_CACHE_HOME = directory,
+      HISTFILE = "/dev/null", RPROMPT = "", TMUX = false, LESS = false, PAGER = false, GIT_PAGER = false, LC_ALL = "en_US.UTF-8", skip_global_compinit = "1",
+      GIT_CONFIG_NOSYSTEM = "1", GIT_AUTHOR_NAME = "Ada", GIT_AUTHOR_EMAIL = "a@example.com", GIT_COMMITTER_NAME = "Ada", GIT_COMMITTER_EMAIL = "a@example.com" }) do environment[name] = value end
+    local command, additions = Integration.prepare({ zsh }, root .. "/integrations/v1", function(name) return environment[name] end)
+    for name, value in pairs(additions) do environment[name] = value end
+    terminal = Terminal.new({ columns = 120, rows = 30 })
+    local state = Terminal.state(terminal)
+    child = Pty.spawn(command, 120, 30, environment, { cwd = directory })
+    local function prompt() return Panel.prompt(state, child:is_foreground()) end
+    local function wait(label, predicate)
+      local deadline = Metrics.monotonic_seconds() + 8
+      repeat
+        terminal:write(child:read_available(4096))
+        local responses = table.concat(terminal:pop_responses())
+        if responses ~= "" then child:enqueue(responses) end
+        child:flush()
+        if predicate() then return end
+        ffi.C.usleep(5000)
+      until child.eof or Metrics.monotonic_seconds() >= deadline
+      state:select_all()
+      error("did not reach " .. label .. ":\n" .. (state:selection_text(65536) or ""))
+    end
+    local function ready(label, previous) wait(label, function() return prompt() and prompt() ~= previous and state.modes.bracketed_paste end) end
+    local function run(line)
+      local idle = prompt()
+      child:enqueue(line .. "\r")
+      ready("the prompt after " .. line, idle)
+    end
+    local function open(follow)
+      return CommandView.open(state, CommandView.newest(state), { exists = Filesystem.kind, hostname = require("kiwi.process.local_directory").hostname(),
+        command = follow and follow.command })
+    end
+    local function perform(model, key, item)
+      return CommandView.perform(model, key, assert(model:find(item), "no row for " .. item), { state = state, prompt = prompt(), foreground = child:is_foreground() })
+    end
+    local function screen()
+      state:select_all()
+      local text = state:selection_text(65536) or ""
+      state.selection:clear()
+      return text
+    end
+
+    ready("the first prompt")
+    run("git init -q -b main . && git commit -q --allow-empty -m start && git status")
+    local model = open()
+    Assert.equal(model.title, "Git status")
+    -- Stage three awkward names, each followed to its refreshed list.
+    local staged = {}
+    for _, name in ipairs({ "*.txt", "my file.txt" }) do
+      Assert.truthy(model:data(model:find(name)).untracked, name)
+      local idle = prompt()
+      local bytes, reason, follow = perform(model, "s", name)
+      child:enqueue(assert(bytes, reason))
+      ready("the prompt after staging " .. name, idle)
+      model = open(follow)
+      Assert.equal(model.title, "Git status")
+      Assert.truthy(model:data(model:find(name)).staged, name .. " should read back as staged")
+      staged[#staged + 1] = name
+      Assert.equal(index_of(), table.concat(staged, "\n") .. "\n", "only the chosen file may be staged")
+    end
+    local quoted = "-dash 'ü'.txt" -- a name with a quote is typed for review, because not every shell reads that quoting alike
+    child:enqueue(assert(perform(model, "s", quoted)))
+    wait("the typed command", function() return screen():find("git add -- ", 1, true) and state.primary.cursor.column > 30 end)
+    Assert.equal(index_of(), "*.txt\nmy file.txt\n")
+    local idle = prompt()
+    child:enqueue("\r")
+    ready("the prompt after Return", idle)
+    Assert.equal(index_of(), "*.txt\n-dash 'ü'.txt\nmy file.txt\n")
+
+    -- A destructive key types the command and leaves the file alone until Return.
+    run("git commit -qm all; echo two > 'my file.txt'; git status --short")
+    model = open()
+    require("kiwi.input.prompt_click").note_input(state)
+    child:enqueue(assert(perform(model, "x", "my file.txt")))
+    wait("the discard command at the prompt", function() return screen():find("git restore -- 'my file.txt'", 1, true) end)
+    Assert.equal(read_file(directory .. "/my file.txt"), "two\n")
+    Assert.equal(perform(model, "s", "my file.txt"), nil, "a second key must not join the typed command")
+    idle = prompt()
+    child:enqueue("\r")
+    ready("the prompt after the reviewed discard", idle)
+    Assert.equal(read_file(directory .. "/my file.txt"), "one\n")
+
+    -- A pager leaves nothing, or only the page that was read; running it again fills the list.
+    if command_path("less") then
+      for _, less in ipairs({ "R", "RX" }) do
+        run("for i in $(seq 60); do git commit -q --allow-empty -m \"change $i\"; done; export LESS=" .. less)
+        idle = prompt()
+        child:enqueue("git log\r")
+        wait("the pager", function() return not child:is_foreground() and screen():find("change 60", 1, true) end)
+        child:enqueue("q")
+        ready("the prompt after the pager", idle)
+        model = open()
+        Assert.truthy(model.rerun, "LESS=" .. less)
+        if less == "R" then Assert.equal(model.status, "No output was kept. Git may have shown it in a pager.") end
+        idle = prompt()
+        local bytes, reason, follow = CommandView.perform(model, "r", 1, { state = state, prompt = prompt(), foreground = child:is_foreground() })
+        child:enqueue(assert(bytes, reason))
+        ready("the prompt after the full log", idle)
+        model = open(follow)
+        Assert.equal(model.title, "Git log")
+        Assert.equal(#model.rows, less == "R" and 62 or 122)
+      end
+    end
+
+    run("mkdir sub; touch extra; git status --short")
+    model = open()
+    run("cd sub")
+    Assert.truthy(select(2, perform(model, "s", "extra")):find("another folder", 1, true))
+  end, debug.traceback)
+  if child then child:shutdown() end
+  if terminal then terminal:close() end
+  local cleanup = os.execute("rm -rf -- " .. shell_quote(directory))
+  assert(ok, problem)
+  Assert.equal(cleanup, 0)
+end)
+
 test("table_cli_streams_text_fields_through_a_real_pty", function()
   local transcript, state, status = pump({ "/bin/sh", "-c", [[printf 'Path\tStatus\nalpha\t\nbeta\tfailed' | "$1" src/kiwi/app/main.lua --table]],
     "table-test", arg[-1] or "luajit" }, 80, 10)

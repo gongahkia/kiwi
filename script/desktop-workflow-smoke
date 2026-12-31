@@ -1297,6 +1297,52 @@ def exercise_native_input(kiwi):
         secure(False, "off from the menu switch")
     check("secure keyboard entry", secure_input)
 
+    def command_view():
+        repo = kiwi.work / "view repo"
+
+        def heading(text):
+            return kiwi.until(1, lambda v: v["labels"][0].startswith(text), f"the view shows {text!r}")
+
+        def status():
+            kiwi.send(1, "shell clear") # on its own line: it would also wipe the command a view is chosen by
+            kiwi.until(1, lambda v: not any(line.strip() for line in v["previews"][0][1:]), "a clear screen")
+            kiwi.send(1, "shell git status")
+            kiwi.until(1, lambda v: any("Untracked files" in line for line in v["previews"][0])
+                       and any("❯" in line for line in v["previews"][0][3:]), "git status finished")
+            kiwi.send(1, "action view-command-output")
+
+        kiwi.send(1, "shell mkdir -p ~/'view repo' && cd ~/'view repo' && git init -q -b main . && echo one > 'a file.txt' && echo two > b.txt")
+        kiwi.file("view repo/b.txt", "two\n")
+        second = at(5, 3) # rows start on the third line; the panel itself reports no cell size
+        status()
+        heading("Git status  1/2")
+        kiwi.shot(1, "command-view")
+        click(second)
+        heading("Git status  2/2")
+        key(1, 0, "s")
+        # The view closes, git runs, and the view opens again at the next prompt with the same file selected.
+        shown = kiwi.until(1, lambda v: v["labels"][0].startswith("Git status  1/2") and any(line.startswith("staged ") and "b.txt" in line for line in v["previews"][0]), "the staged file")
+        assert not any("s" == line.strip() for line in shown["previews"][0]), "the key was typed"
+        staged = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"], capture_output=True, text=True, timeout=5).stdout
+        assert staged == "b.txt\n", staged
+        click(second)
+        heading("Git status  2/2")
+        key(7, 0, "x")
+        screen("git clean -fd -- 'a file.txt'")
+        time.sleep(0.5)
+        assert (repo / "a file.txt").exists(), "a destructive key ran without Return"
+        key(8, CONTROL, "c")
+        status()
+        heading("Git status  1/2")
+        time.sleep(0.5) # so the next two clicks are a double-click of their own
+        click(second, 2)
+        kiwi.until(1, lambda v: not v["labels"][0].startswith("Git status") and any(line.startswith("one") for line in v["previews"][0]), "a double-click viewed the file")
+        key(12, 0, "q")
+        kiwi.until(1, lambda v: v["bracketed"] == [True], "back at the prompt")
+        kiwi.send(1, "shell cd ~")
+        clear("alpha beta gamma", "second row", "日本語 wide")
+    check("command view", command_view)
+
     height = view()["cell_heights"][0]
 
     def wheel_zoom():
@@ -1464,7 +1510,7 @@ def run_native_input(root, work, report):
         exercise_native_input(kiwi)
         kiwi.quit()
     report.write_text(json.dumps({"status": "passed"}) + "\n")
-    print("AppKit input passed: selection, formatted copy, click to move, long drags, clipboard, risky paste, secure entry, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
+    print("AppKit input passed: selection, formatted copy, click to move, long drags, clipboard, risky paste, secure entry, command views, wheel, scroll bar, divider, focus, composition, Option as Alt, function keys, held keys and tab keys.")
 
 
 def run_native_workspace(root, work, report):
