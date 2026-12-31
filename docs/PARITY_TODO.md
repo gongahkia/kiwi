@@ -53,10 +53,8 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    The steps by hand are in the [notes](evidence/2026-12-31-menu-bar-and-projects.md#not-verified).
 3. **Pane overview and peek**: built and passing their live check. The steps by
    hand are in the [notes](evidence/2026-12-31-overview-and-peek.md#not-verified).
-4. **Folding and pinned commands**: built, waiting for their first live run:
-   `./script/desktop-workflow-smoke --folds-and-pins-only --report .build/folds-and-pins.json`,
-   then the [open checks](evidence/2026-12-31-folds-and-pins.md#not-verified).
-   Projects do not save pins yet.
+4. **Folding and pinned commands**: built and checked in a window. The
+   [open checks](evidence/2026-12-31-folds-and-pins.md#not-verified) remain.
 5. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, and a Dock menu. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.

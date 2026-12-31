@@ -48,13 +48,11 @@ pass their live checks. The [user guide](../USER_GUIDE.md#menu-bar-item) says ho
   went, if they all go within ten seconds of the first. Otherwise closing a
   window, which closes tabs one by one, would save only the last tab.
 
-### Hook for pinned commands
+### Pinned commands
 
 Each pane in a space may have `pins`, a list of up to 16 objects of at most
-4 KiB. The store bounds them and nothing more. An opened pane has them in
-`session.space.pins`, and saving writes that table back. Pinned commands must
-check their own fields and set `session.space = session.space or {}` first. The
-format is described at the top of `src/kiwi/session/project_store.lua`.
+4 KiB. The store bounds them and nothing more. `Projects.pin` checks the first
+one and starts its runner in the pane; saving writes it back. The format is described at the top of `src/kiwi/session/project_store.lua`.
 
 ## Checks
 

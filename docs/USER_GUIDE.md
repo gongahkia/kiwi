@@ -335,9 +335,9 @@ While the command runs, other keys go to it. The rules:
 - Closing the pane stops the command, and Undo Close does not bring it back.
 
 Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
-[shell integration](SHELL_INTEGRATION.md), and not Bash. Saved layouts, templates
-and projects do not keep pins yet; they reopen that pane as a shell in the same
-folder.
+[shell integration](SHELL_INTEGRATION.md), and not Bash. A saved
+[project](#projects) brings its pins back, and they wait for a change or `r`.
+Saved layouts and templates reopen that pane as a shell in the same folder.
 
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.

@@ -70,10 +70,22 @@ nothing folded, and 0.37 ms with folds in view. A pin's runner used 18 MB.
 - `./script/desktop-workflow-smoke --folds-and-pins-only` covers both in a live
   window with screenshots 50 to 54 (pins) and 55 to 59 (folds). It was written but **not run**.
 
+## Live check
+
+`--folds-and-pins-only` and `--projects-only` pass on an Apple Silicon Mac
+(2026-12-31), and their pictures were looked at. They found three faults, now fixed:
+
+- One click anywhere left an empty selection, which stopped automatic folding.
+- The pin's messages were cut off in a pane 40 columns wide.
+- A pin reopened with its project closed at once: its runner started in the
+  project's folder instead of Kiwi's.
+
+A pin that comes back with a project shows its command and runs nothing until a
+file changes or `r` is pressed. A risky one still asks first.
+
 ## Not verified
 
-- Anything in a live window: how the fold line and mark look, the pointing hand,
-  the messages, the menu items, the split's width and focus.
+- By hand in a window: the pointing hand over a fold and the right-click items.
 - VoiceOver on a fold line.
 - Pins with fish and Nushell, or on a network folder, where FSEvents may
   report nothing.
@@ -84,6 +96,6 @@ nothing folded, and 0.37 ms with folds in view. A pin's runner used 18 MB.
 
 ## Left open
 
-- Layouts, templates and projects reopen a pin as a shell in its folder.
+- Layouts and templates reopen a pin as a shell in its folder. Projects bring the pin back.
 - Bash does not report the exact command, so it cannot be pinned.
 - A failed pin run counts as a recent failure in the menu bar item.
