@@ -1,16 +1,18 @@
 #!/usr/bin/env luajit
--- Draw the pane overview with sample panes into PNG files, light and dark, without opening a window.
--- usage: script/overview-preview DIRECTORY (after make native)
+-- Draw the pane overview with sample panes, and peek with sample files, into PNG files, light and dark,
+-- without opening a window.
+-- usage: script/native-preview DIRECTORY (after make native)
 local ffi, root = require("ffi"), arg[0]:match("^(.*)/script/[^/]+$") or "."
 package.path = root .. "/src/?.lua;" .. root .. "/src/?/init.lua;" .. package.path
 local Json = require("kiwi.json")
-local out = assert(arg[1], "usage: script/overview-preview DIRECTORY")
+local out = assert(arg[1], "usage: script/native-preview DIRECTORY")
 os.execute("mkdir -p '" .. out .. "'")
 ffi.cdef([[
   int32_t kiwi_overview_begin(void*, const char*);
   int32_t kiwi_overview_update(const uint8_t*, size_t);
   void kiwi_overview_screen(int32_t, const uint32_t*, int32_t, int32_t, double, double, uint32_t, int32_t, int32_t, uint32_t);
   int32_t kiwi_overview_picture(const char*, double, double, int32_t, const char*, double);
+  int32_t kiwi_peek_picture(const uint8_t*, size_t, const char*, int32_t);
 ]])
 local lib = ffi.load(root .. "/.build/native/libkiwi_surface.dylib")
 local bit = require("bit")
@@ -82,4 +84,22 @@ for _, dark in ipairs({ true, false }) do
   scene("forty", forty, dark)
   scene("filter", { { 1, 2 }, { 1, 1, 1 }, { 1 } }, dark, "work")
   scene("nothing", { { 1, 2 } }, dark, "zebra")
+end
+
+local here = io.popen("cd '" .. root .. "' && pwd"):read("*l")
+local revision = io.popen("git -C '" .. root .. "' rev-list --no-merges -1 HEAD -- src"):read("*l")
+for name, request in pairs({
+  text = { paths = { { path = "src/kiwi/app/quick_terminal.lua", line = 48 } } }, start = { paths = { { path = "Makefile" } } },
+  folder = { paths = { { path = "src/kiwi/app" } } }, small = { paths = { { path = "native" } } }, missing = { paths = { { path = "Makefile", line = 99999 } } },
+  image = { paths = { { path = out .. "/seven-dark.png" } } }, note = { paths = { { path = ".build/native/libkiwi_surface.dylib" } } }, commit = { hash = revision:sub(1, 9) },
+  color = { color = { r = 30, g = 144, b = 255, a = 1, hex = "#1E90FF", rgb = "rgb(30 144 255)", hsl = "hsl(210 100% 56%)" } },
+  clear = { color = { r = 255, g = 99, b = 71, a = 0.5, hex = "#FF634780", rgb = "rgb(255 99 71 / 50%)", hsl = "hsl(9 100% 64% / 50%)" } },
+}) do
+  request.base, request.home = here, os.getenv("HOME")
+  local text = Json.encode(request)
+  for dark = 0, 1 do
+    local path = ("%s/peek-%s-%s.png"):format(out, name, dark == 1 and "dark" or "light")
+    assert(lib.kiwi_peek_picture(text, #text, path, dark) == 1, path)
+    print(path)
+  end
 end
