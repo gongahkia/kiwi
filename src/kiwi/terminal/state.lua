@@ -38,7 +38,8 @@ State.title_stack_limit = 10
 State.reflow = Reflow
 local GCB = Properties.grapheme_break
 local ascii_codepoints = {}
-for codepoint = 0x20, 0x7e do ascii_codepoints[codepoint] = { codepoint } end
+local ascii_glyphs = {}
+for codepoint = 0x20, 0x7e do ascii_codepoints[codepoint], ascii_glyphs[codepoint] = { codepoint }, string.char(codepoint) end
 local unicode_clusters = ClusterPool.new()
 
 local dec_special_graphics = {
@@ -1642,6 +1643,79 @@ function State:write_codepoint(glyph, codepoint)
   end
   self:write_new_cluster(glyph, codepoint, gcb)
   self.last_print_glyph, self.last_print_codepoint = glyph, codepoint
+end
+
+-- Printable ASCII between two controls, a row at a time. It must leave the same
+-- cells, damage and cursor as writing each character alone.
+function State:write_ascii_run(bytes, first, last)
+  local context = self.grapheme_context
+  if self.text_counters or self.modes.insert or self.character_sets[self.character_sets.gl] ~= "ascii"
+    or (context and context.last_gcb == GCB.prepend) then
+    for index = first, last do
+      local codepoint = bytes:byte(index)
+      self:write_codepoint(ascii_glyphs[codepoint], codepoint)
+    end
+    return
+  end
+  self:clear_grapheme_context()
+  local screen = self.active_screen
+  local foreground, background, flags, foreground_slot, background_slot, underline_style, underline_color, underline_slot = Attributes.resolve(screen.attributes, self.colors)
+  local hyperlink_id = screen.hyperlink_id
+  if hyperlink_id ~= nil then flags = flags + Attributes.flags.hyperlink end
+  local index, stats, column, row = first, self.stats, nil, nil
+  while index <= last do
+    local cursor = self:prepare_cluster_write(1)
+    column, row = cursor.column, cursor.row
+    local right, left = self:write_right_boundary(cursor), self:horizontal_margins()
+    if column < left then right = left - 1 end -- the right margin applies once inside
+    local count = math.min(last - index + 1, right - column + 1)
+    local source = screen.rows[row]
+    self:attach_active_command_region(source)
+    local changed, run = 0, 0
+    local base = self:index(0, row)
+    for offset = 0, count - 1 do
+      local position, codepoint = column + offset, bytes:byte(index + offset)
+      local target, glyph = screen:get(position, row), ascii_glyphs[codepoint]
+      if target.continuation or target.width == 2 then self:clear_cluster_at(position, row) end
+      if target.glyph == glyph and target.fg == foreground and target.bg == background
+        and target.fg_slot == foreground_slot and target.bg_slot == background_slot and target.flags == flags
+        and target.width == 1 and target.codepoints == ascii_codepoints[codepoint]
+        and target.underline_style == underline_style and target.underline_color == underline_color and target.underline_slot == underline_slot
+        and target.continuation == nil and target.anchor_column == nil and target.display_text == nil and target.hyperlink_id == hyperlink_id then
+        if run > 0 then self.text_damage:mark_range(base + position - run, run); run = 0 end
+      else
+        target.glyph, target.fg, target.bg, target.fg_slot, target.bg_slot = glyph, foreground, background, foreground_slot, background_slot
+        target.flags, target.codepoints, target.width = flags, ascii_codepoints[codepoint], 1
+        -- avoid adding storage for absent optional fields
+        if target.underline_style ~= underline_style then target.underline_style = underline_style end
+        if target.underline_color ~= underline_color then target.underline_color = underline_color end
+        if target.underline_slot ~= underline_slot then target.underline_slot = underline_slot end
+        if target.continuation ~= nil then target.continuation = nil end
+        if target.anchor_column ~= nil then target.anchor_column = nil end
+        if target.display_text ~= nil then target.display_text = nil end
+        if target.hyperlink_id ~= hyperlink_id then target.hyperlink_id = hyperlink_id end
+        changed, run = changed + 1, run + 1
+      end
+    end
+    if run > 0 then self.text_damage:mark_range(base + column + count - run, run) end
+    if changed > 0 then
+      source.text_revision = (source.text_revision or 0) + changed
+      stats.mutations = stats.mutations + changed
+      self:invalidate_search()
+    end
+    self.damage:mark_range(base + column, count)
+    index, column = index + count, column + count - 1
+    if column < right or column < left then self:set_cursor(column + 1, row, true)
+    else
+      if right ~= cursor.column then self:set_cursor(right, row, true) end
+      cursor.pending_wrap = true
+    end
+  end
+  local codepoint = bytes:byte(last)
+  context = self.grapheme_context_storage
+  context.screen, context.row, context.column, context.codepoints, context.last_gcb = screen, row, column, ascii_codepoints[codepoint], GCB.other
+  self.grapheme_context = context
+  self.last_print_glyph, self.last_print_codepoint = ascii_glyphs[codepoint], codepoint
 end
 
 function State:repeat_last_print(count)

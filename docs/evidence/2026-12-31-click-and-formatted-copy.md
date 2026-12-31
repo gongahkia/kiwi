@@ -28,7 +28,7 @@ plain text.
   resizing, the escaping and trimming of HTML, and which links survive.
 - Real zsh, fish 4.10 and Nushell on this Mac: click between two typed words,
   then type there. macOS's Bash 3.2 is skipped by that test.
-- `make cocoa-input-e2e` covers both in a live window. Not run yet.
+- `make cocoa-input-e2e` covers both in a live window. It passed on this Mac at `00078984`, all 26 steps.
 
 ## Not verified
 

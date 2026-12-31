@@ -64,6 +64,7 @@ local suites = {
   "tests.test_accessibility_projection",
   "tests.test_harfbuzz_diff",
   "tests.test_parser",
+  "tests.test_ascii_run",
   "tests.test_kitty_graphics",
   "tests.test_kitty_clipboard",
   "tests.test_cocoa_clipboard",
