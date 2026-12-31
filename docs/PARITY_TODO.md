@@ -52,6 +52,10 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
 2. **Menu bar item and project spaces**: built, waiting for their first live
    run. Run `make menu-bar-check` and `make projects-check`, then the steps in the
    [notes](evidence/2026-12-31-menu-bar-and-projects.md#not-verified).
+   Folding and pinned commands wait for theirs too: run
+   `./script/desktop-workflow-smoke --folds-and-pins-only --report .build/folds-and-pins.json`
+   ([open checks](evidence/2026-12-31-folds-and-pins.md#not-verified)). Projects
+   do not save pins yet.
 3. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, and a Dock menu. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.

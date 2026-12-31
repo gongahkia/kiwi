@@ -42,6 +42,7 @@ LUA_PATH='src/?.lua;src/?/init.lua;;' luajit src/kiwi/test.lua workspace interac
 CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-pty-watch
 CFLAGS='-fsanitize=thread -fno-omit-frame-pointer' make test-pty-watch
 CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-file-watch
+CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' make test-tree-watch
 make configuration-reload-smoke
 ```
 
@@ -89,7 +90,8 @@ only the matching PTY tests.
 
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`, or
-use `--command-map-only` for the command map and timer.
+use `--command-map-only` for the command map and timer, or
+`--folds-and-pins-only` for folded output and pinned commands.
 Set `KIWI_DESKTOP_SCREENSHOTS` to a directory to save a window capture at
 each reviewed step (Find, command output, composer, command blocks, URL hints,
 split divider and pane-drag target). Capture needs Screen Recording permission

@@ -127,6 +127,7 @@ scrollbar = always
 command-map = true
 command-timer = true
 command-timer-after = 5
+fold-long-output = 0
 ambiguous-width = 1
 foreground = #d8dee9
 background = #2e3440
@@ -268,6 +269,68 @@ pagers and other full-screen programs are not timed. Earlier times are kept
 in memory only, for up to 256 command lines, and are gone when Kiwi quits.
 `command-timer = false` turns it off. Both need [shell integration](SHELL_INTEGRATION.md),
 and both settings apply on reload.
+
+**Folding** shows a finished command's output as one quiet line under its
+prompt, such as `▸ 1,284 lines · 3 errors · click to open`. Press `⇧⌘L`
+(`Ctrl+Shift+L`), or right-click the output and choose **Fold Output**. That
+folds the topmost command in view while you are scrolled up, or the last command
+at the prompt. `⌥⇧⌘L` (`Ctrl+Shift+Alt+L`) folds every finished output of five
+lines or more, and opens them all when all are folded. Click the line to open
+it; click `▾ 1,284 lines` at the end of the command's line to close it again.
+Errors are counted by looking for words such as `error:` in the first 5,000
+lines, so the number is a hint.
+
+- Only lines that have scrolled into the history fold. Programs can still
+  write to the rows on screen, so those fold as they leave it.
+- Folding changes the view and not the history. Find, vi mode and links reach
+  text inside a fold, and going to a match opens it.
+- **Copying across a fold copies everything in it**, not the line that stands
+  for it. A selection that starts or ends on that line takes in the whole output.
+- `fold-long-output = 200` also folds by itself: when a command finishes,
+  earlier ones that succeeded with 200 lines or more. It never folds the
+  running or last command, a failed one or one you have opened, and does
+  nothing while you are scrolled up, selecting or searching. The default `0`
+  folds only when you ask.
+- Folds last as long as the pane. They need shell integration and cover the last
+  256 commands.
+
+**Pinned commands** keep a command's output beside your work and run it again
+when files change. Run it once, then choose **Pin Command** from the command
+palette or the right-click menu, or press `w` in a command view. A narrow pane
+opens with the output you already have, and the keyboard stays where it was.
+Below the output it shows the exit status, when it ran, what changed since the
+last run, and what it will do next.
+
+| Key in the pin | What it does |
+| --- | --- |
+| `r` | Run now; stops a run in progress first |
+| `p` | Pause, or watch again |
+| `y` | Agree to run a command that can change or delete things |
+| `i` | After a loop: ignore the files the command itself writes |
+| `q` | Close |
+
+While the command runs, other keys go to it. The rules:
+
+- It watches the command's folder and everything below it, and runs about 0.3 s
+  after the last change (2 s at most while files keep changing), one run at a time.
+- Changes in `.git`, `node_modules` and editor swap files do not count, nor does
+  whatever `.gitignore` covers. Outside a git repository Kiwi skips usual build and
+  cache folders such as `build` and `target` instead.
+- Only you can pin. Nothing in a project folder can.
+- Commands that command views would only type for you (`rm`, `git push` and
+  similar) ask once first. This is a list of known commands, not a guarantee:
+  a script or an alias can still delete things, so read the line the pin shows.
+- A command that keeps changing files it watches is paused after four runs, with
+  the name of the file.
+- It runs in your login shell, so aliases and functions work. What your startup
+  files print is left out. Your home folder and `/` are not watched: there it
+  runs only when you press `r`.
+- Closing the pane stops the command, and Undo Close does not bring it back.
+
+Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
+[shell integration](SHELL_INTEGRATION.md), and not Bash. Saved layouts, templates
+and projects do not keep pins yet; they reopen that pane as a shell in the same
+folder.
 
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
