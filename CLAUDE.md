@@ -6,6 +6,8 @@ Windows code (`docs/adr/0052-macos-only.md`). Start with
 `docs/PARITY_TODO.md`: its "Next" section lists what to work on next, and the
 rest is the backlog.
 `docs/TESTING.md` lists every check and what it needs.
+When something is slow or wrong, run `./script/debug` before writing a probe
+(`docs/DEBUGGING.md`).
 
 ## Working here
 

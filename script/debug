@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""See inside Kiwi: one command per question. Start here when something is slow or wrong.
+
+  output    Where does printed output spend its time? No window needed.
+  trace     What did a real window do, moment by moment, while a program ran?
+  memory    What is a new window's memory made of?
+  compare   How does this build compare with Ghostty right now?
+  ci        Why did the last CI run fail? Reads the reports it saved.
+
+Builds Kiwi first, so a fresh clone needs only the Homebrew packages in
+docs/REFERENCE.md.
+
+Windows opened here use a private configuration and never restore or save a
+layout. Results go under .build/debug. docs/DEBUGGING.md says how to read them.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / ".build" / "debug"
+LUAJIT = os.environ.get("LUAJIT", "luajit")
+KINDS = ("plain", "styled", "unicode")
+
+
+def environment(**extra):
+    return dict(os.environ, LUA_PATH=f"{ROOT}/src/?.lua;{ROOT}/src/?/init.lua;;", KIWI_ROOT=str(ROOT), **extra)
+
+
+def sample(kind, repeat):
+    if kind == "plain":
+        lines = "".join("%07d the quick brown fox jumps over the lazy dog 0123456789 abcdefghij\r\n" % i for i in range(20000))
+    elif kind == "styled":
+        lines = "".join("\x1b[3%dm%07d\x1b[1m quick\x1b[0m \x1b[38;2;%d;80;200mbrown\x1b[0m fox \x1b[4mjumps\x1b[0m over\r\n"
+                        % (i % 8, i, i % 256) for i in range(20000))
+    else:
+        lines = "".join("%07d 日本語 é ✓ 界 Ünïcödé text line\r\n" % i for i in range(20000))
+    return lines.encode() * repeat
+
+
+def child(out):
+    """Runs inside the terminal. Each measurement ends when the terminal answers a query."""
+    import tty
+    tty.setraw(0)
+
+    def ask():
+        started, got = time.perf_counter(), b""
+        os.write(1, b"\x1b[6n")
+        while not got.endswith(b"R"):
+            if not select.select([0], [], [], 60)[0]:
+                raise SystemExit("no reply")
+            got += os.read(0, 64)
+        return time.perf_counter() - started
+
+    ask()
+    time.sleep(1.5)
+    size, pid, terminal = list(os.get_terminal_size()), os.getppid(), None
+    while pid > 1 and terminal is None:
+        parent, name = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.split(None, 1)
+        if re.search("ghostty|luajit|kiwi", os.path.basename(name.strip()), re.I):
+            terminal = pid
+        pid = int(parent)
+    result = {"size": size, "terminal": terminal, "idle_mib": footprint(terminal)[0]}
+    replies = []
+    for _ in range(100):
+        replies.append(ask() * 1000)
+        time.sleep(0.005)
+    replies.sort()
+    result["reply_ms_p50"], result["reply_ms_p95"] = replies[50], replies[95]
+    for name, repeat, pause in (("short", 2, 0), ("long", 30, 0), ("after_pause", 2, 0.3)):
+        for kind in KINDS:
+            data = memoryview(sample(kind, repeat))
+            time.sleep(pause)
+            started, left = time.perf_counter(), data
+            while left:
+                left = left[os.write(1, left[:65536]):]
+            ask()
+            result[f"{kind}_{name}_mib_s"] = len(data) / 1048576 / (time.perf_counter() - started)
+    time.sleep(1)
+    result["after_output_mib"] = footprint(terminal)[0]
+    partial = Path(out + ".partial")
+    partial.write_text(json.dumps(result))
+    partial.rename(out)
+
+
+def footprint(pid):
+    text = subprocess.run(["footprint", str(pid)], capture_output=True, text=True).stdout
+    unit = {"KB": 1 / 1024, "MB": 1, "GB": 1024, "B": 1 / 1048576}
+    total = re.search(r"Footprint:\s+([\d.]+)\s+([KMG]?B)", text)
+    rows = [(float(size) * unit[scale], name.strip()) for size, scale, name in
+            re.findall(r"^\s*([\d.]+) ([KMG]?B)\s+[\d.]+ [KMG]?B\s+[\d.]+ [KMG]?B\s+\d+\s+(.+)$", text, re.M)]
+    return (float(total[1]) * unit[total[2]] if total else None), [row for row in rows if row[1] != "TOTAL"]
+
+
+class Window:
+    """A Kiwi window of its own, stopped when the block ends."""
+
+    def __init__(self, command, **extra):
+        self.command, self.extra = command, extra
+
+    def __enter__(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="kiwi-debug-"))
+        (self.folder / "kiwi.conf").write_text("font-size = 13\nconfirm-close = false\nlive-config-reload = false\n")
+        self.errors = open(OUT / "kiwi-stderr.log", "w")
+        self.process = subprocess.Popen(
+            [LUAJIT, "src/kiwi/app/main.lua", "--no-restore-layout", "--config", str(self.folder / "kiwi.conf"), "--", *self.command],
+            cwd=ROOT, env=environment(KIWI_LAYOUT_PATH=str(self.folder / "layout.json"), **self.extra),
+            stdout=subprocess.DEVNULL, stderr=self.errors)
+        return self
+
+    def __exit__(self, *_):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+        self.errors.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def output(args):
+    print("Without a window. The app also draws, so its speed is lower.\n")
+    print(f"{'MiB/s':<9}{'reading':>9}{'processing':>12}{'together':>10}   fast lane              busy processing  largest block")
+    for kind in args.kind or KINDS:
+        with tempfile.NamedTemporaryFile(suffix=".txt") as file:
+            file.write(sample(kind, 30))
+            file.flush()
+            run = subprocess.run([LUAJIT, "src/kiwi/bench/output.lua", kind, file.name], cwd=ROOT, env=environment(), capture_output=True, text=True)
+        if run.returncode:
+            raise SystemExit(run.stderr)
+        r = json.loads(run.stdout)
+        print(f"{kind:<9}{r['reading_mib_s']:>9.0f}{r['processing_mib_s']:>12.0f}{r['together_mib_s']:>10.0f}   "
+              f"{r['fast_lane_bytes']:.1%} in {r['fast_lane_time']:.0%} of time{r['processing_share']:>15.0%}{r['largest_block'] / 1024:>12.0f} KiB")
+    print("\nThe slower of reading and processing is the limit. Bytes outside the fast lane take the Lua path;"
+          "\nif that share is high, find the sequence src/kiwi/terminal/flood.lua does not know.")
+
+
+def trace(args):
+    path, log = OUT / f"trace-{time.strftime('%H%M%S')}.json", OUT / f"log-{time.strftime('%H%M%S')}.jsonl"
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        text = OUT / "sample.txt"
+        text.write_bytes(sample("plain", 4) + sample("styled", 4) + sample("unicode", 4))
+        command = ["/bin/sh", "-c", 'sleep 1; cat "$1"; sleep 1; cat "$1"; sleep 1', "sh", str(text)]
+    # Kiwi writes the trace when it quits by itself.
+    with Window(command, KIWI_PERFORMANCE_TRACE=str(path), KIWI_LOG=str(log), KIWI_MAX_SECONDS=str(args.seconds)) as window:
+        window.process.wait(args.seconds + 20)
+    if not path.exists():
+        raise SystemExit("Kiwi wrote no trace; see " + str(OUT / "kiwi-stderr.log"))
+    show_trace(path, args.all)
+    print(f"\nTrace {path}\nLog   {log}\nMore  ./script/inspect-performance-trace {path} --around-ms MS")
+
+
+def show_trace(path, everything=False):
+    report = json.loads(Path(path).read_text())
+    events = sorted(report["events"], key=lambda event: event["at_ms"])
+    turns = [event for event in events if event["phase"] == "pty-output"]
+    bursts = []
+    for event in turns:
+        if event["bytes"] < 1024:
+            continue
+        if bursts and event["at_ms"] - bursts[-1][1] < 100:
+            bursts[-1][1] = event["at_ms"] + event["elapsed_ms"]
+        else:
+            bursts.append([event["at_ms"], event["at_ms"] + event["elapsed_ms"]])
+    if report["dropped"]:
+        print("The trace keeps the last 4,096 events; use a shorter --seconds to see the start.")
+    print(f"{len(events)} events, {report['dropped']} overwritten, {len(bursts)} bursts of output\n")
+    print(f"{'burst at':>10}{'length':>10}{'MiB':>8}{'MiB/s':>8}{'processing':>12}{'gathering':>11}{'drawing':>9}{'asleep':>8}{'turns':>7}")
+    for start, end in bursts:
+        inside = [event for event in events if start <= event["at_ms"] < end]
+        def share(phases, field="elapsed_ms"):
+            return sum(event.get(field, 0) for event in inside if event["phase"] in phases) / max(end - start, 1e-9)
+        size = sum(event["bytes"] for event in inside if event["phase"] == "pty-output") / 1048576
+        print(f"{start:>8.0f}ms{end - start:>8.1f}ms{size:>8.2f}{size / (end - start) * 1000:>8.0f}{share(['pty-output'], 'processing_ms'):>12.0%}"
+              f"{share(['pty-output'], 'gathering_ms'):>11.0%}{share(['model-update', 'render']):>9.0%}{share(['event-wait']):>8.0%}"
+              f"{sum(event['phase'] == 'pty-output' for event in inside):>7}")
+    # Drawing or processing keeps output waiting too, so only blame a wait that slept through it.
+    missed = []
+    for before, event in zip(events, events[1:]):
+        if before["phase"] == "event-wait" and event["phase"] == "pty-output" and min(event.get("waited_ms", 0), before["elapsed_ms"]) > 3:
+            missed.append((event["at_ms"], min(event["waited_ms"], before["elapsed_ms"]), event["backlog"]))
+    print(f"\nMissed wake-ups (Kiwi slept while output was waiting): {len(missed) or 'none'}")
+    for at, waited, backlog in missed[:10]:
+        print(f"  at {at:.0f} ms: {waited:.1f} ms with {backlog} bytes waiting")
+    slow = sorted((event for event in events if event["phase"] not in ("event-wait",) and event["elapsed_ms"] > 8),
+                  key=lambda event: -event["elapsed_ms"])[:8]
+    print("\nSteps over 8 ms (a 120 Hz frame):" + ("" if slow else " none"))
+    for event in slow:
+        print(f"  at {event['at_ms']:.0f} ms: {event['phase']} {event['elapsed_ms']:.1f} ms")
+    if everything:
+        print()
+        for event in events:
+            rest = {k: round(v, 2) if isinstance(v, float) else v for k, v in event.items() if k not in ("at_ms", "elapsed_ms", "phase")}
+            print(f"{event['at_ms']:>10.1f} {event['elapsed_ms']:>8.2f} {event['phase']:<18} {rest}")
+
+
+def memory(args):
+    with Window(["/bin/sh", "-c", "sleep 60"]) as window:
+        time.sleep(5)
+        total, rows = footprint(window.process.pid)
+    if total is None:
+        raise SystemExit("footprint could not read the window; see " + str(OUT / "kiwi-stderr.log"))
+    names = {"Owned physical footprint (unmapped) (graphics)": "textures and graphics driver blocks", "IOSurface": "the window's frame buffers",
+             "IOAccelerator (graphics)": "graphics buffers and render passes", "untagged (VM_ALLOCATE)": "mostly Lua's memory", "MALLOC_SMALL": "native allocations"}
+    print(f"A new window: {total:.0f} MiB")
+    for size, name in rows[:args.rows]:
+        print(f"{size:>8.1f}  {name}" + (f"  ({names[name]})" if name in names else ""))
+
+
+def compare(args):
+    results = []
+    kinds = ["kiwi"] + (["ghostty"] if Path("/Applications/Ghostty.app").exists() and not args.kiwi_only else [])
+    size = None
+    for trial in range(args.trials):
+        for kind in kinds:
+            out = OUT / f"compare-{kind}.json"
+            out.unlink(missing_ok=True)
+            command = [sys.executable, str(Path(__file__).resolve()), "_child", str(out)]
+            if kind == "kiwi":
+                with Window(command) as window:
+                    result = wait_for(out)
+            else:
+                # The same grid as Kiwi's window, so both draw as much.
+                subprocess.run(["open", "-na", "Ghostty.app", "--args", "--config-default-files=false", "--window-save-state=never",
+                                "--quit-after-last-window-closed=true", f"--window-width={size[0]}", f"--window-height={size[1]}",
+                                "--initial-command=direct:" + " ".join(command)], check=True)
+                result = wait_for(out)
+                if result["terminal"]:
+                    try:
+                        os.kill(result["terminal"], signal.SIGTERM)  # only the copy this started
+                    except ProcessLookupError:
+                        pass  # it quits with its last window
+            size = size or result["size"]
+            results.append(dict(result, kind=kind))
+            print(f"run {trial + 1} {kind}: grid {result['size'][0]}x{result['size'][1]}", file=sys.stderr)
+    path = OUT / "compare.json"
+    path.write_text(json.dumps(results, indent=1))
+    print(f"\n{'median (range)':<28}" + "".join(f"{kind:>26}" for kind in kinds))
+    for key in results[0]:
+        if key in ("size", "terminal", "kind"):
+            continue
+        cells = []
+        for kind in kinds:
+            values = [r[key] for r in results if r["kind"] == kind and r[key] is not None]
+            cells.append(f"{statistics.median(values):.2f} ({min(values):.2f}-{max(values):.2f})" if values else "-")
+        print(f"{key:<28}" + "".join(f"{cell:>26}" for cell in cells))
+    print(f"\n{path}")
+
+
+def wait_for(path, seconds=120):
+    end = time.time() + seconds
+    while not path.exists():
+        if time.time() > end:
+            raise SystemExit("the terminal did not finish; see " + str(OUT / "kiwi-stderr.log"))
+        time.sleep(0.1)
+    time.sleep(0.5)
+    return json.loads(path.read_text())
+
+
+def ci(args):
+    def gh(*command):
+        run = subprocess.run(["gh", *command], cwd=ROOT, capture_output=True, text=True)
+        if run.returncode:
+            raise SystemExit(run.stderr.strip())
+        return run.stdout
+    run = args.run
+    if not run:
+        runs = json.loads(gh("run", "list", "--limit", "20", "--json", "databaseId,conclusion,status,headSha,workflowName"))
+        run = next((str(r["databaseId"]) for r in runs if r["conclusion"] == "failure"), None)
+        if not run:
+            raise SystemExit("none of the last 20 runs has failed; name one that is still going: script/debug ci RUN")
+    view = json.loads(gh("run", "view", run, "--json", "headSha,status,conclusion,workflowName,jobs"))
+    print(f"{view['workflowName']} {run} at {view['headSha'][:8]}: {view['conclusion'] or view['status']}")
+    for job in view["jobs"]:
+        print(f"  {job['conclusion'] or job['status']:<12}{job['name']}")
+        for step in job["steps"]:
+            if step["conclusion"] in ("failure", "timed_out"):
+                print(f"{'':14}failed at: {step['name']}")
+    folder = OUT / f"ci-{run}"
+    if not folder.exists():
+        subprocess.run(["gh", "run", "download", run, "-D", str(folder)], cwd=ROOT, capture_output=True)
+    found = False
+    for report in sorted(folder.rglob("*.json")) if folder.exists() else []:
+        try:
+            data = json.loads(report.read_text())
+        except ValueError:
+            continue
+        if isinstance(data, dict) and (data.get("status") == "failed" or data.get("error")):
+            found = True
+            print(f"\n{report.relative_to(folder)}\n  {str(data.get('error', 'failed'))[:1500]}")
+    if view["status"] == "completed":
+        log = subprocess.run(["gh", "run", "view", run, "--log-failed"], cwd=ROOT, capture_output=True, text=True).stdout
+        lines = [re.sub(r"^\S+Z ", "", line.split("\t")[-1]) for line in log.splitlines()]
+        wanted = [i for i, line in enumerate(lines) if re.search(r"^FAIL |AssertionError|PANIC|\*\*\* \[", line)]
+        shown = sorted({j for i in wanted[:6] for j in range(i, min(i + 3, len(lines)))})
+        if shown:
+            print("\nFrom the log")
+            for index in shown:
+                print("  " + lines[index][:300])
+    elif not found:
+        print("\nGitHub gives out logs once the whole run ends.")
+    print(f"\nSaved reports: {folder}" if folder.exists() else "\nThe run saved no reports.")
+
+
+def main():
+    if sys.argv[1:2] == ["_child"]:
+        return child(sys.argv[2])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage="script/debug QUESTION [options]")
+    commands = parser.add_subparsers(dest="question", metavar="QUESTION")
+    command = commands.add_parser("output"); command.add_argument("kind", nargs="*", choices=[*KINDS, []]); command.set_defaults(run_command=output)
+    command = commands.add_parser("trace", help="script/debug trace [--seconds N] [-- PROGRAM ...]")
+    command.add_argument("--seconds", type=float, default=8, help="quit Kiwi after this long (default 8)")
+    command.add_argument("--all", action="store_true", help="also list every event")
+    command.add_argument("command", nargs=argparse.REMAINDER); command.set_defaults(run_command=trace)
+    command = commands.add_parser("memory"); command.add_argument("--rows", type=int, default=10); command.set_defaults(run_command=memory)
+    command = commands.add_parser("compare"); command.add_argument("--trials", type=int, default=5)
+    command.add_argument("--kiwi-only", action="store_true"); command.set_defaults(run_command=compare)
+    command = commands.add_parser("ci"); command.add_argument("run", nargs="?"); command.set_defaults(run_command=ci)
+    args = parser.parse_args()
+    if not args.question:
+        return parser.print_help()
+    OUT.mkdir(parents=True, exist_ok=True)
+    if args.question != "ci":  # an old build would answer about old code
+        print("Building Kiwi, about 10 seconds; the first time it also fetches the graphics library.", file=sys.stderr)
+        build = subprocess.run(["make", "native", "terminfo"], cwd=ROOT, capture_output=True, text=True)
+        if build.returncode:
+            raise SystemExit((build.stdout + build.stderr)[-3000:])
+    args.run_command(args)
+
+
+if __name__ == "__main__":
+    main()
