@@ -336,6 +336,7 @@ function Controller.run(window, host, options)
       local child = Pty.spawn(command, child_columns, child_rows, environment,
         { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
       child.startup_command, child.startup_directory, child.integrated = startup_command, cwd, integrated
+      require("kiwi.diagnostics.log").event("pane", "spawned", { window = options.controller_id, pid = child.pid, columns = child_columns, rows = child_rows, integrated = integrated })
       return child
     end
     local native_chrome = window.sync_workspace_chrome and require("kiwi.app.workspace_chrome").new(window)
@@ -524,6 +525,7 @@ function Controller.run(window, host, options)
     destroy_session = function(session)
       if session.closed then return end
       session.closed, session.adopted = true, nil
+      require("kiwi.diagnostics.log").event("pane", "closed", { window = options.controller_id, pid = session.pty.pid, bytes_read = session.pty.bytes_read })
       if options.application.control and not session.close_published then
         options.application.control:publish("pane-closed", options.controller_id, session)
       end
@@ -936,6 +938,7 @@ function Controller.run(window, host, options)
     assert(refresh_workspace_layout())
     if options.workspace_smoke then assert(create_split("vertical")) end
     if options.layout_restored then
+      require("kiwi.diagnostics.log").event("layout", "restored", { window = options.controller_id, tabs = workspace:tab_count() })
       io.stdout:write(string.format("Kiwi layout restored: tabs=%d panes=%d; each pane received a fresh shell session.\n", workspace:tab_count(), workspace:pane_count()))
     end
 
@@ -1703,6 +1706,7 @@ function Controller.run(window, host, options)
       local activity = renderer and renderer.pass_registry and renderer.pass_registry:activity_snapshot() or nil
       local diagnostic = recovery:decide(reason, context, activity)
       if diagnostic.action == "wait" then return end
+      require("kiwi.diagnostics.log").event("gpu", "recovery", { window = options.controller_id })
       io.stderr:write("Kiwi GPU recovery: ", Recovery.format(diagnostic, recovery.max_device_retries), "\n")
       if diagnostic.action == "retry-device" then
         recreate_gpu()
@@ -3005,11 +3009,13 @@ function Controller.run(window, host, options)
         local loaded, reloaded_or_error, path = pcall(configuration_source.load)
         if not loaded then
           configuration_status:set_error(reloaded_or_error)
+          require("kiwi.diagnostics.log").event("config", "reload-rejected", { stage = "read" })
           io.stderr:write("Kiwi configuration reload rejected: ", tostring(reloaded_or_error), "\n")
         else
           local applied_ok, applied, reason = pcall(apply_configuration, reloaded_or_error, path)
           if not applied_ok or not applied then
             configuration_status:set_error(applied_ok and reason or applied)
+            require("kiwi.diagnostics.log").event("config", "reload-rejected", { stage = "apply" })
             io.stderr:write("Kiwi configuration reload rejected: ", tostring(applied_ok and reason or applied), "\n")
           else
             configuration_status:set_error(nil)
@@ -3024,6 +3030,7 @@ function Controller.run(window, host, options)
             end
             if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
             configured_font_size = configuration.font_size
+            require("kiwi.diagnostics.log").event("config", "reloaded")
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
           end
         end
@@ -3071,6 +3078,7 @@ function Controller.run(window, host, options)
           local started = trace and trace.clock()
           assert(refresh_workspace_layout())
           if trace then trace:record("terminal-layout", trace_window, started, new_columns, new_rows) end
+          require("kiwi.diagnostics.log").event("window", "resized", { window = options.controller_id, columns = new_columns, rows = new_rows })
           if previous_font then
             previous_font:destroy()
             previous_font = nil
@@ -3134,11 +3142,19 @@ function Controller.run(window, host, options)
         end
       end
       local drain_started = trace and trace.clock()
+      local backlog, waited = 0, 0
+      if trace then
+        for _, session in ipairs(sessions) do
+          local bytes, milliseconds = session.pty:backlog()
+          backlog, waited = backlog + bytes, math.max(waited, milliseconds)
+        end
+      end
       local bytes_read, read_calls = output_service:exchange(sessions, flush_input, consume_session_output)
       if bytes_read > 0 and window_focused then panel.secret_check_at = now + 0.05
       elseif panel.secret_check_at and now >= panel.secret_check_at then panel.secret_check_at = nil end
       if trace and (bytes_read > 0 or output_service.pending) then
-        trace:record("pty-output", trace_window, drain_started, bytes_read, read_calls, output_service.pending)
+        trace:record("pty-output", trace_window, drain_started, bytes_read, read_calls, output_service.pending,
+          output_service.stats.processing * 1000, output_service.stats.gathering * 1000, output_service.stats.block, backlog, waited)
       end
       if panel.view and panel.view.kind == "table" and not panel.view.result.region_ids then
         local current = state.command_table
@@ -3240,6 +3256,7 @@ function Controller.run(window, host, options)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()
         if session.child_status and not session.activity_exit_applied then
+          require("kiwi.diagnostics.log").event("pane", "exited", { pid = session.pty.pid, kind = session.child_status.kind, code = session.child_status.code or session.child_status.signal })
           session.activity_exit_applied = true
           Terminal.state(session.terminal):program_exited()
         end

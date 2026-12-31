@@ -1,5 +1,6 @@
 local bit = require("bit")
 local ffi = require("ffi")
+local Log = require("kiwi.diagnostics.log")
 local LocalDirectory = require("kiwi.process.local_directory")
 
 ffi.cdef[[
@@ -27,6 +28,7 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
 typedef struct KiwiPtyReader KiwiPtyReader;
 KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd);
 size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
+size_t kiwi_pty_reader_backlog(KiwiPtyReader *reader, double *waited_ms);
 void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us);
 void kiwi_pty_reader_destroy(KiwiPtyReader *reader);
 int kiwi_child_watch_open(int pid);
@@ -225,6 +227,13 @@ function Pty.local_working_directory(directory)
   return LocalDirectory.path(directory)
 end
 
+-- Output the reader thread has and Kiwi does not yet: bytes and milliseconds waited.
+function Pty:backlog()
+  if not self.reader then return 0, 0 end
+  local waited = ffi.new("double[1]")
+  return tonumber(native.kiwi_pty_reader_backlog(self.reader, waited)), waited[0]
+end
+
 -- Let the reader thread collect up to `bytes`, for at most `seconds`.
 function Pty:gather(bytes, seconds)
   if self.reader and seconds > 0 then native.kiwi_pty_reader_gather(self.reader, bytes, seconds * 1e6, 300) end
@@ -242,6 +251,7 @@ function Pty:start_reader()
   large_buffer = large_buffer or ffi.new("uint8_t[?]", Pty.reader_bytes)
   self.read_buffer, self.read_capacity = large_buffer, Pty.reader_bytes -- shared: it is empty again after every read
   self.read_fd = tonumber(ready_fd[0])
+  Log.event("pty", "reader-started", { pid = self.pid })
   return true
 end
 

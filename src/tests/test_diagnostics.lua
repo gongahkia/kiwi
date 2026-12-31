@@ -40,7 +40,7 @@ return {
     now = 0.001
     trace:record("input-queued", 1, 0, 2)
     now = 0.003
-    trace:record("pty-output", 1, 0.001, 40, 2, false)
+    trace:record("pty-output", 1, 0.001, 40, 2, false, 1, 0, 40, 0, 0)
     trace:record("surface-present", 2, now, 1)
     Assert.equal(pcall(trace.record, trace, "input-queued", 1, now, "secret"), false)
     Assert.equal(pcall(trace.record, trace, "secret", 1, now), false)

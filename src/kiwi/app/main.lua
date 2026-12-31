@@ -100,6 +100,7 @@ else
     end
   end
   options.lifecycle = lifecycle
+  require("kiwi.diagnostics.log").from_environment()
   if os.getenv("KIWI_PERFORMANCE_TRACE") then
     options.performance_trace = require("kiwi.diagnostics.performance_trace").from_environment()
   end

@@ -32,7 +32,7 @@ function Service.new(options)
   assert(transfer_bytes == 0 or type(options.transfer_active) == "function", "output service requires a transfer predicate")
   assert(type(options.clock) == "function", "output service requires a monotonic wall clock")
   return setmetatable({ max_bytes = bytes, transfer_bytes = transfer_bytes, transfer_active = options.transfer_active,
-    clock = options.clock, pending = false }, Service)
+    clock = options.clock, pending = false, stats = { processing = 0, gathering = 0, block = 0 } }, Service)
 end
 
 function Service:read_ahead(pty, bytes)
@@ -53,7 +53,7 @@ function Service:drain(sessions, consume)
   local remaining, extra = self.max_bytes, self.transfer_bytes
   local calls, total, drained, skipped, empty, streams = 0, 0, 0, 0, {}, 0
   for _, session in ipairs(sessions) do if session.pty.block then streams = streams + 1 end end
-  local started = self.clock()
+  local started, stats = self.clock(), self.stats
   local previous = started
   while (remaining > 0 or extra > 0) and drained < count and skipped < count do
     local ordinary = remaining > 0
@@ -65,7 +65,8 @@ function Service:drain(sessions, consume)
       local requested = math.max(allowance, block or 0)
       if block and (session.pty.last_read_bytes or 0) >= Service.chunk_bytes then -- not for an echo or a short command
         session.pty:gather(block, Service.gather_seconds - (self.clock() - started))
-        previous = self.clock()
+        local gathered = self.clock()
+        stats.gathering, previous = stats.gathering + gathered - previous, gathered
       end
       local output = session.pty:read_available(requested)
       assert(type(output) == "string" and #output <= requested, "PTY exceeded its output service allowance")
@@ -82,6 +83,7 @@ function Service:drain(sessions, consume)
       if ordinary then self.next_pty = sessions[index].pty end
       if #output > 0 then consume(session, output) end
       local now = self.clock()
+      stats.processing, stats.block = stats.processing + now - previous, math.max(stats.block, #output)
       assert(now >= previous, "output service clock moved backwards")
       if block and #output >= Service.chunk_bytes then
         -- The screenful makes small blocks look slow, and so does a processor waking up:
@@ -133,6 +135,7 @@ end
 function Service:exchange(sessions, flush, consume)
   local started, bytes, calls, written = self.clock(), 0, 0, {}
   for _, session in ipairs(sessions) do session.pty.streamed = nil end
+  self.stats.processing, self.stats.gathering, self.stats.block = 0, 0, 0
   while true do
     for index, session in ipairs(sessions) do
       written[index] = session.pty.bytes_written

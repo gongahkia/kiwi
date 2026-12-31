@@ -13,7 +13,9 @@ local fields = {
   ["render"] = { "presented" },
   ["input-queued"] = { "bytes" },
   ["pty-input-flush"] = { "bytes", "pending" },
-  ["pty-output"] = { "bytes", "reads", "pending" },
+  -- processing includes reading; block is the largest read. backlog and waited are what the
+  -- reader thread already had when the turn began: a long wait there is a missed wake-up.
+  ["pty-output"] = { "bytes", "reads", "pending", "processing_ms", "gathering_ms", "block", "backlog", "waited_ms" },
   -- Each starts at the key press or action.
   ["quick-terminal-show"] = { "prewarmed", "drawn" }, -- ordered in, after drawing if the last frame was out of date
   ["quick-terminal-frame"] = {}, -- the first frame drawn while shown

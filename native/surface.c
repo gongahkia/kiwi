@@ -1012,6 +1012,7 @@ typedef struct KiwiPtyReader {
   pthread_cond_t room;
   pthread_cond_t gathered;
   size_t wanted;
+  uint64_t since; /* when the oldest unread byte came, or the last take left some */
   int master;
   int ready[2];
   int stop[2];
@@ -1084,6 +1085,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
     }
     const int was_empty = reader->length == 0;
     reader->length += received;
+    if (was_empty && received) reader->since = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     reader->eof = result.eof;
     reader->error_number = result.error_number;
     const int finished = reader->eof || reader->error_number;
@@ -1128,6 +1130,15 @@ free_reader:
   return NULL;
 }
 
+/* Bytes not taken yet, and for how long they have been waiting. For traces. */
+size_t kiwi_pty_reader_backlog(KiwiPtyReader *reader, double *waited_ms) {
+  pthread_mutex_lock(&reader->mutex);
+  const size_t length = reader->length;
+  *waited_ms = length ? (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - reader->since) / 1e6 : 0;
+  pthread_mutex_unlock(&reader->mutex);
+  return length;
+}
+
 /* Wait until `target` bytes are there, but not past `timeout_us`, nor once a
    program has printed nothing for `quiet_us`. */
 void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us) {
@@ -1156,6 +1167,7 @@ size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t
   memcpy(buffer + first, reader->bytes, count - first);
   reader->head = (reader->head + count) % KIWI_PTY_READER_CAPACITY;
   reader->length -= count;
+  if (count) reader->since = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
   *result = (KiwiPtyReadResult){ .calls = count > 0 };
   if (reader->length == 0) {
     unsigned char byte;
