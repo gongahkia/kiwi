@@ -156,6 +156,7 @@ copy-on-select = false
 copy-format = rich
 cursor-click-to-move = true
 copy-animation = true
+window-theme = auto
 clipboard-trim-trailing-spaces = true
 notify-on-command-finish = never
 notify-on-command-finish-after = 5
@@ -1058,6 +1059,9 @@ configuration bindings, and native Edit/View/Window menus.
   as plain text. `copy-format = plain` always leaves the formatting out.
 - Copying a selection sends a shine across it. `copy-animation = false` turns it
   off, and it is skipped when macOS is set to reduce motion.
+- The title bar, find bar and sheets are dark or light to match the terminal's
+  background. `window-theme = system` follows macOS instead, and `light` or
+  `dark` fixes it.
 - One copy or paste can hold up to 16 MiB.
 - Typing or pasting while scrolled up returns to the prompt. Line breaks reach programs that do not mark
   pasted text as Return.

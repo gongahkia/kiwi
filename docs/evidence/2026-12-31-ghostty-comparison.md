@@ -31,6 +31,14 @@ A reader thread with a 256 KiB buffer was tried on top and added about 25%
 (1.27, 1.32 and 0.85 MiB/s, one run). It is not used: what remains is the cost
 of processing each line.
 
+## Plain text a row at a time
+
+Text was written one character at a time, resolving the style and marking
+damage for each. It is now written a run at a time. One live run then gave
+2.26 plain, 1.37 styled and 0.83 Unicode MiB/s. A profile without a window
+puts most of the rest in packing lines into history, which the compact history
+work replaces.
+
 ## Next
 
 Processing cost per line, the frame-long wait before a query is answered, and

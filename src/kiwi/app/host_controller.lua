@@ -221,6 +221,7 @@ function Controller.run(window, host, options)
     error(configuration, 0)
   end
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
+  if host.set_appearance then host.set_appearance(window, Config.window_appearance(configuration)) end
   if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
   if options.application.configure_script then
     options.application:configure_script(configuration.script, configuration.script_source)
@@ -1467,6 +1468,7 @@ function Controller.run(window, host, options)
       configuration, configuration_path = reloaded, path
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
+      if host.set_appearance then host.set_appearance(window, Config.window_appearance(reloaded)) end
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end

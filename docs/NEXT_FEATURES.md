@@ -38,7 +38,7 @@ status column as work lands, and put test results in `docs/evidence/`.
 | --- | --- | --- | --- |
 | 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | In progress |
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Not started |
-| 3 | Compare runs | Rerun a command and see only what changed | In progress |
+| 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
 | 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
 | 5 | Peek | Hover a path, image or color to preview it | Not started |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Not started |

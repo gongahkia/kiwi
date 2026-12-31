@@ -27,6 +27,7 @@ void kiwi_cocoa_text_input_set_caret(KiwiCocoaTextInput* adapter, double x, doub
 int kiwi_cocoa_text_input_round_trip(void* window);
 int kiwi_cocoa_text_input_inject_smoke(KiwiCocoaTextInput* adapter);
 int kiwi_cocoa_system_appearance(void* window);
+void kiwi_cocoa_set_appearance(void* window, int dark);
 int kiwi_cocoa_menu_install(void* window, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_cocoa_menu_remove(void* window);
 int kiwi_cocoa_menu_invoke_smoke(void* window, uint32_t action);
@@ -498,6 +499,10 @@ function Window:cocoa_text_input_inject_smoke()
     return false, ffi.string(native.kiwi_surface_last_error())
   end
   return true
+end
+
+function Window:set_appearance(appearance)
+  native.kiwi_cocoa_set_appearance(self.handle, appearance == nil and -1 or appearance == "dark" and 1 or 0)
 end
 
 function Window:system_appearance()

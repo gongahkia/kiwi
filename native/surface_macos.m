@@ -2664,12 +2664,21 @@ int kiwi_surface_set_drawable_size(GLFWwindow *window, uint32_t width, uint32_t 
   }
 }
 
+// 1 dark, 0 light, -1 follow macOS
+void kiwi_cocoa_set_appearance(GLFWwindow *window, int dark) {
+  @autoreleasepool {
+    NSWindow *target = [NSThread isMainThread] && window ? glfwGetCocoaWindow(window) : nil;
+    target.appearance = dark < 0 ? nil : [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+  }
+}
+
 int kiwi_cocoa_system_appearance(GLFWwindow *window) {
   @autoreleasepool {
     if (![NSThread isMainThread] || window == NULL) return -1;
     NSView *view = glfwGetCocoaView(window);
     if (view == nil) return -1;
-    NSString *name = [view.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+    // the window's own appearance can be set by window-theme
+    NSString *name = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[
       NSAppearanceNameAqua,
       NSAppearanceNameDarkAqua,
     ]];

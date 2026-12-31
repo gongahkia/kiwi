@@ -4,6 +4,7 @@ local Actions = require("kiwi.app.actions")
 local Filesystem = require("kiwi.platform.filesystem")
 local Regex = require("kiwi.input.regex")
 local Launch = require("kiwi.session.launch")
+local Contrast = require("kiwi.terminal.contrast")
 
 local Config = {}
 
@@ -35,6 +36,7 @@ Config.edit_template = [[# Kiwi configuration
 # copy-format = rich
 # cursor-click-to-move = true
 # copy-animation = true
+# window-theme = auto
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
@@ -280,6 +282,7 @@ local function defaults()
     window_padding_y = 6,
     mouse_hide_while_typing = false,
     copy_animation = true,
+    window_theme = "auto",
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
     clipboard_paste_protection = true,
@@ -334,6 +337,14 @@ local function parse_scrollbar_policy(value, line)
     error("configuration line " .. line .. " scrollbar must be always or never")
   end
   return value
+end
+
+-- The look of the title bar, find bar and sheets; nil follows macOS. A theme that
+-- already follows macOS must, or the window could no longer tell when it changes.
+function Config.window_appearance(config)
+  if config.window_theme == "light" or config.window_theme == "dark" then return config.window_theme end
+  if config.window_theme == "system" or config.theme_mode == "system" then return nil end
+  return Contrast.is_dark(config.background) and "dark" or "light"
 end
 
 function Config.resolve_appearance(preference, system_appearance)
@@ -551,6 +562,11 @@ local function apply_value(config, key, raw, line)
     config.mouse_hide_while_typing = parse_boolean(raw, line)
   elseif key == "copy-animation" then
     config.copy_animation = parse_boolean(raw, line)
+  elseif key == "window-theme" then
+    if raw ~= "auto" and raw ~= "system" and raw ~= "light" and raw ~= "dark" then
+      error("configuration line " .. line .. " window-theme must be auto, system, light, or dark")
+    end
+    config.window_theme = raw
   elseif key == "clipboard-trim-trailing-spaces" then
     config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then
