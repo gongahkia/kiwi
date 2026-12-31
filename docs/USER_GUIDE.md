@@ -127,6 +127,7 @@ scrollbar = always
 command-map = true
 command-timer = true
 command-timer-after = 5
+widgets = true
 ambiguous-width = 1
 foreground = #d8dee9
 background = #2e3440
@@ -690,6 +691,49 @@ Two sequences feed this:
   recently. Reports are untrusted: Kiwi refuses text with control
   characters, removes invisible formatting and direction overrides, and
   never writes a report back to the program.
+
+### Widgets
+
+Programs can draw charts, progress and buttons between lines of text. From a
+shell or a script:
+
+```sh
+kiwi widget progress 42 --label "Building"          # also 3/10
+kiwi widget ring 68 --label "Context" --text "136k of 200k"
+kiwi widget line 3 5 4 8 --label "Load"             # or spark, bar
+kiwi widget card Branch main Tests "42 passed" --label Deploy
+
+ping example.com | awk -F'time=' '/time=/ { print $2 + 0; fflush() }' |
+  kiwi widget line --label Ping --unit ms           # draws numbers as they come
+
+for i in $(seq 100); do kiwi widget progress $i --id build --label Build; sleep 0.1; done
+
+if [ "$(kiwi widget buttons Yes No --label 'Deploy now?')" = Yes ]; then ./deploy; fi
+```
+
+A widget with a name (`--id`) is updated by the next command that uses that
+name, wherever it is on screen. After a new prompt the name starts a new widget
+and the old one stays as it was; `--new` does that at once. `append ID VALUE...`
+adds to a chart and `remove ID` takes a widget away. `kiwi widget --help` lists
+the options.
+
+In another terminal, inside tmux, screen or Zellij, or when the output goes to a
+file or a pipe, the same command prints text, such as `Building: 42%`.
+`kiwi widget query` exits with 0 where widgets are drawn. Over SSH the command
+asks the terminal, which needs Kiwi on the other machine; set `KIWI_WIDGETS=1`
+there to skip the question or `KIWI_WIDGETS=0` for text.
+
+`buttons` waits for a click or a number key, prints the label chosen and exits
+with 0, or with 130 for Escape or Control-C. A button can be clicked only while the
+program that drew it waits for keys in the foreground. Otherwise it is drawn
+faint and does nothing. A click sends that program a number and nothing else, so
+a file you print cannot make a button that types, runs, opens or copies anything.
+
+Widgets use the theme's colors and scroll, resize and clear with the text around
+them. Copying, searching and VoiceOver read them as text. When a program writes over part
+of one, it turns into that text. `widgets = false` turns them off; open a
+new pane after changing it, as `kiwi widget` in an open one goes by the old value. Programs can also
+write [the sequence](REFERENCE.md#widgets) themselves.
 
 A waiting `events` read lets a script react without polling:
 
