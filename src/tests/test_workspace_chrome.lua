@@ -66,6 +66,55 @@ return {
     Assert.equal(#frames, 3)
   end,
 
+  command_map_sits_beside_the_text_and_syncs_only_when_it_changes = function()
+    local terminal = Terminal.new({ columns = 20, rows = 10 })
+    local state = Terminal.state(terminal)
+    local pane = { id = 7, session = { terminal = terminal } }
+    local font = { cell_width = 18, cell_height = 34, content_scale = 2 }
+    local spec = {
+      workspace = { panes = { [7] = pane }, active_pane = function() return pane end }, state = state, dividers = {},
+      layouts = { [7] = { viewport = { x = 20, y = 12, width = 360, height = 340 }, rows = 10 } }, font = font,
+      inset = 20, inset_y = 12, visible = true, scrollbar = "always", command_map = true, gutter = 44, width = 440, now = 1,
+    }
+    local frames = {}
+    local chrome = Chrome.new({ sync_workspace_chrome = function(_, items) frames[#frames + 1] = items end })
+    local function sync() chrome:sync(spec, function() end); return #frames end
+    sync()
+    Assert.equal(#frames[1], 0)
+    terminal:write("\27]133;A\7$ make\r\n\27]133;B\7\27]133;C\7oops\r\n\27]133;D;2\7")
+    require("kiwi.terminal.command_status").observe(state, require("kiwi.terminal.command_status").new_history())
+    Assert.equal(sync(), 2); Assert.equal(sync(), 2)
+    local map = frames[2][1]
+    Assert.equal(map.kind, Chrome.map); Assert.equal(map.x, 190); Assert.equal(map.width, PaneLayout.map_width); Assert.equal(map.height, 170)
+    Assert.equal(map.marks[1].kind, "failed"); Assert.equal(map.marks[1].label, "$ make\nExit 2")
+    -- New output moves the marks at most ten times a second, and asks to be woken for the rest.
+    terminal:write(string.rep("\r\n", 20))
+    spec.scrollbar = "never"; sync()
+    Assert.equal(frames[#frames][1].marks, map.marks); Assert.equal(chrome.map_due, 1 + Chrome.map_seconds)
+    spec.now = 2; sync()
+    Assert.truthy(frames[#frames][1].marks ~= map.marks); Assert.equal(chrome.map_due, nil)
+    -- A bar that stays visible keeps the window's edge, right of the map.
+    spec.scrollbar = "always"; sync()
+    local shown = frames[#frames]
+    Assert.equal(shown[1].kind, Chrome.map); Assert.equal(shown[2].kind, Chrome.scrollbar)
+    Assert.truthy(shown[1].x + shown[1].width <= shown[2].x)
+    terminal:write("\27[?1049h"); sync()
+    Assert.equal(#frames[#frames], 0)
+    terminal:write("\27[?1049l"); sync()
+    Assert.equal(#frames[#frames], 2)
+    spec.layouts = { [7] = { viewport = spec.layouts[7].viewport, rows = 10, scrollbar_right = 390 } }; sync() -- no room: never over text
+    Assert.equal(frames[#frames][1].kind, Chrome.scrollbar)
+    spec.command_map, spec.gutter = false, 28; sync()
+    Assert.equal(#frames[#frames], 1)
+  end,
+
+  command_map_and_scroll_bar_reserve_room_apart = function()
+    local both = { command_map = true, scrollbar = "always" }
+    Assert.equal(PaneLayout.gutter(both, 2, true), 44); Assert.equal(PaneLayout.gutter(both, 2, false), 16)
+    Assert.equal(PaneLayout.gutter({ command_map = true, scrollbar = "never" }, 1, true), 8)
+    Assert.equal(PaneLayout.gutter({ command_map = false, scrollbar = "always" }, 2, false), 0)
+  end,
+
   panes_keep_text_clear_of_a_scroll_bar_that_stays_visible = function()
     local font = { cell_width = 17, cell_height = 37, content_scale = 2 }
     local gutter = PaneLayout.scrollbar_width * 2

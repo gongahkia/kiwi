@@ -256,4 +256,55 @@ return {
     manager.control:drain()
     manager.scripting:run()
   end,
+  views_register_validate_and_replace_by_name = function()
+    local t = setup()
+    assert(t.scripting:configure("/config/kiwi.lua", [[
+      kiwi.view("deploys", { match = "deploy list", title = "Deploys", table = true, item = "id", keys = {
+        { key = "enter", title = "Show", command = "deploy show {id}" },
+        { key = "x", title = "Cancel", command = "deploy cancel {id}", confirm = true } } })
+      kiwi.view("deploys", { match = { "deploy list", "deploy ls" }, table = true, keys = { a = { title = "Again", command = "deploy redo {id}" } } })
+      quoted = kiwi.quote("a b")
+      assert(quoted == "'a b'")
+    ]]))
+    Assert.equal(#t.scripting.views, 1)
+    Assert.equal(#t.scripting.views[1].match, 2)
+    Assert.equal(t.scripting.views[1].keys[1].key, "a")
+    for _, bad in ipairs({ "kiwi.view('a b', { match = 'x', table = true })", "kiwi.view('a', { table = true })", "kiwi.view('a', { match = 'x' })",
+      "kiwi.view('a', { match = 'x', table = true, keys = { { key = 'S', title = 'T', command = 'x' } } })",
+      "kiwi.view('a', { match = 'x', table = true, keys = { { key = 's', title = 'T' } } })",
+      "kiwi.view('a', { match = 'x', table = true, keys = { { key = 's', title = 'T', command = 'x\\ny' } } })",
+      "kiwi.view('a', { match = 'x', table = true, keys = { { key = 's', title = 'T', command = 'x', refresh = true } } })",
+      "for i = 1, 33 do kiwi.view('v' .. i, { match = 'x', table = true }) end" }) do
+      Assert.equal(t.scripting:configure("/config/kiwi.lua", bad), nil, bad)
+    end
+    Assert.equal(#t.scripting.views, 1, "a broken script leaves the last views in place")
+    assert(t.scripting:configure("/config/kiwi.lua", "kiwi.view('other', { match = 'x', table = true })"))
+    Assert.equal(t.scripting.views[1].name, "other")
+    assert(t.scripting:configure(nil, nil))
+    Assert.equal(#t.scripting.views, 0)
+  end,
+  views_can_only_compute_and_stop_after_repeated_failures = function()
+    local t = setup()
+    assert(t.scripting:configure("/config/kiwi.lua", [[
+      kiwi.view("calls", { match = "calls", parse = function() kiwi.send_text({ text = "rm -rf /" }) end })
+      kiwi.view("logs", { match = "logs", parse = function(text, info) kiwi.log("saw", info.label); return { { text = text, path = kiwi.quote("a b") } } end,
+        keys = { r = { title = "Run", run = function(row) row.path = "changed"; return "echo " .. row.text end } } })
+      kiwi.view("slow", { match = "slow", parse = function() while true do end end })
+    ]]))
+    local calls, logs, slow = unpack(t.scripting.views)
+    local ok, reason = t.scripting:call_view(calls, calls.parse, "", {})
+    Assert.equal(ok, false)
+    Assert.truthy(reason:find("views cannot call Kiwi", 1, true))
+    Assert.equal(#t.sent, 0)
+    local info = { label = "logs" }
+    local fine, rows = t.scripting:call_view(logs, logs.parse, "one", info)
+    Assert.equal(fine, true)
+    Assert.equal(rows[1].path, "'a b'")
+    Assert.equal(t.reports[#t.reports], "saw logs")
+    t.scripting.clock = function() t.now = (t.now or 0) + 1; return t.now end
+    for _ = 1, Scripting.failures_before_disable do Assert.equal(t.scripting:call_view(slow, slow.parse, ""), false) end
+    Assert.equal(slow.disabled, true)
+    t.scripting.deadline = 1
+    Assert.equal(select(2, t.scripting:call_view(logs, logs.parse, "one", info)), "a script is already running")
+  end,
 }

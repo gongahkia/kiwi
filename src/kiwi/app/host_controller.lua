@@ -43,8 +43,8 @@ local function dimensions(window, font, configuration)
     return nil
   end
   local inset, inset_y = PaneLayout.inset(width, height, font, configuration.window_padding_x, configuration.window_padding_y)
-  local gutter = configuration.scrollbar == "always" and window:scrollers_stay_visible()
-    and math.ceil(PaneLayout.scrollbar_width * (font.content_scale or 1)) or 0
+  local gutter = PaneLayout.gutter(configuration, font.content_scale or 1,
+    configuration.scrollbar == "always" and window:scrollers_stay_visible())
   return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
     math.max(1, math.floor((height - 2 * inset_y) / font.cell_height)), inset, inset_y, gutter
 end
@@ -221,6 +221,7 @@ function Controller.run(window, host, options)
     error(configuration, 0)
   end
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
+  if host.set_appearance then host.set_appearance(window, Config.window_appearance(configuration)) end
   if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
   if options.application.configure_script then
     options.application:configure_script(configuration.script, configuration.script_source)
@@ -300,6 +301,7 @@ function Controller.run(window, host, options)
           colors = Config.profile_colors(configuration, profile),
           cursor_style = Config.cursor_style(configuration),
           minimum_contrast = configuration.minimum_contrast,
+          command_regions = { clock = window.clock },
         },
       })
     end
@@ -895,6 +897,8 @@ function Controller.run(window, host, options)
 
     local pending_transfer, undo_transfer
     local transferred_away
+    options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
+    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
       workspace = function() return workspace end,
@@ -1391,7 +1395,7 @@ function Controller.run(window, host, options)
       return entries
     end
 
-    function panel.open(action, region_id)
+    function panel.open(action, region_id, command)
       local Panel = require("kiwi.app.command_panel")
       local kind, value, reason, details
       if action == "compose-command" then
@@ -1400,6 +1404,10 @@ function Controller.run(window, host, options)
       elseif action == "open-result-table" then
         kind, value = "table", state.command_table
         if not value then return nil, "no result table in this pane" end
+      elseif action == "view-command-output" then
+        kind = "view"
+        value = require("kiwi.app.command_view").open(state, region_id, { scripting = options.application.scripting, command = command,
+          exists = require("kiwi.platform.filesystem").kind, hostname = require("kiwi.process.local_directory").hostname() })
       elseif action == "page-command-output" then
         kind = "output"
         value, reason, details = state:command_output(Panel.output_limit, region_id, true)
@@ -1416,8 +1424,9 @@ function Controller.run(window, host, options)
       if panel.view and (panel.view.native_rows or panel.view.native) then panel.close() end
       find.hide_native()
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
+      panel.follow = nil
       -- The framebuffer smoke exercises the inline panels shared with GLFW.
-      if kind ~= "output" and window.show_command_tools and not options.command_tools_smoke then
+      if kind ~= "output" and kind ~= "view" and window.show_command_tools and not options.command_tools_smoke then
         panel.view.native = window:show_command_tools(panel.view, panel.native_action)
         panel.view.native_count = 0
       end
@@ -1467,6 +1476,7 @@ function Controller.run(window, host, options)
       configuration, configuration_path = reloaded, path
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
+      if host.set_appearance then host.set_appearance(window, Config.window_appearance(reloaded)) end
       configuration.host_effects = candidate_effects
       product_actions, render_options = candidate_actions, candidate_options
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
@@ -1574,6 +1584,29 @@ function Controller.run(window, host, options)
         if power then power:input(false) end
       end
       return sent, status
+    end
+
+    function panel.act(key)
+      local view = panel.view
+      local bytes, reason, follow = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
+        foreground = pty:is_foreground(), clipboard = clipboard, hyperlink = hyperlink, scripting = options.application.scripting })
+      if not bytes then view.status, view.dirty = reason, true; return end
+      panel.close()
+      enqueue_input(bytes)
+      if follow then follow.session = active_session end
+      panel.follow = follow
+    end
+
+    -- The prompt after a command a view ran: show the result, with the same item selected.
+    function panel.follow_prompt(session)
+      local follow, CommandView = panel.follow, require("kiwi.app.command_view")
+      if not follow or follow.session ~= session then return end
+      local region = CommandView.newest(state)
+      if session ~= active_session or panel.view then panel.follow = nil; return end
+      if region == follow.region_id then return end
+      if panel.open("view-command-output", region, follow.command) then
+        panel.view.index = follow.item and panel.view.view_model:find(follow.item) or 1
+      end
     end
 
     function panel.native_action(action, row, column, draft)
@@ -2264,6 +2297,11 @@ function Controller.run(window, host, options)
         scrollback_wheel:reset()
         local offset = state.scrollback:size() - math.floor(x + 0.5)
         if state:scroll_history(offset - state.history_offset) then renderer:invalidate("terminal") end
+      elseif kind == native_chrome.map then
+        if not pane_layouts[id] then return false end
+        if workspace:active_pane().id ~= id then activate_pane(id) end
+        scrollback_wheel:reset()
+        if state:reveal_command(x) then renderer:invalidate("terminal") end
       elseif kind == native_chrome.hint then
         for _, label in ipairs(state.hints:labels(state)) do
           if label.index == id then
@@ -2353,6 +2391,9 @@ function Controller.run(window, host, options)
             local bytes, reason = panel.view:submission(state, panel.prompt, pty:is_foreground(), result == "run")
             if bytes then panel.close(); enqueue_input(bytes)
             else panel.view.status, panel.view.dirty = reason, true end
+          elseif result == "act" then
+            if action == glfw.press then panel.act(region_id) end
+            return { handled = true, suppress_text = true } -- the letter must not follow the command into the shell
           end
         end
         local suppress_text = key < 32 or key >= 256 or bit.band(modifiers, bit.bor(glfw.mod_control, glfw.mod_super)) ~= 0
@@ -2420,7 +2461,7 @@ function Controller.run(window, host, options)
         if event.kind == "button" and event.button == 0 and event.action == "press" then
           if row >= 0 and row < placement.rows and column >= 0 and column < placement.columns then
             if panel.view.native_rows then window:focus_output_bar(false)
-            else panel.view:pointer(row, column) end
+            elseif panel.view:pointer(row, column, event) == "enter" then panel.act("enter") end
           else panel.close() end
         elseif event.kind == "wheel" then
           panel.view:scroll_wheel(event)
@@ -2669,6 +2710,8 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now),
+        native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -2911,6 +2954,7 @@ function Controller.run(window, host, options)
               options.application.control:publish("command-finished", options.controller_id, session, effect.value.exit_status)
             end
           end
+          if panel.follow and effect.kind == "shell_marker" and effect.value.kind == "prompt" then panel.follow_prompt(session) end
           if lifecycle and not lifecycle.prompt and session == active_session
             and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
             lifecycle.prompt = effect.value
@@ -3031,11 +3075,13 @@ function Controller.run(window, host, options)
         end
       end
       update_search_title()
+      panel.command_timer:step(workspace.panes, state, configuration, now, window_visible)
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = pane_layouts, font = font,
           dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
+          command_map = configuration.command_map, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end
 

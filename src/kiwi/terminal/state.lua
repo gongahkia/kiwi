@@ -887,6 +887,7 @@ function State:selection_text(maximum_bytes)
   return self:range_text(view, maximum_bytes)
 end
 
+-- One line, without control or direction-changing characters.
 local function clean_label(text)
   return text:gsub("[%c]", " "):gsub("\194[\128-\159]", " ")
     :gsub("\226\128[\170-\174]", ""):gsub("\226\129[\166-\169]", ""):match("^%s*(.-)%s*$")
@@ -928,6 +929,30 @@ local function command_label(state, document, region, first_output_row)
   return "#" .. region.id
 end
 
+-- What was typed: as the shell reports it, or else as the screen shows it, which can include the prompt.
+function State:command_text(region)
+  local text = region.command_text and clean_label(region.command_text)
+  if text and text ~= "" then return text end
+  local first = region.output_start and region.output_start.scope == "primary"
+    and self:document("primary"):position(region.output_start.line_id)
+  local label = first and command_label(self, self:document("primary"), region, first)
+  return label and label ~= "#" .. region.id and label or nil
+end
+
+-- Scroll until a command's prompt is the top line, or as near as the history allows.
+function State:reveal_command(id)
+  local region = self.command_regions.by_id[id]
+  if self.active_screen ~= self.primary or not region then return false end
+  local document = self:document("primary")
+  local start, role = region.prompt_start or region.start, region.prompt_start and "prompt" or "output"
+  local row = start.scope == "primary" and document:position(start.line_id)
+  if not row and region.output_start then row, role = document:position(region.output_start.line_id), "output" end
+  if not row then return false end
+  local scrolled = self:scroll_history(self.scrollback:size() - row + 1 - self.history_offset)
+  self.command_region_navigation = { id = id, role = role } -- the next and previous prompt actions go on from here
+  return scrolled
+end
+
 State.restored_command_base = 0x80000000
 
 function State:command_output(maximum_bytes, region_id, describe, inspect_primary)
@@ -964,7 +989,7 @@ function State:command_output(maximum_bytes, region_id, describe, inspect_primar
   local text, reason = self:range_text({ scope = "primary", start = { row_index = first, column = start.column },
     finish = { row_index = last, column = finish.column } }, maximum_bytes)
   if not text or not describe then return text, reason end
-  return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status }
+  return text, nil, { label = command_label(self, document, region, first), exit_status = region.exit_status, region_id = region.id }
 end
 
 function State:command_blocks(inspect_primary)

@@ -150,6 +150,8 @@ function Host.toggle_secure_input(window)
   window:toggle_secure_input()
 end
 
+function Host.set_appearance(window, appearance) window:set_appearance(appearance) end
+
 function Host.set_option_as_alt(window, value)
   window:set_option_as_alt(value)
 end

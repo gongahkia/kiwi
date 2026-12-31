@@ -62,10 +62,12 @@ function CommandRegions.new(options)
   assert(type(row_reference_limit) == "number" and row_reference_limit >= 1 and row_reference_limit % 1 == 0, "command-region row-reference limit must be a positive integer")
   return setmetatable({
     by_id = {},
+    clock = options.clock,
     limit = limit,
     next_id = 0,
     open = nil,
     regions = {},
+    revision = 0, -- changes whenever a view of the regions may
     row_reference_limit = row_reference_limit,
     stats = { dropped = 0, interrupted = 0, orphaned = 0, recovered = 0, repeated = 0 },
   }, CommandRegions)
@@ -76,6 +78,14 @@ function CommandRegions:clear()
   self.next_id = 0
   self.open = nil
   self.regions = {}
+  self:changed()
+end
+
+function CommandRegions:changed() self.revision = self.revision + 1 end
+
+function CommandRegions:start_output(region, event)
+  region.output_start = copy_position(event)
+  region.started_at = self.clock and self.clock() or nil
 end
 
 function CommandRegions:append(event, state, recovery)
@@ -94,7 +104,7 @@ function CommandRegions:append(event, state, recovery)
   if state == "prompt" then region.prompt_start = copy_position(event) end
   if event.click_events then region.click_events = true end
   if state == "command" then region.command_start = copy_position(event) end
-  if state == "output" then region.output_start = copy_position(event) end
+  if state == "output" then self:start_output(region, event) end
   self.regions[#self.regions + 1] = region
   self.by_id[region.id] = region
   if #self.regions > self.limit then
@@ -103,6 +113,7 @@ function CommandRegions:append(event, state, recovery)
     self.stats.dropped = self.stats.dropped + 1
   end
   self.open = region
+  self:changed()
   if recovery then recover(self, region, recovery) end
   return region
 end
@@ -140,6 +151,7 @@ function CommandRegions:reconcile_rows(rows, counts)
     end
   end
   for _, region in ipairs(self.regions) do region.retained_rows = retained[region.id] or 0 end
+  self:changed()
 end
 
 function CommandRegions:remap_positions(scope, mapper)
@@ -154,6 +166,7 @@ function CommandRegions:remap_positions(scope, mapper)
       end
     end
   end
+  self:changed()
 end
 
 function CommandRegions:finish(region, position, state, exit_status, interruption)
@@ -161,6 +174,8 @@ function CommandRegions:finish(region, position, state, exit_status, interruptio
   region.last_position = copy_position(position)
   region.exit_status = exit_status
   region.state = state
+  region.finished_at = self.clock and self.clock() or nil
+  self:changed()
   if interruption then region.interruption = interruption end
   if state == "interrupted" then self.stats.interrupted = self.stats.interrupted + 1 end
   self.open = nil
@@ -175,9 +190,10 @@ function CommandRegions:transition_to_command(region, event)
 end
 
 function CommandRegions:transition_to_output(region, event, recovery)
-  region.output_start = copy_position(event)
+  self:start_output(region, event)
   region.last_position = copy_position(event)
   region.state = "output"
+  self:changed()
   if recovery then
     recover(self, region, recovery)
   end
