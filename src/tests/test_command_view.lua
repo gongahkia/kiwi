@@ -550,6 +550,8 @@ return {
     Assert.equal(panel:key(string.byte("S"), 0, keys), "act")
     Assert.equal(select(2, panel:key(string.byte("S"), 0, keys)), "s")
     Assert.equal(panel:key(string.byte("S"), keys.mod_super, keys), nil)
+    Assert.equal(select(2, panel:view_text("s")), "s")
+    for _, text in ipairs({ "S", "ss", "\13", "日", "" }) do Assert.equal(panel:view_text(text), nil) end
     Assert.equal(select(2, panel:key(keys.key_enter, 0, keys)), "enter")
     panel:key(keys.key_down, 0, keys)
     Assert.equal(panel.index, 2)

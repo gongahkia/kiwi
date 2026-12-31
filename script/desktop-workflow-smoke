@@ -733,7 +733,7 @@ def exercise_command_map_and_timer(kiwi, config):
     kiwi.shot(1, "17-command-duration")
 
     kiwi.send(1, f"chrome 5 {pane_id} 0 0")
-    kiwi.until(1, lambda v: v["history"][0] > 0 and any(line.rstrip().endswith("false") for line in v["previews"][0][:2]),
+    kiwi.until(1, lambda v: v["history"][0] == v["history_depth"][0] - 3,
                "clicking the mark scrolled to the failed command")
     kiwi.shot(1, "18-command-map-clicked")
     kiwi.send(1, "action scroll-to-bottom")

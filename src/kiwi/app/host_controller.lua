@@ -1747,6 +1747,12 @@ function Controller.run(window, host, options)
     end
 
     local function handle_committed_text(text)
+      -- AppKit sends plain letters as text, without a key event.
+      if text and panel.view and panel.view.kind == "view" then
+        local result, key = panel.view:view_text(text)
+        if result == "act" then panel.act(key) end
+        return
+      end
       if text == nil or #text == 0 then return end
       if panel.view then
         if not panel.view.native_rows and not panel.view.native then panel.view:insert(text) end

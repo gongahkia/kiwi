@@ -290,6 +290,10 @@ function Panel:view_key(key, modifiers, keys, clipboard)
   end
 end
 
+function Panel:view_text(text)
+  if text:match("^[a-z0-9]$") then return "act", text end
+end
+
 function Panel:key(key, modifiers, keys, clipboard)
   if self.kind == "view" and key ~= keys.key_escape then return self:view_key(key, modifiers, keys, clipboard) end
   local command = bit.band(modifiers, bit.bor(keys.mod_control, keys.mod_super)) ~= 0
