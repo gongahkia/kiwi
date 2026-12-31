@@ -244,7 +244,10 @@ function Controller.run(window, host, options)
   local destroy_session
   local ok, result = xpcall(function()
     local function launch_profile(name)
-      if name then return assert(Config.find_profile(configuration, name)) end
+      if not name then return end
+      local profile, reason = Config.find_profile(configuration, name)
+      if not profile and not options.project then error(reason) end -- a project outlives its profiles
+      return profile
     end
     local lifecycle = options.lifecycle
     local trace, trace_window = options.performance_trace, options.controller_id
@@ -269,7 +272,7 @@ function Controller.run(window, host, options)
         io.stderr:write("Kiwi timestamp probe: ", probe_ok and "supported: " or "unavailable: ", probe_message, "\n")
       end
     end
-    local native_tabs = host.native_tabs and not options.quick_terminal and not options.startup_tabs and not options.startup_template
+    local native_tabs = host.native_tabs and not options.quick_terminal and not options.startup_tabs and (options.project or not options.startup_template)
       and (not options.restored_workspace or #options.restored_workspace.tabs == 1)
     local pane_entries, pane_layouts, dividers = {}, {}, {}
     local pane_gesture, hover_divider, consume_pane_release
@@ -312,19 +315,19 @@ function Controller.run(window, host, options)
     local terminfo_directory = os.getenv("KIWI_TERMINFO") or root .. "/.build/terminfo"
     local integration_directory = os.getenv("KIWI_INTEGRATION_DIR") or root .. "/integrations/v1"
     local function spawn_child(command, child_columns, child_rows, cwd)
-      local startup_command = command
+      local startup_command, integrated = command, false
       local environment = require("kiwi.process.environment").terminal(terminfo_directory)
       if command == nil and configuration.shell_integration == "auto" then
         local integration_environment
         command, integration_environment = ShellIntegration.prepare(Pty.default_command(), integration_directory)
-        for name, value in pairs(integration_environment) do environment[name] = value end
+        for name, value in pairs(integration_environment) do environment[name], integrated = value, true end
       else
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
       local child = Pty.spawn(command, child_columns, child_rows, environment,
         { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
-      child.startup_command, child.startup_directory = startup_command, cwd
+      child.startup_command, child.startup_directory, child.integrated = startup_command, cwd, integrated
       return child
     end
     local native_chrome = window.sync_workspace_chrome and require("kiwi.app.workspace_chrome").new(window)
@@ -703,6 +706,9 @@ function Controller.run(window, host, options)
         end
       end
       assert(workspace:focus_tab(first_id))
+      if options.project then
+        for id, launch in pairs(options.startup_template.launches) do require("kiwi.app.projects").adopt(workspace.panes[id].session, launch) end
+      end
     elseif options.startup_tabs then
       local first_id = workspace.active_tab_id
       for index = 2, #options.startup_tabs do
@@ -1046,6 +1052,7 @@ function Controller.run(window, host, options)
       focus_pane = panel.focus_pane,
       bring_forward = panel.bring_forward,
       looked_at = function() return panel.looked_at end,
+      directory = function() return require("kiwi.app.workspace_template").directory(active_session) end,
       running_jobs = function() return running_jobs() end,
       accept_transfer = not options.quick_terminal and accept_transfer or nil,
       configuration_error = function(reason) configuration_status:set_error(reason) end,
@@ -1878,6 +1885,8 @@ function Controller.run(window, host, options)
       perform_application_action = function(action)
         if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
+        if action == "open-project" then return options.application:projects():choose(options.controller_id) end
+        if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
         if not host.toggle_secure_input then return nil, "secure input is unavailable" end
         host.toggle_secure_input(window)
         return true
@@ -2997,6 +3006,9 @@ function Controller.run(window, host, options)
               options.application.control:publish("command-finished", options.controller_id, session, effect.value.exit_status)
             end
           end
+          if session.startup_pending and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
+            require("kiwi.app.projects").at_prompt(session)
+          end
           if panel.follow and effect.kind == "shell_marker" and effect.value.kind == "prompt" then panel.follow_prompt(session) end
           if lifecycle and not lifecycle.prompt and session == active_session
             and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
@@ -3299,6 +3311,7 @@ function Controller.run(window, host, options)
     window:set_input_handlers(nil, nil, nil, nil)
     if window.set_drop_handler then window:set_drop_handler(nil) end
   end
+  if ok and options.application.project_spaces then options.application.project_spaces:closing(options.controller_id) end
   -- Keep a closed tab's shells for undo while another tab of its group is open.
   if ok and workspace and panel.closed_panes and not panel.close_final and not options.application.quit_layout and window:should_close() then
     local place = options.application.closed_tabs:place(options.controller_id)

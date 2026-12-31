@@ -1695,6 +1695,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Window", KIWI_COCOA_MENU_NEW_WINDOW)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Tab", KIWI_COCOA_MENU_NEW_TAB)];
   [file_menu addItem:[NSMenuItem separatorItem]];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Open Project…", KIWI_ACTION_OPEN_PROJECT)];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Save Project…", KIWI_ACTION_SAVE_PROJECT)];
+  [file_menu addItem:[NSMenuItem separatorItem]];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Right", KIWI_COCOA_MENU_SPLIT_RIGHT)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Down", KIWI_COCOA_MENU_SPLIT_DOWN)];
   [file_menu addItem:[NSMenuItem separatorItem]];

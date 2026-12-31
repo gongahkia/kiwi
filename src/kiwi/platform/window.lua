@@ -136,6 +136,14 @@ void kiwi_cocoa_menu_bar_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 const char* kiwi_menu_bar_take(void);
 const char* kiwi_menu_bar_test(const char* request);
+int kiwi_project_begin(void* window, const char* json);
+void kiwi_project_cancel(void* window);
+const char* kiwi_project_take(void);
+const char* kiwi_project_bookmark(const char* path);
+const char* kiwi_project_resolve(const char* bookmark);
+void kiwi_project_announce(const char* path);
+void kiwi_project_listen(void);
+const char* kiwi_project_test(const char* request);
 ]]
 
 local root = os.getenv("KIWI_ROOT") or "."
@@ -1403,6 +1411,15 @@ function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
 function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
 function Window.menu_bar_checked(shown) native.kiwi_cocoa_menu_bar_checked(shown and 1 or 0) end
+
+function Window.project_begin(window, request) return native.kiwi_project_begin(glfw.lib.glfwGetCocoaWindow(window.handle), request) ~= 0 end
+function Window.project_cancel(window) native.kiwi_project_cancel(glfw.lib.glfwGetCocoaWindow(window.handle)) end
+function Window.project_take() return text(native.kiwi_project_take()) end
+function Window.project_bookmark(path) return text(native.kiwi_project_bookmark(path)) end
+function Window.project_resolve(bookmark) return text(native.kiwi_project_resolve(bookmark)) end
+function Window.project_announce(path) native.kiwi_project_announce(path) end
+function Window.project_listen() native.kiwi_project_listen() end
+function Window.project_test(request) return text(native.kiwi_project_test(request)) end
 
 -- AppKit can deliver a resize, focus or input event from inside almost any window
 -- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,

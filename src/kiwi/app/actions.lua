@@ -488,7 +488,7 @@ function Actions.new(configured, keymap, platform)
   for _, specification in ipairs(default_specs) do apply(specification, "default") end
   if platform == "OSX" then
     for _, specification in ipairs({
-      "cmd+shift+p=command-palette", "cmd+t=new-tab", "cmd+shift+t=undo-close", "cmd+n=new-window", "cmd+w=close-pane",
+      "cmd+shift+p=command-palette", "cmd+t=new-tab", "cmd+shift+t=undo-close", "cmd+n=new-window", "cmd+o=open-project", "cmd+w=close-pane",
       "cmd+shift+u=open-url-hints", "cmd+shift+alt+u=copy-url-hints",
       "cmd+d=split-right", "cmd+shift+d=split-down", "cmd+shift+enter=toggle-pane-zoom",
       "cmd+c=copy", "cmd+v=paste", "cmd+a=select-all", "cmd+f=search", "cmd+alt+f=search-regex",
