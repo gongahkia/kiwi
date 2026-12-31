@@ -693,22 +693,18 @@ function Window:disable_pane_drag()
   callback:free()
   self.callbacks.pane_drag = nil
 end
-jit.off(Window.disable_pane_drag)
 
 function Window:cocoa_pane_drag_test(phase, x, y)
   return native.kiwi_cocoa_pane_drag_test(self.handle, phase, x, y) ~= 0
 end
-jit.off(Window.cocoa_pane_drag_test)
 
 function Window:request_focus()
   native.kiwi_cocoa_focus_window(self.handle)
 end
-jit.off(Window.request_focus)
 
 function Window:move_cocoa_tab(target, anchored, before)
   return native.kiwi_cocoa_window_move_tab(self.handle, target.handle, anchored and 1 or 0, before and 1 or 0) ~= 0
 end
-jit.off(Window.move_cocoa_tab)
 
 function Window:has_transparent_framebuffer()
   return glfw.lib.glfwGetWindowAttrib(self.handle, glfw.constants.transparent_framebuffer) ~= 0
@@ -1011,17 +1007,14 @@ end
 function Window:cocoa_palette_test_select(title, invoke)
   return native.kiwi_cocoa_palette_test_select(self.handle, title, invoke and 1 or 0) ~= 0
 end
-jit.off(Window.cocoa_palette_test_select)
 
 function Window:cocoa_tab_test_reorder(index)
   return native.kiwi_cocoa_tab_test_reorder(self.handle, index) ~= 0
 end
-jit.off(Window.cocoa_tab_test_reorder)
 
 function Window:cocoa_chrome_test_input(kind, id, invoke, x, y)
   return native.kiwi_cocoa_chrome_test_input(self.handle, kind, id, invoke and 1 or 0, x or 0, y or 0) ~= 0
 end
-jit.off(Window.cocoa_chrome_test_input)
 
 function Window:cocoa_enable_private_test_pasteboard()
   self.cocoa_test_pasteboard = require("kiwi.platform.cocoa_clipboard").private_for_test(native)
@@ -1049,8 +1042,6 @@ function Window:sync_workspace_chrome(items, handler)
   end
   native.kiwi_cocoa_workspace_chrome(self.handle, entries, #items, self.callbacks.chrome)
 end
--- Removing a divider can synchronously cancel its active drag.
-jit.off(Window.sync_workspace_chrome)
 
 function Window:clipboard_toast(kind)
   native.kiwi_cocoa_clipboard_toast(self.handle, kind == "copy" and 1 or kind == "paste" and 2 or 0)
@@ -1109,7 +1100,6 @@ end
 function Window:cocoa_tools_test_input(operation, payload)
   return native.kiwi_cocoa_tools_test_input(self.handle, operation, payload or "") ~= 0
 end
-jit.off(Window.cocoa_tools_test_input)
 
 local output_actions = {
   "query", "previous", "next", "filter", "copy", "escape", "close", "page-up", "page-down", "edit",
@@ -1143,7 +1133,6 @@ end
 function Window:cocoa_output_bar_input_smoke(verb, value)
   return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
 end
-jit.off(Window.cocoa_output_bar_input_smoke)
 
 function Window:output_bar_has_focus()
   return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0
@@ -1212,9 +1201,12 @@ function Window.live_count()
   return live_windows
 end
 
--- A quiet event pump can become hot before it ever invokes a Lua callback.
--- LuaJIT cannot safely re-enter Lua through FFI from a compiled trace.
-require("jit").off(Window.poll_events_for, true)
-require("jit").off(Window.wait_events_for, true)
+-- AppKit can deliver a resize, focus or input event from inside almost any window
+-- call. LuaJIT panics ("bad callback") if that reaches Lua from a compiled trace,
+-- and a call can become hot long before it first does. Compile only plain reads.
+local reads = { time = true, should_close = true, is_active = true, drawable_size = true, content_scale = true, geometry = true }
+for name, method in pairs(Window) do
+  if type(method) == "function" and not reads[name] then require("jit").off(method, true) end
+end
 
 return Window

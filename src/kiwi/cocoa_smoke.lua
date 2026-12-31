@@ -14,6 +14,13 @@ local second_context
 local standalone_window
 local standalone_context
 local ok, message = xpcall(function()
+  -- A window call that is hot before it first delivers an event must not panic.
+  local quiet = Window.new(400, 300, "Kiwi Cocoa callback smoke", { visible = false })
+  quiet.resized = false
+  local function set_width(count, width) for _ = 1, count do quiet:set_size(width, 300) end end
+  for _ = 1, 4 do set_width(1000, 400) end
+  set_width(1, 480)
+  quiet:destroy()
   window = Window.new(320, 240, "Kiwi Cocoa smoke")
   require_result(window:cocoa_present(nil, true))
   context = Context.new(GLFWHost, window)
