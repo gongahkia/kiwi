@@ -7,6 +7,7 @@
 -- tab group. Its controllers carry `project`, the folder, and new tabs inherit it.
 local Filesystem = require("kiwi.platform.filesystem")
 local Json = require("kiwi.json")
+local Pin = require("kiwi.app.pin")
 local Status = require("kiwi.terminal.command_status")
 local Store = require("kiwi.session.project_store")
 local Template = require("kiwi.app.workspace_template")
@@ -64,12 +65,35 @@ function Projects.directory(folder, saved)
   return folder
 end
 
+-- A saved pin with its folder where the project is now. One that has gone stays, and the pin says so.
+function Projects.pin(folder, saved)
+  local directory = type(saved) == "table" and saved.directory
+  if type(directory) ~= "string" then return nil end
+  if directory == "." then directory = folder
+  elseif directory:sub(1, 1) ~= "/" then directory = (folder == "/" and "" or folder) .. "/" .. directory end
+  return (Pin.validate({ version = saved.version, command = saved.command, directory = directory, automatic = saved.automatic }))
+end
+
+local function saved_pins(folder, session)
+  if not session.pin then return session.space and session.space.pins end
+  local pin = Pin.saved(session.pin, Terminal.state(session.terminal).user_vars)
+  pin.directory = Projects.relative(folder, pin.directory)
+  return { pin }
+end
+
 -- One workspace template per tab, and which tab to select.
 function Projects.templates(space)
   local launches, templates, active = {}, {}, 1
   for _, pane in ipairs(space.panes) do
-    launches[pane.id] = { id = pane.id, directory = Projects.directory(space.folder, pane.directory), profile = pane.profile,
+    local launch = { id = pane.id, directory = Projects.directory(space.folder, pane.directory), profile = pane.profile,
       space = { command = pane.command, pins = pane.pins } }
+    launches[pane.id] = launch
+    local pin = pane.pins and Projects.pin(space.folder, pane.pins[1])
+    if pin then
+      launch.pin, launch.profile, launch.space.command = pin, nil, nil
+      launch.directory = false -- the runner starts in Kiwi's own folder
+      launch.command = Pin.command(pin, nil, arg and arg[-1] or "luajit", assert(package.searchpath("kiwi.app.main", package.path)), true)
+    end
   end
   for index, tab in ipairs(space.workspace.tabs) do
     local own = {}
@@ -93,6 +117,7 @@ end
 -- first prompt or at once when the shell will not report one.
 function Projects.adopt(session, launch)
   session.space = launch.space or {}
+  if launch.pin then session.pin, session.pty.startup_command, session.pty.startup_directory = launch.pin, nil, launch.pin.directory; return end
   if not session.space.command then return end
   if session.pty.integrated then session.startup_pending = true
   else session.pty:enqueue(session.space.command .. "\r") end
@@ -163,7 +188,7 @@ function Projects:capture(group, selected, folder, save_on_close)
         numbers[node.pane_id], sessions[id] = id, session
         local space = session.space or {}
         panes[id] = { id = id, directory = Projects.relative(folder, Template.directory(session)),
-          profile = session.profile and session.profile.name, command = space.command, pins = space.pins }
+          profile = session.profile and session.profile.name, command = not session.pin and space.command or nil, pins = saved_pins(folder, session) }
         return { kind = "leaf", pane_id = id }
       end
       local root = visit(tab.root)
@@ -348,7 +373,7 @@ function Projects:save(id)
       if node.kind == "split" then visit(node.first); visit(node.second); return end
       local pane, session = space.panes[node.pane_id], sessions[node.pane_id]
       local region = Status.running(Terminal.state(session.terminal).command_regions)
-      local running = region and Store.valid_command(region.command_text) and region.command_text or nil -- only the exact typed text
+      local running = not session.pin and region and Store.valid_command(region.command_text) and region.command_text or nil -- only the exact typed text
       panes[#panes + 1] = { id = pane.id, directory = Template.directory(session) or folder, running = running, command = pane.command, profile = session.profile and session.profile.label }
     end
     visit(tab.root)

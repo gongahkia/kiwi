@@ -419,7 +419,7 @@ function Controller.run(window, host, options)
       end
       local initial_profile = options.initial_profile or launch_profile(options.profile_name or (initial_launch and initial_launch.profile))
       local command, cwd = options.command, options.initial_cwd
-      if initial_profile then
+      if initial_profile and not (initial_launch and initial_launch.pin) then
         command = initial_profile.command
         cwd = cwd or initial_profile.directory
       end

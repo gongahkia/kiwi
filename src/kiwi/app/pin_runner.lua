@@ -77,10 +77,10 @@ end
 local mark = "\27]1337;KiwiPin\7"
 local function command(shell, line) return { shell, "-l", "-i", "-c", "/usr/bin/printf '\\033]1337;KiwiPin\\007'; " .. line } end
 
--- options: definition, last = { status, at }, clock, native.
+-- options: definition, last = { status, at }, restored (wait to be asked), clock, native.
 function Runner.new(options)
   local definition = assert(Pin.validate(options.definition))
-  local self = setmetatable({ definition = definition, clock = options.clock, last = options.last,
+  local self = setmetatable({ definition = definition, clock = options.clock, last = options.last, restored = options.restored,
     directory = Filesystem.realpath(definition.directory), footer = {} }, Runner)
   local wide = self.directory == "/" or self.directory == os.getenv("HOME")
   self.schedule = Pin.Schedule.new({ automatic = definition.automatic and not wide, unsure = Pin.risky(definition.command) })
@@ -124,16 +124,18 @@ function Runner:footer_lines()
   local place = (self.definition.directory:match("[^/]+$") or "/")
   if self.note then add(self.note .. ", so it runs only when you press r", "33")
   elseif schedule.unsure then
-    add("This command can change or delete things. When a file in " .. place .. " changes, run it again?", "33")
+    add("This can change or delete things", "33") -- a pin is about 40 columns wide
+    add("Run it when a file changes?", "33")
     add(self.definition.command:gsub("%s+", " "), "1")
   elseif schedule.paused == "loop" then
     local names = schedule.loop
     add("Paused: every run changes " .. (names[1] or "files") .. (#names > 1 and " and " .. #names - 1 .. " more" or ""), "33")
   elseif schedule.paused then add("Paused", "33")
-  elseif not self.ran then add("Runs again when a file in " .. place .. " changes: " .. self.definition.command:gsub("%s+", " "), "2")
+  elseif not self.ran then add("Runs " .. (self.last and "again " or "") .. "when a file changes", "2")
+    if not self.last then add(self.definition.command:gsub("%s+", " "), "1") end -- otherwise it is above
   else add("Watching " .. place .. (self.cause and "; last change " .. self.cause or ""), "2") end
   add(self.note and "r run   q close" or schedule.unsure and "y yes   r run once   q close"
-    or schedule.paused == "loop" and "i ignore that and go on   p go on   r run   q close"
+    or schedule.paused == "loop" and "i ignore  p go on  r run  q close"
     or schedule.paused and "p watch   r run   q close" or "r run   p pause   q close", "2")
   return lines
 end
@@ -251,7 +253,7 @@ end
 
 function Runner:run()
   local input, polls = ffi.new("uint8_t[4096]"), ffi.new("KiwiPollFd[3]")
-  if self.last or self.schedule.unsure or self.schedule.paused then self:draw_footer() else self:start(true) end
+  if self.last or self.restored or self.schedule.unsure or self.schedule.paused then self:draw_footer() else self:start(true) end
   while not self.done do
     local now, count = self.clock(), 1
     if self.schedule:begin(now) then self:start()
@@ -279,7 +281,7 @@ function Runner.main(argument)
   local value = assert(require("kiwi.json").decode(argument), "invalid pin")
   local native = ffi.load(os.getenv("KIWI_SURFACE_LIB") or (os.getenv("KIWI_ROOT") or ".") .. "/.build/native/libkiwi_surface.dylib")
   os.execute("stty raw -echo")
-  local runner = Runner.new({ definition = value.definition, last = value.last, native = native,
+  local runner = Runner.new({ definition = value.definition, last = value.last, restored = value.restored, native = native,
     clock = require("kiwi.bench.process_metrics").monotonic_seconds })
   runner:run()
   write(runner:erase_footer() .. escape .. "[?25h")

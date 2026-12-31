@@ -10,9 +10,9 @@
 -- outside it, so a moved folder needs no rewriting. `command` is typed into the
 -- pane's shell when the project opens and only ever comes from the user.
 --
--- `pins` is reserved for pinned commands: up to 16 objects per pane that this
--- file bounds but does not read. They are handed over as `session.space.pins`
--- when a pane opens and saved from there again. Whoever reads them must check them.
+-- `pins` holds a pinned command (kiwi.app.pin), its folder relative like
+-- `directory`: up to 16 objects per pane that this file bounds but does not
+-- check. kiwi.app.projects checks the first and runs it in the pane.
 local ffi = require("ffi")
 local Filesystem = require("kiwi.platform.filesystem")
 local Json = require("kiwi.json")

@@ -248,7 +248,7 @@ end
 function Manager:start_project_window(template, geometry, source, required)
   local options = copy_options(self.options)
   options.application = self
-  options.command = nil
+  options.command = template.launches[template.initial_pane].command
   options.multi_window_smoke_requester = false
   options.session_move_smoke_requester = false
   options.workspace_smoke = false

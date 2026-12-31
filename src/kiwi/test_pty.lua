@@ -937,7 +937,7 @@ local function with_pin(command, options, body)
   assert(rc:write("echo NOISE from a startup file\nalias shout='echo loud'\n"))
   rc:close()
   pin.child = Pty.spawn({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "pin",
-    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false }, last = options.last }) },
+    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false }, last = options.last, restored = options.restored }) },
     options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder })
   function pin.write(name, text)
     local file = assert(io.open(work .. "/" .. name, "wb"))
@@ -976,6 +976,17 @@ local function with_pin(command, options, body)
   os.execute("rm -rf " .. folder)
   assert(ok, problem)
 end
+
+test("pin_from_a_project_waits_for_a_change", function()
+  with_pin("echo ran > /dev/null; echo hello", { restored = true, columns = 40 }, function(pin)
+    pin.shows("Runs when a file changes"); pin.shows("echo hello")
+    pin.pump(1.2)
+    Assert.equal(pin.runs(), 0)
+    pin.write("in.txt", "go\n"); pin.shows("Done at")
+    Assert.equal(pin.runs(), 1)
+    pin.key("q")
+  end)
+end)
 
 test("pin_reruns_in_the_users_shell_when_a_file_changes", function()
   with_pin("cat in.txt; shout; false", {}, function(pin)

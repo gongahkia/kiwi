@@ -36,8 +36,9 @@ function Pin.replay(definition, text, status)
 end
 
 -- The program and arguments for a pane that shows a pin. `last` is { status, at } when its output is already on screen.
-function Pin.command(definition, last, interpreter, main)
-  return { interpreter, main, "pin", require("kiwi.json").encode({ definition = definition, last = last }) }
+-- A `restored` one, from a project, runs nothing until a file changes or the user asks.
+function Pin.command(definition, last, interpreter, main, restored)
+  return { interpreter, main, "pin", require("kiwi.json").encode({ definition = definition, last = last, restored = restored }) }
 end
 
 -- The definition to save for a pane, with the pause the user chose there.

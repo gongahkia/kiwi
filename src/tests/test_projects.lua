@@ -230,6 +230,41 @@ return {
     end)
   end,
 
+  project_pins_come_back_with_their_folder_and_wait = function()
+    local Pin = require("kiwi.app.pin")
+    local function saved(directory, automatic) return { version = 1, command = "make test", directory = directory, automatic = automatic } end
+    Assert.equal(Projects.pin("/new/kiwi", saved("web", true)).directory, "/new/kiwi/web")
+    Assert.equal(Projects.pin("/new/kiwi", saved(".", true)).directory, "/new/kiwi")
+    Assert.equal(Projects.pin("/new/kiwi", saved("/tmp/x", false)).automatic, false)
+    for _, bad in ipairs({ { command = "make" }, { version = 2, command = "make", directory = "." }, { version = 1, command = "a\27[m", directory = "." }, "make" }) do
+      Assert.equal(Projects.pin("/new/kiwi", bad), nil)
+    end
+    scratch(function(root)
+      make(root .. "/kiwi/web/app")
+      world(root, {
+        function(w)
+          local space = space_for(root .. "/kiwi"); space.save_on_close = true
+          space.panes[2].pins = { saved("web/app", true) } -- its command is never typed into the runner
+          assert(w.store:save(space)); w.open(root .. "/kiwi")
+        end, wait,
+        function(w)
+          local session = w.windows[2].workspace.panes[2].session
+          Assert.equal(session.pin.directory, root .. "/kiwi/web/app"); Assert.equal(session.pty.startup_command, nil)
+          Assert.equal(#w.typed, 0)
+          session.terminal:write("\27]1337;SetUserVar=kiwi_pin=cGF1c2Vk\7") -- paused there
+          w.windows[2].closing, w.windows[3].closing = true, true
+        end, wait,
+        function(w)
+          local pane = w.store:load(root .. "/kiwi").panes[2]
+          Assert.equal(pane.command, nil); Assert.equal(pane.pins[1].directory, "web/app"); Assert.equal(pane.pins[1].automatic, false)
+          local templates = Projects.templates(w.store:load(root .. "/kiwi"))
+          local command = templates[1].launches[2].command
+          Assert.equal(command[3], "pin"); Assert.equal(Json.decode(command[4]).restored, true)
+        end,
+      })
+    end)
+  end,
+
   project_startup_command_waits_for_an_integrated_prompt_and_runs_once = function()
     local typed = {}
     local session = { pty = { integrated = true, enqueue = function(_, text) typed[#typed + 1] = text end } }

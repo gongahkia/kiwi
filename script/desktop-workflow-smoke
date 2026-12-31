@@ -1095,8 +1095,31 @@ def run_projects(root, work, report):
     with Kiwi(root, work, report.parent, "project-moved", project=folder) as kiwi:
         kiwi.file("started", str(moved) + "\n")
         panes(kiwi)
+        kiwi.send(1, "action next-pane")
+        kiwi.send(1, "action close-pane")
+        kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", "one pane left")
+        kiwi.send(1, "shell cd ~/renamed; print one > in.txt")
+        time.sleep(1)
+        kiwi.send(1, "shell cat in.txt")
+        time.sleep(1)
+        kiwi.send(1, "action pin-command")
+        kiwi.until(1, lambda v: any("when a file changes" in line for pane in v["previews"][1:] for line in pane), "a pin to keep")
         kiwi.quit()
     assert space()["folder"] == str(moved)
+    pins = [pane["pins"] for pane in space()["panes"] if pane.get("pins")]
+    assert pins == [[{"version": 1, "command": "cat in.txt", "directory": ".", "automatic": True}]], space()
+
+    (work / "started").unlink()
+    with Kiwi(root, work, report.parent, "project-pin", project=moved) as kiwi:
+        def pinned(text, description):
+            return kiwi.until(1, lambda v: any(text in line for pane in v["previews"] for line in pane), description, 15)
+        view = pinned("Runs when a file changes", "the pin came back with the project")
+        assert not any("Done at" in line for pane in view["previews"] for line in pane), "a restored pin ran by itself"
+        kiwi.shot(1, "26-project-pin")
+        time.sleep(1.5)
+        (moved / "in.txt").write_text("two\n")
+        pinned("Done at", "the restored pin ran after a change")
+        kiwi.quit()
 
 
 def exercise_widgets(kiwi, config):
