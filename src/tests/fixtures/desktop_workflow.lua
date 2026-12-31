@@ -78,6 +78,21 @@ function Host.set_text_input_caret(window, x, y, width, height)
   return set_caret(window, x, y, width, height)
 end
 
+-- script/quick-terminal-check: count as the quick terminal's key without taking
+-- one from macOS, and keep the trace for its phases alone.
+local quick_mode, quick_press = os.getenv("KIWI_DESKTOP_WORKFLOW_QUICK"), false
+if quick_mode then
+  local Trace = require("kiwi.diagnostics.performance_trace")
+  local record, take_press = Trace.record, Window.quick_take_press
+  function Trace:record(phase, ...) if phase:find("^quick%-terminal") then return record(self, phase, ...) end end
+  if quick_mode ~= "real-key" then function Window.quick_set_key() return 0 end end
+  function Window.quick_take_press()
+    if not quick_press then return take_press() end
+    quick_press = false
+    return require("kiwi.bench.process_metrics").monotonic_seconds()
+  end
+end
+
 local present, handler, wait, render, run = Host.present_window, Host.set_product_action_handler,
   Manager.await_events, Compositor.render, Host.run
 
@@ -162,6 +177,13 @@ local responder_class, dock_badge
 local function status(manager)
   forget_closed()
   local result = { windows = {}, lua_heap_kib = lua_heap_kib }
+  local quick = manager.quick
+  if quick then
+    local live = quick.window and quick.window.handle and quick:controller()
+    local ordered_in, keyboard = false, false
+    if live then ordered_in, keyboard = quick.window:quick_state() end
+    result.quick = { id = live and quick.id or nil, warmed = quick.warmed == true, visible = quick.visible, ordered_in = ordered_in, keyboard = keyboard }
+  end
   for id, window in pairs(windows) do
     if window.handle ~= nil then
       local group, index, count, selected = window:cocoa_tab_membership()
@@ -453,6 +475,7 @@ end
 local function dispatch(line)
   local id, verb, value = line:match("^(%d+) (%S+) ?(.*)$")
   if verb == "status" then return end
+  if verb == "quick-press" then quick_press = true; return end -- taken on the next turn, as a key press is
   if verb == "collect" then
     -- Report the Lua heap after a full collection, to tell retained Lua
     -- objects apart from native and GPU memory.

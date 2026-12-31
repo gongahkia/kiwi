@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Drive the quick terminal in a live Kiwi: drawing, focus, latency and lifetime.
+
+Presses are made inside Kiwi, on the path a real key press takes, and no key is
+taken from macOS. --real-key registers Control+Option+Shift+K instead and asks
+you to press it. Brings Finder to the front to check that focus returns to it.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+loader = importlib.machinery.SourceFileLoader("desktop_workflow", str(ROOT / "script/desktop-workflow-smoke"))
+sys.dont_write_bytecode = True
+harness = importlib.util.module_from_spec(importlib.util.spec_from_loader("desktop_workflow", loader))
+loader.exec_module(harness)
+wait_for = harness.wait_for
+CONTROL, COMMAND = 1 << 18, 1 << 20
+REAL_KEY = "ctrl+alt+shift+k"
+STALL_MS = 200  # the redraw stall this feature was once dropped for is a quarter second or more
+
+
+def front_app():
+    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=5).stdout.strip()
+    info = subprocess.run(["lsappinfo", "info", "-only", "pid", asn], capture_output=True, text=True, timeout=5).stdout
+    found = re.search(r"(\d+)\s*$", info)
+    return int(found[1]) if found else None
+
+
+def finder_to_front():
+    subprocess.run(["open", "-a", "Finder"], check=True, timeout=10)
+    pid = int(subprocess.run(["pgrep", "-x", "Finder"], capture_output=True, text=True, check=True).stdout.split()[0])
+    wait_for(lambda: front_app() == pid, "Finder in front")
+    time.sleep(0.3)
+    return pid
+
+
+class Quick:
+    def __init__(self, kiwi):
+        self.kiwi = kiwi
+
+    def state(self):
+        self.kiwi.send(0, "status")
+        return self.kiwi.last_reply.get("quick") or {}
+
+    @property
+    def id(self):
+        return self.state()["id"]
+
+    def until(self, predicate, description, seconds=15):
+        last = None
+
+        def check():
+            nonlocal last
+            last = self.state()
+            return last if predicate(last) else None
+        try:
+            return wait_for(check, description, seconds=seconds)
+        except AssertionError as error:
+            raise AssertionError(f"{error}. Last quick terminal state: {last}") from error
+
+    def show(self):
+        self.kiwi.send(0, "quick-press")
+        return self.until(lambda q: q.get("visible") and q.get("ordered_in") and q.get("keyboard"), "quick terminal shown with the keyboard")
+
+    def hide(self):
+        self.kiwi.send(0, "quick-press")
+        self.until(lambda q: not q.get("visible") and not q.get("ordered_in"), "quick terminal hidden")
+
+    def view(self):
+        return self.kiwi.send(0, "status")[str(self.id)]
+
+    def text(self, wanted, description):
+        return self.kiwi.until(self.id, lambda v: any(wanted in row for pane in v["previews"] for row in pane), description)
+
+
+def screen_shot(name):
+    """The whole screen, to see what the window covers. Needs Screen Recording permission."""
+    directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+    if directory:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        subprocess.run(["screencapture", "-x", str(Path(directory) / f"{name}.png")], timeout=10, check=False)
+
+
+def summarize(trace_path, warm_shows):
+    events = json.loads(trace_path.read_text())["events"]
+    shows = [e for e in events if e["phase"] == "quick-terminal-show" and e["prewarmed"]]
+    seen = [e for e in events if e["phase"] == "quick-terminal-visible"]
+    groups = {
+        "press to ordered in, last frame current": [e["elapsed_ms"] for e in shows if not e["drawn"]],
+        "press to ordered in, drawn first": [e["elapsed_ms"] for e in shows if e["drawn"]],
+        "press to ordered in, not yet warm": [e["elapsed_ms"] for e in events if e["phase"] == "quick-terminal-show" and not e["prewarmed"]],
+        "press to first fresh frame": [e["elapsed_ms"] for e in events if e["phase"] == "quick-terminal-frame"],
+        "press to reported visible": [e["visible_ms"] for e in seen],
+    }
+    result = {}
+    print(f"{'Latency in ms':<42} {'Count':>5} {'p50':>8} {'p95':>8} {'Max':>8}")
+    for name, samples in groups.items():
+        samples.sort()
+        if samples:
+            p50, p95 = samples[len(samples) // 2], samples[min(len(samples) - 1, int(len(samples) * 0.95))]
+            result[name] = {"count": len(samples), "p50": round(p50, 3), "p95": round(p95, 3), "max": round(samples[-1], 3)}
+            print(f"{name:<42} {len(samples):>5} {p50:>8.2f} {p95:>8.2f} {samples[-1]:>8.2f}")
+    assert len(shows) >= warm_shows, f"only {len(shows)} warm shows were traced"
+    slow = [e for e in events if e["phase"] == "quick-terminal-frame" and e["elapsed_ms"] > STALL_MS]
+    slow += [e for e in seen if e["visible_ms"] > STALL_MS]
+    assert not slow, f"stalled for more than {STALL_MS} ms: {slow}"
+    return result
+
+
+def exercise(kiwi, cycles):
+    quick, failures = Quick(kiwi), []
+
+    def check(name, step):
+        try:
+            step()
+            print(f"  ok      {name}", flush=True)
+        except (AssertionError, KeyError) as error:
+            failures.append(f"{name}: {error!r}")
+            print(f"  FAILED  {name}: {repr(error)[:600]}", flush=True)
+            screen_shot("failed-" + name.replace(" ", "-"))
+            if quick.state().get("visible"):
+                quick.hide()
+
+    kiwi.label(1, "Kiwi")
+
+    def prewarm():
+        warm = quick.until(lambda q: q.get("id") and q["warmed"], "warm quick terminal")
+        assert not warm["visible"] and not warm["ordered_in"], warm
+        quick.text("Kiwi ❯", "prompt drawn while hidden")
+        assert not kiwi.send(0, "status")[str(quick.id)]["appkit"]["visible"]
+    check("warm and hidden", prewarm)
+
+    def first_show():
+        finder = finder_to_front()
+        quick.show()
+        kiwi.shown(quick.id, "first showing")
+        kiwi.shot(quick.id, "quick-terminal")
+        screen_shot("over-finder")
+        quick.hide()
+        wait_for(lambda: front_app() == finder, "Finder in front again")
+    check("shows over Finder and gives focus back", first_show)
+
+    def repeats():
+        for _ in range(cycles):
+            quick.show()
+            kiwi.shown(quick.id, "shown again")
+            quick.hide()
+    check("repeated showing", repeats)
+
+    def stale():
+        for index in range(5):
+            before = quick.view()["frame"]
+            kiwi.send(quick.id, f"shell sleep 0.3; clear; echo changed-{index}")
+            time.sleep(1.5)
+            assert quick.view()["frame"] == before, "drew while hidden"
+            quick.show()
+            kiwi.shown(quick.id, "output from while hidden")
+            quick.text(f"changed-{index}", "output from while hidden")
+            quick.hide()
+    check("output while hidden", stale)
+
+    def long_hidden():
+        time.sleep(20)
+        quick.show()
+        kiwi.shown(quick.id, "after 20 s hidden")
+        quick.hide()
+    check("after a long time hidden", long_hidden)
+
+    def autohide():
+        quick.show()
+        finder = finder_to_front()
+        quick.until(lambda q: not q["visible"], "hidden when Finder came forward")
+        time.sleep(0.5)
+        assert front_app() == finder, "hiding took focus from Finder"
+    check("hides when focus is lost", autohide)
+
+    def from_kiwi():
+        kiwi.send(1, "menu new-window")
+        other = wait_for(lambda: next((int(w) for w in kiwi.send(0, "status") if int(w) not in (1, quick.id)), None), "second window")
+        kiwi.until(other, lambda v: v["appkit"]["key"], "second window focused")
+        kiwi.send(other, "menu toggle-quick-terminal")
+        quick.until(lambda q: q["visible"] and q["keyboard"], "opened from the menu")
+        kiwi.send(quick.id, "menu toggle-quick-terminal")
+        kiwi.until(other, lambda v: v["appkit"]["key"], "focus back in the Kiwi window it came from")
+        kiwi.send(other, "shell exit")
+        wait_for(lambda: str(other) not in kiwi.send(0, "status"), "second window closed")
+    check("menu item from a Kiwi window", from_kiwi)
+
+    def splits():
+        quick.show()
+        kiwi.send(quick.id, "menu split-right")
+        kiwi.until(quick.id, lambda v: len(v["labels"]) == 2, "split")
+        kiwi.shot(quick.id, "quick-terminal-split")
+        count = len(kiwi.send(0, "status"))
+        kiwi.send(quick.id, "menu new-tab")
+        time.sleep(0.5)
+        assert len(kiwi.send(0, "status")) == count, "a tab opened"
+        kiwi.send(quick.id, "shell exit")
+        kiwi.until(quick.id, lambda v: len(v["labels"]) == 1, "split closed")
+        quick.hide()
+    check("splits but no tabs", splits)
+
+    def secure():
+        quick.show()
+        kiwi.send(quick.id, "shell read -s secret; echo read-$secret")
+        kiwi.until(quick.id, lambda v: v["secure"]["holding"], "secure input while a password is read")
+        kiwi.send(quick.id, "appkit-key 1 0 s")
+        kiwi.send(quick.id, "appkit-key 36 0 return")
+        quick.text("read-s", "typed password")
+        kiwi.until(quick.id, lambda v: not v["secure"]["holding"], "secure input released")
+        quick.hide()
+    check("secure keyboard entry", secure)
+
+    def paste():
+        quick.show()
+        kiwi.send(quick.id, "shell cat > ~/quick-paste")
+        kiwi.until(quick.id, lambda v: v["bracketed"] == [False], "cat owns the terminal")
+        kiwi.send(quick.id, "clipboard-lines one|two|")
+        kiwi.send(quick.id, "answer-sheet cancel 1.5")
+        kiwi.shot_later(quick.id, "quick-terminal-paste", 0.9)
+        kiwi.send(quick.id, f"appkit-key 9 {COMMAND} v")
+        assert quick.until(lambda q: q["keyboard"], "keyboard back after the question")["visible"], "the question hid it"
+        kiwi.send(quick.id, "appkit-key 17 0 t")
+        kiwi.send(quick.id, "appkit-key 36 0 return")
+        kiwi.send(quick.id, f"appkit-key 2 {CONTROL} d")
+        kiwi.file("quick-paste", "t\n")
+        quick.hide()
+    check("risky paste asks and does not hide it", paste)
+
+    def shell_exit():
+        finder = finder_to_front()
+        quick.show()
+        first = quick.id
+        kiwi.send(first, "shell exit")
+        wait_for(lambda: front_app() == finder, "Finder in front after the shell ended")
+        quick.until(lambda q: q.get("id") and q["id"] != first and q["warmed"], "a fresh one waiting", seconds=25)
+        quick.show()
+        kiwi.shown(quick.id, "fresh quick terminal")
+        quick.hide()
+    check("shell exit", shell_exit)
+
+    def outlive():
+        kiwi.send(1, "shell exit")
+        wait_for(lambda: "1" not in kiwi.send(0, "status"), "last window closed")
+        quick.show()
+        kiwi.shown(quick.id, "with no other window")
+        quick.hide()
+    check("stays after the last window", outlive)
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--report", type=Path, default=ROOT / ".build/quick-terminal/report.json")
+    parser.add_argument("--cycles", type=int, default=40, help="how often to show and hide it for the latency numbers")
+    parser.add_argument("--position", default="top", choices=["top", "bottom", "left", "right", "center"])
+    parser.add_argument("--animation", type=float, default=0, help="quick-terminal-animation-duration")
+    parser.add_argument("--real-key", action="store_true", help=f"register {REAL_KEY} and time your own presses")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("the quick terminal requires macOS")
+    report = args.report.resolve()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("KIWI_DESKTOP_SCREENSHOTS", str(report.parent / "screenshots"))
+    trace = report.parent / "trace.json"
+    trace.unlink(missing_ok=True)
+    os.environ["KIWI_PERFORMANCE_TRACE"] = str(trace)
+    os.environ["KIWI_DESKTOP_WORKFLOW_QUICK"] = "real-key" if args.real_key else "1"
+    with tempfile.TemporaryDirectory(prefix="kiwi-quick-terminal-") as directory:
+        work = Path(directory)
+        (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\n")
+        (work / "kiwi.conf").write_text(f"live-config-reload = false\nfont-size = 14\nconfirm-close = false\nquick-terminal-key = {REAL_KEY}\n"
+                                        f"quick-terminal-position = {args.position}\nquick-terminal-animation-duration = {args.animation}\n")
+        with harness.Kiwi(ROOT, work, report.parent, "quick-terminal", max_seconds=0) as kiwi:
+            quick, failures = Quick(kiwi), []
+            if args.real_key:
+                quick.until(lambda q: q.get("id") and q["warmed"], "warm quick terminal")
+                presses = 6
+                print(f"Bring another app forward, full screen if you like, and press {REAL_KEY} {presses} times, about a second apart.", flush=True)
+                shown = False
+                for _ in range(presses):
+                    shown = not shown
+                    quick.until(lambda q: q.get("visible") is shown, "your next key press", seconds=60)
+            else:
+                failures = exercise(kiwi, args.cycles)
+            kiwi.quit(quick.id)
+        saved = json.loads((work / "layout.json").read_text())
+    if len(saved["windows"]) != 1:
+        failures.append(f"saved layout has {len(saved['windows'])} windows")
+    try:
+        latency = summarize(trace, 3 if args.real_key else args.cycles)
+    except AssertionError as error:
+        latency = {}
+        failures.append(str(error))
+    report.write_text(json.dumps({"status": "failed" if failures else "passed", "failures": failures, "latency_ms": latency}, indent=2) + "\n")
+    print(f"Screenshots: {os.environ['KIWI_DESKTOP_SCREENSHOTS']}\nReport: {report}")
+    if failures:
+        sys.exit("Quick terminal check failed:\n" + "\n".join(failures))
+    print("Quick terminal check passed.")
+
+
+if __name__ == "__main__":
+    main()
