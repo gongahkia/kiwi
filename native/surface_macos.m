@@ -502,6 +502,7 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     [_panel standardWindowButton:button].hidden = YES;
   }
   _panel.hidesOnDeactivate = YES;
+  _panel.appearance = window.effectiveAppearance; // the window's theme can differ from the system's
   _panel.releasedWhenClosed = NO;
   _panel.delegate = self;
   NSVisualEffectView *content = [[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 520.0, 340.0)] autorelease];
@@ -657,7 +658,10 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
   }
   NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
   cell.textField.stringValue = [entry objectForKey:@"title"];
-  ((NSTextField *)[cell viewWithTag:9001]).stringValue = [entry objectForKey:@"description"];
+  NSTextField *detail = [cell viewWithTag:9001];
+  detail.stringValue = [entry objectForKey:@"description"];
+  const BOOL path = [detail.stringValue hasPrefix:@"/"] || [detail.stringValue hasPrefix:@"~"];
+  detail.lineBreakMode = path ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
   ((NSTextField *)[cell viewWithTag:9002]).stringValue = [entry objectForKey:@"shortcut"];
   return cell;
 }
@@ -1648,8 +1652,26 @@ int kiwi_cocoa_secure_input(int wanted, int checked) {
 
 int kiwi_cocoa_secure_input_holding(void) { return kiwi_secure_input_holding; }
 
+// Started from a shell there is no app bundle, so the Dock and alerts would show a blank icon.
+static void kiwi_cocoa_set_icon(void) {
+  if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleIconFile"] != nil) return;
+  NSString *root = NSProcessInfo.processInfo.environment[@"KIWI_ROOT"] ?: NSFileManager.defaultManager.currentDirectoryPath;
+  for (NSString *path in @[@"Kiwi.app/Contents/Resources/Kiwi.icns", @"packaging/macos/Kiwi.icns"]) {
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:[root stringByAppendingPathComponent:path]];
+    if (icon == nil) continue;
+    for (NSImageRep *size in icon.representations.copy) if (size.pixelsWide > 256) [icon removeRepresentation:size]; // several MiB each
+    NSApp.applicationIconImage = icon;
+    return;
+  }
+}
+
+static NSMenuItem *kiwi_menu_bar_menu_item;
+static NSControlStateValue kiwi_menu_bar_checked; /* settings are read before the menu exists */
+
 static void kiwi_cocoa_install_main_menu(void) {
   if (kiwi_cocoa_menu_dispatcher != nil) return;
+  // after the first window, which should not wait for it
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ kiwi_cocoa_set_icon(); });
   kiwi_cocoa_menu_registrations = [[NSMutableDictionary alloc] init];
   kiwi_cocoa_menu_dispatcher = [[KiwiCocoaMenuDispatcher alloc] init];
   [[NSNotificationCenter defaultCenter] addObserver:kiwi_cocoa_menu_dispatcher
@@ -1668,6 +1690,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [application_menu addItem:[NSMenuItem separatorItem]];
   kiwi_secure_input_item = kiwi_cocoa_menu_item(@"Secure Keyboard Entry", KIWI_ACTION_TOGGLE_SECURE_INPUT);
   [application_menu addItem:kiwi_secure_input_item];
+  kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
+  [application_menu addItem:kiwi_menu_bar_menu_item];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
@@ -1688,6 +1713,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   NSMenu *file_menu = kiwi_cocoa_add_menu(menu, @"File");
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Window", KIWI_COCOA_MENU_NEW_WINDOW)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"New Tab", KIWI_COCOA_MENU_NEW_TAB)];
+  [file_menu addItem:[NSMenuItem separatorItem]];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Open Project…", KIWI_ACTION_OPEN_PROJECT)];
+  [file_menu addItem:kiwi_cocoa_menu_item(@"Save Project…", KIWI_ACTION_SAVE_PROJECT)];
   [file_menu addItem:[NSMenuItem separatorItem]];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Right", KIWI_COCOA_MENU_SPLIT_RIGHT)];
   [file_menu addItem:kiwi_cocoa_menu_item(@"Split Down", KIWI_COCOA_MENU_SPLIT_DOWN)];
@@ -1761,6 +1789,11 @@ static void kiwi_cocoa_menu_visit(NSMenu *menu, void (^visit)(NSMenuItem *item))
     if (item.submenu != nil) kiwi_cocoa_menu_visit(item.submenu, visit);
     else visit(item);
   }
+}
+
+void kiwi_cocoa_menu_bar_checked(int checked) {
+  kiwi_menu_bar_checked = checked ? NSControlStateValueOn : NSControlStateValueOff;
+  kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
 }
 
 /* Mirror the active keybindings as menu key equivalents. Only Kiwi's own items change,
@@ -2513,6 +2546,7 @@ void kiwi_cocoa_focus_window(GLFWwindow *window) {
   @autoreleasepool {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (![NSThread isMainThread] || owner == nil) return;
+    if (owner.miniaturized) [owner deminiaturize:nil];
     owner.tabGroup.selectedWindow = owner;
     [NSApp activateIgnoringOtherApps:YES];
     [owner makeKeyAndOrderFront:nil];
@@ -2697,6 +2731,27 @@ static CFRunLoopSourceRef kiwi_cocoa_wake_source(void) {
   return source;
 }
 
+// Put the content's top left where a saved layout had it, in GLFW coordinates.
+// If the title bar would be out of reach, as on a display that is gone, fit the
+// window to the main one instead. Returns whether the saved place was kept.
+int kiwi_cocoa_restore_position(GLFWwindow *window, int x, int y) {
+  NSWindow *native_window = window == NULL ? nil : glfwGetCocoaWindow(window);
+  if (native_window == nil) return 0;
+  glfwSetWindowPos(window, x, y);
+  NSRect frame = native_window.frame;
+  const NSRect handle = NSMakeRect(NSMinX(frame), NSMaxY(frame) - 28, NSWidth(frame), 28);
+  for (NSScreen *screen in NSScreen.screens) {
+    const NSRect reach = NSIntersectionRect(handle, screen.visibleFrame);
+    if (NSWidth(reach) >= 100 && NSHeight(reach) >= 14) return 1;
+  }
+  const NSRect room = (NSScreen.mainScreen ?: NSScreen.screens.firstObject).visibleFrame;
+  if (NSIsEmptyRect(room)) return 0;
+  frame.size = NSMakeSize(MIN(NSWidth(frame), NSWidth(room)), MIN(NSHeight(frame), NSHeight(room)));
+  frame.origin = NSMakePoint(NSMidX(room) - NSWidth(frame) / 2, NSMidY(room) - NSHeight(frame) / 2);
+  [native_window setFrame:frame display:NO];
+  return 0;
+}
+
 // Any thread. An event posted to AppKit instead can take a frame to arrive.
 void kiwi_cocoa_wake(void) {
   CFRunLoopSourceSignal(kiwi_cocoa_wake_source());
@@ -2715,6 +2770,14 @@ void kiwi_cocoa_wait(double seconds) {
       if (left <= 0 || CFRunLoopRunInMode(kCFRunLoopDefaultMode, left, true) == kCFRunLoopRunTimedOut) break;
     }
     kiwi_cocoa_was_woken = NO;
+  }
+}
+
+// Call before AppKit starts. Without an app bundle the menu bar would show the name of the Lua binary.
+void kiwi_cocoa_name_app(void) {
+  @autoreleasepool {
+    NSMutableDictionary *information = (NSMutableDictionary *)NSBundle.mainBundle.infoDictionary;
+    if (information[@"CFBundleName"] == nil && [information isKindOfClass:NSMutableDictionary.class]) information[@"CFBundleName"] = @"Kiwi";
   }
 }
 

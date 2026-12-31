@@ -48,6 +48,8 @@ Config.edit_template = [[# Kiwi configuration
 # quick-terminal-size = 50%
 # quick-terminal-autohide = true
 # quick-terminal-animation-duration = 0
+# menu-bar-item = false
+# menu-bar-commands = true
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -315,6 +317,8 @@ local function defaults()
     quick_terminal_size = { { value = 50, unit = "%" } },
     quick_terminal_autohide = true,
     quick_terminal_animation_duration = 0,
+    menu_bar_item = false,
+    menu_bar_commands = true,
     bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
@@ -632,6 +636,10 @@ local function apply_value(config, key, raw, line)
     local value = tonumber(parse_string(raw, line))
     if not value or not (value >= 0 and value <= 1) then error("configuration line " .. line .. " quick-terminal-animation-duration must be 0 to 1 second") end
     config.quick_terminal_animation_duration = value
+  elseif key == "menu-bar-item" then
+    config.menu_bar_item = parse_boolean(raw, line)
+  elseif key == "menu-bar-commands" then
+    config.menu_bar_commands = parse_boolean(raw, line)
   elseif key == "dock-badge" then
     config.dock_badge = parse_boolean(raw, line)
   elseif key == "program-status-sound" then

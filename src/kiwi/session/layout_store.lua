@@ -149,6 +149,9 @@ local function validate_snapshot(snapshot, schema_version)
   return true
 end
 
+-- The pane IDs of a tab tree, or nil when it is not one.
+Store.validate_workspace = validate_workspace
+
 function Store.validate(snapshot)
   local version = type(snapshot) == "table" and snapshot.schema_version
   if version ~= Store.schema_version and version ~= Store.history_schema_version then return nil, "invalid-layout" end
@@ -282,23 +285,29 @@ function Store.load_template(path)
   return template.tabs
 end
 
+-- Written exclusively, fsynced and private (0600) before the rename, so a crash
+-- cannot leave a partial file behind.
+function Store.replace_file(path, contents)
+  local directories, directory_reason = make_directories(path)
+  if not directories then return nil, directory_reason end
+  local temporary = path .. ".tmp-" .. tostring(ffi.C.getpid())
+  os.remove(temporary) -- a crashed process with this PID may have left one
+  local written, reason = Filesystem.write_new_file(temporary, contents)
+  if not written then return nil, reason end
+  if os.rename(temporary, path) then return true end
+  os.remove(temporary)
+  return nil, "could not replace layout"
+end
+
 function Store.write(path, snapshot)
   assert(type(path) == "string" and #path > 0, "layout path must be a non-empty string")
   if not Store.validate(snapshot) then return nil, "invalid-layout" end
+  if snapshot.schema_version == Store.history_schema_version or path:sub(1, 1) == "/" then return Store.replace_file(path, Store.encode(snapshot)) end
   local directories, directory_reason = make_directories(path)
   if not directories then return nil, directory_reason end
   local temporary = path .. ".tmp-" .. tostring(ffi.C.getpid())
   -- A process that crashed with this PID may have left its temporary file.
   os.remove(temporary)
-  -- Absolute paths are written exclusively, fsynced and private (0600)
-  -- before the rename, so a crash cannot leave a partial layout behind.
-  if snapshot.schema_version == Store.history_schema_version or path:sub(1, 1) == "/" then
-    local written, reason = Filesystem.write_new_file(temporary, Store.encode(snapshot))
-    if not written then return nil, reason end
-    if os.rename(temporary, path) then return true end
-    os.remove(temporary)
-    return nil, "could not replace layout"
-  end
   local file = io.open(temporary, "wb")
   if file == nil then return nil, "could not create temporary layout" end
   local written = file:write(Store.encode(snapshot))

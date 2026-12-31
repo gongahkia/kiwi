@@ -152,6 +152,8 @@ quick-terminal-position = top
 quick-terminal-size = 50%
 quick-terminal-autohide = true
 quick-terminal-animation-duration = 0
+menu-bar-item = false
+menu-bar-commands = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
@@ -1116,7 +1118,7 @@ off.
 Command+C/V/A copy, paste, and select all; Command+F starts search;
 Command+G and Command+Shift+G navigate results; Command+K clears history;
 Command+Plus/Minus/0 controls font size; Command+Comma opens configuration.
-Command+T/N/W creates a tab/window or closes the pane, Command+D splits right,
+Command+T/N/W creates a tab/window or closes the pane, Command+O opens a project, Command+D splits right,
 Command+Shift+D splits down, and Command+Shift+Enter toggles pane zoom.
 Hold Command and scroll up or down over the terminal to change font size. Each
 native tab has its own zoom level.
@@ -1544,6 +1546,73 @@ saved layout, and `kiwi ctl list` shows it as a window, hidden or not.
 
 The `--quick-terminal` options of earlier versions are rejected with a message
 that names the setting.
+
+## Menu bar item
+
+```ini
+menu-bar-item = true
+```
+
+This puts Kiwi in the menu bar, where its icon shows the most pressing thing in
+any window: an exclamation mark when something waits for you, a cross for a
+failure you have not looked at, a dot while something runs. **Kiwi > Show in
+Menu Bar** and the `toggle-menu-bar-item` action show or hide it until you quit
+or change the setting.
+
+Its menu lists panes in three groups. Choose one to go to that pane.
+
+- **Waiting for you:** programs that need an answer or have finished, as coding
+  agents report with [program status](#program-status-and-progress).
+- **Running:** commands that have run for two seconds or more, with the time so
+  far and how long they usually take.
+- **Recently failed:** the last command of a pane, if it failed. Ones you have
+  looked at leave after ten minutes. Stopping a command with Control-C is not a
+  failure.
+
+New Window and Quick Terminal are at the end.
+
+Commands can contain secrets. They appear only in the opened menu, shortened,
+and never in the icon's tooltip. `menu-bar-commands = false` keeps them and the
+messages of programs out of the menu too.
+
+Running and failed commands need shell integration, which is on by default. The
+item is not shown for a launch with a command, directory or `--record` unless
+you toggle it. Kiwi still quits with its last window.
+
+## Project spaces
+
+A project space brings back a folder's tabs, splits and directories.
+
+1. Arrange a window, then choose **File > Save Project…**. Kiwi suggests the
+   Git repository around the current directory; **Choose…** picks another folder.
+2. Later choose **File > Open Project…** (Command+O) and pick it from the list,
+   or run `kiwi --project FOLDER`.
+
+If the project is already open, its window comes forward instead. A folder that
+was never saved opens with one shell. Relative paths and symlinks work.
+
+**Commands.** Opening a project starts shells and does not rerun what was
+running. To start something in a pane, enter it in the save sheet; it is typed at
+that pane's first prompt every time the project opens. If a command is running,
+a button copies it into the field.
+
+**Save again when the window closes** keeps the tabs, splits and directories as
+you leave them. Without it, use **Save Project…** again to update them.
+
+**Where it is kept.** In
+`~/Library/Application Support/io.github.gongahkia.kiwi/projects`, readable only
+by you. Kiwi never reads settings or commands from the project folder and
+writes nothing there. A file it cannot read is renamed with `damaged` in its name.
+
+**Moved folders** are usually found again. If not, Kiwi asks where the folder
+went, or forgets the project. A saved directory that is gone becomes the nearest
+one that is left. A saved [profile](#named-launch-profiles) that is gone becomes
+your default shell.
+
+Kiwi can have 16 tabs and windows in all. `--project` starts without the saved
+window layout and does not change it. After quitting, a restored window is no
+longer tied to its project, so opening the project opens another window. Use
+[templates](#named-workspaces-and-startup-templates) for a layout to share as a file.
 
 ## Explicit launches
 

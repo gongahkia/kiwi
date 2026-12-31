@@ -176,11 +176,18 @@ def exercise(kiwi, cycles):
     check("after a long time hidden", long_hidden)
 
     def autohide():
-        quick.show()
+        # The panel does not activate Kiwi, so bringing Finder forward only takes focus if a Kiwi window had it.
+        kiwi.send(1, "menu new-window")
+        other = wait_for(lambda: next((int(w) for w in kiwi.send(0, "status") if int(w) not in (1, quick.id)), None), "a Kiwi window")
+        kiwi.until(other, lambda v: v["appkit"]["key"], "the Kiwi window focused")
+        kiwi.send(other, "menu toggle-quick-terminal")
+        quick.until(lambda q: q["visible"] and q["keyboard"], "opened over a Kiwi window")
         finder = finder_to_front()
         quick.until(lambda q: not q["visible"], "hidden when Finder came forward")
         time.sleep(0.5)
         assert front_app() == finder, "hiding took focus from Finder"
+        kiwi.send(other, "shell exit")
+        wait_for(lambda: str(other) not in kiwi.send(0, "status"), "the Kiwi window closed")
     check("hides when focus is lost", autohide)
 
     def from_kiwi():

@@ -740,6 +740,30 @@ for _, shell in ipairs({ "bash", "zsh", "fish", "nu" }) do
 end
 
 -- The controller's part of a command view, over a real shell: open, press a key, follow the next prompt.
+test("integrated_zsh_keeps_history_in_the_home_folder", function()
+  local zsh = command_path("zsh")
+  if not zsh then io.stdout:write("SKIP zsh history check (zsh unavailable).\n"); return end
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-history.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local inject = shell_quote(assert(os.getenv("KIWI_ROOT")) .. "/integrations/v1/inject/zsh")
+  local function history(rc)
+    local file = assert(io.open(directory .. "/.zshrc", "wb"))
+    file:write(rc)
+    file:close()
+    local process = assert(io.popen("env -i HOME=" .. directory .. " TERM=xterm PATH=/usr/bin:/bin KIWI_SHELL_INTEGRATION_INJECT_DIR=" .. inject
+      .. " ZDOTDIR=" .. inject .. " KIWI_SHELL_INTEGRATION_ORIGINAL_ZDOTDIR=" .. directory .. " " .. shell_quote(zsh) .. " -i -c 'print -r -- $HISTFILE' 2>/dev/null"))
+    local text = process:read("*a")
+    process:close()
+    return text
+  end
+  local default, chosen = history(""), history("HISTFILE=/tmp/chosen\n")
+  os.execute("rm -rf " .. directory)
+  -- Only macOS's own /etc/zshrc sets a history file.
+  assert(default == directory .. "/.zsh_history\n" or default == "\n", "history went to " .. default)
+  assert(chosen == "/tmp/chosen\n", chosen)
+end)
+
 test("integrated_zsh_command_view_stages_a_file_and_reads_the_result", function()
   local zsh, git = command_path("zsh"), command_path("git")
   if not zsh or not git then io.stdout:write("SKIP command view PTY check (zsh or git unavailable).\n"); return end

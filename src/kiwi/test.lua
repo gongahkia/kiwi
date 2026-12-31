@@ -51,6 +51,8 @@ local suites = {
   "tests.test_quick_terminal",
   "tests.test_overview",
   "tests.test_peek",
+  "tests.test_menu_bar",
+  "tests.test_projects",
   "tests.test_scripting",
   "tests.test_command_view",
   "tests.test_host_controller",

@@ -8,6 +8,8 @@
   <string>Kiwi</string>
   <key>CFBundleExecutable</key>
   <string>Kiwi</string>
+  <key>CFBundleIconFile</key>
+  <string>Kiwi</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.gongahkia.kiwi</string>
   <key>CFBundleInfoDictionaryVersion</key>

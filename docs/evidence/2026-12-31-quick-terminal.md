@@ -71,11 +71,33 @@ The time a real key spends inside macOS before Kiwi's queue is not included.
 - `tests.test_quick_terminal` runs the window manager on a pretend clock:
   placement, warming up, sleeping while hidden, the order of drawing and
   showing, focus, shell exit, quitting, layouts and key errors.
-- `make quick-terminal-check` is the live check. It has not run.
+- `make quick-terminal-check` passes all 12 steps on an Apple Silicon Mac
+  (2026-12-31): warming up, showing over Finder, 40 repeated shows, output while
+  hidden, 20 s hidden, focus loss, the menu item, splits, secure entry, risky
+  paste, shell exit, and staying after the last window.
+
+| Milliseconds after the press | Count | p50 | p95 | Max |
+|---|---:|---:|---:|---:|
+| Ordered in, last frame current | 50 | 1.51 | 5.28 | 8.82 |
+| Ordered in, drawn first | 5 | 4.98 | 8.52 | 8.52 |
+| First fresh frame | 55 | 3.46 | 16.88 | 17.65 |
+| Reported visible by macOS | 55 | 26.40 | 39.82 | 40.60 |
+
+The press is simulated inside Kiwi, so the time from the key to Kiwi is not
+included. No show stalled; the check fails above 200 ms.
+
+The live runs found two faults:
+
+- **A crash when the quick terminal's shell ended.** Kiwi changed the class of
+  GLFW's finished window to a panel. AppKit files key-value observers under the
+  class of that moment, so freeing the window raised `NSRangeException`. GLFW
+  now allocates a panel from the start.
+- **The test harness ran out of LuaJIT C types**, because it declared them again
+  on every poll and frame. Kiwi's own count stayed flat over 9 s of heavy output.
 
 ## Not verified
 
-Run `make quick-terminal-check` first, then once with `--animation 0.15` and
+Run `make quick-terminal-check` once with `--animation 0.15` and
 once with each `--position`. It needs a person for the rest:
 
 - `./script/quick-terminal-check --real-key`, also over a full-screen app. This

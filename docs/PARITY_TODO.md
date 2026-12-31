@@ -47,16 +47,17 @@ Kiwi's code on 2026-12-31. Option as Alt, paste protection, secure keyboard
 entry, copy and paste, and cursor, contrast, padding and font settings are done
 ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
 
-1. **Quick terminal**: built, waiting for its first live run. Run
-   `make quick-terminal-check`, then the steps by hand in the
-   [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
-   The same goes for the **pane overview and peek**:
+1. **Quick terminal**: built and passing its live check. The steps by hand are
+   in the [notes](evidence/2026-12-31-quick-terminal.md#not-verified).
+2. **Menu bar item and project spaces**: built and passing their live checks.
+   The steps by hand are in the [notes](evidence/2026-12-31-menu-bar-and-projects.md#not-verified).
+3. **Pane overview and peek**: built, waiting for their first live run:
    [command and steps](evidence/2026-12-31-overview-and-peek.md#not-verified).
-2. **Mac app behavior.** Stay open after the last window closes, reopen from the
-   Dock, a Dock menu, and an app icon. Recheck the
+4. **Mac app behavior.** Stay open after the last window closes, reopen from the
+   Dock, and a Dock menu. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-3. **Looks.** Background blur, a background image, and a full-screen action.
-4. **A signed, notarized app and automatic updates.** Needs a paid Apple
+5. **Looks.** Background blur, a background image, and a full-screen action.
+6. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
@@ -79,8 +80,8 @@ Deferred unless asked: a native Windows build, and Linux.
   [Patch and reproduction](../integrations/yazi/README.md)
 - [ ] Verify stock Yazi previews on macOS, and its automatic Kitty adapter
   selection inside tmux when it recognizes Kiwi or probes for placeholders.
-- [ ] Ghostty-style quick terminal. Built for macOS with unit tests; no live run
-  yet. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
+- [ ] Ghostty-style quick terminal. Built for macOS; live check passes, a real
+  key and full-screen apps untested. [Design and open checks](evidence/2026-12-31-quick-terminal.md)
 
 ## Everyday workflow
 

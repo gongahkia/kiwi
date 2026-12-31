@@ -5,6 +5,11 @@ local Terminal = require("kiwi.session.terminal")
 
 local Template = {}
 
+-- Where a pane is: what its shell last reported, or where it started.
+function Template.directory(session)
+  return Pty.local_working_directory(Terminal.state(session.terminal).shell.current_directory) or session.pty.startup_directory
+end
+
 function Template.capture(workspace)
   local snapshot, launches, review = workspace:snapshot(), {}, {}
   local function describe(node)
@@ -15,9 +20,7 @@ function Template.capture(workspace)
     end
     local session = workspace.panes[node.pane_id].session
     local child = session.pty
-    local model = Terminal.state(session.terminal)
-    local launch = { id = node.pane_id,
-      directory = Pty.local_working_directory(model.shell.current_directory) or child.startup_directory }
+    local launch = { id = node.pane_id, directory = Template.directory(session) }
     if session.profile then launch.profile = session.profile.name
     else launch.command = child.startup_command end
     launches[#launches + 1] = launch
