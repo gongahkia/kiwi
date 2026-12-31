@@ -1242,6 +1242,7 @@ def exercise_native_input(kiwi):
             if answer == "accept":
                 kiwi.shot_later(1, "paste-sheet", 0.9)
             key(9, COMMAND, "v")
+            kiwi.until(1, lambda v: v["appkit"]["key"], f"keyboard focus back after {answer}")
             for code, character in ((17, "t"), (16, "y"), (35, "p"), (14, "e"), (2, "d")):
                 key(code, 0, character)
             key(36, 0, "return")

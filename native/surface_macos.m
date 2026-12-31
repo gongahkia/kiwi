@@ -1964,6 +1964,8 @@ int kiwi_cocoa_confirm_close(GLFWwindow *window, const char *message, const char
         [NSApp stopModalWithCode:code];
       }];
       response = [NSApp runModalForWindow:alert.window];
+      [alert.window orderOut:nil]; /* AppKit can leave neither window key once the modal loop is stopped. */
+      if (native_window.isVisible) [native_window makeKeyAndOrderFront:nil];
     } else {
       response = [alert runModal];
     }
