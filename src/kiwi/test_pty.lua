@@ -1238,14 +1238,17 @@ local function verify_compared_runs(shell, executable)
       assert(file:close())
     end
     wait("the integrated prompt", function() return prompt() and state.modes.bracketed_paste end)
-    local function run(line)
-      local idle = prompt()
-      child:enqueue(line .. "\r")
-      wait("the prompt after " .. line, function()
-        return prompt() and prompt() ~= idle and state.modes.bracketed_paste and state:command_blocks()
-      end)
+    local function newest()
       local blocks = state:command_blocks()
-      return state.command_regions.by_id[blocks.region_ids[blocks.rows[1]]]
+      return blocks and blocks.rows[1] and blocks.region_ids[blocks.rows[1]]
+    end
+    local function run(line)
+      local idle, before = prompt(), newest()
+      child:enqueue(line .. "\r")
+      wait("the prompt after " .. line, function() -- a shell may draw its prompt twice, so a new one alone proves nothing
+        return prompt() and prompt() ~= idle and state.modes.bracketed_paste and newest() and newest() ~= before
+      end)
+      return state.command_regions.by_id[newest()]
     end
     write("started\nPASS one\nPASS two\nran in 0.12s\n")
     Assert.equal(run("/bin/cat  'results'").command_text, "/bin/cat  'results'")
