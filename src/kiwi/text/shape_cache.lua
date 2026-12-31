@@ -21,7 +21,7 @@ end
 function Cache:clear()
   self.faces, self.order = {}, {}
   self.first, self.count, self.text_bytes, self.glyph_count = 1, 0, 0, 0
-  self.ligatures, self.contextual_alternates, self.script, self.language = nil, nil, nil, nil
+  self.ligatures, self.contextual_alternates, self.script, self.language, self.features = nil, nil, nil, nil, nil
 end
 
 function Cache:evict()
@@ -42,10 +42,10 @@ function Cache:shape(face, text, options)
   options = options or {}
   local ligatures, contextual_alternates = not not options.ligatures, not not options.contextual_alternates
   if self.ligatures ~= ligatures or self.contextual_alternates ~= contextual_alternates
-      or self.script ~= options.script or self.language ~= options.language then
+      or self.script ~= options.script or self.language ~= options.language or self.features ~= options.features then
     self:clear()
     self.ligatures, self.contextual_alternates = ligatures, contextual_alternates
-    self.script, self.language = options.script, options.language
+    self.script, self.language, self.features = options.script, options.language, options.features
   end
   local bucket = self.faces[face]
   local found = bucket and bucket[text]

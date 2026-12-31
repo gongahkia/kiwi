@@ -73,6 +73,8 @@ local function new_font(window, configuration)
     primary_family = configuration.font_family,
     ligatures = configuration.ligatures,
     contextual_alternates = configuration.contextual_alternates,
+    features = configuration.font_features,
+    style_families = { [1] = configuration.font_family_bold, [16] = configuration.font_family_italic, [17] = configuration.font_family_bold_italic },
   })
   font.content_scale = scale
   return font

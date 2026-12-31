@@ -187,6 +187,12 @@ remain startup-only, because changing either would require semantic grid reflow
 or history retention changes; Kiwi reports that limitation instead of partially
 applying the file.
 
+`font-family-bold`, `font-family-italic` and `font-family-bold-italic` use another
+monospace family for that style. Without one, or if it is not installed, Kiwi
+uses the main family's own. `font-features` lists OpenType features, for example
+`font-features = "zero, ss01, -dlig, cv02=3"`: a name turns a feature on, `-`
+turns it off, and `=` picks a variant.
+
 `cursor-style` is `block`, `bar`, or `underline`, and `cursor-style-blink` sets
 whether it blinks. A program such as vim can still choose its own, and gives
 yours back when it resets the cursor.

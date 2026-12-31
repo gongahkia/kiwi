@@ -30,6 +30,8 @@ function Reload.prepare(options)
   local ok, message = pcall(function()
     self.owns_font = options.force_font == true or current.font_size ~= candidate.font_size
       or current.font_path ~= candidate.font_path or current.font_family ~= candidate.font_family
+      or current.font_family_bold ~= candidate.font_family_bold or current.font_family_italic ~= candidate.font_family_italic
+      or current.font_family_bold_italic ~= candidate.font_family_bold_italic or current.font_features_text ~= candidate.font_features_text
       or current.ligatures ~= candidate.ligatures or current.contextual_alternates ~= candidate.contextual_alternates
     -- Do not own the original font if its replacement constructor throws.
     if self.owns_font then self.font = nil; self.font = assert(options.new_font(candidate)) end

@@ -16,7 +16,8 @@ end
 
 local function feature_list(options)
   if options == nil then return nil, 0 end
-  local features = native.ffi.new("hb_feature_t[2]")
+  local extra = options.features or {}
+  local features = native.ffi.new("hb_feature_t[?]", 2 + #extra)
   features[0].tag = tag("liga")
   features[0].value = options.ligatures and 1 or 0
   features[0].start = 0
@@ -25,7 +26,11 @@ local function feature_list(options)
   features[1].value = options.contextual_alternates and 1 or 0
   features[1].start = 0
   features[1]["end"] = native.feature_global_end
-  return features, 2
+  for index, feature in ipairs(extra) do -- last, so they win over the two above
+    local entry = features[index + 1]
+    entry.tag, entry.value, entry.start, entry["end"] = tag(feature.tag), feature.value, 0, native.feature_global_end
+  end
+  return features, 2 + #extra
 end
 
 function HarfBuzz.version()

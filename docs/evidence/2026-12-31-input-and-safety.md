@@ -61,6 +61,11 @@ those are Kiwi's own.
 
 ## Not verified
 
+- The live window checks have not passed on this work yet. A first run on
+  2026-12-31 found that no window could open (fixed) and two faults in the
+  checks themselves (fixed).
+- The cursor, contrast, padding, pointer-hiding and font settings in a live
+  window. Unit tests cover them.
 - Physical non-US keyboards, and a password manager or other key watcher being
   refused while secure input is on.
 - Releasing secure input when another app comes to the front: the automated

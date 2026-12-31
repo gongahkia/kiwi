@@ -38,17 +38,17 @@ In suggested order.
 
 From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)
 and [key actions](https://ghostty.org/docs/config/keybind/reference) with
-Kiwi's code on 2026-12-31. Option as Alt, paste protection and secure keyboard
-entry are done ([notes](evidence/2026-12-31-input-and-safety.md)). In order:
+Kiwi's code on 2026-12-31. Option as Alt, paste protection, secure keyboard
+entry, copy and paste, and cursor, contrast, padding and font settings are done
+([notes](evidence/2026-12-31-input-and-safety.md)). In order:
 
 1. **Quick terminal** with a global hotkey. Reopened: it was dropped for redraw
    stalls on Linux. First check whether macOS has them.
 2. **Mac app behavior.** Stay open after the last window closes, reopen from the
    Dock, a Dock menu, and an app icon. Recheck the
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
-3. **Everyday settings.** Font features, and separate bold and italic fonts.
-4. **Looks.** Background blur, a background image, and a full-screen action.
-5. **A signed, notarized app and automatic updates.** Needs a paid Apple
+3. **Looks.** Background blur, a background image, and a full-screen action.
+4. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the

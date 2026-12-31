@@ -487,6 +487,18 @@ local function apply_external_theme(config, path, theme)
   end
 end
 
+-- "ss01, -zero, cv02=3" as OpenType tags and values.
+local function parse_font_features(raw, line)
+  local text, features = parse_string(raw, line), {}
+  for item in (text .. ","):gmatch("%s*(.-)%s*,") do
+    local sign, tag, value = item:match("^([+-]?)(%w%w%w%w)$")
+    if not tag then sign = nil; tag, value = item:match("^(%w%w%w%w)%s*=%s*(%d%d?)$") end
+    if not tag or #features >= 32 then error("configuration line " .. line .. " font-features needs up to 32 tags such as ss01, -zero, or cv02=3") end
+    features[#features + 1] = { tag = tag, value = sign and (sign == "-" and 0 or 1) or tonumber(value) }
+  end
+  return features, text
+end
+
 local cursor_styles = { block = 1, underline = 3, bar = 5 }
 
 -- The configured cursor as a DECSCUSR number.
@@ -497,6 +509,10 @@ end
 local function apply_value(config, key, raw, line)
   if key == "font-family" then
     config.font_family = parse_string(raw, line)
+  elseif key == "font-family-bold" or key == "font-family-italic" or key == "font-family-bold-italic" then
+    config[(key:gsub("-", "_"))] = parse_string(raw, line)
+  elseif key == "font-features" then
+    config.font_features, config.font_features_text = parse_font_features(raw, line)
   elseif key == "font-path" then
     config.font_path = parse_string(raw, line)
   elseif key == "live-config-reload" then

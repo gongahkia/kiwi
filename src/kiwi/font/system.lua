@@ -4,6 +4,7 @@ local Face = require("kiwi.font.face")
 local GlyphCache = require("kiwi.font.glyph_cache")
 local native = require("kiwi.ffi.freetype")
 local Resolver = require("kiwi.font.resolver")
+local Defaults = require("kiwi.font.defaults")
 local Width = require("kiwi.terminal.width")
 
 local System = {}
@@ -49,7 +50,9 @@ function System.new(options)
     shape_options = {
       ligatures = options.ligatures == true,
       contextual_alternates = options.contextual_alternates == true,
+      features = options.features,
     },
+    style_families = options.style_families or {},
     text_generation = 0,
     stats = {
       primary_hits = 0,
@@ -83,7 +86,7 @@ function System:set_shape_options(options)
   local ligatures = options.ligatures == true
   local contextual_alternates = options.contextual_alternates == true
   if self.shape_options.ligatures == ligatures and self.shape_options.contextual_alternates == contextual_alternates then return false end
-  self.shape_options = { ligatures = ligatures, contextual_alternates = contextual_alternates }
+  self.shape_options = { ligatures = ligatures, contextual_alternates = contextual_alternates, features = self.shape_options.features }
   self.text_generation = self.text_generation + 1
   return true
 end
@@ -120,6 +123,17 @@ function System:primary_for_style(style)
   if style == 0 then return self.primary end
   local cached = self.style_primaries[style]
   if cached ~= nil then return cached or self.primary end
+  local wanted = self.style_families[style]
+  if wanted then
+    local description = wanted:lower() == Defaults.family:lower() and Defaults.face(styles[style]) or self.resolver:primary(styles[style], wanted)
+    local face = self:load_face(description, false, style)
+    local found = face and face.family:lower() or ""
+    if found ~= "" and (wanted:lower():find(found, 1, true) or found:find(wanted:lower(), 1, true)) then
+      self.style_primaries[style] = face
+      return face
+    end
+    io.stderr:write("Kiwi font: no monospace family named ", wanted, "; using the main font\n")
+  end
   local family = not self.primary_is_bundled and self.primary.family or nil
   local description = self.resolver:primary(styles[style], family)
   local face = description and self:load_face(description, false, style)

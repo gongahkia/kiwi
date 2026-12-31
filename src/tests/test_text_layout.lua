@@ -444,4 +444,16 @@ return {
     Assert.equal(item.glyphs[1].shape_cluster, 0)
     system:destroy()
   end,
+
+  font_features_change_glyphs_and_separate_styles_use_their_own_family = function()
+    local FontSystem = require("kiwi.font.system")
+    local plain = FontSystem.new({ pixel_height = 20 })
+    local slashed = FontSystem.new({ pixel_height = 20, features = { { tag = "zero", value = 1 } }, style_families = { [1] = "Menlo", [16] = "No Such Font" } })
+    local function zero(system) return system.primary:shape("0", system.shape_options)[1].glyph_id end
+    Assert.truthy(zero(plain) ~= zero(slashed))
+    Assert.equal(slashed:face_for_cluster({ 0x41 }, 1).family, "Menlo")
+    Assert.equal(slashed:face_for_cluster({ 0x41 }, 16).family, plain.primary.family)
+    Assert.equal(slashed:face_for_cluster({ 0x41 }, 17).family, plain.primary.family)
+    plain:destroy(); slashed:destroy()
+  end,
 }
