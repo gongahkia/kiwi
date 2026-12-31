@@ -2022,6 +2022,19 @@ int kiwi_cocoa_menu_install(GLFWwindow *window, KiwiCocoaMenuCallback callback, 
   }
 }
 
+void kiwi_cocoa_window_set_subtitle(GLFWwindow *window, const char *text) {
+  @autoreleasepool {
+    if (@available(macOS 11.0, *)) {
+      kiwi_cocoa_native_window(window).subtitle = (text != NULL ? [NSString stringWithUTF8String:text] : nil) ?: @"";
+    }
+  }
+}
+
+int kiwi_cocoa_window_covered(GLFWwindow *window) {
+  NSWindow *native_window = kiwi_cocoa_native_window(window);
+  return native_window != nil && (native_window.occlusionState & NSWindowOcclusionStateVisible) == 0;
+}
+
 int kiwi_cocoa_toolbar_invoke_smoke(GLFWwindow *window, uint32_t action) {
   @autoreleasepool {
     if (![NSThread isMainThread] || !kiwi_cocoa_menu_action_is_valid(action)) {

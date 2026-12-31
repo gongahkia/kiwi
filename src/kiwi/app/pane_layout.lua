@@ -1,4 +1,10 @@
-local Layout = { scrollbar_width = 14 } -- logical pixels
+local Layout = { scrollbar_width = 14, map_width = 8 } -- logical pixels
+
+-- Pixels kept clear beside the text: for the command map, and for a scroll bar that stays visible.
+function Layout.gutter(configuration, scale, bar_stays_visible)
+  local map = configuration.command_map and math.ceil(Layout.map_width * scale) or 0
+  return map + (configuration.scrollbar == "always" and bar_stays_visible and math.ceil(Layout.scrollbar_width * scale) or 0), map
+end
 
 -- Pixels kept clear at the sides and at the top and bottom, from logical pixels.
 function Layout.inset(width, height, font, x, y)
@@ -12,8 +18,7 @@ function Layout.tab_bar_extent(height, scale)
   return math.max(1, math.min(44, math.floor(height / scale / 3)))
 end
 
--- `gutter` is the width in pixels kept clear for a scroll bar that stays
--- visible, or 0. Panes at the right edge of the grid need nothing here: the
+-- `gutter` is the width in pixels kept clear beside the text, or 0. Panes at the right edge of the grid need nothing here: the
 -- grid already leaves that much beside them.
 function Layout.project(grid, font, columns, rows, inset_x, inset_y, gutter)
   local cw, ch = font.cell_width, font.cell_height

@@ -76,6 +76,21 @@ local function capture_bash(script)
 end
 
 return {
+  shell_integration_zsh_and_fish_report_the_command_line = function()
+    local setups = {
+      zsh = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 LC_ALL=en_US.UTF-8 zsh -dfic %s",
+      fish = "TERM=xterm-kiwi KIWI_SHELL_INTEGRATION=1 fish_features=no-mark-prompt fish --no-config -ic %s",
+    }
+    local line = 'echo "日本"; true | cat -- 100%'
+    for shell, setup in pairs(setups) do
+      if available[shell] then
+        local state = State.new(32, 2)
+        Parser.new(state):feed(capture(setup:format(quote("source integrations/v1/kiwi." .. shell .. "; __kiwi_" .. shell .. "_preexec " .. quote(line)))))
+        Assert.equal(state:command_text(state.command_regions.open), line)
+      end
+    end
+  end,
+
   shell_integration_bash_restores_scalar_array_empty_unset_and_exported_prompts = function()
     if not available.bash then return end
     for _, setup in ipairs({

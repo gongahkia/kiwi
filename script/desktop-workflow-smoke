@@ -701,6 +701,82 @@ def exercise_native_controls(kiwi):
     kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf" and v["bracketed"] == [True], "single ready pane")
 
 
+def exercise_command_map_and_timer(kiwi, config):
+    """Marks beside the text and the time in the titlebar, in one pane, a split and a light theme."""
+    kiwi.file("ready", "yes")
+    pane_id = kiwi.until(1, lambda v: v["bracketed"] == [True], "map window ready")["tree"]["pane_id"]
+
+    def mapped(pane):
+        return kiwi.send(1, f"chrome-probe 5 {pane} 0 0")["1"].get("tool_probe")  # 0: the first failed command
+
+    def subtitle(test, description, seconds=12):
+        return kiwi.until(1, lambda v: test(v.get("subtitle") or ""), description, seconds)
+
+    assert not mapped(pane_id), "a failure is marked before any command failed"
+    # Take a few seconds each, so the fourth run has an estimate.
+    for run in range(3):
+        kiwi.send(1, "shell work")
+        subtitle(lambda t: t.startswith("0:0"), f"run {run + 1} timed")
+        subtitle(lambda t: t.startswith("Took "), f"run {run + 1} finished")
+    kiwi.send(1, "shell false")
+    wait_for(lambda: mapped(pane_id), "the failed command's mark")
+    for count in (3, 30, 8, 45):
+        kiwi.send(1, f"shell for i in {{1..{count}}}; do print line $i; done; print done-{count} > ~/filled-{count}")
+        kiwi.file(f"filled-{count}", f"done-{count}\n")
+    kiwi.send(1, "shell work")
+    timed = subtitle(lambda t: " of about 0:0" in t, "elapsed time with an estimate")
+    ticked = subtitle(lambda t: " of about 0:0" in t and t != timed["subtitle"], "the time moved on")
+    # The cursor may blink, so allow a few frames; a redraw for each tick would show as more over time.
+    print(f"timer: {timed['subtitle']!r} to {ticked['subtitle']!r}, frames {timed['frame']} to {ticked['frame']}", flush=True)
+    kiwi.shot(1, "16-command-map-and-timer")
+    subtitle(lambda t: t.startswith("Took "), "the duration stays after the command")
+    kiwi.shot(1, "17-command-duration")
+
+    kiwi.send(1, f"chrome 5 {pane_id} 0 0")
+    kiwi.until(1, lambda v: v["history"][0] > 0 and any(line.rstrip().endswith("false") for line in v["previews"][0][:2]),
+               "clicking the mark scrolled to the failed command")
+    kiwi.shot(1, "18-command-map-clicked")
+    kiwi.send(1, "action scroll-to-bottom")
+
+    kiwi.send(1, "action split-right")
+    split = kiwi.until(1, lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "split beside the map")
+    second = next(pane for pane in pane_identity(split["tree"]) if pane != pane_id)
+    kiwi.send(1, "shell false")
+    wait_for(lambda: mapped(second), "the second pane's own mark")
+    assert mapped(pane_id), "the first pane lost its marks in a split"
+    kiwi.shot(1, "19-command-map-split")
+
+    original = config.read_text()
+    config.write_text(original + "theme = light\n")
+    kiwi.send(1, "action reload-config")
+    time.sleep(0.5)
+    assert mapped(second), "a theme change dropped the marks"
+    kiwi.shot(1, "20-command-map-light")
+    kiwi.send(1, r"shell printf '\033[?1049h'; sleep 2; printf '\033[?1049l'")
+    wait_for(lambda: not mapped(second), "the alternate screen hides the map")
+    wait_for(lambda: mapped(second), "the map returned with the primary screen")
+    config.write_text(original + "command-map = false\ncommand-timer = false\n")
+    kiwi.send(1, "action reload-config")
+    wait_for(lambda: not mapped(second) and not mapped(pane_id), "the settings turned the map off")
+    subtitle(lambda t: t == "", "the settings turned the timer off")
+    config.write_text(original)
+
+
+def run_command_map(root, work, report):
+    config = work / "kiwi.conf"
+    original, rc = config.read_text(), (work / ".zshrc").read_text()
+    config.write_text(original + "command-timer-after = 2\n")
+    (work / ".zshrc").write_text(rc + "work() { sleep 5 }\n")
+    (work / "ready").unlink(missing_ok=True)
+    with Kiwi(root, work, report.parent, "command-map") as kiwi:
+        exercise_command_map_and_timer(kiwi, config)
+        kiwi.quit()
+    config.write_text(original)
+    (work / ".zshrc").write_text(rc)
+    for name in ("layout.json", "ready"):
+        (work / name).unlink(missing_ok=True)
+
+
 def exercise_rich_paste(kiwi):
     kiwi.send(1, 'shell python3 "$KIWI_ROOT/src/tests/fixtures/cocoa_rich_paste.py" "$HOME"')
     kiwi.file("rich-ready", "ready")
@@ -789,7 +865,7 @@ def run_native_parity(root, work, report):
                 exercise_pickers_and_tabs(kiwi, tmux)
         finally:
             tmux("kill-server", check=False)
-    report.write_text(json.dumps({"status": "passed", "pane_controls": "passed", "rich_paste": "passed",
+    report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed", "pane_controls": "passed", "rich_paste": "passed",
                                   "profile": "passed", "tmux_reconnect": "passed", "tab_and_pane_moves": "passed"}) + "\n")
 
 
@@ -1588,7 +1664,12 @@ try:
 finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)
 """)
+        if args.command_map_only:
+            run_command_map(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "command_map_and_timer": "passed"}) + "\n")
+            return
         if args.native_parity_only:
+            run_command_map(root, work, report)
             run_native_parity(root, work, report)
             return
         if args.native_input_only:
@@ -1636,6 +1717,7 @@ def main():
     modes.add_argument("--native-tools-only", action="store_true", help="run the AppKit command-tool workflows")
     modes.add_argument("--native-find-only", action="store_true", help="run AppKit search and output workflows only")
     modes.add_argument("--native-parity-only", action="store_true", help="run the AppKit pane, clipboard, picker and tab workflows")
+    modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
     args = parser.parse_args()

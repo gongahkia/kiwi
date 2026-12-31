@@ -10,12 +10,19 @@ extern void kiwi_cocoa_accessibility_set_chrome(NSView *view, NSView *chrome);
 
 typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
 typedef struct {
+  int region, state, y;
+  const char *label;
+} KiwiCocoaMapMark;
+typedef struct {
   int kind, id, x, y, width, height;
   double value, upper, page;
   const char *label;
+  const KiwiCocoaMapMark *marks;
+  int mark_count;
 } KiwiCocoaChromeItem;
 
-enum { SCROLLBAR = 1, VERTICAL_DIVIDER, HORIZONTAL_DIVIDER, HINT };
+enum { SCROLLBAR = 1, VERTICAL_DIVIDER, HORIZONTAL_DIVIDER, HINT, COMMAND_MAP };
+enum { MARK_QUIET = 0, MARK_FAILED, MARK_RUNNING };
 enum { VALUE = 0, PRESS, DRAG, RELEASE, CANCEL };
 enum { MAX_CONTROLS = 512 };
 
@@ -272,6 +279,142 @@ int kiwi_cocoa_scrollers_stay_visible(void) {
 - (void)mouseUp:(NSEvent *)event { (void)event; self.dragging = NO; [self reveal]; }
 @end
 
+// A mark for each command beside the text. A plain view that AppKit repaints by
+// itself, so a new mark or a tooltip never redraws the terminal.
+@interface KiwiCocoaCommandMap : NSView
+@property(nonatomic, assign) int controlID;
+- (void)setMarks:(const KiwiCocoaMapMark *)items count:(int)count;
+- (NSInteger)markNear:(NSPoint)point;
+- (NSInteger)markForRegion:(int)region;
+- (NSRect)rectOfMark:(NSInteger)index;
+@end
+
+typedef struct { int region, state, y; } KiwiCocoaMark;
+
+@implementation KiwiCocoaCommandMap {
+  NSData *marks;
+  NSArray<NSString *> *labels;
+}
+- (BOOL)isFlipped { return YES; }
+- (void)scrollWheel:(NSEvent *)event { [self.superview scrollWheel:event]; }
+
+- (void)dealloc {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self];
+  [self removeAllToolTips];
+  [marks release];
+  [labels release];
+  [super dealloc];
+}
+
+- (void)setMarks:(const KiwiCocoaMapMark *)items count:(int)count {
+  NSMutableData *next = [NSMutableData dataWithLength:(NSUInteger)count * sizeof(KiwiCocoaMark)];
+  NSMutableArray<NSString *> *names = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+  KiwiCocoaMark *values = next.mutableBytes;
+  for (int index = 0; index < count; ++index) {
+    values[index] = (KiwiCocoaMark){ items[index].region, items[index].state, items[index].y };
+    [names addObject:(items[index].label != NULL ? [NSString stringWithUTF8String:items[index].label] : nil) ?: @""];
+  }
+  BOOL moved = ![marks isEqualToData:next];
+  if (!moved && [labels isEqualToArray:names]) return;  // scrolling sends the same marks again
+  [marks release];
+  marks = [next copy];
+  [labels release];
+  labels = [names copy];
+  if (moved) self.needsDisplay = YES;
+  [self refreshPointerAreasLater];
+}
+
+- (void)setFrameSize:(NSSize)size {
+  BOOL changed = !NSEqualSizes(size, self.frame.size);
+  [super setFrameSize:size];
+  if (changed) [self refreshPointerAreasLater];
+}
+
+// Tooltip and cursor areas are one object per mark, so wait until output stops moving the marks.
+- (void)refreshPointerAreasLater {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshPointerAreas) object:nil];
+  [self performSelector:@selector(refreshPointerAreas) withObject:nil afterDelay:0.25];
+}
+
+- (void)refreshPointerAreas {
+  [self removeAllToolTips];
+  for (NSUInteger index = 0; index < labels.count; ++index) {
+    [self addToolTipRect:[self areaOfMark:(NSInteger)index] owner:self userData:NULL];
+  }
+  [self.window invalidateCursorRectsForView:self];
+}
+
+- (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
+  (void)view; (void)tag; (void)data;
+  NSInteger index = [self markNear:point];
+  return index < 0 ? @"" : labels[(NSUInteger)index];
+}
+
+- (void)resetCursorRects {
+  for (NSUInteger index = 0; index < labels.count; ++index) {
+    [self addCursorRect:[self areaOfMark:(NSInteger)index] cursor:NSCursor.pointingHandCursor];
+  }
+}
+
+// Failed and running marks are also wider, so they do not depend on color alone.
+- (NSRect)rectOfMark:(NSInteger)index {
+  const KiwiCocoaMark *mark = (const KiwiCocoaMark *)marks.bytes + index;
+  CGFloat width = mark->state == MARK_QUIET ? 3 : 6;
+  return NSMakeRect(1, mark->y, width, 3);
+}
+
+// The full width and height of the mark's step, for the pointer.
+- (NSRect)areaOfMark:(NSInteger)index {
+  return NSMakeRect(0, NSMinY([self rectOfMark:index]) - 0.5, NSWidth(self.bounds), 4);
+}
+
+- (NSInteger)markNear:(NSPoint)point {
+  NSInteger nearest = -1;
+  CGFloat distance = 4;  // a mark is small, so a click may miss by a little
+  for (NSUInteger index = 0; index < labels.count; ++index) {
+    CGFloat away = fabs(point.y - NSMidY([self rectOfMark:(NSInteger)index]));
+    if (away < distance) { distance = away; nearest = (NSInteger)index; }
+  }
+  return nearest;
+}
+
+- (NSInteger)markForRegion:(int)region {
+  const KiwiCocoaMark *values = marks.bytes;
+  for (NSUInteger index = 0; index < labels.count; ++index) {
+    if (region > 0 ? values[index].region == region : values[index].state == MARK_FAILED) return (NSInteger)index;
+  }
+  return -1;
+}
+
+- (void)drawRect:(NSRect)dirty {
+  const KiwiCocoaMark *values = marks.bytes;
+  for (NSUInteger index = 0; index < labels.count; ++index) {
+    NSRect rect = [self rectOfMark:(NSInteger)index];
+    if (!NSIntersectsRect(rect, dirty)) continue;
+    // The gray of the scroll bar's thumb, which shows on light and dark terminals.
+    NSColor *color = values[index].state == MARK_FAILED ? NSColor.systemRedColor
+      : values[index].state == MARK_RUNNING ? NSColor.systemBlueColor : [NSColor colorWithWhite:0.55 alpha:0.75];
+    [color setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:1.5 yRadius:1.5] fill];
+  }
+}
+
+// Only the marks take clicks; the space between them behaves like the window's padding.
+- (NSView *)hitTest:(NSPoint)point {
+  if (!NSPointInRect(point, self.frame)) return nil;
+  return [self markNear:[self convertPoint:point fromView:self.superview]] < 0 ? nil : self;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+  KiwiCocoaChrome *chrome = (KiwiCocoaChrome *)self.superview;
+  NSInteger index = [self markNear:[self convertPoint:event.locationInWindow fromView:nil]];
+  if (index < 0 || chrome.callback == NULL) return;
+  chrome.callback(COMMAND_MAP, self.controlID, VALUE, ((const KiwiCocoaMark *)marks.bytes)[index].region, 0);
+}
+- (void)mouseUp:(NSEvent *)event { (void)event; }
+- (void)mouseDragged:(NSEvent *)event { (void)event; }
+@end
+
 static char chrome_key;
 
 static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *item) {
@@ -285,6 +428,12 @@ static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *i
     scroller.action = @selector(changed:);
     [scroller setAccessibilityLabel:@"Terminal scrollback"];
     return scroller;
+  }
+  if (item->kind == COMMAND_MAP) {
+    KiwiCocoaCommandMap *map = [[[KiwiCocoaCommandMap alloc] initWithFrame:NSZeroRect] autorelease];
+    map.controlID = item->id;
+    [map setAccessibilityElement:NO];  // Previous and Next Prompt reach the same places
+    return map;
   }
   if (item->kind == HINT) {
     NSButton *hint = [NSButton buttonWithTitle:@"" target:chrome action:@selector(selectHint:)];
@@ -340,7 +489,7 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
     NSMutableSet<NSNumber *> *seen = [NSMutableSet setWithCapacity:count];
     for (size_t index = 0; index < count; ++index) {
       const KiwiCocoaChromeItem *item = &items[index];
-      if (item->kind < SCROLLBAR || item->kind > HINT || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
+      if (item->kind < SCROLLBAR || item->kind > COMMAND_MAP || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
       NSNumber *key = @(((uint64_t)item->kind << 32) | (uint32_t)item->id);
       [seen addObject:key];
       NSView *control = chrome.controls[key];
@@ -359,6 +508,8 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
           scroller.doubleValue = value;
           [scroller reveal];
         }
+      } else if (item->kind == COMMAND_MAP) {
+        [(KiwiCocoaCommandMap *)control setMarks:item->marks count:item->marks != NULL ? item->mark_count : 0];
       } else if (item->kind == HINT) {
         NSButton *hint = (NSButton *)control;
         hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";
@@ -384,8 +535,17 @@ int kiwi_cocoa_chrome_test_input(GLFWwindow *window, int kind, int id, int invok
     NSNumber *key = @(((uint64_t)kind << 32) | (uint32_t)id);
     NSView *view = chrome.controls[key];
     if (view == nil || view.window == nil || !view.window.visible) return 0;
+    NSPoint middle = NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds));
+    if (kind == COMMAND_MAP) {
+      // x names a command; 0 takes the first failed one.
+      KiwiCocoaCommandMap *map = (KiwiCocoaCommandMap *)view;
+      NSInteger index = [map markForRegion:(int)x];
+      if (index < 0) return 0;
+      middle.y = NSMidY([map rectOfMark:index]);
+      x = y = 0;
+    }
     if (!invoke) return 1;
-    NSPoint center = [view convertPoint:NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds)) toView:nil];
+    NSPoint center = [view convertPoint:middle toView:nil];
     NSView *hit = [content hitTest:[content convertPoint:center fromView:nil]];
     if (hit != view && ![hit isDescendantOf:view]) return 0;
     if (kind == HINT) { [(NSButton *)view performClick:nil]; return 1; }

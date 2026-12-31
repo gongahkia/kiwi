@@ -76,7 +76,10 @@ again after activation.
 At the first prompt the fallback hooks emit a bounded `OSC 7;file://… BEL` record
 followed by `OSC 133;A BEL`. Before each command it emits `OSC 133;B BEL` and
 `OSC 133;C BEL`; after it finishes it emits `OSC 133;D;<status> BEL`, then the
-next prompt emits current-directory and `A` again. Bash uses `PROMPT_COMMAND`
+next prompt emits current-directory and `A` again. Zsh and fish send the typed
+command with `C`, as `OSC 133;C;cmdline_url=<percent-encoded> BEL`, when it is at
+most 1,024 bytes in Zsh or characters in fish. It goes only to the terminal. With Bash and Nushell, Kiwi reads
+the command from the screen instead, which can include the prompt. Bash uses `PROMPT_COMMAND`
 at the prompt and `PS0` before commands on Bash 4.4 and later. Zsh, fish, and
 Nushell use their native pre-command and prompt hooks. Nushell's `pre_prompt`
 hook reads the bounded `LAST_EXIT_CODE` value before it writes the next prompt
