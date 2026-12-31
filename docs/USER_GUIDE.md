@@ -336,7 +336,7 @@ While the command runs, other keys go to it. The rules:
 
 Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
 [shell integration](SHELL_INTEGRATION.md), and not Bash. A saved
-[project](#projects) brings its pins back, and they wait for a change or `r`.
+[project](#project-spaces) brings its pins back, and they wait for a change or `r`.
 Saved layouts and templates reopen that pane as a shell in the same folder.
 
 Kiwi shows a short confirmation after a successful
