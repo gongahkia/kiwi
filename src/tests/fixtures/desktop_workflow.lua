@@ -179,10 +179,10 @@ local function forget_closed()
   end
 end
 
-local responder_class, dock_badge
+local responder_class, dock_badge, native_text
 local function status(manager)
   forget_closed()
-  local result = { windows = {}, lua_heap_kib = lua_heap_kib }
+  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text }
   local quick = manager.quick
   if quick then
     local live = quick.window and quick.window.handle and quick:controller()
@@ -582,6 +582,8 @@ local function dispatch(line)
     local ok = window:cocoa_tools_test_input(operation, payload)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
+  elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
+  elseif verb == "project-sheet" then native_text = Window.project_test(value) or ""
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")
     resize_requests[window] = { time = window:time(), width = tonumber(width), height = tonumber(height) }
@@ -610,6 +612,8 @@ end
 
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
 local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
+local project = os.getenv("KIWI_DESKTOP_WORKFLOW_PROJECT")
+if project then arg[#arg + 1], arg[#arg + 2] = "--project", project end
 if template then arg[#arg + 1], arg[#arg + 2] = "--workspace-file", template end
 local control = os.getenv("KIWI_DESKTOP_WORKFLOW_CONTROL")
 if control then arg[#arg + 1], arg[#arg + 2] = "--control", control end

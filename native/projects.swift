@@ -368,7 +368,8 @@ public func kiwi_project_listen() {
   }
 }
 
-/// For the live check: "describe", "type ID TEXT", "again", "press TITLE". Returns "" when there is no such thing.
+/// For the live check: "describe", "type PANE TEXT" or "press TITLE". Returns the sheet's window number
+/// and what it shows, or "" when there is no such sheet, field or button.
 @MainActor @_cdecl("kiwi_project_test")
 public func kiwi_project_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<CChar>? {
   let parts = String(cString: request).split(separator: " ", maxSplits: 2).map(String.init)
@@ -385,9 +386,9 @@ public func kiwi_project_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<
     field.stringValue = parts[2]
   case "press":
     let title = parts.dropFirst().joined(separator: " ")
-    guard let button = buttons.first(where: { $0.title.trimmingCharacters(in: .whitespaces).hasPrefix(title) }) else { return projects.handOver("") }
+    guard let button = buttons.first(where: { $0.title == title }) ?? buttons.first(where: { $0.title.trimmingCharacters(in: .whitespaces).hasPrefix(title) }) else { return projects.handOver("") }
     button.performClick(nil)
   default: break
   }
-  return projects.handOver((labels + buttons.map { "[\($0.title)]" }).joined(separator: "\n"))
+  return projects.handOver((["\(sheet.windowNumber)"] + labels + buttons.map { "[\($0.title)]" }).joined(separator: "\n"))
 }
