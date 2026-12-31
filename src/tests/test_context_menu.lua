@@ -26,6 +26,12 @@ return {
     Assert.equal(ContextMenu.items(true)[1].enabled, true)
   end,
 
+  context_menu_folds_and_opens_the_command_under_it = function()
+    Assert.equal(#ContextMenu.items(false), 9)
+    Assert.equal(ContextMenu.items(false, {})[11].title, "Fold Output")
+    Assert.equal(ContextMenu.items(false, { fold = "closed" })[11].title, "Open Output")
+  end,
+
   context_menu_spec_drops_unknown_actions_and_extra_separators = function()
     local spec = ContextMenu.spec({ "separator", { action = "copy", title = "Copy", enabled = false }, "separator",
       { action = "unknown", title = "Unknown", enabled = true }, "separator",

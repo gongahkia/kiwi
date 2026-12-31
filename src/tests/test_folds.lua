@@ -1,5 +1,6 @@
 local Accessibility = require("kiwi.accessibility.model")
 local Assert = require("tests.assert")
+local Commands = require("kiwi.app.command_actions")
 local Folds = require("kiwi.terminal.folds")
 local Parser = require("kiwi.terminal.parser")
 local Selection = require("kiwi.renderer.selection")
@@ -38,6 +39,10 @@ local function screen(state)
   local shown = {}
   for row = 0, state.rows - 1 do shown[row + 1] = text_of(state:visible_row(row), state.columns) end
   return shown
+end
+local function commands(state)
+  local said = {}
+  return Commands.new({ state = function() return state end, changed = function() end, say = function(kind) said[#said + 1] = kind end }), said
 end
 local function same(actual, wanted) Assert.equal(table.concat(actual, "\n"), table.concat(wanted, "\n")) end
 local function region(state, id) return state.command_regions.by_id[id] end
@@ -113,6 +118,34 @@ return {
     shell.feed(lines("more", 20)) -- the rest folds as it leaves the screen
     to_top(state)
     Assert.equal(screen(state)[2], "▸ 12 lines · click to open")
+  end,
+  folds_from_the_prompt_go_to_the_folded_line = function()
+    local state = sample()
+    local actions, said = commands(state)
+    Assert.truthy(actions:perform("toggle-fold"))
+    same({ screen(state)[1], screen(state)[2] }, { "$ three", "▸ 23 lines · click to open" }) -- seven are still on screen
+    Assert.truthy(actions:perform("toggle-fold")) -- the one in view
+    Assert.equal(screen(state)[2], "gamma 1")
+    Assert.truthy(actions:hover(0, 30)); Assert.equal(actions:hover(0, 31), false); Assert.truthy(actions:hover(1, 0))
+    Assert.truthy(actions:click(0, 30))
+    Assert.equal(actions:at(1).id, 3); Assert.equal(actions:at(0).id, 3)
+    Assert.equal(actions:click(0, 1), false)
+    to_top(state)
+    actions.target = region(state, 2)
+    actions:perform("toggle-fold")
+    Assert.equal(region(state, 2).fold, "closed")
+    actions.target = nil
+    state:scroll_history(-999)
+    actions:perform("fold-all")
+    same(said, { "folded" })
+    local empty, words = commands(State.new(20, 5))
+    Assert.equal(empty:perform("toggle-fold"), nil); Assert.equal(empty:perform("fold-all"), nil)
+    same(words, { "fold_none", "fold_none" })
+    local short = session(40, 8)
+    short.run("one", "a\r\nb\r\n")
+    actions, said = commands(short.state)
+    actions:perform("toggle-fold")
+    same(said, { "fold_waits" })
   end,
   folds_refuse_what_has_no_finished_output = function()
     local shell = session(40, 8)

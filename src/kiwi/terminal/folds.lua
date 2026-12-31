@@ -354,8 +354,14 @@ function Folds.set(state, region, closed)
   local top = state.history_offset > 0 and document:top()
   region.fold, state.folds.count = closed and "closed" or "open", state.folds.count + 1 -- counted again with the ranges
   changed(state)
-  if closed and top and top > first and top <= last then state:show_row(math.max(1, first - 1)) end -- keep the command in sight
+  if closed and top and top > first and top <= last then Folds.show(state, region) end -- keep the command in sight
   return closed and "closed" or "opened", math.max(0, math.min(last, state.scrollback:size()) - first + 1)
+end
+
+-- Scroll to a command so that its folded line is in view.
+function Folds.show(state, region)
+  local first = output_rows(state, state:document("primary"), region)
+  return first ~= nil and state:show_row(math.max(1, first - 1))
 end
 
 function Folds.toggle(state, region)

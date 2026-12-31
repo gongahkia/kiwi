@@ -14,9 +14,9 @@ function ContextMenu.requested(event, mouse_tracking, glfw)
     and bit.band(modifiers, bit.bor(glfw.mod_shift, glfw.mod_super)) == 0
 end
 
--- The items, in Terminal's order. Copy is available only with a selection.
-function ContextMenu.items(has_selection)
-  return {
+-- The items, in Terminal's order. Copy is available only with a selection, and the last group over a finished command.
+function ContextMenu.items(has_selection, command)
+  local items = {
     { action = "copy", title = "Copy", enabled = has_selection == true },
     { action = "paste", title = "Paste", enabled = true },
     { action = "select-all", title = "Select All", enabled = true },
@@ -27,6 +27,11 @@ function ContextMenu.items(has_selection)
     { action = "search", title = "Find…", enabled = true },
     { action = "clear-scrollback", title = "Clear Scrollback", enabled = true },
   }
+  if command then
+    items[#items + 1] = "separator"
+    items[#items + 1] = { action = "toggle-fold", title = command.fold == "closed" and "Open Output" or "Fold Output", enabled = true }
+  end
+  return items
 end
 
 -- Encode items for the native menu as "id<TAB>enabled<TAB>title" lines, with "-"

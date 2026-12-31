@@ -111,6 +111,14 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 83, action = "toggle-quick-terminal", kind = "application", title = "Quick Terminal",
   description = "Show or hide the quick terminal over whatever is in front.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 96, action = "toggle-fold", kind = "command", title = "Fold Command Output",
+  description = "Show a finished command's output as one line, or open it again.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 97, action = "fold-all", kind = "command", title = "Fold All Output",
+  description = "Fold the output of every finished command, or open them all again.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)
