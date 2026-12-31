@@ -39,7 +39,7 @@ status column as work lands, and put test results in `docs/evidence/`.
 | 1 | Clickable output | Turns a command's output into rows to act on. Any CLI command, with richer views for git | Done, checked in a window ([notes](evidence/2026-12-31-command-views.md)) |
 | 2 | Command map | Marks for every command beside the scroll bar, failures in red, click to jump | Done, checked in a window ([note](evidence/2026-12-31-command-map-and-timer.md)) |
 | 3 | Compare runs | Rerun a command and see only what changed | Done, checked in a window ([notes](evidence/2026-12-31-compare-runs.md)) |
-| 4 | Rewind | Scrub a pane back to what it showed earlier | Not started |
+| 4 | Rewind | Scrub a pane back to what it showed earlier | Built, not yet checked in a window ([notes](evidence/2026-12-31-rewind.md)) |
 | 5 | Peek | Hover a path, image or color to preview it | Not started |
 | 6 | Pane overview | Every tab and pane live at once, opened with a pinch | Not started |
 | 7 | Live widgets | Programs draw charts, progress rings and buttons | Not started |
@@ -65,8 +65,7 @@ it just gets clicked through) and a share card (nice, rarely used).
 - **Rewind:** a slim timeline slides up from the bottom of the pane, with a
   mark per command. A label says how far back the view is. Programs keep
   running, Esc returns to now, and past text can be selected and copied.
-  Nothing goes to disk unless the user turns that on. It depends on the
-  compact history storage.
+  Nothing goes to disk. Images are not kept.
 - **Peek and overview:** use existing pane rendering for thumbnails, so what
   is shown is live and not a stale picture.
 - **Widgets:** need a small documented escape sequence. Treat what programs

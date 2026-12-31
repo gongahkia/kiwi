@@ -87,7 +87,8 @@ only the matching PTY tests.
 
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`, or
-use `--command-map-only` for the command map and timer.
+use `--command-map-only` for the command map and timer, or `--rewind-only` for
+rewind. `make bench-rewind` reports what recording costs, how long it lasts and how fast a moment is rebuilt.
 Set `KIWI_DESKTOP_SCREENSHOTS` to a directory to save a window capture at
 each reviewed step (Find, command output, composer, command blocks, URL hints,
 split divider and pane-drag target). Capture needs Screen Recording permission
