@@ -85,6 +85,22 @@ return {
     Assert.truthy(handled, "Command-click opens links on macOS")
   end,
 
+  command_click_finds_an_address_that_is_only_text = function()
+    local state = State.new(40, 1)
+    for character in ("see http://localhost:3000/a."):gmatch(".") do state:write_codepoint(character) end
+    local platform = opener()
+    local function find(shown, row, column) local uri = require("kiwi.app.browser").at(shown, row, column); return uri and { uri = uri } end
+    local function click(pointer, column, modifiers)
+      return pointer:handle({ action = "press", button = 0, kind = "button", modifiers = modifiers, selection_column = column, selection_row = 0 }, state, state.modes)
+    end
+    local pointer = HyperlinkPointer.new(Hyperlink.new(platform), glfw, "OSX", find)
+    Assert.truthy(not click(pointer, 8, 0), "a plain click only selects")
+    Assert.truthy(not click(pointer, 1, glfw.mod_super), "a word is not an address")
+    Assert.equal(platform.uri, nil)
+    Assert.truthy(click(pointer, 8, glfw.mod_super))
+    Assert.equal(platform.uri, "http://localhost:3000/a")
+  end,
+
   hyperlink_renderer_exposes_only_bounded_visible_affordance_metadata = function()
     local state = State.new(3, 1)
     state:apply(Actions.osc(8, ";https://example.test/a"))

@@ -521,7 +521,10 @@ function Controller.run(window, host, options)
     local power = power_report and require("kiwi.bench.power").new({ event_driven = true, active_poll_seconds = 0.050, minimized_poll_seconds = 0.250 }) or nil
     local power_synthetic_input = power and os.getenv("KIWI_POWER_SYNTHETIC_INPUT") == "1"
     local synthetic_input_sent = false
-    local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw, host.platform)
+    local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw, host.platform, function(shown, row, column)
+      local uri = require("kiwi.app.browser").at(shown, row, column)
+      return uri and { uri = uri:find("^https?://") and uri or "http://" .. uri } or nil -- a server on this Mac can leave http:// out
+    end)
     local configuration_reload_requested = false
     local configuration_status = require("kiwi.app.configuration_watch").new()
     local configuration_watch
