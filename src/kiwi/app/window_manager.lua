@@ -174,6 +174,7 @@ function Manager:configure_script(path, source)
   if reason then reason = tostring(reason):gsub("^.-:(%d+): ", "line %1: ", 1) end
   -- Every window applies the configuration; report each broken script once.
   if not loaded and self.script_failure ~= source then
+    self.control:record_event({ kind = "script-rejected", message = require("kiwi.app.control_schema").clean_text(reason, 1024) })
     self.script_failure = source
     io.stderr:write("Kiwi script rejected: ", tostring(reason), "\n")
   elseif loaded then
@@ -269,6 +270,26 @@ function Manager:configure_settings(configuration, path)
   self.settings_window:configure(configuration, path, self.options.config)
 end
 
+-- Tells the API and the script which settings changed. Every window applies them; the first one tells.
+function Manager:configure_events(configuration)
+  local known, Keys, Config = self.known_settings, require("kiwi.config_keys"), require("kiwi.config")
+  if not self.control then self.known_settings = nil; return end
+  self.known_settings = {}
+  local names = {}
+  for _, key in ipairs(Keys.list) do
+    local value = key.many and configuration[Keys.many_fields[key.name]] or Keys.text(configuration, key.name, Config.lists) or false
+    if type(value) == "table" then value = require("kiwi.json").encode(Keys.plain(value)) end
+    self.known_settings[key.name] = value
+    if known and known[key.name] ~= value then names[#names + 1] = key.name end
+  end
+  for index = 0, 255 do
+    local name = "palette-" .. index
+    self.known_settings[name] = configuration.palette[index] or false
+    if known and known[name] ~= self.known_settings[name] then names[#names + 1] = name end
+  end
+  if #names > 0 then self.control:record_event({ kind = "settings-changed", names = require("kiwi.json").array(names) }) end
+end
+
 function Manager:show_settings(page)
   if not self.settings_window then return nil, "the Settings window is unavailable" end
   return self.settings_window:show(page)
@@ -286,9 +307,16 @@ function Manager:show_windows()
   return true
 end
 
-function Manager:settings_rejected(reason) if self.settings_window then self.settings_window:rejected(reason) end end
+function Manager:settings_rejected(reason)
+  if self.control and self.rejection ~= reason then -- each window tries
+    self.control:record_event({ kind = "settings-rejected", message = require("kiwi.app.control_schema").clean_text(tostring(reason):gsub("^.-configuration line", "line"), 1024) })
+  end
+  self.rejection = reason
+  if self.settings_window then self.settings_window:rejected(reason) end
+end
 
 function Manager:reload_configuration()
+  self.rejection = nil
   for _, controller in ipairs(self.controllers) do
     if controller.adapter and controller.adapter.reload_configuration then controller.adapter.reload_configuration() end
   end
@@ -741,7 +769,7 @@ function Manager:_wait_for_controllers()
     local child_timeout = self.child_shutdown:poll()
     timeout = math.min(timeout, child_timeout)
   end
-  if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
+  if self.control then timeout = self.control:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
   if self.quick then timeout = self.quick:timeout(timeout) end
   if self.overview then timeout = self.overview:timeout(timeout) end

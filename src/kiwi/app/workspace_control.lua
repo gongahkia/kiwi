@@ -4,6 +4,7 @@ local Launch = require("kiwi.session.launch")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
 local Schema = require("kiwi.app.control_schema")
 local Metrics = require("kiwi.bench.process_metrics")
+local Features = require("kiwi.app.control_features")
 
 local Control = {}
 Control.__index = Control
@@ -19,7 +20,8 @@ function Control.new(manager, transport)
       application = manager, configuration_path = function() return manager.options and manager.options.config end,
     }),
     next_pane_id = 0, sequence = 0, history = {}, workspace_dirty = true,
-    clock = Metrics.monotonic_seconds, waiting = 0, flushed_sequence = 0, listeners = {},
+    clock = Metrics.monotonic_seconds, waiting = 0, flushed_sequence = 0, listeners = {}, event_capacity = event_capacity,
+    pane_seen = setmetatable({}, { __mode = "k" }), looking = 0, access = Schema.access("full"),
   }, Control)
 end
 
@@ -67,6 +69,8 @@ function Control:publish_window(kind, window_id)
   self:record_event({ kind = kind, window_id = window_id })
 end
 
+function Control:event_at(sequence) return self.history[(sequence - 1) % event_capacity + 1] end
+
 function Control:sync_workspace()
   if not self.workspace_dirty then return end
   self.workspace_dirty = false
@@ -91,9 +95,9 @@ local function line_number(value)
   return value == nil or (type(value) == "number" and value % 1 == 0 and math.abs(value) <= 1000000)
 end
 
--- Input fits the 4 KiB request; output stays below the 192 KiB reply limit
--- after JSON escaping of ordinary text.
-Control.maximum_input_bytes = 3072
+-- Input fits the 64 KiB request and output the 192 KiB reply after JSON
+-- escaping of ordinary text.
+Control.maximum_input_bytes = 24576
 Control.maximum_text_bytes = 128 * 1024
 
 function Control:events(after, kinds)
@@ -236,9 +240,11 @@ function Control:tab_action(request)
 end
 
 function Control:handle(request)
-  local spec, invalid = Schema.validate(request)
-  if not spec then return nil, invalid end
+  local spec, invalid, code = Schema.validate(request)
+  if not spec then return nil, invalid, code end
   local action = request.action
+  if spec.poll then return nil, action .. " can only be used from outside; use kiwi.on", "unavailable" end
+  if spec.run then return spec.run(self, request) end
   if action == "describe" then return Schema.describe(request.name, Json.array) end
   if action == "list" or action == "profiles" then
     if request.window_id ~= nil and not integer(request.window_id) then return nil, "invalid window ID" end
@@ -339,6 +345,7 @@ function Control:handle(request)
   if action == "rename" then
     if not text(request.title, 160) then return nil, "invalid pane title" end
     adapter.rename(pane.id, request.title ~= "" and request.title or nil)
+    self.workspace_dirty = true
     return { pane_id = request.pane_id }
   end
   if action == "zoom-pane" or action == "focus-direction" or action == "swap-pane" or action == "resize-pane" then
@@ -386,6 +393,7 @@ function Control:pane_layout(request, adapter, pane)
       local changed
       changed, reason = adapter.pane_layout("toggle-pane-zoom")
       if changed == nil then return nil, reason end
+      self.workspace_dirty = true
     end
     return { pane_id = request.pane_id, zoomed = tab.zoomed == true }
   end
@@ -426,7 +434,7 @@ local function encode_reply(self, response)
     encoded = Json.encode(response)
   end
   if #encoded > maximum then
-    return Json.encode({ version = Control.version, error = "workspace result exceeds the packet limit" })
+    return Json.encode({ version = Control.version, error = "workspace result exceeds the packet limit", code = "too-large" })
   end
   return encoded
 end
@@ -438,12 +446,16 @@ function Control:respond(packet, client)
   client = client or {}
   local decoded, request = true, client.request
   if request == nil then decoded, request = pcall(Json.decode, packet, true) end
+  local valid = decoded and Schema.validate(request)
+  local denied = valid and self:denied(valid, request)
+  if denied then return Json.encode({ version = Control.version, error = denied, code = "denied" }) end
+  if valid and valid.poll then return self:hold(valid, request, client) end
   if decoded and request.action == "events" and request.wait and request.wait > 0
     and Schema.validate(request) and integer(request.after) and request.after <= self.sequence then
     local now = self.clock()
     if not client.request then
       if self.waiting >= Control.maximum_waiting then
-        return Json.encode({ version = Control.version, error = "too many clients are waiting for events" })
+        return Json.encode({ version = Control.version, error = "too many clients are waiting for events", code = "busy" })
       end
       client.request, client.wait_until = request, now + request.wait
       self.waiting = self.waiting + 1
@@ -458,22 +470,63 @@ function Control:respond(packet, client)
     client.request = nil
     return encode_reply(self, { version = Control.version, result = batch })
   end
-  local ok, result, reason
-  if decoded then ok, result, reason = pcall(self.handle, self, request) end
+  local ok, result, reason, code
+  if decoded then ok, result, reason, code = pcall(self.handle, self, request) end
   self:sync_workspace()
   if decoded and not ok then
     io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
   end
   local response = { version = Control.version }
   if ok and result ~= nil then response.result = result
-  else response.error = decoded and (ok and reason or "workspace action failed") or "invalid control request" end
+  else
+    response.error = decoded and (ok and reason or "workspace action failed") or "invalid control request"
+    response.code = not decoded and "invalid-request" or not ok and "internal" or code or Schema.code(reason)
+  end
   return encode_reply(self, response)
+end
+
+function Control:denied(action, request)
+  for _, permission in pairs({ Schema.needs(action, request) }) do
+    if not self.access[permission] then return action.name .. " needs the " .. permission .. " permission, and this Kiwi was started without it" end
+  end
+end
+
+-- An action that may take a while, such as `wait`. Like `respond`, returns nil and a time while it has no
+-- result; what happens in panes is looked at when the main loop turns, at most 20 times a second.
+Control.look_interval = 0.05
+function Control:hold(spec, request, client)
+  local now = self.clock()
+  if not client.request then
+    if self.waiting >= Control.maximum_waiting then
+      return Json.encode({ version = Control.version, error = "too many clients are waiting", code = "busy" })
+    end
+    client.request, client.wait_until, client.memory, client.looks = request, now + spec.seconds(request), {}, true
+    self.waiting, self.looking = self.waiting + 1, self.looking + 1
+  end
+  local ok, result, reason, code = pcall(spec.poll, self, client.request, client.memory)
+  if ok and result == "wait" then
+    if now < client.wait_until then return nil, client.wait_until end
+    result, reason, code = nil, "nothing happened within the time", "timeout"
+  end
+  self:forget_waiting(client)
+  if not ok then
+    io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
+    result, reason, code = nil, "workspace action failed", "internal"
+  end
+  return encode_reply(self, { version = Control.version, result = result, error = result == nil and reason or nil, code = result == nil and (code or Schema.code(reason)) or nil })
+end
+
+-- Output reaches a pane without an event, so a waiting `wait` must be looked at again.
+function Control:timeout(timeout)
+  if self.look_at then timeout = math.min(timeout, math.max(0, self.look_at - self.clock())) end
+  return self.transport and self.transport:timeout(timeout) or timeout
 end
 
 -- The transport dropped a waiting client (it disconnected or timed out).
 function Control:forget_waiting(client)
   if client and client.request then
-    client.request = nil
+    if client.looks then self.looking = self.looking - 1 end
+    client.request, client.looks, client.memory = nil, nil, nil
     self.waiting = self.waiting - 1
   end
 end
@@ -491,7 +544,12 @@ end
 -- hooks for anything new. Cheap when nothing happened.
 function Control:flush()
   self:sync_workspace()
-  if self.sequence == self.flushed_sequence then return end
+  if self.transport or self.manager.scripting then Features.observe(self) end
+  local now = self.looking > 0 and self.clock()
+  local look = now and now >= (self.looked_at or 0) + Control.look_interval
+  self.look_at = now and not look and self.looked_at + Control.look_interval or nil
+  if look then self.looked_at = now end
+  if self.sequence == self.flushed_sequence and not look then return end
   self.flushed_sequence = self.sequence
   if self.transport and self.waiting > 0 and self.transport.retry then
     self.transport:retry(function(packet, client) return self:respond(packet, client) end,

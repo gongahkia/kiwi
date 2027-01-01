@@ -2,6 +2,12 @@
 local ContextMenu = {}
 
 local right_button, left_button = 1, 0
+ContextMenu.script_base = 100000
+
+function ContextMenu.chosen(items, identifier, actions)
+  local item = identifier > ContextMenu.script_base and items[identifier - ContextMenu.script_base]
+  return item and item.action or actions[identifier]
+end
 
 -- A secondary click, or Control-click as on every Mac, opens the menu unless a
 -- program in the terminal is tracking the mouse and should receive the click.
@@ -47,11 +53,12 @@ end
 -- for a separator. Actions without a menu identifier are left out.
 function ContextMenu.spec(items, identifiers)
   local lines = {}
-  for _, item in ipairs(items) do
+  for place, item in ipairs(items) do
     if item == "separator" then
       if #lines > 0 and lines[#lines] ~= "-" then lines[#lines + 1] = "-" end
     else
       local identifier = identifiers[item.action]
+      if not identifier and item.action:find("^lua:") then identifier = ContextMenu.script_base + place end -- by its place; ContextMenu.chosen reads it back
       if identifier then
         assert(not item.title:find("[\t\n]"), "context menu titles cannot contain tabs or newlines")
         lines[#lines + 1] = identifier .. "\t" .. (item.enabled and "1" or "0") .. "\t" .. item.title

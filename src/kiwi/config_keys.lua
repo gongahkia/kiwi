@@ -28,8 +28,10 @@ now("command-map", "false", "command-timer", "false", "command-timer-after", "9"
   "palette-recent-commands", "3", "palette-show", "tabs", "progress-bar", "false", "peek", "false", "overview-pinch", "false", "drag-to-merge", "pause",
   "activity-indicators", "false", "dock-badge", "false", "undo-close-seconds", "20", "confirm-close", "false", "mouse-hide-while-typing", "true",
   "mouse-shift-capture", "always", "cursor-click-to-move", "false")
-now("clipboard-toast", "false", "clipboard-trim-trailing-spaces", "false", "clipboard-paste-protection", "false", "copy-on-select", "true",
+now("clipboard-toast", "false", "clipboard-trim-trailing-spaces", "false", "clipboard-paste-protection", "false", "clipboard-paste-large", "3", "clipboard-paste-suggest", "false",
+  "clipboard-paste-strip-prompts", "true", "copy-on-select", "true",
   "copy-format", "plain", "copy-animation", "false", "osc52-read", "allow", "osc52-write", "true")
+now("watch-interval", "9", "watch-highlight", "start", "watch-chart", "false", "watch-pause-hidden", "true")
 now("bell", "off", "osc9-notifications", "system", "osc9-progress", "system", "notify-on-command-finish", "always", "notify-on-command-finish-after", "9",
   "notify-on-program-status", "always", "program-status-sound", "true", "keep-awake-while-working", "false", "agent-changes", "false", "inbox", "true")
 now("quick-terminal-key", "ctrl+grave", "quick-terminal-position", "left", "quick-terminal-size", "40%", "quick-terminal-autohide", "false",
@@ -61,6 +63,17 @@ function Keys.find(name)
   local index = type(name) == "string" and name:match("^palette%-(%d+)$")
   if index then return tonumber(index) <= 255 and palette or nil end
   return Keys.by_name[name]
+end
+
+-- Where a configuration keeps the settings of many lines.
+Keys.many_fields = { keybind = "keybindings", ["command-palette-entry"] = "command_palette_entries", ["hint-regex"] = "hint_regexes", profile = "profiles", ["session-ssh-host"] = "session_ssh_hosts" }
+
+-- A copy that encodes as JSON, to compare two of them.
+function Keys.plain(value)
+  if type(value) ~= "table" then return type(value) == "function" and "" or value end
+  local copy = {}
+  for key, item in pairs(value) do copy[tostring(key)] = Keys.plain(item) end
+  return copy
 end
 
 local function joined(value, names)

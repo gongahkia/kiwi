@@ -238,6 +238,7 @@ function Controller.run(window, host, options)
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
   end
   if options.application.configure_text then options.application:configure_text(configuration) end
+  if options.application.configure_events then options.application:configure_events(configuration) end
   if options.application.notes then
     options.application.notes:register(options.controller_id, window)
     if not options.quick_terminal then
@@ -1223,6 +1224,17 @@ function Controller.run(window, host, options)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
         end,
         request_focus = panel.bring_forward,
+        open_pin = panel.open_pin,
+        notify = host.notify and function(id, title, body) return host.notify(window, title, body) end or nil,
+        run_action = function(action)
+          if window:should_close() then return nil, "window-closing" end
+          action_dispatcher.rejection = nil
+          local handled, layout_changed = action_dispatcher:handle(action)
+          if handled and layout_changed then options.application:mark_layout_dirty() end
+          if options.application.control then options.application.control.workspace_dirty = true end
+          if action_dispatcher.rejection then return nil, action_dispatcher.rejection end
+          return handled or nil, "this window cannot do that"
+        end,
       } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
@@ -1716,6 +1728,7 @@ function Controller.run(window, host, options)
       configuration.host_effects = candidate_effects
       require("kiwi.diagnostics.usage_report").configure(configuration.diagnostics_report)
       product_actions, render_options = candidate_actions, candidate_options
+      panel.script_generation = nil
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       workspace_columns, workspace_rows = plan.columns, plan.rows
       local _, _, padding, padding_y, reserved = dimensions(window, font, configuration)
@@ -2026,13 +2039,29 @@ function Controller.run(window, host, options)
       return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
     end
 
+    -- What the Lua script adds: its keys when it was (re)loaded, and its pieces of the title.
+    function panel.script_title(title)
+      local scripting = options.application.scripting
+      if not scripting then return title end
+      if panel.script_generation ~= scripting.generation then
+        panel.script_generation = scripting.generation
+        local built, actions = pcall(ProductActions.new, scripting:keys(configuration.keybindings), glfw, host.platform)
+        if built then
+          product_actions = actions
+          if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
+        else scripting.report("keys of the script are not used: " .. tostring(actions):gsub("^.*configuration line %S+ ", "")) end
+      end
+      local control, pane = options.application.control, workspace:active_pane()
+      return scripting:title(title, control and pane and control:pane_id(pane.session))
+    end
+
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
         or panel.own_title()
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
-      title = configuration_status:title(title)
+      title = configuration_status:title(panel.script_title(title))
       if product_actions.mode then title = "[" .. product_actions.mode .. "] " .. title end
       local states = {}
       for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
@@ -2160,6 +2189,7 @@ function Controller.run(window, host, options)
       controller_id = options.controller_id,
       create_split = create_split,
       shortcut_labels = function() return product_actions:shortcut_labels() end,
+      script_entries = function(entries, shortcuts) return options.application.scripting and options.application.scripting:palette(entries, shortcuts) or entries end,
       palette = function(entries)
         local Palette = require("kiwi.app.palette")
         return Palette.items(entries, { manager = options.application, id = options.controller_id, configuration = configuration, record = recorder ~= nil,
@@ -2220,7 +2250,7 @@ function Controller.run(window, host, options)
       perform_command_action = function(action) return panel.commands:perform(action) end,
       host = host,
       initial_working_directory = active_working_directory,
-      report = function(message) io.stderr:write(message, "\n") end,
+      report = function(message) action_dispatcher.rejection = message; io.stderr:write(message, "\n") end,
       request_configuration_reload = function() configuration_reload_requested = true end,
       session_move_smoke_requester = options.session_move_smoke_requester,
       session_picker = panel.session_picker,
@@ -2851,8 +2881,9 @@ function Controller.run(window, host, options)
         local selection = state:selection_view()
         local _, row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
         local command = panel.commands:at(row)
-        local chosen = host.show_context_menu(window, require("kiwi.app.context_menu").items(
-          selection.active and selection.visible and not selection.empty, command))
+        local items = require("kiwi.app.context_menu").items(selection.active and selection.visible and not selection.empty, command)
+        if options.application.scripting then options.application.scripting:menu(items) end
+        local chosen = host.show_context_menu(window, items)
         panel.commands.target = command
         if chosen then handle_native_product_action(chosen) end
         panel.commands.target = nil
@@ -3189,6 +3220,7 @@ function Controller.run(window, host, options)
             if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             if options.application.configure_text then options.application:configure_text(configuration) end
+            if options.application.configure_events then options.application:configure_events(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")

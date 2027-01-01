@@ -52,6 +52,7 @@ return {
     Assert.truthy(t.scripting:pending())
     Assert.equal(t.scripting:timeout(5), 0)
     t.scripting:run()
+    t.scripting:run() -- the rename is an event of its own
     Assert.equal(t.scripting:pending(), false)
     Assert.equal(t.scripting:timeout(5), 5)
     -- The handler's mutation did not reach the shared history.

@@ -1,13 +1,37 @@
 -- The control API's single description. Requests are validated against it,
 -- `describe` reports it as JSON Schema, the CLI lists it, and the in-app Lua
--- API (`kiwi.<action>`) is generated from it, so the four cannot drift.
+-- API (`kiwi.<action>`), the MCP server and docs/CONTROL_API.md are generated
+-- from it, so they cannot drift. Actions for single features, with the code that
+-- carries them out, are in kiwi.app.control_features.
 local Schema = {}
 
 Schema.version = 1
 Schema.maximum_wait_seconds = 60
 Schema.maximum_event_kinds = 32
 
-local id = { type = "integer", minimum = 0 }
+-- What an action may do. `kiwi --control-access` grants all of them, or some.
+Schema.permissions = {
+  { name = "state", description = "Read windows, tabs, titles, folders, settings and events." },
+  { name = "content", description = "Read screens, history, commands, notes and what waits for the user." },
+  { name = "control", description = "Open, close, arrange and show things, and send notifications." },
+  { name = "input", description = "Type into a shell, answer a program, or start commands." },
+  { name = "settings", description = "Change the configuration file." },
+}
+-- Every error has one of these beside its message; the message may change, the code does not.
+Schema.errors = {
+  { name = "invalid-request", description = "The request does not match the schema." },
+  { name = "unknown-action", description = "There is no such action." },
+  { name = "unsupported-version", description = "The protocol version is another." },
+  { name = "not-found", description = "The window, tab, pane, setting or other thing does not exist." },
+  { name = "denied", description = "This Kiwi was started without the permission." },
+  { name = "unavailable", description = "This build, window or configuration cannot do it." },
+  { name = "refused", description = "It exists, but could not be done now." },
+  { name = "timeout", description = "`wait` ended without what it waited for." },
+  { name = "too-large", description = "The reply would be over the size limit." },
+  { name = "busy", description = "Too many clients are waiting." },
+  { name = "internal", description = "Kiwi failed; its error output says more." },
+}
+
 local function field(name, spec)
   spec.name = name
   return spec
@@ -34,21 +58,21 @@ local function tab_id(name, required, description)
 end
 
 Schema.actions = {
-  { name = "describe", summary = "Describe this API: every action and event, or one of them as JSON Schema.",
+  { name = "describe", permission = "state", summary = "Describe this API: every action and event, or one of them as JSON Schema.",
     params = {
       field("name", { type = "string", max_length = 64, description = "An action or event name. Omit to list everything." }),
     },
-    result = "Without name: `version`, `actions` (name and summary) and `events` (name and summary). With name: `kind` (action or event), `name`, `summary` and its JSON Schema (`params` and `result` for actions, `payload` for events)." },
-  { name = "list", summary = "List windows, their tabs and each tab's panes.",
+    result = "Without name: `version`, `actions` (name, permission and summary), `events` (name and summary), `permissions` and `errors` (the codes). With name: `kind` (action or event), `name`, `summary` and its JSON Schema (`params` and `result` for actions, `payload` for events)." },
+  { name = "list", permission = "state", summary = "List windows, their tabs and each tab's panes.",
     params = {
       window_id(false, "Only this window."),
       field("profile", { type = "string", max_length = 64, pattern = profile.pattern, description = "Only panes launched from this profile." }),
     },
     result = "`windows`: each with `id`, `tabs` and, for AppKit tab groups, `native_tab`. Each tab has `id`, `active`, `zoomed` and `panes`; each pane has `id`, `active`, `pid`, `title`, `cwd`, `profile`, and, when its program reports them, `progress` (OSC 9;4: `state` and `progress`) and `status` (its most important OSC 7501 record, as in `program-status`). `metadata_omitted` is true when titles and directories were dropped to fit the reply." },
-  { name = "profiles", summary = "List the configured launch profiles.",
+  { name = "profiles", permission = "state", summary = "List the configured launch profiles.",
     params = { window_id(false, "Read profiles from this window's configuration.") },
     result = "`profiles` (name, label, directory, theme) and the `window_id` they came from." },
-  { name = "events", summary = "Read events after a cursor, optionally waiting for the next one.",
+  { name = "events", permission = "state", summary = "Read events after a cursor, optionally waiting for the next one.",
     params = {
       field("after", { type = "integer", minimum = 0, description = "Return events after this sequence number. Omit to get the current cursor only." }),
       field("wait", { type = "number", minimum = 0, maximum = Schema.maximum_wait_seconds,
@@ -57,68 +81,68 @@ Schema.actions = {
         description = "Only return these event kinds. The cursor still advances past other events." }),
     },
     result = "`cursor` (pass it as `after` next time), `events` (oldest first) and `missed` (events lost because more than 1024 arrived since `after`)." },
-  { name = "new-window", summary = "Open a window.",
+  { name = "new-window", permission = "control", summary = "Open a window.",
     params = { cwd, profile },
     result = "`window_id`." },
-  { name = "new-tab", summary = "Open a tab in a window.",
+  { name = "new-tab", permission = "control", summary = "Open a tab in a window.",
     params = { window_id(true), cwd, profile },
     result = "`tab_id` and `pane_id`, or `window_id` when the tab is a native AppKit tab window." },
-  { name = "focus", summary = "Focus a pane and raise its window.",
+  { name = "focus", permission = "control", summary = "Focus a pane and raise its window.",
     params = { pane_id() }, result = "`pane_id`." },
-  { name = "rename", summary = "Set a pane's title for this session. An empty title restores the program's title.",
+  { name = "rename", permission = "control", summary = "Set a pane's title for this session. An empty title restores the program's title.",
     params = { pane_id(), field("title", { type = "string", max_length = 160, no_control = true, required = true, description = "The new title." }) },
     result = "`pane_id`." },
-  { name = "split", summary = "Split a pane, starting a new shell beside or below it.",
+  { name = "split", permission = "control", summary = "Split a pane, starting a new shell beside or below it.",
     params = { pane_id(), field("direction", { type = "string", enum = { "right", "down" }, required = true, description = "Where the new pane goes." }), cwd, profile },
     result = "`pane_id` of the new pane." },
-  { name = "close", summary = "Close a pane.",
+  { name = "close", permission = "control", summary = "Close a pane.",
     params = { pane_id() }, result = "`pane_id`." },
-  { name = "zoom-pane", summary = "Zoom a pane to fill its tab, or restore the split layout. Focuses the pane.",
+  { name = "zoom-pane", permission = "control", summary = "Zoom a pane to fill its tab, or restore the split layout. Focuses the pane.",
     params = { pane_id(),
       field("zoomed", { type = "boolean", description = "True to zoom, false to restore. Omit to toggle." }) },
     result = "`pane_id` and `zoomed`, the tab's zoom state afterwards. A tab with one pane never zooms." },
-  { name = "focus-direction", summary = "Focus the nearest pane in a direction from a pane.",
+  { name = "focus-direction", permission = "control", summary = "Focus the nearest pane in a direction from a pane.",
     params = { pane_id("The pane to start from."), direction("Which way to look.") },
     result = "`pane_id` of the pane focused afterwards and `moved`, false when no pane lies that way." },
-  { name = "swap-pane", summary = "Swap a pane with the nearest pane in a direction. Focuses the pane.",
+  { name = "swap-pane", permission = "control", summary = "Swap a pane with the nearest pane in a direction. Focuses the pane.",
     params = { pane_id(), direction("Which neighbor to swap with.") },
     result = "`pane_id` and `swapped`, false when no pane lies that way or the tab is zoomed." },
-  { name = "resize-pane", summary = "Move the divider nearest a pane, in cells. Focuses the pane.",
+  { name = "resize-pane", permission = "control", summary = "Move the divider nearest a pane, in cells. Focuses the pane.",
     params = { pane_id(), direction("Which way to move the divider."),
       field("cells", { type = "integer", minimum = 1, maximum = 1000, description = "How far, in cells (default 2)." }) },
     result = "`pane_id` and `resized`, false when no divider lies that way or the tab is zoomed." },
-  { name = "send-text", summary = "Type text into a pane, as a paste unless `paste` is false.",
+  { name = "send-text", permission = "input", summary = "Type text into a pane, as a paste unless `paste` is false.",
     params = { pane_id(),
-      field("text", { type = "string", min_length = 1, max_length = 3072, required = true, error = "text must be 1 to 3072 bytes",
+      field("text", { type = "string", min_length = 1, max_length = 24576, required = true, error = "text must be 1 to 24576 bytes",
         description = "UTF-8 text. Use \\r for Enter." }),
       field("paste", { type = "boolean", error = "paste must be a boolean",
         description = "Bracketed paste when the program asks for it (default true). False sends the bytes as typed." }) },
     result = "`pane_id` and the number of `bytes` queued." },
-  { name = "get-text", summary = "Read a pane's text. Line 0 is the top of the screen; negative lines are scrollback.",
+  { name = "get-text", permission = "content", summary = "Read a pane's text. Line 0 is the top of the screen; negative lines are scrollback.",
     params = { pane_id(),
       field("start_line", { type = "integer", minimum = -1000000, maximum = 1000000, error = "line numbers must be integers within one million of the screen",
         description = "First line (default 0)." }),
       field("end_line", { type = "integer", minimum = -1000000, maximum = 1000000, error = "line numbers must be integers within one million of the screen",
         description = "Last line, inclusive (default: the bottom of the screen)." }) },
     result = "`pane_id`, `text`, `screen` (primary or alternate) and the line range read. At most 128 KiB." },
-  { name = "user-vars", summary = "Read a pane's user variables, set by programs with OSC 1337 SetUserVar.",
+  { name = "user-vars", permission = "state", summary = "Read a pane's user variables, set by programs with OSC 1337 SetUserVar.",
     params = { pane_id() }, result = "`pane_id` and `vars`, an object of names to values." },
-  { name = "program-status", summary = "Read the work a pane's programs report with OSC 7501.",
+  { name = "program-status", permission = "state", summary = "Read the work a pane's programs report with OSC 7501.",
     params = { pane_id() },
     result = "`pane_id` and `records`, root first. Each has `state` (idle, working, done, blocked or error), and when reported `id`, `kind` (permission, question or auth, for blocked), `progress` (0 to 100), `app`, `title` and `message`. `seen` is true once a done or error record has been in front of the user." },
-  { name = "focus-tab", summary = "Select a tab.",
+  { name = "focus-tab", permission = "control", summary = "Select a tab.",
     params = { window_id(true), tab_id("tab_id", true, "Tab ID from `list`.") }, result = "`window_id` and `tab_id`." },
-  { name = "close-tab", summary = "Close a tab and all its panes.",
+  { name = "close-tab", permission = "control", summary = "Close a tab and all its panes.",
     params = { window_id(true), tab_id("tab_id", true, "Tab ID from `list`.") }, result = "`window_id` and `tab_id`." },
-  { name = "move-tab", summary = "Move a tab within a window or to another window.",
+  { name = "move-tab", permission = "control", summary = "Move a tab within a window or to another window.",
     params = { window_id(true), tab_id("tab_id", true, "The tab to move."),
       field("target_window_id", { type = "integer", minimum = 0, required = true, description = "The window to move it to." }),
       tab_id("target_tab_id", false, "Place it next to this tab in the target window. Omit to place it last."),
       field("before", { type = "boolean", description = "Place it before `target_tab_id` rather than after. Needs `target_tab_id`." }) },
     result = "`window_id` and `tab_id` where the tab ended up." },
-  { name = "close-window", summary = "Close a window.",
+  { name = "close-window", permission = "control", summary = "Close a window.",
     params = { window_id(true) }, result = "`window_id`." },
-  { name = "undo-close", summary = "Bring back the pane or tab most recently closed in a window by a key, menu or tab button, while `undo-close-seconds` has not passed. Panes closed through this API are not kept.",
+  { name = "undo-close", permission = "control", summary = "Bring back the pane or tab most recently closed in a window by a key, menu or tab button, while `undo-close-seconds` has not passed. Panes closed through this API are not kept.",
     params = { window_id(true) }, result = "`window_id`, `tab_id` and `pane_id` of the restored pane; only the new `window_id` for an AppKit tab." },
 }
 
@@ -170,6 +194,9 @@ Schema.events = {
   event("command-finished", "Shell integration reported that a command finished (OSC 133 D).", { window_field, pane_field,
     { name = "exit_status", type = "integer", optional = true, description = "The command's exit status, when the shell reported one." } }),
 }
+
+require("kiwi.app.control_features").add(Schema, { field = field, pane_id = pane_id, window_id = window_id,
+  window_field = window_field, tab_field = tab_field, pane_field = pane_field })
 
 Schema.by_name, Schema.events_by_name = {}, {}
 for _, action in ipairs(Schema.actions) do
@@ -230,24 +257,51 @@ end
 
 -- Returns the action's description, or nil and a reason the request is invalid.
 function Schema.validate(request)
-  if type(request) ~= "table" or request.version ~= Schema.version then return nil, "unsupported control protocol version" end
+  if type(request) ~= "table" or request.version ~= Schema.version then return nil, "unsupported control protocol version", "unsupported-version" end
   local action = type(request.action) == "string" and Schema.by_name[request.action]
-  if not action then return nil, "unknown control action" end
+  if not action then return nil, "unknown control action", "unknown-action" end
   for key in pairs(request) do
     if key ~= "version" and key ~= "action" and not action.by_name[key] then
-      return nil, "unknown field for " .. action.name .. ": " .. tostring(key)
+      return nil, "unknown field for " .. action.name .. ": " .. tostring(key), "invalid-request"
     end
   end
   for _, param in ipairs(action.params) do
     local value = request[param.name]
     if value == nil then
-      if param.required then return nil, param.name .. " is required" end
+      if param.required then return nil, param.name .. " is required", "invalid-request" end
     else
       local ok, reason = check(param, value)
-      if not ok then return nil, reason end
+      if not ok then return nil, reason, "invalid-request" end
     end
   end
   return action
+end
+
+-- The code for a reason whose place gave none.
+function Schema.code(reason)
+  reason = tostring(reason)
+  if reason:find("^unknown ") then return "not-found" end
+  if reason:find("^invalid ") or reason:find(" must be ", 1, true) or reason:find(" needs ", 1, true) then return "invalid-request" end
+  if reason:find("unavailable", 1, true) or reason:find("^this window cannot") or reason:find("does not use AppKit tabs", 1, true) then return "unavailable" end
+  return "refused"
+end
+
+-- The permissions a valid request needs: its action's, and one more for some values.
+function Schema.needs(action, request)
+  local also = action.also and action.also(request)
+  return action.permission, also ~= action.permission and also or nil
+end
+
+-- "full", "read-only" or a comma-separated list, as a set. Nil and why not.
+function Schema.access(text)
+  local granted = {}
+  for _, permission in ipairs(Schema.permissions) do granted[permission.name] = text == "full" or text == "read-only" and (permission.name == "state" or permission.name == "content") or false end
+  if text == "full" or text == "read-only" then return granted end
+  for name in (text .. ","):gmatch("([^,]*),") do
+    if granted[name] == nil then return nil, "control access is full, read-only, or a list of state, content, control, input and settings" end
+    granted[name] = true
+  end
+  return granted
 end
 
 local function json_schema_type(param)
@@ -281,7 +335,7 @@ function Schema.event_schema(spec, array)
   }
   local required = array({ "sequence", "kind" })
   for _, item in ipairs(spec.fields) do
-    properties[item.name] = { type = item.type, description = item.description }
+    properties[item.name] = { type = item.type, description = item.description, items = item.items and { type = item.items } or nil }
     if not item.optional then required[#required + 1] = item.name end
   end
   return { ["$schema"] = "https://json-schema.org/draft/2020-12/schema", type = "object",
@@ -293,18 +347,18 @@ function Schema.describe(name, array)
   array = array or function(value) return value end
   if name == nil then
     local actions, events = array({}), array({})
-    for _, action in ipairs(Schema.actions) do actions[#actions + 1] = { name = action.name, summary = action.summary } end
+    for _, action in ipairs(Schema.actions) do actions[#actions + 1] = { name = action.name, permission = action.permission, summary = action.summary } end
     for _, spec in ipairs(Schema.events) do events[#events + 1] = { name = spec.name, summary = spec.summary } end
-    return { version = Schema.version, actions = actions, events = events }
+    return { version = Schema.version, actions = actions, events = events, permissions = array(Schema.permissions), errors = array(Schema.errors) }
   end
   local action = Schema.by_name[name]
   if action then
-    return { kind = "action", name = name, summary = action.summary, params = Schema.params_schema(action, array),
+    return { kind = "action", name = name, permission = action.permission, summary = action.summary, params = Schema.params_schema(action, array),
       result = { type = "object", description = action.result } }
   end
   local spec = Schema.events_by_name[name]
   if spec then return { kind = "event", name = name, summary = spec.summary, payload = Schema.event_schema(spec, array) } end
-  return nil, "no action or event named " .. name
+  return nil, "no action or event named " .. name, "not-found"
 end
 
 local replacement = "\239\191\189"

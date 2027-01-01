@@ -1,6 +1,7 @@
 local Json = require("kiwi.json")
 local Socket = require("kiwi.platform.control_socket")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
+local Schema = require("kiwi.app.control_schema")
 
 local Client = {}
 Client.__index = Client
@@ -11,7 +12,8 @@ function Client.connect(name)
   return setmetatable({ name = name, handlers = {} }, Client)
 end
 
--- `timeout` is how long to wait for the reply, in seconds (default 2.5).
+-- `timeout` is how long to wait for the reply, in seconds (default 2.5). Returns the result, or nil, a message
+-- and one of Schema.errors' codes; no code when Kiwi could not be reached.
 function Client:request(action, fields, timeout)
   local request = { version = Client.version, action = action }
   for key, value in pairs(fields or {}) do
@@ -23,7 +25,7 @@ function Client:request(action, fields, timeout)
   if not ok or type(response) ~= "table" or response.version ~= Client.version then
     return nil, "invalid control response"
   end
-  return response.result, response.error
+  return response.result, response.error, response.code
 end
 
 function Client:list(window_id, options)
@@ -116,8 +118,12 @@ end
 
 -- Any action by name, with a table of parameters. See `describe`.
 function Client:call(action, params)
-  local wait = action == "events" and type(params) == "table" and params.wait
-  return self:request(action, params, type(wait) == "number" and wait + 2.5 or nil)
+  params = type(params) == "table" and params or {}
+  local spec = Schema.by_name[action]
+  local wait = action == "events" and params.wait or spec and spec.seconds and spec.seconds(params)
+  local fields = {}
+  for key, value in pairs(params) do fields[key] = spec and spec.by_name[key] and spec.by_name[key].type == "array" and type(value) == "table" and Json.array(value) or value end
+  return self:request(action, fields, type(wait) == "number" and wait + 2.5 or nil)
 end
 
 -- The API description, or one action's or event's JSON Schema.
@@ -183,6 +189,12 @@ function Client:run(wait)
     if not batch then return nil, reason end
     if not continue then return true end
   until false
+end
+
+-- Every other action, as client:command_output({ pane_id = 1 }).
+for _, spec in ipairs(Schema.actions) do
+  local method = spec.name:gsub("%-", "_")
+  if Client[method] == nil then Client[method] = function(self, params) return self:call(spec.name, params) end end
 end
 
 return Client

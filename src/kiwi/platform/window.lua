@@ -712,14 +712,14 @@ end
 function Window:show_cocoa_context_menu(items)
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
   local chosen = native.kiwi_cocoa_context_menu(self.handle, spec)
-  return cocoa_menu_actions[tonumber(chosen)]
+  return require("kiwi.app.context_menu").chosen(items, tonumber(chosen), cocoa_menu_actions)
 end
 
 -- Open the context menu and choose the item at a zero-based menu index from inside
 -- menu tracking. Used by the Cocoa smoke.
 function Window:cocoa_context_menu_smoke(items, index)
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
-  return cocoa_menu_actions[tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index))]
+  return require("kiwi.app.context_menu").chosen(items, tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index)), cocoa_menu_actions)
 end
 
 -- Press a button of the next sheet, so an automated run can answer it.

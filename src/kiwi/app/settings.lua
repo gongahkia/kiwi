@@ -541,13 +541,14 @@ function Settings:show(page)
   return true
 end
 
--- Write one line, or take it out for nil. Never leaves a file that Kiwi would reject.
-function Settings:write(item, value)
+-- Write one line, or take it out for nil; `add` puts a line beside the others. Never leaves a file that Kiwi would reject.
+function Settings:write(item, value, add)
   local path, text, reason = self:file(), self:read()
   if not text then return nil, reason end
   local ok, problem = parsed(text, path)
   if not ok then return nil, "the settings file has a mistake. " .. tostring(problem):gsub("^.-configuration line", "Line") end
-  local edited = Settings.edit(text, item.key, value)
+  local edited = add and (text == "" or text:sub(-1) == "\n") and text .. item.key .. " = " .. value .. "\n" or add and text .. "\n" .. item.key .. " = " .. value .. "\n"
+    or Settings.edit(text, item.key, value)
   for _, key in ipairs(value and item.drops or {}) do edited = Settings.edit(edited, key, nil) end
   if edited == text then return true end
   if #edited > Config.maximum_bytes then return nil, "the settings file is full" end

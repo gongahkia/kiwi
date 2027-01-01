@@ -1,5 +1,6 @@
 local Client = require("kiwi.control")
 local Json = require("kiwi.json")
+local Schema = require("kiwi.app.control_schema")
 
 local Cli = {}
 local commands = {
@@ -23,6 +24,10 @@ local commands = {
   ["swap-pane"] = { method = "swap_pane", minimum = 2, maximum = 2, numeric = true },
   ["resize-pane"] = { method = "resize_pane", minimum = 2, maximum = 3, numeric = true },
 }
+
+-- Actions whose arguments are written in a form of their own, described in the User Guide.
+Cli.own_form = { ["events"] = true, ["send-text"] = true, ["get-text"] = true }
+for name in pairs(commands) do Cli.own_form[name] = true end
 
 local function write_json(value)
   io.stdout:write(Json.encode(value), "\n")
@@ -66,8 +71,8 @@ local function events_command(client, arguments)
   if #positional > 1 or (positional[1] and not positional[1]:match("^%d+$")) then
     return nil, "usage: kiwi ctl NAME events [CURSOR] [--wait SECONDS] [--kind KIND]..."
   end
-  local result, reason = client:events(positional[1] and tonumber(positional[1]), options)
-  if not result then return nil, reason end
+  local result, reason, code = client:events(positional[1] and tonumber(positional[1]), options)
+  if not result then return nil, reason, code end
   write_json(result)
   return true
 end
@@ -103,14 +108,14 @@ end
 local function api_command(client, arguments)
   local verb = arguments[4]
   if verb == "list" and #arguments == 4 then
-    local result, reason = client:describe()
-    if not result then return nil, reason end
+    local result, reason, code = client:describe()
+    if not result then return nil, reason, code end
     write_json(result)
     return true
   end
   if verb == "describe" and #arguments == 5 then
-    local result, reason = client:describe(arguments[5])
-    if not result then return nil, reason end
+    local result, reason, code = client:describe(arguments[5])
+    if not result then return nil, reason, code end
     write_json(result)
     return true
   end
@@ -121,8 +126,8 @@ local function api_command(client, arguments)
       if not ok or type(decoded) ~= "table" then return nil, "parameters must be a JSON object" end
       params = decoded
     end
-    local result, reason = client:call(arguments[5], params)
-    if not result then return nil, reason end
+    local result, reason, code = client:call(arguments[5], params)
+    if not result then return nil, reason, code end
     write_json(result)
     return true
   end
@@ -148,22 +153,96 @@ local function pane_text(client, action, arguments)
   end
   if action == "get-text" then
     if #positional > 0 then return nil, "usage: kiwi ctl NAME get-text PANE [--start-line N] [--end-line N]" end
-    local result, reason = client:get_text(tonumber(pane), options)
-    if not result then return nil, reason end
+    local result, reason, code = client:get_text(tonumber(pane), options)
+    if not result then return nil, reason, code end
     io.stdout:write(result.text, result.text:sub(-1) == "\n" and "" or "\n")
     return true
   end
   if #positional > 1 then return nil, "quote the text as one argument" end
   local text = positional[1]
   if text == nil then text = io.stdin:read("*a") end
-  local result, reason = client:send_text(tonumber(pane), text, options)
-  if not result then return nil, reason end
+  local result, reason, code = client:send_text(tonumber(pane), text, options)
+  if not result then return nil, reason, code end
   io.stdout:write(Json.encode(result), "\n")
   return true
 end
 
+-- How an action is written on the command line, from the schema: required parameters by place, the others by name.
+function Cli.usage(spec)
+  local parts = {}
+  for _, param in ipairs(spec.params) do
+    local value = param.enum and table.concat(param.enum, "|") or param.name:upper()
+    if param.required then parts[#parts + 1] = value end
+  end
+  for _, param in ipairs(spec.params) do
+    if not param.required then
+      local flag = param.name:gsub("_", "-")
+      parts[#parts + 1] = param.type == "boolean" and "[--" .. flag .. " | --no-" .. flag .. "]"
+        or "[--" .. flag .. " " .. (param.enum and table.concat(param.enum, "|") or param.name:upper()) .. "]" .. (param.type == "array" and "..." or "")
+    end
+  end
+  return spec.name .. (#parts > 0 and " " .. table.concat(parts, " ") or "")
+end
+
+local function help(name)
+  local specs = name and { Schema.by_name[name] } or Schema.actions
+  if name and not specs[1] then return nil, "unknown action: " .. name, "unknown-action" end
+  for _, spec in ipairs(specs) do
+    io.stdout:write(Cli.usage(spec), "\n    ", spec.summary, " (", spec.permission, ")\n")
+    if name then for _, param in ipairs(spec.params) do io.stdout:write("    ", param.name, ": ", param.description, "\n") end; io.stdout:write("    Returns ", spec.result, "\n") end
+  end
+  return true
+end
+
+-- Words on the command line as an action's parameters. A `-` for text reads standard input.
+function Cli.params(spec, arguments, first)
+  local params, places = {}, {}
+  for _, param in ipairs(spec.params) do if param.required then places[#places + 1] = param end end
+  local place, index, literal = 1, first, false
+  local function put(param, raw)
+    local value = raw
+    if param.type == "integer" or param.type == "number" then
+      value = tonumber(raw)
+      if not value or not raw:match("^%-?[%d.]+$") then return nil, param.name .. " must be a number" end
+    elseif param.type == "boolean" then return nil, param.name .. " is an option"
+    elseif param.type == "string" and raw == "-" then value = io.stdin:read("*a") end
+    if param.type == "array" then params[param.name] = params[param.name] or {}; table.insert(params[param.name], value); return true end
+    if params[param.name] ~= nil then return nil, "option repeated: " .. param.name end
+    params[param.name] = value
+    return true
+  end
+  while index <= #arguments do
+    local word = arguments[index]
+    if word == "--" and not literal then literal = true
+    elseif word:sub(1, 2) == "--" and not literal then
+      local flag = word:sub(3):gsub("-", "_")
+      local param = spec.by_name[flag]
+      local off = not param and spec.by_name[flag:match("^no_(.*)$") or ""]
+      if param and param.type == "boolean" or off and off.type == "boolean" then params[(param or off).name] = param ~= nil
+      elseif param then
+        index = index + 1
+        if arguments[index] == nil then return nil, word .. " needs a value" end
+        local ok, reason = put(param, arguments[index])
+        if not ok then return nil, reason end
+      else return nil, "unknown option: " .. word .. "; usage: " .. Cli.usage(spec) end
+    else
+      if not places[place] then return nil, "usage: " .. Cli.usage(spec) end
+      local ok, reason = put(places[place], word)
+      if not ok then return nil, reason end
+      place = place + 1
+    end
+    index = index + 1
+  end
+  local request = { version = Schema.version, action = spec.name }
+  for key, value in pairs(params) do request[key] = value end
+  local valid, reason = Schema.validate(request)
+  if not valid then return nil, reason .. "; usage: " .. Cli.usage(spec) end
+  return params
+end
+
 function Cli.run(arguments)
   local name, action = arguments[2], arguments[3]
+  if name == "help" and #arguments <= 3 then return help(action) end
   if not name or not action then return nil, "usage: kiwi ctl NAME ACTION [ARGUMENTS]" end
   local client = Client.connect(name)
   if action == "lua" then
@@ -178,8 +257,19 @@ function Cli.run(arguments)
   if action == "events" then return events_command(client, arguments) end
   if action == "subscribe" then return subscribe_command(client, arguments) end
   if action == "api" then return api_command(client, arguments) end
+  if action == "help" then return help(arguments[4]) end
+  if action == "mcp" then return require("kiwi.app.control_mcp").run(client, arguments) end
   local command = commands[action]
-  if not command then return nil, "unknown action; see kiwi --help" end
+  if not command then
+    local spec = Schema.by_name[action]
+    if not spec then return nil, "unknown action; see kiwi ctl help", "unknown-action" end
+    local params, problem = Cli.params(spec, arguments, 4)
+    if not params then return nil, problem, "invalid-request" end
+    local result, reason, code = client:call(action, params)
+    if not result then return nil, reason, code end
+    write_json(result)
+    return true
+  end
   local positional, options = {}, {}
   local index = 4
   while index <= #arguments do
@@ -213,30 +303,30 @@ function Cli.run(arguments)
     if not first:match("^%d+$") then return nil, "expected a decimal ID or event cursor" end
     first = tonumber(first)
   end
-  local result, reason
+  local result, reason, code
   if action == "new-window" then
     if first and options.cwd then return nil, "specify the working directory once" end
     options.cwd = options.cwd or first
-    result, reason = client:new_window(options)
+    result, reason, code = client:new_window(options)
   elseif action == "zoom-pane" then
     local state = positional[2]
     if state ~= nil and state ~= "on" and state ~= "off" then return nil, "zoom state must be on or off" end
-    result, reason = client:zoom_pane(first, state and state == "on")
+    result, reason, code = client:zoom_pane(first, state and state == "on")
   elseif action == "resize-pane" then
     local cells = positional[3]
     if cells ~= nil and not cells:match("^%d+$") then return nil, "cells must be a whole number" end
-    result, reason = client:resize_pane(first, positional[2], cells and tonumber(cells))
+    result, reason, code = client:resize_pane(first, positional[2], cells and tonumber(cells))
   elseif action == "move-tab" then
     if options.before and not positional[4] then return nil, "--before needs an anchor tab" end
-    result, reason = client:move_tab(first, positional[2], positional[3], { tab_id = positional[4], before = options.before })
+    result, reason, code = client:move_tab(first, positional[2], positional[3], { tab_id = positional[4], before = options.before })
   elseif action == "split" then
-    result, reason = client:split(first, positional[2], options)
+    result, reason, code = client:split(first, positional[2], options)
   elseif command.profile then
-    result, reason = client[command.method](client, first, options)
+    result, reason, code = client[command.method](client, first, options)
   else
-    result, reason = client[command.method](client, first, positional[2])
+    result, reason, code = client[command.method](client, first, positional[2])
   end
-  if not result then return nil, reason end
+  if not result then return nil, reason, code end
   io.stdout:write(Json.encode(result), "\n")
   return true
 end

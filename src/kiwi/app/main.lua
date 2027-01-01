@@ -12,10 +12,10 @@ require("kiwi.runtime")
 local Build = require("kiwi.build")
 local Options = require("kiwi.app.options")
 if arg[1] == "ctl" then
-  local ok, reason = require("kiwi.app.control_cli").run(arg)
+  local ok, reason, code = require("kiwi.app.control_cli").run(arg)
   if not ok then
-    io.stderr:write("Kiwi control: ", tostring(reason), "\n")
-    os.exit(2)
+    io.stderr:write("Kiwi control: ", tostring(reason), code and " [" .. code .. "]" or "", "\n")
+    os.exit(code == "timeout" and 1 or 2)
   end
   return
 end
@@ -147,6 +147,7 @@ else
     transport, reason = require("kiwi.platform.control_socket").listen(options.control_name)
     if not transport then io.stderr:write("Kiwi control: ", reason, "\n"); os.exit(2) end
     manager.control = require("kiwi.app.workspace_control").new(manager, transport)
+    manager.control.access = assert(require("kiwi.app.control_schema").access(options.control_access or "full"))
   end
   local UsageReport = require("kiwi.diagnostics.usage_report")
   UsageReport.from_environment(os.getenv)

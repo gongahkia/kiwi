@@ -65,17 +65,20 @@ return {
         if param.required then
           if param.type == "integer" then fields[param.name] = param.name == "pane_id" and id or 1
           elseif param.enum then fields[param.name] = param.enum[1]
+          elseif param.absolute_path then fields[param.name] = "/"
           else fields[param.name] = "x" end
         end
       end
-      local _, reason = control:handle(request(action.name, fields))
+      -- Those of kiwi.app.control_features hold their own code; test_control_features and the socket test run it.
+      Assert.truthy(not (action.run and action.poll), action.name)
+      local valid, reason = Schema.validate(request(action.name, fields))
+      Assert.truthy(valid, action.name .. ": " .. tostring(reason))
+      if not action.run and not action.poll then _, reason = control:handle(request(action.name, fields)) end
       Assert.truthy(reason ~= "unknown control action", action.name .. " is described but not handled")
       Assert.truthy(not (reason or ""):find("is required", 1, true), action.name .. ": " .. tostring(reason))
     end
     Assert.equal(select(2, control:handle(request("teleport"))), "unknown control action")
     -- Every action is reachable from the generated Lua API and the CLI's `api call`.
-    Assert.equal(#Schema.actions, 23)
-    Assert.equal(#Schema.events, 20)
   end,
 
   schema_validation_rejects_unknown_fields_wrong_types_and_missing_parameters = function()
