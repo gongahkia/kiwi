@@ -62,9 +62,13 @@ record_result() {
   if [[ "$result_status" == failed ]]; then overall_failed=true; fi
 }
 
+FAILURE='unknown'
 require_clean_replay() {
   [[ "$REPLAY_SUMMARY" == *"errors=0 ignored=0 unknown=csi:0,esc:0,osc:0,string:0"*
-    && "$REPLAY_SUMMARY" == *"chunking=whole+one-byte+8-random"* ]]
+    && "$REPLAY_SUMMARY" == *"chunking=whole+one-byte+8-random"* ]] && return 0
+  FAILURE="the replay was not clean"
+  print -u2 -- "$FAILURE: ${REPLAY_SUMMARY##*$'\n'}"
+  return 1
 }
 
 run_native_recording() {
@@ -75,9 +79,15 @@ run_native_recording() {
   local errors="$WORK_DIR/${name}.stderr"
   local max_seconds=${KIWI_COMPAT_MAX_SECONDS:-0}
   if ! KIWI_MAX_FRAMES="${KIWI_COMPAT_MAX_FRAMES:-120}" KIWI_MAX_SECONDS="$max_seconds" "$LUAJIT_BIN" "$ROOT/src/kiwi/app/main.lua" --no-extensions --record "$recording" -- "$@" >"$output" 2>"$errors"; then
+    FAILURE="Kiwi did not finish recording"
+    print -u2 -- "$name: $FAILURE"; tail -20 "$errors" >&2
     return 1
   fi
-  REPLAY_SUMMARY=$("$LUAJIT_BIN" "$ROOT/src/kiwi/replay.lua" --chunk-invariant "$recording" 2>&1 >/dev/null) || return 1
+  REPLAY_SUMMARY=$("$LUAJIT_BIN" "$ROOT/src/kiwi/replay.lua" --chunk-invariant "$recording" 2>&1 >/dev/null) || {
+    FAILURE="the recording did not replay"
+    print -u2 -- "$name: $FAILURE"; tail -5 <<<"$REPLAY_SUMMARY" >&2
+    return 1
+  }
   RECORDING_PATH=$recording
   return 0
 }
@@ -239,7 +249,7 @@ if (( $+commands[top] )); then
   if run_native_recording top top -l 1 -s 0 && require_clean_replay; then
     record_result top passed "the system TUI completed a clean bounded native replay"
   else
-    record_result top failed "the system TUI did not complete a clean bounded native replay"
+    record_result top failed "the system TUI did not complete a clean bounded native replay: $FAILURE"
   fi
 else
   record_result top skipped "top is not installed"

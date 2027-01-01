@@ -81,3 +81,24 @@ the comparison with Ghostty.
   about 220 to 310-460 ms between runs 52888411494 and 52957450100. Kiwi's own delay did
   not rise there (34 and 23 ms), no commit between them touches resizing, and tool versions
   are the same. Compiling also took 45% longer, so slower runners are likely, not proven.
+
+## The run after those (53079246394, `4ac63477`)
+
+The Intel window checks pass, now inside their limit. The slow resize did not return: the
+slowest step was 550 ms on Apple Silicon and 585 on Intel, with Kiwi's own delay at most
+78 and 74 ms. Two other steps failed:
+
+- **Release, Apple Silicon:** the two builds that must match differed. The linker gives
+  `objc_msgSend` two pointer slots and orders them at random: the same objects linked 24
+  times gave two results, 11 and 13 times each. It is harmless when running, and earlier
+  runs passed by luck. `-objc_stubs_small` leaves one slot: 24 of 24 links and 6 of 6 full
+  builds matched here (ld-1267). Not yet run on the CI image's linker.
+- **Intel, `daily-driver-compatibility`:** `top` failed without a reason. Replaying real
+  `top` output reproduced a failure when it arrives in pieces over 4 KiB: the replay check
+  also compared the parser's action count, which the fast lane added on 31 December does
+  without. The terminal state was identical. The count is no longer compared. This is the
+  likely cause on Intel, not proven, because the run kept no reason; the script now prints one.
+
+Replies under heavy output on Apple Silicon: p95 67 ms (plain), 97 (styled), 92 (threaded)
+and 93 (60-second soak). That is far below 268-877 but still above the 30-46 of `3b4b52cd`.
+The Intel measurement was skipped after the failure above.
