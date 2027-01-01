@@ -1,6 +1,7 @@
 // The Settings window: a page for each area, with a control for each line of the settings file that has one.
 // Lua keeps the list and writes the file (src/kiwi/app/settings.lua); this file shows it and reports changes.
 import AppKit
+import UniformTypeIdentifiers
 
 @_silgen_name("glfwPostEmptyEvent") private func glfwPostEmptyEvent()
 
@@ -123,7 +124,7 @@ private final class Recorder: NSButton {
     switch item.kind {
     case "switch":
       let made = NSSwitch(); made.controlSize = .small; made.target = self; made.action = #selector(flipped(_:)); control = made
-    case "choice", "font":
+    case "choice", "font", "file":
       let made = NSPopUpButton(frame: .zero, pullsDown: false); made.target = self; made.action = #selector(picked(_:)); control = made
     case "shortcut":
       let made = Recorder(title: "", target: nil, action: nil); made.bezelStyle = .rounded
@@ -160,7 +161,7 @@ private final class Recorder: NSButton {
     switch control {
     case let made as NSSwitch: let state: NSControl.StateValue = next.value == "true" ? .on : .off; if made.state != state { made.state = state }
     case let made as NSPopUpButton:
-      var options = next.options ?? monospacedFamilies.map { Option(value: $0, title: $0) }
+      var options = item.kind == "file" ? files(next.value) : next.options ?? monospacedFamilies.map { Option(value: $0, title: $0) }
       if let value = next.value, !options.contains(where: { $0.value == value }) { options.insert(Option(value: value, title: value), at: 0) }
       if let custom = next.custom { options.insert(Option(value: "", title: custom), at: 0) }
       if made.itemArray.map({ $0.representedObject as? String }) != options.map({ $0.value }) {
@@ -182,7 +183,25 @@ private final class Recorder: NSButton {
   var dragging: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseDragged].contains($0.type) } ?? false }
   func send(_ value: String) { kiwiSettings.choose("set \(item.name) \(value)") }
   @objc func flipped(_ sender: NSSwitch) { send(sender.state == .on ? "true" : "false") }
-  @objc func picked(_ sender: NSPopUpButton) { if let value = sender.selectedItem?.representedObject as? String, !value.isEmpty { send(value) } }
+  func files(_ value: String?) -> [Option] {
+    let own = value == nil || value == "none" ? [] : [Option(value: value!, title: (value! as NSString).lastPathComponent)]
+    return [Option(value: "none", title: "None")] + own + [Option(value: "choose", title: "Choose…")]
+  }
+  private func chooseFile() {
+    let chooser = NSOpenPanel()
+    chooser.canChooseDirectories = false; chooser.canChooseFiles = true
+    if let type = UTType(filenameExtension: "wgsl") { chooser.allowedContentTypes = [type] }
+    if let value = item.value, value != "none" { chooser.directoryURL = URL(fileURLWithPath: value).deletingLastPathComponent() }
+    chooser.prompt = "Use"; chooser.message = "Choose a shader written in WGSL."
+    guard let window else { return }
+    chooser.beginSheetModal(for: window) { [weak self] response in
+      MainActor.assumeIsolated { if response == .OK, let path = chooser.url?.path { self?.send(path) } }
+    }
+  }
+  @objc func picked(_ sender: NSPopUpButton) {
+    if item.kind == "file" && sender.selectedItem?.representedObject as? String == "choose" { update(item); return chooseFile() }
+    if let value = sender.selectedItem?.representedObject as? String, !value.isEmpty { send(value) }
+  }
   @objc func slid(_ sender: NSSlider) {
     let step = item.step ?? 1, value = min(sender.maxValue, max(sender.minValue, (sender.doubleValue / step).rounded() * step))
     label?.stringValue = number(value)

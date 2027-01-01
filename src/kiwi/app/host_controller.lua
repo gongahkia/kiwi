@@ -3080,6 +3080,7 @@ function Controller.run(window, host, options)
         local loaded, reloaded_or_error, path = pcall(configuration_source.load)
         if not loaded then
           configuration_status:set_error(reloaded_or_error)
+          if options.application.settings_rejected then options.application:settings_rejected(reloaded_or_error) end
           require("kiwi.diagnostics.log").event("config", "reload-rejected", { stage = "read" })
           io.stderr:write("Kiwi configuration reload rejected: ", tostring(reloaded_or_error), "\n")
         else

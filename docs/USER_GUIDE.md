@@ -2193,6 +2193,10 @@ during reload preserves the previous effect and the entire live configuration;
 the window title reports the error. Invalid startup configuration reports an
 error and exits. Remove the setting, or use `custom-shader = ""`, to disable it.
 
+The Appearance page of the [Settings window](#settings-window) has both settings. It says
+in plain words why a shader does not work, and puts the old line back in the file, so
+Kiwi still starts.
+
 Define this WGSL function (this example leaves the image unchanged):
 
 ```wgsl
