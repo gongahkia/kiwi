@@ -2,6 +2,9 @@
 // every panel through `drawOffscreen` or end with `kiwiAudit`, and src/kiwi/test_panels.lua reads the result.
 import AppKit
 
+/// For test programs: they draw, but never become the active app or take the keyboard from somebody at work.
+@MainActor @_cdecl("kiwi_never_activate") public func kiwi_never_activate() { NSApplication.shared.setActivationPolicy(.prohibited) }
+
 /// Parts that a person may find by sight alone: not read aloud, and not missing either.
 @MainActor private var decoration = NSHashTable<NSView>.weakObjects()
 @MainActor func kiwiDecoration(_ views: NSView...) {

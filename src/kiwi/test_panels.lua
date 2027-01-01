@@ -6,6 +6,7 @@ local ffi = require("ffi")
 local Actions, Config, Json = require("kiwi.app.actions"), require("kiwi.config"), require("kiwi.json")
 local Log, Palette, Settings, Stats = require("kiwi.session.command_log"), require("kiwi.app.palette"), require("kiwi.app.settings"), require("kiwi.app.command_stats")
 local Window = require("kiwi.platform.window")
+Window.never_activate()
 ffi.cdef([[
 int kiwi_overview_picture(const char* path, double width, double height, int dark, const char* query, double progress);
 int kiwi_peek_picture(const uint8_t* json, size_t bytes, const char* path, int dark);
@@ -94,10 +95,16 @@ local function notes(request) return native.kiwi_notes_test(nil, request) end
 local place = Json.encode({ window = 1, shared = out .. "/Shared.txt", project = out .. "/Notes/kiwi.txt", title = "a-rather-long-project-name", scope = "project" })
 notes("type " .. out .. "/Notes/kiwi.txt\nRelease\n- run the window checks\n- ask before pushing\n\nmake test && ./script/check\n")
 for name, size in pairs({ notes = "320 420", ["notes-narrow"] = "220 300" }) do panel(name, function(look, path) return done(notes("picture " .. size .. " " .. look .. " " .. path .. "\n" .. place)) end, every) end
-local function texts(view, one, two)
+panel("notes-large", function(look, path)
+  native.kiwi_notes_style(Json.encode({ mono = false, size = 32, spelling = false }))
+  local drawn = done(notes("picture 320 420 " .. look .. " " .. path .. "\n" .. place))
+  native.kiwi_notes_style(Json.encode({ mono = true, size = 13, spelling = true }))
+  return drawn
+end)
+local function texts(view, one, two, size)
   return function(look, path)
     native.kiwi_compare_set(0, "old.py", one, one and #one or 0); native.kiwi_compare_set(1, "new.py", two, two and #two or 0)
-    assert(native.kiwi_compare_show(Json.encode({ view = view, whitespace = "exact", context = 3, words = true, size = 12 }), 0) == 1)
+    assert(native.kiwi_compare_show(Json.encode({ view = view, whitespace = "exact", context = 3, words = true, size = size or 12 }), 0) == 1)
     native.kiwi_compare_test("wait"); native.kiwi_compare_test("next")
     return done(native.kiwi_compare_test("picture 820 420 " .. look .. " " .. path))
   end
@@ -105,6 +112,8 @@ end
 local one = "import json\n\n" .. ("# a line that stays\n"):rep(20) .. "def port(config):\n    return config[\"port\"]\n"
 local two = "import json\nimport os\n\n" .. ("# a line that stays\n"):rep(20) .. "def port(config):\n    return int(os.environ.get(\"PORT\", config[\"port\"]))\n"
 panel("compare-side", texts("side", one, two), every); panel("compare-inline", texts("inline", one, two)); panel("compare-empty", texts("side", nil, nil))
+local long = ("some_function_with_a_long_name(argument, another) -- 長い行 "):rep(6)
+panel("compare-large", texts("side", one .. long .. "\n", two .. long .. "!\n", 24))
 
 -- Sheets
 local risky = { title = "Paste 3 lines?", chosen = 2, reasons = { { title = "Runs as soon as it is pasted", detail = "The text ends with a new line." }, { title = "Runs as administrator", detail = "sudo" }, { title = "Has a letter that looks like another", detail = "а in pаypal" } },

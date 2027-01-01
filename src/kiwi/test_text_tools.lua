@@ -2,7 +2,9 @@
 local ffi = require("ffi")
 local Json = require("kiwi.json")
 local LineDiff = require("kiwi.app.line_diff")
+ffi.cdef("void kiwi_never_activate(void);")
 local native = ffi.load((os.getenv("KIWI_ROOT") or ".") .. "/.build/native/libkiwi_surface.dylib")
+native.kiwi_never_activate()
 ffi.cdef [[
 const char* kiwi_notes_test(void* window, const char* request);
 int kiwi_notes_style(const char* json);

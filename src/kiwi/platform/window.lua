@@ -209,6 +209,7 @@ int kiwi_notch_set(const char* json);
 int kiwi_notch_focus(void);
 int kiwi_display(int which);
 double kiwi_double_click_seconds(void);
+void kiwi_never_activate(void);
 void kiwi_display_watch(void);
 void kiwi_say_soon(const char* topic, const char* text);
 const char* kiwi_display_test(const char* settings);
@@ -1644,6 +1645,7 @@ function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "
 function Window.notch_focus() return native.kiwi_notch_focus() ~= 0 end
 -- The Mac's accessibility settings for the display. The checks can pretend others, and read what was said since.
 function Window.reduce_transparency() return native.kiwi_display(1) ~= 0 end
+function Window.never_activate() native.kiwi_never_activate() end -- for test programs
 function Window.steady_cursor() return native.kiwi_display(4) ~= 0 end
 function Window.display_watch() native.kiwi_display_watch() end
 function Window.display_test(settings) return ffi.string(native.kiwi_display_test(settings)) end

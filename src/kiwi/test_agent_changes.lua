@@ -1,7 +1,9 @@
 -- Run by script/test-agent-changes, which makes the repositories.
 local ffi = require("ffi")
 local Changes = require("kiwi.app.agent_changes")
+ffi.cdef("void kiwi_never_activate(void);")
 local native = ffi.load((os.getenv("KIWI_ROOT") or ".") .. "/.build/native/libkiwi_surface.dylib")
+native.kiwi_never_activate()
 ffi.cdef [[
 void kiwi_changes_start(int id, const char* directory, const char* base);
 const char* kiwi_changes_take(void);

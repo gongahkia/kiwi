@@ -7,6 +7,7 @@ local Log = require("kiwi.session.command_log")
 local Metrics = require("kiwi.bench.process_metrics")
 local Palette = require("kiwi.app.palette")
 local Window = require("kiwi.platform.window")
+Window.never_activate()
 
 local log = Log.new({ path = "/nonexistent/history" })
 local function add(command) log:add({ command = command, directory = "/work", seconds = 1, status = 0 }) end
