@@ -20,4 +20,11 @@ function WindowTitle.fallback(directory, home)
   return abbreviate(directory, home)
 end
 
+-- A title that ends in the pane's folder, split into what stands before it and the folder.
+function WindowTitle.split(title, directory, home)
+  local folder = WindowTitle.fallback(directory, home)
+  if folder == WindowTitle.application or title:sub(-#folder) ~= folder then return nil end
+  return title:sub(1, -#folder - 1), folder
+end
+
 return WindowTitle

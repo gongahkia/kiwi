@@ -42,6 +42,8 @@ int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
 int kiwi_tab_status_set(void *window, const char *kind, int progress, const char *text);
 const char *kiwi_tab_status_test(void *window);
+void kiwi_tab_folder_set(void *window, const char *lead, const char *folder);
+const char *kiwi_tab_names_test(const char *folders);
 int kiwi_cocoa_secure_input(int wanted, int checked);
 int kiwi_cocoa_secure_input_holding(void);
 unsigned char IsSecureEventInputEnabled(void);
@@ -980,6 +982,15 @@ end
 
 function Window:set_title(title)
   glfw.lib.glfwSetWindowTitle(self.handle, title)
+end
+
+-- A tab titled by its folder shows only the folder's name. The window keeps the whole path.
+function Window:set_tab_folder(lead, folder)
+  native.kiwi_tab_folder_set(glfw.lib.glfwGetCocoaWindow(self.handle), lead or "", folder or "")
+end
+
+function Window.tab_names(folders)
+  return ffi.string(native.kiwi_tab_names_test(table.concat(folders, "\n")))
 end
 
 -- Marks the window's tab with what its programs do, or takes the mark off without a kind.

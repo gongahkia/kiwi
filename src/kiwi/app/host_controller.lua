@@ -1984,6 +1984,9 @@ function Controller.run(window, host, options)
       end
       if title ~= last_title then
         window:set_title(title)
+        if window.set_tab_folder then
+          window:set_tab_folder(require("kiwi.app.window_title").split(title, active_working_directory(), os.getenv("HOME")))
+        end
         last_title = title
       end
     end
