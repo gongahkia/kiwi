@@ -150,6 +150,30 @@ the parser reads back what its control writes.
 Ideas from Alcove's settings that Kiwi does not have yet: open only on a click, no haptics,
 hide the panel in full screen or from screen recordings, choose the display.
 
+## Live review and next batch, agreed 2027-01-01
+
+The owner went through Kiwi in a live window and asked for the following. Every feature gets its
+own settings, in the file and in the Settings window.
+
+| Feature | What was agreed | Status |
+| --- | --- | --- |
+| Native feel | A UI pass, and dragging one window into another with a glass-like preview | Being built |
+| Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Being built |
+| Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Being built |
+| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Being built |
+| Command palette | Fuzzy search over every action and recent commands | To do |
+| Scratchpad | A pane for notes beside the shell | To do |
+| Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | To do |
+| Command stats | Most used and slowest commands | To do |
+| Ambient mode | The look shifts with the time of day | To do |
+| Smart paste | Builds on paste protection: says what is risky and offers a safer paste | To do |
+| Watch | A pane that reruns a command or follows a file, and shows how it changes | To do |
+| Mascot | A small companion that reacts to builds. For fun | To do |
+
+Left out: a session recorder (rewind covers it) and snippets with blanks (aliases and history
+cover them). Still to be thought through with the owner: typing into several panes at once, and
+what makes SSH painful, such as dropped connections and slow links.
+
 ## Order
 
 1. Output speed and idle memory. Much better, not level with Ghostty: the
