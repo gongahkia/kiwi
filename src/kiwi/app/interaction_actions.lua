@@ -156,6 +156,14 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Keep a finished command's output in a small pane and run it again when files change.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 128, action = "watch-command", kind = "command", title = "Watch Command",
+  description = "Run a finished command again every few seconds in a small pane, and show what changes.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 129, action = "follow-file", kind = "command", title = "Follow File…",
+  description = "Show new lines of a file as they come, such as a log. Uses the selected path, or asks for a file.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 99, action = "show-waiting-pane", kind = "application", title = "Show Pane Waiting for You",
   description = "Go to the pane that has waited longest for your answer, or else to a failed or finished one.",
 }

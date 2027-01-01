@@ -59,6 +59,9 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
+# clipboard-paste-large = 1
+# clipboard-paste-suggest = true
+# clipboard-paste-strip-prompts = false
 # activity-indicators = true
 # dock-badge = true
 # notes-sidebar = false
@@ -135,6 +138,10 @@ Config.edit_template = [[# Kiwi configuration
 # command-timer = true
 # command-timer-after = 5
 # widgets = true
+# watch-interval = 2
+# watch-highlight = last
+# watch-chart = true
+# watch-pause-hidden = false
 # fold-long-output = 0
 # mouse-shift-capture = false
 # osc52-read = deny
@@ -339,6 +346,10 @@ local function defaults()
     command_timer = true,
     command_timer_after = 5,
     widgets = true,
+    watch_interval = 2, -- seconds
+    watch_highlight = "last", -- changes since the "last" run or the "start", or "off"
+    watch_chart = true,
+    watch_pause_hidden = false,
     fold_long_output = 0, -- lines; 0 folds nothing by itself
     ambiguous_width = 1,
     foreground = nil,
@@ -393,7 +404,10 @@ local function defaults()
     mascot_sleep = 300,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
-    clipboard_paste_protection = true,
+    clipboard_paste_protection = true, -- or false, or "careful"
+    clipboard_paste_large = 1,
+    clipboard_paste_suggest = true,
+    clipboard_paste_strip_prompts = false,
     macos_option_as_alt = false,
     macos_auto_secure_input = true,
     activity_indicators = true,
@@ -795,7 +809,14 @@ local function apply_value(config, key, raw, line)
   elseif key == "clipboard-trim-trailing-spaces" then
     config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then
-    config.clipboard_paste_protection = parse_boolean(raw, line)
+    if raw ~= "true" and raw ~= "false" and raw ~= "careful" then error("configuration line " .. line .. " clipboard-paste-protection must be true, false or careful") end
+    config.clipboard_paste_protection = raw == "careful" and raw or raw == "true"
+  elseif key == "clipboard-paste-large" then
+    config.clipboard_paste_large = parse_integer(raw, line, 0, 16)
+  elseif key == "clipboard-paste-suggest" then
+    config.clipboard_paste_suggest = parse_boolean(raw, line)
+  elseif key == "clipboard-paste-strip-prompts" then
+    config.clipboard_paste_strip_prompts = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
   elseif key == "macos-auto-secure-input" then
@@ -899,6 +920,15 @@ local function apply_value(config, key, raw, line)
     config.command_timer_after = parse_integer(raw, line, 1, 86400)
   elseif key == "widgets" then
     config.widgets = parse_boolean(raw, line)
+  elseif key == "watch-interval" then
+    config.watch_interval = parse_integer(raw, line, 1, 86400)
+  elseif key == "watch-highlight" then
+    if raw ~= "last" and raw ~= "start" and raw ~= "off" then error("configuration line " .. line .. " watch-highlight must be last, start or off") end
+    config.watch_highlight = raw
+  elseif key == "watch-chart" then
+    config.watch_chart = parse_boolean(raw, line)
+  elseif key == "watch-pause-hidden" then
+    config.watch_pause_hidden = parse_boolean(raw, line)
   elseif key == "fold-long-output" then
     config.fold_long_output = parse_integer(raw, line, 0, 1000000)
   elseif key == "bell" then

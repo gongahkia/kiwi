@@ -270,7 +270,7 @@ def main():
     parser.add_argument("--report", type=Path, default=ROOT / ".build/quick-terminal/report.json")
     parser.add_argument("--cycles", type=int, default=40, help="how often to show and hide it for the latency numbers")
     parser.add_argument("--position", default="top", choices=["top", "bottom", "left", "right", "center"])
-    parser.add_argument("--animation", type=float, default=0, help="quick-terminal-animation-duration")
+    parser.add_argument("--animation", type=float, default=0.2, help="quick-terminal-animation-duration")
     parser.add_argument("--real-key", action="store_true", help=f"register {REAL_KEY} and time your own presses")
     args = parser.parse_args()
     if sys.platform != "darwin":

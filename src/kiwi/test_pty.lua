@@ -944,15 +944,15 @@ local function with_pin(command, options, body)
   temporary:close()
   local work = folder .. "/work"
   assert(os.execute("mkdir -p " .. work .. "/build") == 0)
-  local pin = { folder = work, state = State.new(options.columns or 60, 16) }
+  local pin = { folder = work, state = State.new(options.columns or 60, 16, { visibility_reporting = true }) }
   local parser = Parser.new(pin.state)
   if options.prepare then options.prepare(pin) end
   local rc = assert(io.open(folder .. "/.zshrc", "wb"))
   assert(rc:write("echo NOISE from a startup file\nalias shout='echo loud'\n"))
   rc:close()
   pin.child = Pty.spawn({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "pin",
-    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false }, last = options.last, restored = options.restored }) },
-    options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder })
+    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false, every = options.every, file = options.file and work .. "/" .. options.file }, last = options.last, restored = options.restored, settings = options.settings }) },
+    options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder, KIWI_WIDGETS = options.widgets == false and "0" or "1" })
   function pin.write(name, text)
     local file = assert(io.open(work .. "/" .. name, "wb"))
     file:write(text or tostring(Metrics.monotonic_seconds())); file:close()
@@ -1024,6 +1024,91 @@ test("pin_reruns_in_the_users_shell_when_a_file_changes", function()
     pin.key("r"); pin.shows("second")
     pin.key("q")
     Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
+  end)
+end)
+
+-- What a watched command's pane marks in reverse video.
+local function marked(pin)
+  local parts = {}
+  for row = 0, 15 do for column = 0, pin.state.columns - 1 do
+    local cell = pin.state:get(column, row)
+    if cell.bg ~= pin.state.default_cell.bg then parts[#parts + 1] = cell.glyph end
+  end end
+  return table.concat(parts)
+end
+
+test("watch_runs_again_in_place_and_marks_what_changed", function()
+  with_pin("echo x >> ran; /usr/bin/wc -l < ran; echo steady; shout; false", { every = 1, settings = { chart = true } }, function(pin)
+    pin.shows("Every 1 s"); pin.shows("Exit 1 at")
+    Assert.equal(pin.screen():find("NOISE", 1, true), nil)
+    Assert.truthy(pin.pump(8, function() return marked(pin) == "3" end), "nothing marked:\n" .. pin.screen())
+    Assert.truthy(pin.screen():find("^%$ echo x")); pin.shows("loud"); pin.shows("last change")
+    Assert.equal(pin.state.scrollback:size(), 0) -- runs replace each other
+    Assert.equal(#pin.state.widgets.list, 1); Assert.truthy(#pin.state.widgets.list[1].values >= 2)
+    local before = pin.runs()
+    pin.pump(3.2)
+    Assert.truthy(pin.runs() - before >= 2 and pin.runs() - before <= 4, "ran " .. pin.runs() - before .. " times")
+    Assert.equal(pin.state.command_regions.regions[#pin.state.command_regions.regions].exit_status, 1)
+    Assert.equal(#pin.state.widgets.list, 1)
+    local marks = require("kiwi.terminal.command_status").marks(pin.state, 400)
+    Assert.equal(#marks, 1); Assert.equal(marks[1].count, 1) -- one command, however often it ran
+    pin.key("p"); pin.shows("Paused"); before = pin.runs(); pin.pump(1.6); Assert.equal(pin.runs(), before)
+    Assert.equal(pin.state.user_vars.kiwi_pin, "paused")
+    pin.key("+"); pin.pump(0.3); Assert.equal(pin.state.user_vars.kiwi_pin_every, "2")
+    pin.key("c"); pin.pump(3, function() return #pin.state.widgets.list == 0 end); pin.shows("c chart")
+    pin.key("p"); pin.shows("Every 2 s")
+    pin.state:resize(44, 16); pin.child:resize(44, 16); pin.pump(1.5); pin.shows("steady")
+    pin.key("q")
+    Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
+  end)
+end)
+
+test("watch_never_piles_up_and_stops_while_hidden", function()
+  with_pin("echo start >> ran; /bin/sleep 1.6; echo end >> ran; echo 7", { every = 1, widgets = false, settings = { pause_hidden = true } }, function(pin)
+    pin.shows("Done at", 8)
+    pin.pump(4)
+    local order = {}
+    for line in io.lines(pin.folder .. "/ran") do order[#order + 1] = line end
+    for index, line in ipairs(order) do Assert.equal(line, index % 2 == 1 and "start" or "end") end
+    Assert.truthy(#order <= 5, "ran too often")
+    local parser = Parser.new(pin.state)
+    local function see(visible)
+      pin.state:set_view_visibility(visible)
+      for _, response in ipairs(pin.state:pop_responses()) do pin.key(response) end
+    end
+    see(false); pin.pump(3)
+    local hidden = pin.runs(); pin.pump(3); Assert.equal(pin.runs(), hidden)
+    see(true); Assert.truthy(pin.pump(4, function() return pin.runs() > hidden end), "it did not go on")
+    pin.key("q")
+  end)
+end)
+
+test("watch_asks_before_it_repeats_something_risky_and_waits_when_restored", function()
+  with_pin("rm gone", { every = 1 }, function(pin)
+    pin.shows("Run it every 1 s?"); pin.pump(1.5); Assert.equal(pin.runs(), 0)
+    pin.key("y"); pin.shows("Exit 1 at"); pin.key("q")
+  end)
+  with_pin("echo hello", { every = 1, restored = true }, function(pin)
+    pin.shows("Paused"); pin.pump(1.5); Assert.equal(pin.runs(), 0)
+    pin.key("p"); pin.shows("Done at"); pin.key("q")
+  end)
+end)
+
+test("follow_keeps_up_with_a_log_that_is_replaced_and_emptied", function()
+  with_pin("unused", { file = "app.log", prepare = function(pin) local file = io.open(pin.folder .. "/app.log", "wb"); file:write("old one\nold two\n"); file:close() end }, function(pin)
+    local function append(text) local file = assert(io.open(pin.folder .. "/app.log", "ab")); file:write(text); file:close() end
+    pin.shows("old two"); pin.shows("Following app.log")
+    append("\27[31mred\27[2J line\nhalf"); pin.shows("red line"); pin.shows("half"); pin.shows("1 new line")
+    Assert.truthy(pin.screen():find("old one", 1, true)) -- the file cannot clear the pane
+    append(" done\n"); pin.shows("half done")
+    assert(os.rename(pin.folder .. "/app.log", pin.folder .. "/app.log.1")); append("fresh\n"); pin.shows("fresh")
+    pin.write("app.log", "x\n"); pin.shows("The file was emptied")
+    os.remove(pin.folder .. "/app.log"); pin.shows("The file is gone; waiting for it"); append("back again\n"); pin.shows("back again")
+    append(("filler line\n"):rep(600000)); pin.shows("filler line"); pin.shows("205 new lines") -- it skipped the rest
+    pin.key("p"); pin.shows("Paused: app.log"); append("unseen\n"); pin.pump(1); Assert.equal(pin.screen():find("unseen", 1, true), nil)
+    pin.key("p"); pin.shows("unseen")
+    Assert.equal(pin.runs(), 0)
+    pin.key("q"); Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
   end)
 end)
 
@@ -1282,6 +1367,89 @@ local function verify_compared_runs(shell, executable, instead)
   local cleanup = os.execute("rm -rf -- " .. shell_quote(directory))
   assert(ok, problem)
   Assert.equal(cleanup, 0, "failed to clean up the comparison fixture")
+end
+
+-- A paste that goes one command at a time, into the real shell.
+local function verify_paste_steps(shell, executable)
+  local Terminal, Steps = require("kiwi.session.terminal"), require("kiwi.app.paste_steps")
+  local root = assert(os.getenv("KIWI_ROOT"))
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-paste.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local terminal, child
+  local ok, problem = xpcall(function()
+    local environment = require("kiwi.process.environment").terminal(root .. "/.build/terminfo")
+    for name, value in pairs({ HOME = directory, ZDOTDIR = directory, XDG_CONFIG_HOME = directory, XDG_DATA_HOME = directory, XDG_STATE_HOME = directory,
+      XDG_CACHE_HOME = directory, HISTFILE = "/dev/null", ENV = false, TMUX = false, TMUX_PANE = false, skip_global_compinit = "1", LC_ALL = "en_US.UTF-8" }) do environment[name] = value end
+    local file = assert(io.open(directory .. "/.zshrc", "wb")); file:write("unset HISTFILE\nPROMPT='ready $ '\n"); file:close()
+    local command, additions, reason = require("kiwi.process.shell_integration").prepare({ executable }, root .. "/integrations/v1", function(name) return environment[name] end)
+    assert(additions.KIWI_SHELL_INTEGRATION, reason)
+    for name, value in pairs(additions) do environment[name] = value end
+    terminal = Terminal.new({ columns = 100, rows = 24 })
+    local state = Terminal.state(terminal)
+    child = Pty.spawn(command, 100, 24, environment, { cwd = directory })
+    local session = { terminal = terminal, pty = child }
+    local function pump(seconds, predicate)
+      local deadline = Metrics.monotonic_seconds() + seconds
+      repeat
+        terminal:write(child:read_available(4096))
+        local responses = table.concat(terminal:pop_responses())
+        if responses ~= "" then child:enqueue(responses) end
+        if session.paste_steps then Steps.pump(session) end
+        child:flush()
+        if predicate and predicate() then return true end
+        ffi.C.usleep(5000)
+      until Metrics.monotonic_seconds() >= deadline
+      return false
+    end
+    local function screen()
+      local lines = {}
+      for row = 0, 23 do for column = 0, 99 do lines[#lines + 1] = state:get(column, row).glyph end; lines[#lines + 1] = "\n" end
+      return table.concat(lines)
+    end
+    local function wait(label, predicate) if not pump(8, predicate) then error(shell .. " did not reach " .. label .. ":\n" .. screen()) end end
+    local function at_prompt() local open = state.command_regions.open; return open and (open.state == "prompt" or open.state == "command") and (state.modes.bracketed_paste or shell == "bash") and child:is_foreground() end -- the Bash in macOS marks no pastes
+    local function ran(name) local handle = io.open(directory .. "/" .. name); if handle then handle:close() end; return handle ~= nil end
+    local function paste(text)
+      local configuration = { clipboard_paste_protection = "careful", clipboard_paste_large = 1, clipboard_paste_suggest = true }
+      local clipboard = require("kiwi.input.clipboard").new({ clipboard_read = function() return text end, clipboard_write = function() return true end })
+      local window = { review_paste = function(_, question) for index, choice in ipairs(question.choices) do if choice.id == "step" then return index end end end }
+      child:enqueue(assert(clipboard:paste(state, nil, function(value)
+        local answer
+        answer, session.paste_steps = Steps.confirm(value, configuration, state, child, window)
+        return answer
+      end)))
+    end
+    wait("the prompt", at_prompt)
+    paste("touch a\nrm a\ntouch c\n")
+    wait("the first command", function() return screen():find("touch a", 1, true) end)
+    pump(0.5)
+    Assert.equal(ran("a"), false) -- it waits for Return
+    child:enqueue("\r"); wait("the second command", function() return screen():find("rm a", 1, true) end)
+    Assert.truthy(ran("a")); pump(0.5); Assert.truthy(ran("a"))
+    child:enqueue("\r"); wait("the third command", function() return screen():find("touch c", 1, true) end)
+    Assert.equal(ran("a"), false); Assert.equal(session.paste_steps, nil)
+    child:enqueue("\r"); wait("the last command", function() return ran("c") and at_prompt() end)
+    pump(0.3)
+    paste("rm d\n/bin/sleep 30\ntouch never\n")
+    wait("the next paste", function() return screen():find("rm d", 1, true) end)
+    child:enqueue("\r"); wait("sleep", function() return screen():find("/bin/sleep 30", 1, true) end)
+    child:enqueue("\r"); wait("sleep running", function() return not child:is_foreground() end)
+    if shell == "nu" then Steps.typed(session, "\3") end -- it does not report the interruption
+    child:enqueue("\3"); wait("Control-C", function() return session.paste_steps == nil and at_prompt() end)
+    pump(0.5)
+    Assert.equal(screen():find("touch never", 1, true), nil)
+  end, debug.traceback)
+  if child then child:shutdown() end
+  if terminal then terminal:close() end
+  os.execute("rm -rf -- " .. shell_quote(directory))
+  assert(ok, problem)
+end
+
+for _, shell in ipairs({ "zsh", "bash", "fish", "nu" }) do
+  local path = command_path(shell)
+  if path then test("paste_steps_run_one_at_a_time_in_" .. shell, function() verify_paste_steps(shell, path) end)
+  else io.stdout:write("SKIP paste steps PTY check (", shell, " unavailable).\n") end
 end
 
 for _, shell in ipairs({ "zsh", "fish", "nu" }) do -- Bash does not report its command line

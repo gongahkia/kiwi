@@ -348,7 +348,7 @@ function Controller.run(window, host, options)
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
-      local child = Pty.spawn(command, child_columns, child_rows, environment,
+      local child = Pty.spawn(require("kiwi.app.pin").with_settings(command, configuration), child_columns, child_rows, environment,
         { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
       child.startup_command, child.startup_directory, child.integrated = startup_command, cwd, integrated
       require("kiwi.diagnostics.log").event("pane", "spawned", { window = options.controller_id, pid = child.pid, columns = child_columns, rows = child_rows, integrated = integrated })
@@ -577,6 +577,8 @@ function Controller.run(window, host, options)
       say = function(kind) if window.clipboard_toast then window:clipboard_toast(kind) end end,
       clock = window.clock,
       open_pin = function(...) return panel.open_pin(...) end,
+      interval = function() return configuration.watch_interval end,
+      choose_file = function(directory) return window:choose_file("Follow", "Which file should this pane follow?", directory) end,
     })
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end
@@ -1815,20 +1817,20 @@ function Controller.run(window, host, options)
     -- Typing shows the prompt again. A key's release and a modifier alone are not typing.
     function panel.type_input(bytes, key, action)
       enqueue_input(bytes)
+      if active_session.paste_steps then require("kiwi.app.paste_steps").typed(active_session, bytes) end
       if action == glfw.release or key and key >= 340 and key <= 347 then return end
       if configuration.mouse_hide_while_typing and window.hide_pointer then window:hide_pointer() end
       if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
     end
 
     -- The sheet runs AppKit's event loop, so the pane can close or lose focus while it is up.
-    local function confirm_paste(text, risk)
-      if not configuration.clipboard_paste_protection then return true end
+    local function confirm_paste(text)
       local session = active_session
-      local message, informative = require("kiwi.app.paste_protection").question(text, risk)
-      local answer
-      if window.confirm_close then answer = window:confirm_close(message, informative, "Paste") end
+      local answer, steps = require("kiwi.app.paste_steps").confirm(text, configuration, state, pty, window)
       if answer == nil then io.stderr:write("Kiwi clipboard paste rejected: could not ask about risky text\n") end
-      return answer == true and session == active_session and not session.pty.exited
+      if not answer or session ~= active_session or session.pty.exited then return false end
+      session.paste_steps = steps
+      return answer
     end
 
     -- From the notes: at the prompt, but never run.
@@ -3412,6 +3414,7 @@ function Controller.run(window, host, options)
             end
           end
         end
+        if session.paste_steps then require("kiwi.app.paste_steps").pump(session) end
         session.terminal:poll_clipboard(window, session.pty, now)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()

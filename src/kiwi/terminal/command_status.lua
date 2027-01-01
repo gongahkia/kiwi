@@ -148,8 +148,15 @@ function Status.marks(state, height)
   local function row_of(position)
     return position and position.scope == "primary" and (on_screen[position.line_id] or state.scrollback:position(position.line_id))
   end
+  local newest = {} -- a later command on the same line was drawn over the earlier one, as a watched command is
+  for _, region in ipairs(state.command_regions.regions) do
+    local start = region.prompt_start or region.start
+    if start and Status.outcome(region) then newest[start.line_id] = region end
+  end
   for _, region in ipairs(state.command_regions.regions) do
     local kind = Status.outcome(region)
+    local start = region.prompt_start or region.start
+    if start and newest[start.line_id] ~= region then kind = nil end
     local row = kind and (row_of(region.prompt_start or region.start) or row_of(region.output_start))
     if row then
       local step = math.min(steps - 1, math.floor((Folds.shown(state, row) - 1) / total * height / Status.mark_step))
