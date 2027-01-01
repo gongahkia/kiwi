@@ -33,8 +33,8 @@ function Ambient.parse_setting(config, key, raw, line, is_theme)
   elseif key == "ambient-day-at" or key == "ambient-night-at" then
     if not clock(value) then fail("needs a time such as 07:00") end
     config[name] = value
-  elseif key == "ambient-place" then
-    if not Ambient.place(value) then fail("needs auto, a latitude and longitude such as 52.5, 13.4, or a time zone city such as Berlin") end
+  elseif key == "ambient-place" then -- auto is no error on a Mac that is set to UTC, which has no place
+    if value ~= "auto" and not Ambient.place(value) then fail("needs auto, a latitude and longitude such as 52.5, 13.4, or a time zone city such as Berlin") end
     config[name] = value
   elseif key == "ambient-transition" then
     local minutes = value:match("^%d+$") and tonumber(value)

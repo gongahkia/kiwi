@@ -264,6 +264,7 @@ cocoa-smoke: native terminfo
 
 test: native
 	$(LUAJIT) src/kiwi/test.lua
+	TZ=UTC $(LUAJIT) src/kiwi/test.lua tests.test_settings # no city, as on GitHub
 
 .PHONY: test-core
 
