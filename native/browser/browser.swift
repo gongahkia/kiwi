@@ -37,7 +37,10 @@ private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", 
     alert.informativeText = "Removes the cookies, logins and files that pages left in Kiwi's preview. You will be signed out there. Your browser is not affected."
     alert.addButton(withTitle: "Clear Data").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { answer in if answer == .alertFirstButtonReturn { MainActor.assumeIsolated { browser.clear() } } }
+    alert.beginSheetModal(for: window) { [weak window] answer in MainActor.assumeIsolated {
+      if answer == .alertFirstButtonReturn { browser.clear() }
+      DispatchQueue.main.async { if NSApp.isActive, NSApp.keyWindow == nil { window?.makeKey() } } // AppKit leaves no window with the keyboard
+    } }
   }
   func clear() {
     kept.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { MainActor.assumeIsolated {
@@ -860,7 +863,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       let width = min(480, content.bounds.width)
       frame = NSRect(x: content.bounds.maxX - width, y: content.bounds.minY, width: width, height: content.bounds.height); autoresizingMask = [.height, .minXMargin]
       content.addSubview(self)
-      own = nil; old?.delegate = nil; old?.close()
+      own = nil; old?.setFrameAutosaveName(""); old?.delegate = nil; old?.close() // a closed window can live on for a moment and keep the name
       if key { browser.present(window, true); focus() }
     }
     pop.image = NSImage(systemSymbolName: apart ? "sidebar.right" : "macwindow.on.rectangle", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
@@ -910,7 +913,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     responder = nil
     removeFromSuperview()
     NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
-    own = nil; old?.delegate = nil; old?.close()
+    own = nil; old?.setFrameAutosaveName(""); old?.delegate = nil; old?.close() // a closed window can live on for a moment and keep the name
   }
   // The terminal below must not get these.
   override func mouseDown(with event: NSEvent) {}
