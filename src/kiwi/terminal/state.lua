@@ -1842,7 +1842,7 @@ function State:write_ascii_run(bytes, first, last)
       stats.mutations = stats.mutations + changed
       self:invalidate_search()
     end
-    self.damage:mark_range(base + column, count)
+    if changed > 0 or count > 1 or column ~= right then self.damage:mark_range(base + column, count) end -- else the cursor stays too
     index, column = index + count, column + count - 1
     if column < right or column < left then self:set_cursor(column + 1, row, true)
     else

@@ -34,7 +34,9 @@ What changed:
 The random test compares both screens, history, damage and revisions with the
 byte-by-byte path. It found four mistakes while this was built. The last needed seed
 1090 of the rewind test: a character that widens on its way was wrapped by the
-scan and not by the writer. `KIWI_FLOOD_SEEDS=N` runs more seeds and
+scan and not by the writer. It also found one from before: reprinting
+an unchanged character in the last column redrew a cell for nothing.
+`KIWI_FLOOD_SEEDS=N` runs more seeds and
 `KIWI_FLOOD_FIRST=N` starts later, so the two together repeat one.
 
 ## Memory

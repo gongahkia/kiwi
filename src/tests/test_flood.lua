@@ -195,6 +195,17 @@ return {
       whole:close(); single:close()
     end
   end,
+  the_same_character_again_in_the_last_column_changes_nothing = function()
+    local terminal = Terminal.new({ columns = 6, rows = 2 })
+    local state = Terminal.state(terminal)
+    terminal:write("\27[?7labcdef")
+    state.damage:clear()
+    terminal:write("f")
+    Assert.equal(state.damage.dirty_count, 0)
+    terminal:write("g")
+    Assert.equal(state.damage.dirty_count, 1)
+    terminal:close()
+  end,
   flood_is_replayed_exactly_by_rewind = function()
     if not Flood.available then return end
     local least, original, taken = Flood.minimum, Flood.run, 0
