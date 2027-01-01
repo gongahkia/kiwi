@@ -164,7 +164,7 @@ def permissions():
                 if action["name"] in ("new-window", "undo-close", "reload", "close-window"):
                     fields["window_id" if action["name"] in ("undo-close", "close-window") else "nothing"] = 4242  # valid only for those, so nothing opens
                 reply = ask(kiwi, action["name"], **fields)
-                allowed = action["permission"] == granted and action["name"] != "run-command"
+                allowed = action["permission"] == granted and action["name"] not in ("run-command", "browser-run", "browser-screenshot")  # these always need a second one
                 assert (reply.get("code") != "denied") == allowed or "nothing" in fields, (granted, action, reply)
         # Values that need more than their action does.
         kiwi.access_for_tests("settings")
