@@ -167,3 +167,35 @@ reply. "Slowed" stretches processing eight times. Two runs after, one before:
 - Not yet checked: a live window on the development Mac.
 - Left: styled Unicode outside the lane runs at about 3.5 MiB/s, with no single hot spot. That is
   what still holds slow Macs above 46 ms.
+
+## The wait after a reply is processed
+
+In the 60 s soak of CI run 53128176710 (Apple Silicon, 20 samples, p95 53 ms) a reply took p50 11 and
+p95 35 ms from being processed to being shown, as much again as before it. The slowest, 53 ms, held
+six blocks (38 ms) and two frames (9 ms), and next to no waiting for the GPU or the display.
+
+- **Late frames:** a turn read the clock, processed output for 6 ms, then used the old time to ask
+  whether a frame was due. One that came due meanwhile waited for another block, so the soak drew 37
+  frames a second. The clock is now read after the output.
+- **Output read ahead:** outside the fast lane a 6 ms block is always read ahead of the reply. Those
+  blocks now aim for 3 ms, two a turn, so less is ahead of it. In the lane they are as before.
+- **The benchmark adds some of its own:** its lines scroll the reply marker away and repaint it, and a
+  frame between the two counts as not showing it. That was 15-26% of frames, every one of them with the
+  marker missing or half painted, and costs the sample a whole frame more. It sets most of the p95 in
+  the corner rows below. The benchmark is unchanged, so its numbers stay comparable.
+
+Measured without a window on an Apple M3: the child, PTY, output service, terminal and frame pacer are
+real; drawing is a 4.5 ms wait at 60 Hz. 2 alternating runs each, 200 samples a run, p95. The "before"
+corner rows match CI's soak (p50 30, p95 53, 37 frames a second).
+
+| | Before | After | MiB/s before | MiB/s after |
+| --- | --- | --- | --- | --- |
+| Styled Unicode, corner repainted (the soak) | 52-53 ms | 40-42 ms | 4.9-5.2 | 3.9-4.1 |
+| Plain, corner repainted | 58-59 ms | 40-49 ms | 13.4-14.2 | 11.1-11.5 |
+| Styled Unicode, region | 38-39 ms | 23-28 ms | 3.6-5.6 | 3.5 |
+| Plain, region | 33-38 ms | 23 ms | 19.4-21.8 | 20.0-20.4 |
+
+- **Cost:** 45-49 frames a second instead of 36-44, each taking time from processing. The soak's kind
+  of output moves about 20% slower. Ordinary output with frames drawn, 4 alternating runs: plain 320 to
+  316 MiB/s, styled 208 to 199. `./script/debug output`, which draws none, is unchanged within noise.
+- Not yet checked: a live window, CI, and displays faster than 60 Hz.

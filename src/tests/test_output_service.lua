@@ -255,9 +255,9 @@ return {
     rate = 10 * 1024 * 1024
     for _ = 1, 6 do turn() end
     for _ = 1, 6 do
-      local before, block = now, turn()
-      Assert.truthy(now - before < Service.block_seconds * 1.1, "a block that just fits is not followed by one four times as long")
-      Assert.truthy(block > 32 * 1024, "and it still uses its time")
+      turn()
+      Assert.truthy(pty.block / rate < Service.short_seconds * 1.1, "a block that just fits is not followed by one four times as long")
+      Assert.truthy(pty.block > 16 * 1024, "and it still uses its time")
     end
     rate = 1024 * 1024
     suited = true

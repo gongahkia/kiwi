@@ -22,6 +22,7 @@ Service.minimum_block = 64 * 1024 -- in the lane: smaller ones would mostly pay 
 Service.least_block = 8 * 1024 -- outside it, where a large one only keeps typing waiting
 Service.maximum_block = 2 * 1024 * 1024
 Service.block_seconds = 0.006
+Service.short_seconds = 0.003 -- outside the lane, where shorter blocks cost no more per byte; a turn takes two, but only one is read ahead of a reply
 Service.gather_seconds = 0.004
 
 function Service.new(options)
@@ -92,8 +93,9 @@ function Service:drain(sessions, consume)
         -- In the lane the screenful makes small blocks look slow, so grow fourfold while half the
         -- time is to spare. Nowhere else: a block that just fits would be followed by one of four
         -- times the target. A processor waking up looks slow too, so shrink no faster than fourfold.
-        local target, took = Service.block_seconds / math.max(1, streams), math.max(now - previous, 1e-5)
-        local size, lane = #output * target / took, suited * 2 >= #output
+        local lane, took = suited * 2 >= #output, math.max(now - previous, 1e-5)
+        local target = (lane and Service.block_seconds or Service.short_seconds) / math.max(1, streams)
+        local size = #output * target / took
         if took > target then size = math.max(size, block / 4)
         else size = math.max(block, size, lane and took * 2 <= target and #output * 4 or 0) end
         session.pty:set_block(math.floor(math.max(lane and Service.minimum_block or Service.least_block, math.min(Service.maximum_block, size))))
