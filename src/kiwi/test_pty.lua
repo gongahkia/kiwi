@@ -641,7 +641,10 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       return Panel.prompt(state, child:is_foreground())
     end
 
-    wait("the integrated prompt", function() return prompt() and (legacy_bash or state.modes.bracketed_paste) end)
+    -- The marker comes before the shell's line editor is on. Text typed in between is echoed by the
+    -- terminal driver, in another place than where the shell then draws it.
+    local function editable(previous) return prompt() and prompt() ~= previous and (legacy_bash or state.modes.bracketed_paste) end
+    wait("the integrated prompt", function() return editable() end)
     local original = prompt()
     local draft = Panel.new("edit")
     local contents = "界 é\nsecond line\n"
@@ -665,8 +668,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
     if shell ~= "nu" then Assert.equal(edited, original, "insertion unexpectedly replaced the prompt") end
     child:enqueue("\r")
     wait("the completed command and next prompt", function()
-      return prompt() and prompt() ~= edited and read_file(result_path) == contents
-        and (shell ~= "bash" or state.modes.bracketed_paste)
+      return editable(edited) and read_file(result_path) == contents
     end)
     local blocks = assert(state:command_blocks())
     Assert.equal(blocks.rows[1][2], "0")
@@ -678,7 +680,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       local draft = Panel.new("edit")
       assert(draft:insert("printf '%s\\n' draft-first\nprintf '%s\\n' draft-second"))
       child:enqueue(assert(draft:submission(state, idle, child:is_foreground(), true)))
-      wait("the completed multiline submission", function() return prompt() and prompt() ~= idle end)
+      wait("the completed multiline submission", function() return editable(idle) end)
       local blocks = assert(state:command_blocks())
       Assert.equal(#blocks.rows, 2, "a multiline submission should create one completed block")
       local region = blocks.region_ids[blocks.rows[1]]
@@ -707,7 +709,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       child:enqueue("X")
       wait("text typed at the click", function() return screen_text():find("echo left Xright", 1, true) end)
       child:enqueue("\r")
-      wait("the next prompt", function() return prompt() and prompt() ~= idle end)
+      wait("the next prompt", function() return editable(idle) end)
     end
 
     if shell == "zsh" and command_path("less") then
@@ -716,7 +718,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
       wait("less on the alternate screen", function() return state.active_screen == state.alternate and not child:is_foreground() end)
       Assert.equal(draft:submission(state, idle, child:is_foreground(), true), nil)
       child:enqueue("q")
-      wait("the returned shell prompt", function() return state.active_screen == state.primary and prompt() and prompt() ~= idle end)
+      wait("the returned shell prompt", function() return state.active_screen == state.primary and editable(idle) end)
     end
   end, debug.traceback)
   if child then child:shutdown() end
@@ -2097,8 +2099,9 @@ test("foreground tells the folder of a program started after cd on the same line
   local Foreground = require("kiwi.process.foreground")
   local directory, clean = peek_folder("mkdir 'a project'")
   local pty = Pty.spawn({ "/bin/zsh", "-fi" }, 80, 24, { TERM = "xterm-kiwi" })
-  pty:enqueue("cd '" .. directory .. "/a project' && /bin/sleep 5\r"); pty:flush()
   local folder, deadline = nil, Metrics.monotonic_seconds() + 5
+  repeat ffi.C.usleep(1000) until pty:is_foreground() or Metrics.monotonic_seconds() > deadline -- a new terminal has no foreground yet, which reads like a program in front
+  pty:enqueue("cd '" .. directory .. "/a project' && /bin/sleep 5\r"); pty:flush()
   repeat pty:read_available(65536); folder = not pty:is_foreground() and Foreground.directory(pty.fd); ffi.C.usleep(5000)
   until folder or Metrics.monotonic_seconds() > deadline
   pty:shutdown(); clean()

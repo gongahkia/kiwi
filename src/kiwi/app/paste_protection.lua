@@ -14,7 +14,7 @@ local direction = "direction change"
 
 -- Cyrillic and Greek letters that look like Latin ones in most fonts.
 local twins = {}
-for letter in ("аеорсухіјѕһԁԛԝАВЕКМНОРСТУХІЈЅοναρτικυΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"):gmatch("[\206-\212][\128-\191]") do twins[letter] = true end
+for letter in ("аеорсухіјѕһԁԛԝӏАВЕКМНОРСТУХІЈЅοναρτικυΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"):gmatch("[\206-\212][\128-\191]") do twins[letter] = true end
 
 -- Programs that fetch or decode something, and those that run what they read.
 local sources = { curl = true, wget = true, fetch = true, http = true, base64 = true, xxd = true }
@@ -57,9 +57,14 @@ local function lookalikes(text, result)
   local from, to = text:find("[%w\128-\191\206-\212]+")
   while from do
     local word = text:sub(from, to)
-    if word:find("%a") and word:find("[\206-\212]") then
-      for letter in word:gmatch("[\206-\212][\128-\191]") do
-        if twins[letter] then add(result, "lookalike", from, to); result.word = result.word or word; break end
+    if word:find("[\206-\212]") then
+      local latin, twin, only = word:find("%a") ~= nil, false, true
+      for letter in word:gmatch("[\206-\212][\128-\191]") do if twins[letter] then twin = true else only = false end end
+      -- A name in a web address has one alphabet. There any mix counts, and so does a name of nothing but twins.
+      local address = text:sub(math.max(1, from - 300), from - 1):find("://[^%s/]*$") ~= nil
+      if latin and (twin or address) or address and twin and only then
+        add(result, "lookalike", from, to)
+        if not result.word then result.word, result.word_latin = word, latin end
       end
       if #result.marks >= Protection.maximum_marks then return end
     end
@@ -195,7 +200,7 @@ function Protection.reasons(text, result, context)
   say("direction", "Shows its text in another order", "Hidden characters turn the reading direction, so it may not be what it looks like.")
   say("tag", "Holds hidden text", "Characters that no font shows, but programs can read.")
   say("invisible", "Holds characters you cannot see", nil)
-  say("lookalike", "Letters that only look familiar", "“" .. (result.word or ""):sub(1, 60) .. "” mixes letters from two alphabets.")
+  say("lookalike", "Letters that only look familiar", "“" .. (result.word or ""):sub(1, 60) .. "” " .. (result.word_latin and "mixes letters from two alphabets." or "is written in letters of another alphabet."))
   say("space", "Spaces that are not spaces", "A shell reads them as part of a word.")
   say("large", "Very large", size(#text) .. " in " .. grouped(count_lines(text)) .. (count_lines(text) == 1 and " line." or " lines."))
   if result.cut and #reasons > 0 then reasons[#reasons + 1] = { title = "Only the beginning was checked", detail = "The text is too long to check all of it." } end
