@@ -110,8 +110,12 @@ final class BrowserClicks: NSObject, WKScriptMessageHandler {
     web.stopLoading(); web.navigationDelegate = nil; web.uiDelegate = nil; web.removeFromSuperview()
     let key = browser.isKey(self)
     if panel?.popup === self { panel?.popup = nil }
+    let owner = panel?.window
     close()
-    if key, let panel, panel.web != nil { panel.focus() }
+    guard key, let panel, let owner else { return }
+    browser.present(owner, true) // also when its page goes too: the keyboard stays in Kiwi
+    if panel.web != nil { panel.focus() }
+    browser.keepKey(owner)
   }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, event.charactersIgnoringModifiers?.lowercased() == "w" { finish(); return true }

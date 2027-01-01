@@ -40,9 +40,11 @@ private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", 
     alert.addButton(withTitle: "Cancel")
     alert.beginSheetModal(for: window) { [weak window] answer in MainActor.assumeIsolated {
       if answer == .alertFirstButtonReturn { browser.clear() }
-      DispatchQueue.main.async { if NSApp.isActive, NSApp.keyWindow == nil { window?.makeKey() } } // AppKit leaves no window with the keyboard
+      browser.keepKey(window)
     } }
   }
+  /// Once a sheet or a window has closed, AppKit can leave no window with the keyboard.
+  func keepKey(_ window: NSWindow?) { DispatchQueue.main.async { [weak window] in MainActor.assumeIsolated { if NSApp.isActive, NSApp.keyWindow == nil { window?.makeKey() } } } }
   func clear() {
     kept.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { MainActor.assumeIsolated {
       for panel in browser.panels.allObjects where panel.signedIn && panel.web != nil { panel.load() }
@@ -408,11 +410,12 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       stripText.frame = NSRect(x: 14, y: bottom + 7, width: room, height: high)
       stripButton.setFrameOrigin(NSPoint(x: width - 12 - stripButton.frame.width, y: bottom + 6 + (high - stripButton.frame.height) / 2))
     }
+    let left: CGFloat = apart ? 0 : 1 // beside the divider, which its own window has not
     if let drawer {
       let high = min(320, max(200, ((bottom - 38) * 0.5).rounded()))
-      bottom = max(38, bottom - high); drawer.frame = NSRect(x: 1, y: bottom, width: width - 1, height: high)
+      bottom = max(38, bottom - high); drawer.frame = NSRect(x: left, y: bottom, width: width - left, height: high)
     }
-    page.frame = NSRect(x: 1, y: 38, width: width - 1, height: max(0, bottom - 38))
+    page.frame = NSRect(x: left, y: 38, width: width - left, height: max(0, bottom - 38))
     notice.frame = page.frame; comparison?.frame = page.frame
     layoutFind()
     ring.frame = NSRect(x: 1, y: 36, width: width - 1, height: 2)
@@ -434,7 +437,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private func showProgress() {
     let part = web?.estimatedProgress ?? 1, loading = web?.isLoading == true && part < 1
     progress.isHidden = !loading
-    progress.frame = NSRect(x: 1, y: 36, width: (bounds.width - 1) * part, height: 2)
+    let left: CGFloat = apart ? 0 : 1
+    progress.frame = NSRect(x: left, y: 36, width: (bounds.width - left) * part, height: 2)
     progress.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
   }
 

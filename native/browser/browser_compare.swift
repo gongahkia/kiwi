@@ -196,7 +196,8 @@ private func changes(_ before: CGImage, _ now: CGImage, points: NSSize) -> Brows
   @objc private func saveIt() {
     guard let window, let data = canvas.png() else { return }
     let sheet = NSSavePanel(); sheet.allowedContentTypes = [.png]; sheet.nameFieldStringValue = "before-and-after.png"
-    sheet.beginSheetModal(for: window) { [weak panel] answer in MainActor.assumeIsolated {
+    sheet.beginSheetModal(for: window) { [weak panel, weak window] answer in MainActor.assumeIsolated {
+      browser.keepKey(window)
       guard answer == .OK, let url = sheet.url else { return }
       do { try data.write(to: url, options: .atomic) } catch { panel?.say("The picture could not be written there.") }
     } }

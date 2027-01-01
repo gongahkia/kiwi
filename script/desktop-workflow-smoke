@@ -1389,6 +1389,7 @@ def exercise_browser(kiwi, work, root, port):
     page_shot("102e-opener"); time.sleep(0.5)
     asked("popup-click #yes"); wait_for(lambda: run("return got") == "signed in who=me", "the answer of the other site")
     told("popup", lambda t: t == "none", "it closed itself")
+    told("front", lambda t: t == "terminal", "the terminal window has the keyboard again")
 
     kiwi.ctl("browser-open", 1, f"http://{home}/", "--wait", 4)
     run("document.body.style.height = '4000px'; window.kept = 7; scrollTo(0, 900)")

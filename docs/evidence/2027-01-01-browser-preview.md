@@ -39,6 +39,9 @@ page move to a window of its own.
 
 ## Follow-ups, 2 January 2027
 
+- **From the first live run.** Command+click did nothing on an address that is only text; the page's window opened beside
+  its old place; no window had the keyboard after the question about website data, or after moving back; and the
+  check used an action that does not exist. The page's window also showed a dark line at its left. All fixed.
 - **Development servers.** Checked with Vite 8.4.5, webpack-dev-server 5 and PHP's own server
   (`script/browser-dev-servers`): hot reload keeps the page, and restarts, another port and a slow start are followed.
   Once a second Kiwi compares the listening socket of the server's process, which shows a restart inside it.
@@ -76,9 +79,9 @@ server saw nothing.
 
 ## Not verified
 
-- **A Kiwi window.** No window was opened: not the shortcuts, menus, clicks on links, dragging the edge,
-  drawing of the terminal beside it, VoiceOver, or the web inspector. `make browser-check` covers the first three, full
-  screen, moving out and back, and quitting; it is written but has not been run.
+- **The newest steps of `make browser-check`.** It ran in real windows on 2 January 2027 and led to four fixes, listed
+  below. The steps for find, errors, before and after, signing in through a window, and a project's page came after
+  that and have not been run. Dragging the edge, VoiceOver and the web inspector are not part of it.
 - **By hand:** a second display, the question before clearing, dragging the slider, saving a comparison, and logins on
   real sites, including those that sign in through another window.
 - **A certificate that this Mac trusts.** That needs a change to the keychain, so only the refusal was checked.
