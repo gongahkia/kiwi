@@ -450,9 +450,10 @@ private final class MatchRow: Row {
   }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    NotificationCenter.default.removeObserver(self)
+    let names = [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification]
+    for name in names { NotificationCenter.default.removeObserver(self, name: name, object: nil) } // only these: the search field tells its delegate this way too
     guard let window else { timer?.invalidate(); timer = nil; return }
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
+    for name in names {
       NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: name, object: window)
     }
     refresh()

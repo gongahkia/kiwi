@@ -1171,7 +1171,7 @@ def exercise_inbox(kiwi, root, work):
     kiwi.shot(3, "72-inbox-failed")
 
     # Typing in the search field must stay out of the shell. Not pasting: AppKit's field would read the user's own clipboard.
-    kiwi.send(3, "appkit-key 3 %d f" % ((1 << 20) | (1 << 17)))
+    kiwi.send(3, "appkit-key 3 %d F" % ((1 << 20) | (1 << 17)))
     kiwi.send(3, "inbox type needle-in-the-first")
     print("search:", *inbox(3, lambda t: "  needle-in-the-first" in t, "the search found the first tab").split("\n"), sep="\n  ", flush=True)
     kiwi.shot(3, "73-inbox-search")
