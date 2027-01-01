@@ -140,6 +140,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the panel at the notch: commands that take a while, how they ended and password prompts.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 140, action = "focus-notch-panel", kind = "application", title = "Focus Notch",
+  description = "Open the panel at the notch and use it with the keyboard: arrows, Return, and numbers for answers.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 91, action = "rewind", kind = "panel", title = "Rewind",
   description = "Scrub back through what this pane showed, full-screen programs included.",
 }

@@ -327,6 +327,10 @@ function Manager:toggle_notch()
   self.notch:toggle()
   return true
 end
+function Manager:focus_notch()
+  if not self.notch or not self.notch.present or not self.window_api.notch_focus() then return nil, "the notch panel is off" end
+  return true
+end
 
 -- What programs that report their work did, for the features in kiwi.app.agents.
 function Manager:configure_agents(configuration)

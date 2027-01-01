@@ -2215,6 +2215,7 @@ function Controller.run(window, host, options)
         end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
+        if action == "focus-notch-panel" then return options.application:focus_notch() end
         if action == "show-command-stats" then return options.application:show_command_stats(options.controller_id) end
         if action == "show-settings" then return options.application:show_settings() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end

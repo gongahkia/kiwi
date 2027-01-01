@@ -1552,6 +1552,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   kiwi_notch_menu_item = kiwi_cocoa_menu_item(@"Show in the Notch", KIWI_ACTION_TOGGLE_NOTCH_PANEL);
   kiwi_notch_menu_item.state = kiwi_notch_checked;
   [application_menu addItem:kiwi_notch_menu_item];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Focus Notch", KIWI_ACTION_FOCUS_NOTCH_PANEL)];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
