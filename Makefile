@@ -195,6 +195,11 @@ test-cocoa-control: native
 test-control-events: native
 	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_events_transport.py
 
+.PHONY: test-control-api
+# Every control action, MCP, permissions, Lua hooks and examples/automation, with real shells and no window.
+test-control-api: native terminfo
+	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_api_transport.py
+
 test-cocoa-pane-gesture:
 	@mkdir -p .build
 	$(CC) -std=c17 -Wall -Wextra -Werror -Inative src/tests/fixtures/cocoa_pane_gesture_test.c -o .build/test-cocoa-pane-gesture
@@ -408,7 +413,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-palette test-agent-changes test-text-tools test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-palette test-agent-changes test-text-tools test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-control-api test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 
