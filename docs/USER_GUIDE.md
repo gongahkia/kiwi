@@ -707,6 +707,13 @@ values at a character boundary. Programs set user variables with
 Names use letters, digits, `_`, `.` and `-` up to 64 bytes; a pane keeps at
 most 64, and a terminal reset clears them.
 
+### Window and tab titles
+
+A title a program sets wins, then the name of a launch profile. Otherwise the title
+is the running command, and at the prompt the last three parts of the folder; the
+icon beside it holds the whole path. Tabs at the prompt show only the folder's name,
+with as many parents as tell it from another tab of the same name.
+
 ### Program status and progress
 
 A thin line runs along the top of a pane while its program reports work: filled

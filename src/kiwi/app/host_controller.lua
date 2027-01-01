@@ -1957,10 +1957,19 @@ function Controller.run(window, host, options)
       return kind ~= nil and panel.tab_marked
     end
 
+    -- What the pane runs, or its folder at the prompt, for shells that set no title.
+    function panel.own_title()
+      local WindowTitle = require("kiwi.app.window_title")
+      local Status = require("kiwi.terminal.command_status")
+      Status.observe(state, panel.command_timer.history)
+      local running = Status.running(state.command_regions)
+      return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
+    end
+
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
-        or require("kiwi.app.window_title").fallback(active_working_directory(), os.getenv("HOME"))
+        or panel.own_title()
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
