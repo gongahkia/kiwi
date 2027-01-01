@@ -201,7 +201,7 @@ function Manager:configure_quick_terminal(configuration)
   for name, value in pairs(configuration) do
     if type(name) == "string" and name:find("^quick_terminal_") then settings[name] = value end
   end
-  if self.options.command or self.options.initial_cwd or self.options.record then settings.quick_terminal_key = nil end
+  if self.options.command or self.options.record then settings.quick_terminal_key = nil end
   self.quick_settings = settings
   if not self.quick and not settings.quick_terminal_key then return true end
   return quick_terminal(self):configure(settings)
@@ -230,14 +230,14 @@ end
 -- Every window applies the configuration. A launch for one command shows no item unless asked.
 function Manager:configure_menu_bar(configuration)
   self.menu_bar = self.menu_bar or require("kiwi.app.menu_bar").new(self, self.window_api)
-  local wanted = configuration.menu_bar_item and not (self.options.command or self.options.initial_cwd or self.options.record)
+  local wanted = configuration.menu_bar_item and not (self.options.command or self.options.record)
   self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
 end
 
 function Manager:configure_notch(configuration)
   if not self.window_api.notch_set then return end
   self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api)
-  local wanted = configuration.notch_panel and not (self.options.command or self.options.initial_cwd or self.options.record)
+  local wanted = configuration.notch_panel and not (self.options.command or self.options.record)
   self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
 end
 

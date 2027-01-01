@@ -44,6 +44,18 @@ return {
     end
   end,
 
+  notch_and_menu_bar_item_stay_with_a_start_folder_but_not_for_one_command = function()
+    local Manager = require("kiwi.app.window_manager")
+    local config = Config.parse("notch-panel = true\nmenu-bar-item = true", "test")
+    for _, case in ipairs({ { {}, true }, { { initial_cwd = "/tmp" }, true }, { { command = { "ls" } }, false }, { { record = "/x" }, false } }) do
+      local seen = {}
+      local part = function(name) return { configure = function(_, wanted) seen[name] = wanted end } end
+      local manager = setmetatable({ options = case[1], window_api = { notch_set = function() end }, notch = part("notch"), menu_bar = part("menu_bar") }, { __index = Manager })
+      manager:configure_notch(config); manager:configure_menu_bar(config)
+      Assert.equal(seen.notch, case[2]); Assert.equal(seen.menu_bar, case[2])
+    end
+  end,
+
   notch_shows_a_slow_command_and_opens_when_it_ends = function()
     local w = world(1)
     Assert.equal(#w.step(1).items, 0)
