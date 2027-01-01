@@ -38,29 +38,64 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
   path.count <= 34 ? path : "…" + path.suffix(33)
 }
 
-/// Always the same size, so the icons beside it never move. The state is a shape and not a color:
-/// macOS tints the image to suit a light, dark or colored menu bar.
-@MainActor func kiwiMenuBarIcon(_ state: String) -> NSImage {
+/// Always the same size, so the icons beside it never move. macOS tints this image to suit a light, dark or
+/// colored menu bar. A solid terminal; while something runs its prompt turns into a bar that fills, or into
+/// dots (`phase`, 0 to 2, says how many). Room is cut out for the badge, which has a color of its own.
+@MainActor func kiwiMenuBarIcon(_ state: String, progress: Int? = nil, phase: Int = 2) -> NSImage {
   let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
-    func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight) -> NSImage? {
-      NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: size, weight: weight))
-    }
-    if let base = symbol("terminal", 14, .regular) {
-      base.draw(at: NSPoint(x: (22 - base.size.width) / 2 - 1, y: (18 - base.size.height) / 2 + 0.5), from: .zero, operation: .sourceOver, fraction: 1)
-    }
-    let badge = ["waiting": "exclamationmark.circle.fill", "failed": "xmark.circle.fill", "running": "circle.fill"][state]
-    guard let badge, let mark = symbol(badge, state == "running" ? 6 : 9.5, .bold) else { return true }
-    let center = NSPoint(x: 16.5, y: 5.25), size = mark.size
-    let ring = max(size.width, size.height) / 2 + 1 // cut out of the terminal so the mark stands apart
+    NSColor.black.set()
+    NSBezierPath(roundedRect: NSRect(x: 1.5, y: 2, width: 18, height: 14), xRadius: 3.75, yRadius: 3.75).fill()
     NSGraphicsContext.current?.compositingOperation = .destinationOut
-    NSBezierPath(ovalIn: NSRect(x: center.x - ring, y: center.y - ring, width: ring * 2, height: ring * 2)).fill()
-    NSGraphicsContext.current?.compositingOperation = .sourceOver
-    mark.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), from: .zero, operation: .sourceOver, fraction: 1)
+    if state == "running", let progress {
+      let track = NSRect(x: 4.5, y: 7.25, width: 12, height: 3.5)
+      NSColor(white: 0, alpha: 0.4).set()
+      NSBezierPath(roundedRect: track, xRadius: 1.75, yRadius: 1.75).fill()
+      NSColor.black.set()
+      NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: max(3.5, track.width * CGFloat(min(progress, 100)) / 100), height: 3.5), xRadius: 1.75, yRadius: 1.75).fill()
+    } else if state == "running" {
+      for dot in 0...2 {
+        NSColor(white: 0, alpha: dot <= phase ? 1 : 0.35).set()
+        NSBezierPath(ovalIn: NSRect(x: 5 + CGFloat(dot) * 4.25, y: 7.6, width: 2.8, height: 2.8)).fill()
+      }
+    } else {
+      let prompt = NSBezierPath()
+      prompt.move(to: NSPoint(x: 5, y: 12)); prompt.line(to: NSPoint(x: 8, y: 9)); prompt.line(to: NSPoint(x: 5, y: 6))
+      if state == "idle" { prompt.move(to: NSPoint(x: 10.25, y: 6)); prompt.line(to: NSPoint(x: 15, y: 6)) }
+      prompt.lineWidth = 1.7; prompt.lineCapStyle = .round; prompt.lineJoinStyle = .round
+      prompt.stroke()
+    }
+    if state == "waiting" || state == "failed" { NSBezierPath(ovalIn: kiwiMenuBarBadge.insetBy(dx: -1.25, dy: -1.25)).fill() }
     return true
   }
   image.isTemplate = true
   return image
+}
+private let kiwiMenuBarBadge = NSRect(x: 11.5, y: 0.5, width: 10, height: 10)
+
+/// The badge over the icon, or nil: orange with an exclamation mark when something needs you, red with a
+/// cross when something failed. The mark says it too, for people who cannot tell the colors apart.
+@MainActor func kiwiMenuBarBadgeImage(_ state: String) -> NSImage? {
+  guard state == "waiting" || state == "failed" else { return nil }
+  return NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+    let center = NSPoint(x: kiwiMenuBarBadge.midX, y: kiwiMenuBarBadge.midY), mark = NSBezierPath()
+    (state == "failed" ? NSColor.systemRed : NSColor.systemOrange).setFill()
+    NSBezierPath(ovalIn: kiwiMenuBarBadge).fill()
+    NSColor.white.set()
+    if state == "failed" {
+      mark.move(to: NSPoint(x: center.x - 1.9, y: center.y - 1.9)); mark.line(to: NSPoint(x: center.x + 1.9, y: center.y + 1.9))
+      mark.move(to: NSPoint(x: center.x - 1.9, y: center.y + 1.9)); mark.line(to: NSPoint(x: center.x + 1.9, y: center.y - 1.9))
+    } else {
+      mark.move(to: NSPoint(x: center.x, y: center.y + 2.7)); mark.line(to: NSPoint(x: center.x, y: center.y - 0.2))
+      NSBezierPath(ovalIn: NSRect(x: center.x - 0.85, y: center.y - 3.4, width: 1.7, height: 1.7)).fill()
+    }
+    mark.lineWidth = 1.5; mark.lineCapStyle = .round
+    mark.stroke()
+    return true
+  }
+}
+
+private final class BadgeView: NSImageView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil } // the button under it opens the menu
 }
 
 @MainActor private final class MenuBarItem: NSObject, NSMenuDelegate {
@@ -69,7 +104,8 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
   var listing = Listing(icon: "idle", summary: "", items: [])
   var receivedAt = 0.0
   var ticking: [(NSMenuItem, Pane)] = []
-  var timer: Timer?
+  var timer: Timer?, dots: Timer?, phase = 2
+  let badge = BadgeView()
   var chosen: String?, handedOver: UnsafeMutablePointer<CChar>?
 
   func show(_ next: Listing) {
@@ -80,16 +116,42 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
       menu.delegate = self
       menu.autoenablesItems = false
       created.menu = menu
+      if let button = created.button {
+        badge.frame = button.bounds; badge.autoresizingMask = [.width, .height]; badge.imageScaling = .scaleNone
+        badge.setAccessibilityElement(false) // the button's label says it
+        button.addSubview(badge)
+      }
       item = created
     }
-    if listing.icon != next.icon || item?.button?.image == nil { item?.button?.image = kiwiMenuBarIcon(next.icon) }
     listing = next
     receivedAt = monotonic()
+    draw()
     item?.button?.toolTip = "Kiwi: " + next.summary // counts only; a command can hold a secret
     item?.button?.setAccessibilityLabel("Kiwi, " + next.summary)
   }
 
+  /// The running command with a known progress, if it is the only one: a bar for several would say nothing.
+  var progress: Int? {
+    let running = listing.items.filter { $0.group == "running" }
+    return running.count == 1 ? running[0].progress : nil
+  }
+  /// The dots move only while that means something: not for a server that has run for an hour.
+  var moves: Bool {
+    listing.icon == "running" && progress == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+      && listing.items.contains { $0.group == "running" && ($0.elapsed ?? 0) + monotonic() - receivedAt < 3600 }
+  }
+  func draw() {
+    if moves && dots == nil {
+      let made = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { kiwiMenuBar.phase = (kiwiMenuBar.phase + 1) % 3; kiwiMenuBar.draw() } }
+      made.tolerance = 0.1
+      RunLoop.main.add(made, forMode: .common); dots = made
+    } else if !moves { dots?.invalidate(); dots = nil; phase = 2 }
+    item?.button?.image = kiwiMenuBarIcon(listing.icon, progress: progress, phase: phase)
+    badge.image = kiwiMenuBarBadgeImage(listing.icon)
+  }
+
   func hide() {
+    dots?.invalidate(); dots = nil; badge.removeFromSuperview()
     if let item { NSStatusBar.system.removeStatusItem(item) }
     item = nil
     menuDidClose(menu)
