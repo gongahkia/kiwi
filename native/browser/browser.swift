@@ -863,8 +863,13 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       let width = min(480, content.bounds.width)
       frame = NSRect(x: content.bounds.maxX - width, y: content.bounds.minY, width: width, height: content.bounds.height); autoresizingMask = [.height, .minXMargin]
       content.addSubview(self)
-      own = nil; old?.setFrameAutosaveName(""); old?.delegate = nil; old?.close() // a closed window can live on for a moment and keep the name
-      if key { browser.present(window, true); focus() }
+      own = nil
+      if key { browser.present(window, true) } // before the other closes, or AppKit can leave no window with the keyboard
+      old?.setFrameAutosaveName(""); old?.delegate = nil; old?.close() // a closed window can live on for a moment and keep the name
+      if key {
+        focus()
+        DispatchQueue.main.async { [weak window] in if NSApp.isActive, NSApp.keyWindow == nil { window?.makeKey() } }
+      }
     }
     pop.image = NSImage(systemSymbolName: apart ? "sidebar.right" : "macwindow.on.rectangle", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
     pop.toolTip = apart ? "Move to the Sidebar" : "Move to Its Own Window"; pop.setAccessibilityLabel(pop.toolTip)
