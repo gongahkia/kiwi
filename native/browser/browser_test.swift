@@ -70,6 +70,12 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
         characters: parts[2], charactersIgnoringModifiers: parts[2], isARepeat: false, keyCode: UInt16(parts[1]) ?? 0) { NSApp.sendEvent(event) }
     }
   case "open": browser.report("open \(view?.target?.window ?? 0) \(rest)") // as from the address field
+  case "find": // "find WORDS" types them, "find" alone opens the bar
+    if view?.find == nil { view?.beginFind() }
+    if !rest.isEmpty { view?.find?.entry.stringValue = rest; view?.find?.look(0) }
+  case "found": return browser.hand(view?.find == nil ? "closed" : view!.find!.status.stringValue)
+  case "find-key": if let bar = view?.find { _ = bar.control(bar.entry, textView: NSTextView(), doCommandBy: NSSelectorFromString(rest)) }
+  case "edit": return browser.hand(view?.edit(rest) == true ? "taken" : "no")
   case "remember": browser.remembersFrames = rest == "1"
   case "full": window?.toggleFullScreen(nil)
   case "is-full": return browser.hand(window?.styleMask.contains(.fullScreen) == true ? "yes" : "no")

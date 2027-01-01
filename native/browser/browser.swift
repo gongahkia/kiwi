@@ -329,13 +329,14 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 @MainActor final class BrowserPanel: NSVisualEffectView, WKNavigationDelegate, WKUIDelegate, NSTextFieldDelegate {
   private let back = NSButton(), forward = NSButton(), again = NSButton(), errorsButton = NSButton(), device = NSButton(), outside = NSButton(), close = NSButton(), mark = NSButton(), pop = NSButton(), more = NSButton()
   private let address = BrowserAddress(), stripText = NSTextField(wrappingLabelWithString: ""), stripButton = NSButton(title: "", target: nil, action: nil)
-  private let line = NSBox(), edge = BrowserEdge(), bar = NSView(), page = NSView(), ring = NSView(), progress = NSView()
-  let notice = BrowserNotice()
+  private let line = NSBox(), edge = BrowserEdge(), bar = NSView(), ring = NSView(), progress = NSView()
+  let notice = BrowserNotice(), page = NSView()
+  var find: BrowserFind?, lastSearch = ""
   private(set) var web: WKWebView?, target: BrowserTarget?, problem: String?, status = 0
   private(set) var errors: [(kind: String, text: String)] = [], errorCount = 0
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
-  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, showing = true, committed = false, setup = 0, settling = false
-  private(set) var deviceName = browser.style.device
+  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false
+  private(set) var deviceName = browser.style.device, showing = true // `showing`: the notice and not a page
   override var isFlipped: Bool { true }
 
   override init(frame: NSRect) {
@@ -389,6 +390,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     }
     page.frame = NSRect(x: 1, y: 38, width: width - 1, height: max(0, bottom - 38))
     notice.frame = page.frame
+    layoutFind()
     ring.frame = NSRect(x: 1, y: 36, width: width - 1, height: 2)
     fitPage()
     showProgress()
@@ -440,6 +442,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     }
     web = nil
     stream?.changed = {}; stream?.stop(); stream = nil
+    find?.removeFromSuperview(); find = nil
     forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false
     hideStrip()
   }
@@ -625,6 +628,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
     watchServer()
     settled()
+    find?.look(0)
   }
   func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fell(error as NSError) }
   func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fell(error as NSError) }
@@ -891,7 +895,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     guard holdsFocus else { return false }
     if name == "close" { shut(); return true } // not the terminal beside it
     if name.hasSuffix("-browser") { if apart { browser.report("do \(target?.window ?? place) \(name)") }; return apart } // for its own terminal window
-    if name.hasPrefix("search") { if name == "search" { say("The preview cannot search in a page. Open it in your browser for that.") }; return true }
+    if name.hasPrefix("search") { if name == "search" { beginFind() } else { findAgain(name == "search-next" ? 1 : -1) }; return true }
     return NSApp.sendAction(NSSelectorFromString(name + ":"), to: window?.firstResponder, from: self)
   }
   override func viewDidMoveToWindow() {

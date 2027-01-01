@@ -221,6 +221,21 @@ part("kept logins and private pages", function()
   write(work .. "/port", tostring(port))
 end)
 
+part("find in the page", function()
+  local function found(wanted) until_("found " .. wanted, function() return test(1, "found") == wanted end) end
+  write(work .. "/find.html", "<title>Find</title><style>p{margin:0 0 900px} .x::before{content:'apple'}</style><p>An Apple, an <b>app</b>le and\n an  apple pie.</p><p>app</p><p>le</p><p style='display:none'>apple</p><p class=x>Last: APPLE (1.5)</p><script>window.before = document.body.innerHTML; /* apple */</script>")
+  open(1, work .. "/find.html"); browser.api.focus(windows[1], true)
+  equal(test(1, "edit search"), "taken"); equal(test(1, "found"), ""); test(1, "find apple"); found("1/4") -- across elements, but not across paragraphs, and not what is hidden
+  test(1, "find-key insertNewline:"); found("2/4"); equal(test(1, "edit search-next"), "taken"); found("3/4"); test(1, "edit search-next"); found("4/4")
+  equal(ask(1, "run", "return scrollY > 500").value, true); test(1, "edit search-next"); found("1/4"); equal(ask(1, "run", "return scrollY < 500").value, true)
+  test(1, "edit search-previous"); found("4/4"); test(1, "find (1.5)"); found("1/1"); test(1, "find an apple"); found("1/3"); test(1, "find pear"); found("No matches")
+  equal(ask(1, "run", "return document.body.innerHTML === before").value, true) -- the page itself is untouched
+  test(1, "find pie"); found("1/1"); test(1, "find-key cancelOperation:"); equal(test(1, "found"), "closed"); equal(api.has_focus(windows[1]), true)
+  until_("the selection", function() return ask(1, "run", "return String(getSelection())").value == "pie" end)
+  equal(ask(1, "run", "return CSS.highlights.size").value, 0); test(1, "edit search-next"); found("1/1"); browser.api.reload(windows[1]); loaded(1); found("1/1") -- again after a reload
+  write(work .. "/many.html", "<p>" .. ("a "):rep(1500)); open(1, work .. "/many.html"); equal(test(1, "found"), "closed"); test(1, "find a"); found("1/1000+")
+end)
+
 part("a window of its own, and back", function()
   open(1, tostring(port)); ask(1, "run", "document.body.style.height = '4000px'; window.kept = 7; history.pushState(1, '', '/second'); scrollTo(0, 900)")
   local function same() equal(ask(1, "run", "return [window.kept, history.length > 1, scrollY, location.pathname].join()").value, "7,true,900,/second") end
@@ -362,7 +377,7 @@ if pictures then
       browser.width = 560
       open(id, "shop"); shot("file")
       test(id, "device phone"); shot("phone"); test(id, "device desktop"); shot("desktop"); test(id, "device fit")
-      browser.width = 320; place(id); shot("narrow"); browser.width = 560; place(id)
+      test(id, "find kiwi"); spin(0.5); shot("find"); test(id, "find-key cancelOperation:"); browser.width = 320; place(id); shot("narrow"); browser.width = 560; place(id)
       open(id, tostring(base + 9)); shot("waiting")
       open(id, "https://localhost:" .. (servers.tls or base + 1)); shot("certificate")
       stream(id, "printf '<h1>Test report</h1><p>212 passed<p><img src=http://127.0.0.1:" .. port .. "/x>'", { title = "make report" }); loaded(id); strip(id, "network is off"); shot("stream")
