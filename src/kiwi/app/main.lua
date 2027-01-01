@@ -25,6 +25,11 @@ if arg[1] == "widget" then
   io.stdout:flush()
   os.exit(code or 2)
 end
+if arg[1] == "browse" then
+  local code, reason = require("kiwi.app.browse_cli").run(arg)
+  if not code then io.stderr:write("Kiwi browse: ", reason, "\n") end
+  os.exit(code or 2)
+end
 if arg[1] == "shader-check" then
   local code = require("kiwi.renderer.shader_runner").main(arg)
   io.stdout:flush()

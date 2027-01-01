@@ -352,8 +352,10 @@ function Manager:configure_agents(configuration)
   self.agents.keep_awake, self.track_changes = configuration.keep_awake_while_working, configuration.agent_changes
 end
 
--- The notes sidebar and the compare window.
+-- The notes sidebar, the compare window and the browser preview.
 function Manager:configure_text(configuration)
+  self.preview_configuration = configuration
+  if self.browser then self.browser:configure(configuration) end
   local api = self.window_api
   if not api.notes_place then return end
   if not self.notes then
@@ -363,6 +365,16 @@ function Manager:configure_text(configuration)
   end
   self.compare:configure(configuration)
   self.notes:configure(configuration)
+end
+
+-- The browser preview. Nothing of it is loaded before the first page opens.
+function Manager:preview()
+  if not self.browser then
+    self.browser = require("kiwi.app.browser").new(self, { load = function() return require("kiwi.platform.browser").live() end,
+      requests = function() return require("kiwi.platform.browser").requests() end })
+    self.browser:configure(self.preview_configuration)
+  end
+  return self.browser
 end
 
 -- An answer from a notification or the menu bar item.
@@ -878,6 +890,7 @@ local function run(self)
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end
+    if self.browser then self.browser:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
@@ -907,6 +920,7 @@ function Manager:run()
   if self.menu_bar then self.menu_bar:remove() end
   if self.notch then self.notch:remove() end
   if self.notes then self.window_api.notes_finish() end
+  if self.browser then self.browser:quit() end
   if self.agents then self.window_api.keep_awake(false); self.window_api.changes_finish() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end

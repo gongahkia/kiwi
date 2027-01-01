@@ -1,0 +1,19 @@
+#!/usr/bin/env zsh
+# The browser preview with real WebKit, in windows that are never shown, and a web server on this Mac. No other network.
+# Give a folder to get pictures there.
+set -euo pipefail
+cd "${0:A:h:h}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-browser.XXXXXX"); work=${work:A}
+trap 'for file in "$work"/*.pid(N); do kill "$(<$file)" 2>/dev/null || true; done; rm -rf "$work"' EXIT
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$work/key" -out "$work/cert" 2>/dev/null
+cat "$work/key" "$work/cert" > "$work/pem"
+[[ -z ${1:-} ]] || mkdir -p "$1"
+export KIWI_BROWSER_STORE=$(uuidgen) # never the store Kiwi uses
+export LUA_PATH='src/?.lua;src/?/init.lua;;' KIWI_ROOT=$PWD LUA=${LUAJIT:-luajit}
+result=0
+"$LUA" src/kiwi/test_browser.lua "$work" ${1:-} || result=$?
+# A second process, as after quitting Kiwi.
+"$LUA" src/kiwi/test_browser.lua "$work" --again || result=$?
+"$LUA" src/kiwi/test_browser.lua "$work" --clear || result=$?
+"$LUA" src/kiwi/test_browser.lua "$work" --forget || result=$?
+exit $result

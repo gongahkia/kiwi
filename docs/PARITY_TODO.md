@@ -50,6 +50,10 @@ The agreed new features, their order and the reasoning are in
 10. **Notes and comparing texts in a live window.** Run `make notes-check`, which was
     written without being run. By hand: dragging, find, spelling, VoiceOver and input
     methods ([note](evidence/2027-01-01-notes-and-compare.md)).
+11. **The browser preview in a live window.** Run `make browser-check`, which was written without being
+    run; it goes full screen for a moment. By hand: dragging its edge, a second display,
+    signing in to a real site, VoiceOver and the packaged app
+    ([note](evidence/2027-01-01-browser-preview.md#not-verified)).
 
 ### Closer to Ghostty on macOS
 

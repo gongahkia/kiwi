@@ -74,6 +74,7 @@ mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/share/kiwi/lua" "$STAGE/share/terminf
 cp -R "$ROOT/src/kiwi" "$STAGE/share/kiwi/lua/kiwi"
 cp -R "$ROOT/integrations" "$STAGE/share/kiwi/integrations"
 cp "$ROOT/.build/native/libkiwi_surface.dylib" "$STAGE/lib/libkiwi_surface.dylib"
+cp "$ROOT/.build/native/libkiwi_browser.dylib" "$STAGE/lib/libkiwi_browser.dylib"
 cp "$WGPU/lib/libwgpu_native.dylib" "$STAGE/lib/libwgpu_native.dylib"
 cp "$ROOT/VERSION" "$STAGE/VERSION"
 print -r -- "$revision" > "$STAGE/BUILD_REVISION"

@@ -194,6 +194,16 @@ notes-width = 320
 notes-font = mono
 notes-font-size = 13
 notes-spelling = true
+browser = true
+browser-width = 480
+browser-page-width = fit
+browser-links = never
+browser-live-reload = true
+browser-from-shell = true
+browser-stream-network = false
+browser-keep-data = false
+browser-inspector = true
+browser-scripts = false
 compare-view = side
 compare-whitespace = exact
 compare-words = true
@@ -203,7 +213,7 @@ agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
-clipboard-paste-protection = true
+clipboard-paste-protection = careful
 watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
@@ -507,13 +517,13 @@ waits while the question is open. Kiwi knows only these tricks: no question does
 not mean that a text is harmless.
 
 ```
-clipboard-paste-protection = true      # or false, or careful
+clipboard-paste-protection = careful   # or true, which asks less, or false
 clipboard-paste-large = 1              # MB; 0 never asks about size
 clipboard-paste-suggest = true         # choose the text without hidden characters first
 clipboard-paste-strip-prompts = false  # at a prompt, leave out copied `$ ` without asking
 ```
 
-`careful` also asks about `sudo`, commands that can delete files, downloads that
+`careful`, the default, also asks about `sudo`, commands that can delete files, downloads that
 go straight into a shell, and no-break spaces. Text pasted into Find, programs
 that read the clipboard themselves (mode 5522) and `kiwi ctl ... send-text`
 never ask.
@@ -1696,7 +1706,7 @@ Kiwi terminal session is the supported route for the table control sequence.
 
 **View Command Output** (action `view-command-output`; no default shortcut)
 turns the selected or most recent command's output into a list you can act on.
-Bind it with, for example, `keybind = cmd+shift+o = view-command-output`.
+Bind it with, for example, `keybind = cmd+alt+v = view-command-output`.
 It needs shell integration.
 
 Up, Down, Page Up, Page Down, or a click select a row. The second line shows
@@ -2261,6 +2271,77 @@ Selections and output up to 16 MB and files up to 32 MB can be compared. In very
 very many changes, a whole stretch may count as changed. The actions are `compare-from`, `compare-with`,
 `compare-clipboard` and `compare-texts`. To see what changed since the last run of a command,
 **Compare With Previous Run** is still the shorter way.
+
+## Browser preview
+
+A web page beside the terminal: a server you are working on, a report, an HTML file. It is a preview and
+not a browser, so it has no bookmarks, extensions, downloads or search in the page.
+
+| To open | Do this |
+| --- | --- |
+| The preview | Command+Shift+O, or Window > Preview. Type an address, a port such as `3000`, or a file |
+| A server on this Mac, in the output | Command+click its address. Other links open in your browser |
+| Any link in the output | Command+Shift+click it, or right-click it and choose Open in Preview. Works for web addresses, `localhost:3000` and names of HTML, SVG and PDF files |
+| The newest link in the output | Preview Last Link in the command palette (`preview-link`; no default shortcut) |
+| From the shell | `kiwi browse 3000`, `kiwi browse report.html`, `kiwi browse https://example.com` |
+| What a command prints | `make-report \| kiwi browse`. The page grows as the HTML arrives |
+
+**Keyboard.** A page that opens leaves the keyboard with the shell. Command+Option+O moves it to the page
+and back, and a blue line under the bar shows when the page has it. Command+Shift+O does the same and, when
+the page already has the keyboard, closes it. In the page Command+R reloads, Command+[ and Command+] go back
+and forward, Command+L edits the address, and Command+. stops.
+
+**Its own window.** The button with the two windows, or Preview in Its Own Window or Back (`move-browser`),
+moves the page out of the sidebar and back. It does not load again, so its history, scroll position and login stay.
+The window is a normal Mac window: it goes full screen and to other displays, and opens where you last left it.
+Command+W closes only the page. The page still belongs to the terminal window or tab it came from, and closes with
+it; Undo Close brings back the terminal without the page. `browser-place = window` opens new pages that way, and
+`kiwi browse --window` one page.
+
+**Logins.** Kiwi keeps cookies and logins on this Mac between pages and launches, apart from those of your browser
+and other apps. Logins that a site ends with the session still end when Kiwi quits.
+
+- **One page without them:** Private Page in the page's ··· menu, or `kiwi browse --private`. It forgets its own
+  when it closes. An eye in the bar marks it.
+- **Remove them:** Clear Website Data in the same menu or in Settings > Preview. It asks first.
+- **Keep none:** `browser-keep-data = false`. Each page then starts afresh.
+- Files and piped HTML never use them.
+
+**Reloading.** A local page loads again when a web file in its folder is saved. A page from a server on this
+Mac loads again when that server stops and starts; while it is down, the preview says so and waits. A server
+that reloads its code without stopping is left to do its own refreshing. `browser-live-reload = false` turns
+both off.
+
+**Widths.** The button with the screens draws the page as on a phone (390), tablet (820), laptop (1280) or
+desktop (1920), made smaller to fit. Only the width changes: the page still sees a Mac.
+
+**What a page may do.** Pages are not trusted.
+
+- A file may load what is in its own folder and below. A file directly in your home folder loads only itself.
+- HTML piped from a command has no network. When it asks for some, Allow lets that page have it;
+  `kiwi browse --network` and `browser-stream-network = true` allow it from the start.
+- No camera, microphone, location, downloads, file uploads, new windows or other apps. Untrusted certificates
+  are always refused.
+- Output printed in the terminal cannot open a page. `kiwi browse` leaves a private one-time request, which
+  also means that it works only on this Mac and not through SSH. In tmux it needs `allow-passthrough on`.
+- A page cannot read the terminal or type into it.
+
+Settings > Preview has all of it. `browser-links` decides what a plain Command+click opens here: `local` for
+servers on this Mac (the default), `all`, or `never`.
+
+Scripts and coding agents can use the preview through the [control socket](#local-workspace-automation):
+
+```sh
+kiwi ctl NAME browser-open 1 3000 --wait 10   # wait up to 10 s
+kiwi ctl NAME browser-errors 1
+kiwi ctl NAME browser-screenshot 1 /tmp/page.png
+kiwi ctl NAME browser-move 1 window
+```
+
+**A page can be one you are signed in to.** A script with the `content` permission can read the address, text and
+errors of the open page; with `control` as well, it can take pictures and open other pages with your logins, so it
+can read what you can see there. `browser-open … --private` leaves the logins out. Running code in a page is off
+unless `browser-scripts = true`, and then acts as you. Give these permissions only to scripts you trust.
 
 ## Coding agents
 
