@@ -204,6 +204,7 @@ keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
+watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
 minimum-contrast = 1
@@ -383,6 +384,43 @@ Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
 [project](#project-spaces) brings its pins back, and they wait for a change or `r`.
 Saved layouts and templates reopen that pane as a shell in the same folder.
 
+**Watch Command**, beside Pin Command, runs the finished command again every
+few seconds instead. Each run replaces the one before in the same place, with
+the words that changed in reverse video. When a number in the output changes, a
+chart above it shows its last 120 values.
+
+| Key in the watch | What it does |
+| --- | --- |
+| `r` | Run now; stops a run in progress first |
+| `p` | Pause, or go on |
+| `+` `-` | Run less or more often |
+| `n` | Chart the next number that has changed |
+| `c` | Hide or show the chart |
+| `y` | Agree to repeat a command that can change or delete things |
+| `q` | Close |
+
+One run ends before the next begins, and a command slower than the interval gets
+a second of rest in between. Lines are cut to the pane's width, and output
+beyond its height is counted. Full-screen programs such as `top` update
+themselves, so give those a pane of their own.
+
+**Follow File…** in the command palette shows a file's last 200 lines and then
+each new one, such as a log. It takes the path you have selected, or asks for a
+file. It goes on when the file is replaced, emptied, or removed and made again,
+and says so. If more than 4 MB arrive at once it skips to the newest lines. Below
+them it shows how many lines came in every 2 seconds. `p` pauses and `q` closes.
+The file is only read, and codes in it that would move the cursor are left out.
+
+Both start only when you ask. In a saved [project](#project-spaces) they come
+back paused until you press `p`.
+
+```
+watch-interval = 2          # seconds between runs, for new ones
+watch-highlight = last      # changes since the last run, since the start, or off
+watch-chart = true
+watch-pause-hidden = false  # true stops them while their pane is not in view
+```
+
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
 A copy or paste that fails says why either way. Kiwi applies the
@@ -424,19 +462,48 @@ with the latter choosing an existing window),
 
 ### Paste protection
 
-Pasted text can run commands before you have read it. Kiwi asks first, and
-shows the first lines, when you paste:
+Pasted text can run commands before you have read it, or hold something you
+cannot see. Kiwi asks first when you paste:
 
 - text with a line break into a program that does not mark pasted text
   (bracketed paste), where each line could run at once. Current versions of
-  zsh, Bash and fish mark it at their prompts, so they do not ask;
-- text that contains the sequence that ends a marked paste, which could make
-  the rest run.
+  zsh, Bash and fish mark it at their prompts, so they do not ask. The Bash
+  that comes with macOS does not;
+- a hidden code that ends a marked paste, which could make the rest run;
+- control characters, hidden text, or characters that turn the reading
+  direction;
+- at a shell prompt, invisible characters, or a word that mixes Latin letters
+  with Cyrillic or Greek ones that look the same;
+- more than 1 MB.
 
-**Paste** sends the text and **Cancel** sends nothing. Output waits while the
-question is open. Set `clipboard-paste-protection = false` to paste without
-asking. Text pasted into Find, programs that read the clipboard themselves
-(mode 5522) and `kiwi ctl ... send-text` never ask.
+The sheet says what it found and shows the text with those parts marked.
+**Paste:** offers other ways, each with a preview of what would be sent:
+
+| Choice | What it does |
+| --- | --- |
+| As it is | Nothing is changed |
+| Without hidden characters | Leaves out everything you cannot see |
+| Only the commands | For text copied with its `$ ` prompts: leaves those and the output out |
+| As one line | Joins commands with `&&`. Not offered when they cannot be joined simply, such as loops |
+| Without the last Return | Puts one command at the prompt without running it |
+| One command at a time | Puts the first at the prompt; each Return runs one and brings the next. Control-C ends it. Needs shell integration |
+| As quoted text | One quoted argument for the command you are typing |
+
+**Cancel** or Escape sends nothing, and Return does not press **Paste**. Output
+waits while the question is open. Kiwi knows only these tricks: no question does
+not mean that a text is harmless.
+
+```
+clipboard-paste-protection = true      # or false, or careful
+clipboard-paste-large = 1              # MB; 0 never asks about size
+clipboard-paste-suggest = true         # choose the text without hidden characters first
+clipboard-paste-strip-prompts = false  # at a prompt, leave out copied `$ ` without asking
+```
+
+`careful` also asks about `sudo`, commands that can delete files, downloads that
+go straight into a shell, and no-break spaces. Text pasted into Find, programs
+that read the clipboard themselves (mode 5522) and `kiwi ctl ... send-text`
+never ask.
 
 ### Undo close
 

@@ -1,15 +1,28 @@
 -- A pinned command: what it is, which changes run it again and when. No drawing,
 -- no clock and no processes; pin_runner.lua has those.
 local Pin = { version = 1, maximum_command_bytes = 1024, maximum_directory_bytes = 2048,
-  settle = 0.3, longest_wait = 2, after_run = 1, maximum_repeats = 3 }
+  settle = 0.3, longest_wait = 2, after_run = 1, maximum_repeats = 3, longest_interval = 86400 }
 
 local function text(value, maximum) return type(value) == "string" and #value > 0 and #value <= maximum and not value:find("%z") end
 
 -- A definition is plain data, so it can be saved as JSON and checked again when read back:
 -- { version, command, directory, automatic }. Only the person at the keyboard makes one.
+-- With `every` it runs each so many seconds instead of when files change. With `file` it follows that
+-- file and runs nothing; its command is what an older Kiwi would run instead.
 function Pin.definition(command, directory)
   return Pin.validate({ version = Pin.version, command = command, directory = directory, automatic = true })
 end
+
+function Pin.watching(command, directory, every)
+  return Pin.validate({ version = Pin.version, command = command, directory = directory, automatic = true, every = every })
+end
+
+function Pin.following(file)
+  if not text(file, Pin.maximum_directory_bytes) then return nil, "a pin follows one file" end
+  return Pin.validate({ version = Pin.version, command = "tail -F '" .. file:gsub("'", "'\\''") .. "'", directory = file:match("^(.+)/[^/]*$") or "/", automatic = true, file = file })
+end
+
+local function interval(value) return type(value) == "number" and value >= 1 and value <= Pin.longest_interval and value % 1 == 0 end
 
 function Pin.validate(value)
   if type(value) ~= "table" or value.version ~= Pin.version then return nil, "unknown pin version" end
@@ -18,7 +31,9 @@ function Pin.validate(value)
   end
   if not text(value.directory, Pin.maximum_directory_bytes) or value.directory:sub(1, 1) ~= "/" then return nil, "a pin needs a folder" end
   if value.automatic ~= nil and type(value.automatic) ~= "boolean" then return nil, "a pin is automatic or not" end
-  return { version = Pin.version, command = value.command, directory = value.directory, automatic = value.automatic ~= false }
+  if value.every ~= nil and (not interval(value.every) or value.file ~= nil) then return nil, "a pin runs every 1 to 86400 seconds" end
+  if value.file ~= nil and (not text(value.file, Pin.maximum_directory_bytes) or value.file:sub(1, 1) ~= "/" or value.file:find("%c")) then return nil, "a pin follows one file" end
+  return { version = Pin.version, command = value.command, directory = value.directory, automatic = value.automatic ~= false, every = value.every, file = value.file }
 end
 
 function Pin.percent(text) return (text:gsub("[^%w%-%._~/]", function(byte) return ("%%%02X"):format(byte:byte()) end)) end
@@ -41,11 +56,23 @@ function Pin.command(definition, last, interpreter, main, restored)
   return { interpreter, main, "pin", require("kiwi.json").encode({ definition = definition, last = last, restored = restored }) }
 end
 
--- The definition to save for a pane, with the pause the user chose there.
+-- How a pane that shows a pin was told to look, added when it starts.
+function Pin.with_settings(command, configuration)
+  if type(command) ~= "table" or command[3] ~= "pin" or not command[4] then return command end
+  local Json = require("kiwi.json")
+  local value = Json.decode(command[4])
+  if type(value) ~= "table" then return command end
+  value.settings = { highlight = configuration.watch_highlight, chart = configuration.watch_chart, pause_hidden = configuration.watch_pause_hidden }
+  return { command[1], command[2], command[3], Json.encode(value) }
+end
+
+-- The definition to save for a pane, with the pause and the interval the user chose there.
 function Pin.saved(definition, user_vars)
   local automatic = definition.automatic
   if user_vars and user_vars.kiwi_pin == "paused" then automatic = false elseif user_vars and user_vars.kiwi_pin == "watching" then automatic = true end
-  return { version = Pin.version, command = definition.command, directory = definition.directory, automatic = automatic }
+  local every = definition.every and user_vars and tonumber(user_vars.kiwi_pin_every) or nil
+  return { version = Pin.version, command = definition.command, directory = definition.directory, automatic = automatic,
+    every = every and interval(every) and every or definition.every, file = definition.file }
 end
 
 -- What Kiwi's command views ask about before they run it, by program and subcommand.
@@ -146,7 +173,7 @@ Schedule.__index = Schedule
 Pin.Schedule = Schedule
 
 function Schedule.new(options)
-  return setmetatable({ paused = options.automatic == false and "asked" or nil, unsure = options.unsure or nil, own = {}, repeats = 0 }, Schedule)
+  return setmetatable({ paused = options.automatic == false and "asked" or nil, unsure = options.unsure or nil, every = options.every, own = {}, repeats = 0 }, Schedule)
 end
 
 function Schedule:changed(paths, now)
@@ -164,7 +191,11 @@ end
 
 -- Seconds until a run is due, or nil when nothing waits.
 function Schedule:wait(now)
-  if not self.latest or self.running or self.paused or self.unsure then return nil end
+  if self.running or self.paused or self.unsure or self.hidden then return nil end
+  if self.every then -- from the start of the last run, but a slow command gets a rest and never runs twice at once
+    return self.finished and math.max(0, self.started + self.every - now, self.finished + Pin.after_run - now) or 0
+  end
+  if not self.latest then return nil end
   local due = math.min(self.latest + Pin.settle, self.first + Pin.longest_wait)
   if self.finished then due = math.max(due, self.finished + Pin.after_run) end
   return math.max(0, due - now)
@@ -180,6 +211,7 @@ end
 -- Whether an automatic run that is due should start. A command whose own writes keep starting it is paused.
 function Schedule:begin(now)
   if self:wait(now) ~= 0 then return false end
+  if self.every then self:start(false, now); return true end
   if not self.outside then
     if self.repeats >= Pin.maximum_repeats then
       self.paused, self.loop = "loop", sorted(self.written)
@@ -187,11 +219,12 @@ function Schedule:begin(now)
     end
     self.repeats = self.repeats + 1
   else self.repeats = 0 end
-  self:start()
+  self:start(false, now)
   return true
 end
 
-function Schedule:start(manual)
+function Schedule:start(manual, now)
+  self.started = now
   if manual then self.repeats = 0 end
   self.running, self.first, self.latest, self.outside, self.written, self.finished = true, nil, nil, nil, nil, nil
 end
