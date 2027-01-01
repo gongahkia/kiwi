@@ -47,6 +47,10 @@ return {
     Assert.equal(kinds("hi\243\160\129\129", { bracketed = true }), "tag")
     Assert.equal(kinds("a\226\128\139b", marked), "invisible")
     Assert.equal(kinds("cd pаypal", marked), "lookalike")
+    -- In an address any second alphabet counts, and so does a name made only of twins.
+    Assert.equal(kinds("open https://exampле.com/x", marked), "lookalike"); Assert.equal(kinds("open https://аррӏе.com", marked), "lookalike")
+    Assert.equal(Protection.review("open https://аррӏе.com", marked).reasons[1].detail, "“аррӏе” is written in letters of another alphabet.")
+    for _, text in ipairs({ "open https://пример.рф/страница", "open https://x.test/файл1", "echo лифтx", "echo сор" }) do Assert.equal(kinds(text, marked), "", text) end
     Assert.equal(kinds(("x"):rep(2048), { bracketed = true, large = 2048 }), "large")
     Assert.equal(kinds(("x"):rep(2048), { bracketed = true, large = 0 }), "")
     Assert.equal(kinds(("x\n"):rep(700000) .. "\27[201~", marked), "marker") -- found past the part that is checked closely
