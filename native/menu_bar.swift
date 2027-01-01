@@ -23,6 +23,17 @@ private func agoText(_ seconds: Double) -> String {
 private func shortened(_ text: String, _ limit: Int) -> String {
   text.count <= limit ? text : text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
 }
+/// A menu does not wrap by itself. Breaks between words, and inside one only when it fills a line.
+private func wrapped(_ text: String, _ width: Int) -> String {
+  var lines: [String] = [], line = ""
+  for word in text.split(separator: " ", omittingEmptySubsequences: false) {
+    var rest = String(word)
+    if !line.isEmpty && line.count + 1 + rest.count > width { lines.append(line); line = "" } else if !line.isEmpty { line += " " }
+    while rest.count > width { lines.append(String(rest.prefix(width))); rest = String(rest.dropFirst(width)) }
+    line += rest
+  }
+  return (lines + [line]).joined(separator: "\n")
+}
 private func pathTail(_ path: String) -> String { // keeps the end, which tells folders apart
   path.count <= 34 ? path : "…" + path.suffix(33)
 }
@@ -157,9 +168,18 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
   private func answers(_ pane: Pane, _ token: Int) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
+    func whole(_ item: NSMenuItem, _ color: NSColor) { // the submenu shows all of it, whatever its length
+      item.attributedTitle = NSAttributedString(string: wrapped(item.title, 64), attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: color])
+    }
+    if let note = pane.note {
+      let question = NSMenuItem(title: note, action: nil, keyEquivalent: "")
+      question.isEnabled = false
+      whole(question, .secondaryLabelColor)
+      menu.addItem(question); menu.addItem(.separator())
+    }
     for (index, option) in (pane.options ?? []).enumerated() {
-      let item = command("\(index + 1). " + shortened(option, 60), "", "answer \(token) \(index + 1)")
-      item.toolTip = option
+      let item = command("\(index + 1). " + option, "", "answer \(token) \(index + 1)")
+      if item.title.count > 64 { whole(item, .labelColor) }
       menu.addItem(item)
     }
     if (pane.options ?? []).isEmpty {

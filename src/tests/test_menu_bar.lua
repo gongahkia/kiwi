@@ -7,6 +7,7 @@ local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
 
 -- A manager with one window of `count` panes over a pretend clock and menu bar.
+local Base64 = require("kiwi.terminal.base64")
 local function world(count, commands)
   local w = { now = 100, sent = {}, log = {}, history = Status.new_history() }
   local panes = {}
@@ -179,5 +180,23 @@ return {
     Assert.truthy(#title <= MenuBar.maximum_bytes + 3)
     Assert.equal(title:sub(-5), "é…")
     Assert.equal(WindowTitle.fallback("/home/me/x", "/home/me"), "~/x")
+  end,
+
+  menu_bar_shows_a_question_whole_or_offers_no_answer = function()
+    for _, size in ipairs({ 900, 1500 }) do
+      local w = world(1)
+      w.manager.agents = { question = function() return 7 end }
+      local option = "Yes, and always allow " .. ("y"):rep(250)
+      w.start(1, "agent")
+      w.feed(1, "\27]7501;state=blocked:kind=permission:msg=" .. Base64.encode(("x"):rep(size)) .. "\27\\")
+      w.panes[1].session.terminal = Terminal.new({ columns = 300, rows = 10 }) -- wide enough for the long choice
+      w.feed(1, "\27]7501;state=blocked:kind=permission:msg=" .. Base64.encode(("x"):rep(size)) .. "\27\\\r\n \226\157\175 1. Yes\r\n   2. " .. option)
+      local item = w.step(1).items[1]
+      Assert.equal(item.token, size == 900 and 7 or nil)
+      if size == 900 then
+        Assert.truthy(item.note:find(("x"):rep(size), 1, true))
+        Assert.equal(item.options[2], option)
+      else Assert.equal(item.options, nil); Assert.truthy(#item.note < 250) end
+    end
   end,
 }

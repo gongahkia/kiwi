@@ -9,4 +9,5 @@
 - `make agents-check`, in a window: not run yet. So animation, pointer, clicks at the
   notch, the menu bar next to it, full-screen apps, several displays and the offer on
   first launch are **not verified**.
-- The menu bar item shortens a long question above its choices. Not fixed here.
+- The menu bar item used to shorten a long question above its choices. Its submenu now shows the
+  question and the choices whole, or offers no answers above 1,200 bytes. Not seen in a real menu yet.

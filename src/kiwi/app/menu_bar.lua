@@ -11,7 +11,7 @@ local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
 
-local MenuBar = { running_after = 2, interval = 0.2, maximum_bytes = 200 }
+local MenuBar = { running_after = 2, interval = 0.2, maximum_bytes = 200, maximum_question = 1200 }
 MenuBar.__index = MenuBar
 
 local needs = { permission = "Needs your permission", question = "Has a question", auth = "Needs you to sign in" }
@@ -110,9 +110,10 @@ function MenuBar:collect(now)
             item.token = self.manager.agents:question(session)
             local screen = item.token and self.commands and PaneText.read(state, nil, nil, Reply.maximum_screen_bytes)
             item.options = screen and Reply.options(screen.text) or nil
-            for index, option in ipairs(item.options or {}) do item.options[index] = shorten(option, MenuBar.maximum_bytes) end
+            -- Nobody should approve what they cannot read whole: such a question is answered in its pane.
+            if #(item.note or "") > MenuBar.maximum_question then item.token, item.options = nil, nil end
           end
-          item.title, item.note = shorten(item.title, MenuBar.maximum_bytes), item.note and shorten(item.note, MenuBar.maximum_bytes)
+          item.title, item.note = shorten(item.title, MenuBar.maximum_bytes), item.note and (item.token and item.note or shorten(item.note, MenuBar.maximum_bytes))
           items[item.id], sessions[item.id] = item, session
         end
       end
