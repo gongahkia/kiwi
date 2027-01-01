@@ -238,7 +238,8 @@ function Manager:configure_notch(configuration)
   if not self.window_api.notch_set then return end
   self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api)
   local wanted = configuration.notch_panel and not (self.options.command or self.options.record)
-  self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
+  self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands,
+    configuration.notch_after, require("kiwi.app.notch").look(configuration))
 end
 
 function Manager:configure_settings(configuration, path)

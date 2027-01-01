@@ -4,6 +4,7 @@
 -- A pane the user is looking at is no news, so it is left out unless `notch-when = always`.
 -- The listing is sent only when it changed: the Swift side counts the seconds itself.
 local Activity = require("kiwi.app.activity")
+local Config = require("kiwi.config")
 local Json = require("kiwi.json")
 local MenuBar = require("kiwi.app.menu_bar")
 local PaneText = require("kiwi.app.pane_text")
@@ -31,9 +32,21 @@ function Notch.new(manager, api)
     seen = setmetatable({}, { __mode = "k" }) }, Notch)
 end
 
-function Notch:configure(wanted, show, always, commands)
+-- How the panel looks and opens, for AppKit and for the sample in the Settings window.
+function Notch.look(configuration)
+  local function chosen(key, field)
+    local names = {}
+    for _, name in ipairs(Config.lists[key]) do if configuration[field][name] then names[#names + 1] = name end end
+    return Json.array(names)
+  end
+  return { beside = chosen("notch-beside", "notch_beside"), buttons = chosen("notch-buttons", "notch_buttons"), progress = configuration.notch_progress,
+    open = configuration.notch_open, delay = configuration.notch_hover_delay, stay = configuration.notch_stay, haptics = configuration.notch_haptics,
+    moves = configuration.notch_animation, width = configuration.notch_width, display = configuration.notch_display, fullScreen = configuration.notch_in_full_screen }
+end
+
+function Notch:configure(wanted, show, always, commands, after, look)
   if wanted ~= self.wanted then self.override = nil end -- a changed setting ends an earlier toggle
-  self.wanted, self.show, self.always, self.commands = wanted, show, always, commands
+  self.wanted, self.show, self.always, self.commands, self.after, self.appearance = wanted, show, always, commands, after, look
   self:sync()
 end
 
@@ -185,7 +198,7 @@ function Notch:update()
   if self.present and signature == self.signature and not opened then return end
   if opened then self.serial = self.serial + 1 end
   self.present, self.signature, self.sessions = true, signature, sessions
-  self.api.notch_set(Json.encode({ lead = lead, flash = opened, serial = self.serial, items = Json.array(items) }))
+  self.api.notch_set(Json.encode({ lead = lead, flash = opened, serial = self.serial, look = self.appearance, items = Json.array(items) }))
 end
 
 function Notch:timeout(timeout)
@@ -200,6 +213,7 @@ function Notch:pump()
   if choice == "new-window" then done, reason = self.manager:request_window(nil, { kind = "standalone" })
   elseif choice == "quick-terminal" then done, reason = self.manager:toggle_quick_terminal()
   elseif choice == "overview" then done, reason = self.manager:pane_overview():toggle()
+  elseif choice == "settings" then done, reason = self.manager:show_settings()
   elseif choice:match("^answer %d+ ") then
     local token, text = choice:match("^answer (%d+) (.*)$")
     self.manager:answer(tonumber(token), text) -- it reports and shows the pane itself

@@ -27,6 +27,7 @@ local function choice(key, title, detail, options, more)
   return item
 end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
+local function notch(name, part, title, detail) return switch("notch-" .. name, title, detail, { part = part, needs = "notch-panel" }) end
 local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
 
 local themes = {}
@@ -96,6 +97,8 @@ Settings.pages = {
     { items = {
       switch("notch-panel", "Show Kiwi in the notch", "Grows out of the notch while something runs. Without a notch it hangs from the top of the screen."),
       choice("notch-when", "Show", nil, { { "away", "Panes I am not looking at" }, { "always", "Every pane" } }, { needs = "notch-panel" }),
+      number("notch-after", "For commands that take at least", "One that reports progress shows at once.", 1, 120, 1, { unit = "s", top = 3600, needs = "notch-panel" }),
+      number("notch-stay", "Open by itself for", "When something ends or needs you.", 0, 30, 1, { unit = "s", top = 60, zero = "Never", needs = "notch-panel" }),
     } },
     { title = "What it shows", items = {
       shown("commands", "Commands that take a while", "A timer, or a ring for progress."),
@@ -104,6 +107,24 @@ Settings.pages = {
       shown("passwords", "Password prompts", "Says which pane asks. You type the password there, never in the panel."),
       shown("bells", "Bells", "When a program rings in a pane you are not looking at."),
       shown("agents", "Coding agents", "Questions, with their choices as buttons."),
+    } },
+    { title = "Beside the notch", items = {
+      notch("beside", "mark", "Icon or progress ring"), notch("beside", "time", "Time or progress"), notch("beside", "name", "Name of the command", "Takes room from the menu bar."),
+      choice("notch-progress", "With known progress, show", nil, { { "percent", "The percentage" }, { "time", "The time so far" } }, { needs = "notch-panel" }),
+    } },
+    { title = "Opening it", items = {
+      choice("notch-open", "Opens when I", nil, { { "hover", "Point at it" }, { "click", "Click it" } }, { needs = "notch-panel" }),
+      number("notch-hover-delay", "After pointing for", nil, 0, 1, 0.05, { unit = "s", top = 2, zero = "At once", needs = { "notch-panel", "notch-open=hover" } }),
+      switch("notch-haptics", "Tap on the trackpad as it opens", nil, { needs = "notch-panel" }),
+      switch("notch-animation", "Animate it", nil, { needs = "notch-panel" }),
+      number("notch-width", "Width when open", nil, 360, 600, 20, { needs = "notch-panel" }),
+    } },
+    { title = "Buttons when it is open", items = {
+      notch("buttons", "new-window", "New Window"), notch("buttons", "quick-terminal", "Quick Terminal"), notch("buttons", "overview", "Overview"), notch("buttons", "settings", "Settings"),
+    } },
+    { title = "Where", items = {
+      choice("notch-display", "Display", "With more than one.", { { "notch", "The one with a notch" }, { "menu-bar", "The main one" }, { "active", "The one I am using" } }, { needs = "notch-panel" }),
+      switch("notch-in-full-screen", "Also over full-screen apps", nil, { needs = "notch-panel" }),
     } },
   } },
   { id = "bar", title = "Menu Bar", icon = "menubar.rectangle", color = "teal", preview = "menu-bar", groups = {
@@ -363,6 +384,7 @@ function Settings:listing(problem)
   local palette = {}
   for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
   return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+    notch = require("kiwi.app.notch").look(configuration),
     menu_bar = require("kiwi.app.menu_bar").look(configuration),
     theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
       size = configuration.font_size, opacity = configuration.background_opacity, cursor = configuration.cursor_style } }

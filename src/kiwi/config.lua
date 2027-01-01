@@ -62,6 +62,18 @@ Config.edit_template = [[# Kiwi configuration
 # notch-panel = false
 # notch-show = commands, results, pins, passwords
 # notch-when = away
+# notch-after = 10
+# notch-stay = 4
+# notch-beside = mark, time
+# notch-progress = percent
+# notch-open = hover
+# notch-hover-delay = 0.15
+# notch-haptics = true
+# notch-animation = true
+# notch-width = 420
+# notch-buttons = new-window, quick-terminal, overview
+# notch-display = notch
+# notch-in-full-screen = true
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -351,6 +363,18 @@ local function defaults()
     notch_panel = false,
     notch_show = { commands = true, results = true, pins = true, passwords = true, bells = false, agents = false },
     notch_when = "away",
+    notch_after = 10,
+    notch_stay = 4,
+    notch_beside = { mark = true, time = true, name = false },
+    notch_progress = "percent",
+    notch_open = "hover",
+    notch_hover_delay = 0.15,
+    notch_haptics = true,
+    notch_animation = true,
+    notch_width = 420,
+    notch_buttons = { ["new-window"] = true, ["quick-terminal"] = true, overview = true, settings = false },
+    notch_display = "notch",
+    notch_in_full_screen = true,
     agent_changes = true,
     inbox = false,
     keep_awake_while_working = true,
@@ -602,14 +626,17 @@ end
 -- Settings that are one of a few words, a list of them, or a number between bounds.
 local words = {
   ["menu-bar-icon"] = { "filled", "outline" }, ["menu-bar-badge"] = { "color", "plain" }, ["menu-bar-text"] = { "none", "count", "time" },
-  ["notch-when"] = { "away", "always" },
+  ["notch-when"] = { "away", "always" }, ["notch-open"] = { "hover", "click" }, ["notch-progress"] = { "percent", "time" }, ["notch-display"] = { "notch", "menu-bar", "active" },
 }
 Config.lists = {
   ["menu-bar-states"] = { "waiting", "failed", "running" },
   ["menu-bar-show"] = { "waiting", "running", "failed", "show-kiwi", "new-window", "quick-terminal", "overview", "about" },
   ["notch-show"] = { "commands", "results", "pins", "passwords", "bells", "agents" },
+  ["notch-beside"] = { "mark", "time", "name" },
+  ["notch-buttons"] = { "new-window", "quick-terminal", "overview", "settings" },
 }
-local bounds = { ["menu-bar-list-length"] = { 1, 30 }, ["menu-bar-failed-minutes"] = { 0, 1440 } }
+local bounds = { ["menu-bar-list-length"] = { 1, 30 }, ["menu-bar-failed-minutes"] = { 0, 1440 },
+  ["notch-after"] = { 1, 3600 }, ["notch-stay"] = { 0, 60 }, ["notch-width"] = { 360, 600 } }
 
 local function sentence(names, last)
   return #names < 2 and names[1] or table.concat(names, ", ", 1, #names - 1) .. " " .. last .. " " .. names[#names]
@@ -713,8 +740,12 @@ local function apply_value(config, key, raw, line)
     config.quick_terminal_animation_duration = value
   elseif key == "menu-bar-item" or key == "menu-bar-animation" or key == "menu-bar-hide-when-idle" then
     config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
-  elseif key == "notch-panel" then
-    config.notch_panel = parse_boolean(raw, line)
+  elseif key == "notch-panel" or key == "notch-haptics" or key == "notch-animation" or key == "notch-in-full-screen" then
+    config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif key == "notch-hover-delay" then
+    local value = tonumber(parse_string(raw, line))
+    if not value or not (value >= 0 and value <= 2) then error("configuration line " .. line .. " notch-hover-delay must be 0 to 2 seconds") end
+    config.notch_hover_delay = value
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "agent-changes" then

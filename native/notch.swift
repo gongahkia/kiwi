@@ -10,7 +10,12 @@ private struct Entry: Decodable {
   var note: String?, place: String?, elapsed: Double?, estimate: Double?, ago: Double?, progress: Double?, trouble: String?
   var working: Bool?, token: Int?, options: [String]?
 }
-private struct Listing: Decodable { var lead: Int?, flash: Int?, serial: Int, items: [Entry] }
+private struct Listing: Decodable { var lead: Int?, flash: Int?, serial: Int, look: NotchLook?, items: [Entry] }
+/// The `notch-*` settings.
+struct NotchLook: Decodable {
+  var beside = ["mark", "time"], buttons = ["new-window", "quick-terminal", "overview"], progress = "percent", open = "hover", delay = 0.15, stay = 4.0
+  var haptics = true, moves = true, width = 420.0, display = "notch", fullScreen = true
+}
 
 private func clockText(_ seconds: Double) -> String { // as in command_status.lua
   let whole = Int(max(0, seconds))
@@ -20,7 +25,7 @@ private func agoText(_ seconds: Double) -> String { seconds < 60 ? "now" : secon
 
 // The panel is black in light mode too, like the notch it continues, so its colors are fixed.
 private let bright = NSColor.white, soft = NSColor(white: 1, alpha: 0.62)
-private func look(_ entry: Entry) -> (symbol: String, color: NSColor) {
+private func symbolAndColor(_ entry: Entry) -> (symbol: String, color: NSColor) {
   switch entry.kind {
   case "password": return ("key.fill", .systemYellow)
   case "waiting": return ("hand.raised.fill", .systemOrange)
@@ -65,8 +70,8 @@ private extension Entry {
     return min(0.95, (elapsed + waited) / estimate)
   }
   /// At the right edge of a row and beside the notch.
-  func time(_ waited: Double) -> String {
-    if let progress { return "\(Int(progress))%" }
+  func time(_ waited: Double, percent: Bool = true) -> String {
+    if let progress, percent || elapsed == nil { return "\(Int(progress))%" }
     if let elapsed { return clockText(elapsed + waited) }
     return ago.map { agoText($0 + waited) } ?? ""
   }
@@ -108,7 +113,7 @@ private extension Entry {
   var buttons: [NSButton] = []
   init(_ entry: Entry) {
     self.entry = entry
-    let (symbol, color) = look(entry)
+    let (symbol, color) = symbolAndColor(entry)
     title = label(entry.title, 13, .medium, bright); detail = label("", 11, .regular, soft); time = label("", 12, .medium, soft)
     icon = picture(symbol, 14, color); ring.color = color
     super.init(frame: .zero)
@@ -159,9 +164,9 @@ private extension Entry {
 }
 
 @MainActor private final class Shortcut: Hover {
-  let icon: NSImageView, name: NSTextField
+  let icon: NSImageView, name: NSTextField, choice: String
   init(_ title: String, _ symbol: String, _ choice: String) {
-    icon = picture(symbol, 12, bright); name = label(title, 12, .medium, bright)
+    icon = picture(symbol, 12, bright); name = label(title, 12, .medium, bright); self.choice = choice
     super.init(frame: .zero)
     addSubview(icon); addSubview(name)
     action = { kiwiNotch.choose(choice) }
@@ -173,7 +178,9 @@ private extension Entry {
   }
   override func layout() {
     super.layout()
-    let width = ceil(name.intrinsicContentSize.width), x = (bounds.width - width - 22) / 2
+    let width = ceil(name.intrinsicContentSize.width)
+    name.isHidden = width + 34 > bounds.width; toolTip = name.isHidden ? name.stringValue : nil // four in a narrow panel
+    let x = name.isHidden ? (bounds.width - 18) / 2 : (bounds.width - width - 22) / 2
     icon.frame = NSRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18)
     name.frame = NSRect(x: x + 22, y: (bounds.height - 15) / 2, width: width + 8, height: 15)
   }
@@ -185,10 +192,11 @@ private enum Stage: String { case idle, compact, peek, open }
 @MainActor private final class NotchView: NSView {
   let shape = CAShapeLayer(), content = NSView(), mask = CAShapeLayer()
   var stage = Stage.idle, notch = NSSize.zero, real = true
-  var listing = Listing(lead: nil, flash: nil, serial: 0, items: []), receivedAt = 0.0
+  var listing = Listing(lead: nil, flash: nil, serial: 0, look: nil, items: []), receivedAt = 0.0
   var rows: [Row] = [], wing: (NSView, NSTextField, Entry)?
   var box = NSRect.zero, tracking: NSTrackingArea?, sample = false // a sample in the Settings window reacts to nothing
   var waited: Double { monotonic() - receivedAt }
+  var look = NotchLook()
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -220,7 +228,8 @@ private enum Stage: String { case idle, compact, peek, open }
   func entry(_ id: Int?) -> Entry? { listing.items.first { $0.id == id } }
 
   /// Build what this stage shows and move the shape there.
-  func show(_ next: Stage, animated: Bool) {
+  func show(_ next: Stage, animated wanted: Bool) {
+    let animated = wanted && look.moves
     let before = stage, old = content.subviews
     stage = next; rows = []; wing = nil
     var parts: [NSView] = []
@@ -228,25 +237,31 @@ private enum Stage: String { case idle, compact, peek, open }
     switch next {
     case .idle: box = NSRect(x: middle - notch.width / 2, y: top - (real ? notch.height : 0), width: notch.width, height: real ? notch.height : 0)
     case .compact:
-      guard let lead = entry(listing.lead) else { return show(.idle, animated: animated) }
-      let (symbol, color) = look(lead)
-      let words = label(lead.time(waited), 12, .semibold, color)
+      guard let lead = entry(listing.lead), !look.beside.isEmpty else { return show(.idle, animated: animated) }
+      let (symbol, color) = symbolAndColor(lead)
+      let timed = look.beside.contains("time"), marked = look.beside.contains("mark")
+      let words = label(timed ? lead.time(waited, percent: look.progress == "percent") : "", 12, .semibold, color)
+      let name = look.beside.contains("name") ? label(lead.title, 12, .medium, bright) : nil
+      let named = name.map { min(120, ceil($0.intrinsicContentSize.width) + 4) } ?? 0
       // Both wings are as wide as the wider one, or the shape would look pushed to one side of the notch.
-      let side = max(34, ceil(words.intrinsicContentSize.width) + 20)
-      box = NSRect(x: middle - notch.width / 2 - side, y: top - notch.height, width: notch.width + side * 2, height: notch.height)
+      // Without a notch there is no middle to keep.
+      let other = max(34, ceil(words.intrinsicContentSize.width) + 20), side = max(other, name == nil ? 0 : named + (marked ? 42 : 20))
+      let right = real ? side : timed ? other : 0
+      box = NSRect(x: middle - (notch.width + side + right) / 2, y: top - notch.height, width: notch.width + side + right, height: notch.height)
       let mark: NSView
-      if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
-      mark.frame = NSRect(x: box.minX + (real ? (side - 16) / 2 : 12), y: box.midY - 8, width: 16, height: 16)
-      words.alignment = .center
-      words.frame = NSRect(x: box.maxX - side, y: box.midY - 8, width: side, height: 16)
+      if !marked { mark = NSView() } else if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
+      mark.frame = NSRect(x: box.minX + (real && name == nil ? (side - 16) / 2 : 12), y: box.midY - 8, width: 16, height: 16)
+      words.alignment = name == nil ? .center : .right
+      words.frame = NSRect(x: box.maxX - right, y: box.midY - 8, width: max(0, right - (name == nil ? 0 : 12)), height: 16)
+      name?.frame = NSRect(x: box.minX + (marked ? 34 : 12), y: box.midY - 8, width: named, height: 16)
       wing = (mark, words, lead)
-      parts = [mark, words]
+      parts = [mark] + (timed ? [words] : []) + [name].compactMap { $0 }
       let others = listing.items.filter { $0.id != lead.id && !$0.kind.hasPrefix("pin_passed") }.count
-      if words.stringValue.isEmpty && others > 0 { words.stringValue = "+\(others)" }
+      if timed && words.stringValue.isEmpty && others > 0 { words.stringValue = "+\(others)" }
     case .peek, .open:
       let shown = next == .peek ? [entry(listing.flash) ?? entry(listing.lead)].compactMap { $0 } : listing.items
-      let width: CGFloat = max(next == .peek ? 360 : 420, notch.width + 80), head = real ? notch.height : 10
-      var room = bounds.height - head - 90
+      let width: CGFloat = min(max(look.width - (next == .peek ? 60 : 0), notch.width + 80), bounds.width - 24), head = real ? notch.height : 10
+      var room = bounds.height - head - (next == .open ? 90 : 10)
       for entry in shown {
         let row = Row(entry), high = row.height(width - 16)
         if high > room && !row.buttons.isEmpty { continue } // too long to show whole: the pane itself has it
@@ -258,7 +273,7 @@ private enum Stage: String { case idle, compact, peek, open }
       }
       let hidden = next == .open ? listing.items.count - rows.count : 0
       var height = head + 8 + rows.reduce(0) { $0 + $1.height(width - 16) + 2 }
-      if next == .open { height += (rows.isEmpty ? 34 : 0) + (hidden > 0 && !rows.isEmpty ? 20 : 0) + 44 }
+      if next == .open { height += (rows.isEmpty ? 34 : 0) + (hidden > 0 && !rows.isEmpty ? 20 : 0) + (look.buttons.isEmpty ? 4 : 44) }
       box = NSRect(x: middle - width / 2, y: top - height, width: width, height: height)
       var y = top - head
       for row in rows { let high = row.height(width - 16); y -= high + 2; row.frame = NSRect(x: box.minX + 8, y: y, width: width - 16, height: high) }
@@ -271,8 +286,8 @@ private enum Stage: String { case idle, compact, peek, open }
           let more = label("\(hidden) more", 11, .regular, soft); more.alignment = .center
           more.frame = NSRect(x: box.minX, y: y - 18, width: width, height: 14); parts.append(more)
         }
-        let buttons = [Shortcut("New Window", "macwindow", "new-window"), Shortcut("Quick Terminal", "rectangle.topthird.inset.filled", "quick-terminal"), Shortcut("Overview", "square.grid.2x2", "overview")]
-        let each = (width - 24 - 12) / 3
+        let buttons = [Shortcut("New Window", "macwindow", "new-window"), Shortcut("Quick Terminal", "rectangle.topthird.inset.filled", "quick-terminal"), Shortcut("Overview", "square.grid.2x2", "overview"), Shortcut("Settings", "gearshape.fill", "settings")].filter { look.buttons.contains($0.choice) }
+        let each = (width - 24 - CGFloat(buttons.count - 1) * 6) / CGFloat(max(1, buttons.count))
         for (index, button) in buttons.enumerated() { button.frame = NSRect(x: box.minX + 12 + CGFloat(index) * (each + 6), y: box.minY + 12, width: each, height: 28); parts.append(button) }
       }
     }
@@ -309,7 +324,7 @@ private enum Stage: String { case idle, compact, peek, open }
 
   func tick() {
     if let (mark, words, lead) = wing {
-      let text = lead.time(waited)
+      let text = look.beside.contains("time") ? lead.time(waited, percent: look.progress == "percent") : ""
       if !text.isEmpty && text.count != words.stringValue.count { return show(.compact, animated: false) } // 9:59 to 10:00 needs more room
       if !text.isEmpty { words.stringValue = text }
       (mark as? Ring)?.fraction = lead.fraction(waited)
@@ -336,12 +351,13 @@ private enum Stage: String { case idle, compact, peek, open }
 /// The panel over a piece of desktop, going through what it does, for the Settings window.
 @MainActor private final class NotchSample: NSView {
   let panel: NotchView, listings: [Listing], order: [Stage] = [.compact, .peek, .compact, .open, .idle]
+  var look = NotchLook() { didSet { panel.look = look; if step > 0 { step -= 1; advance(animated: false) } } }
   var step = 0, timer: Timer?
   init(_ size: NSSize) {
-    let build = Entry(id: 1, kind: "running", title: "make release", place: "~/code/kiwi", elapsed: 83, estimate: 130)
+    let build = Entry(id: 1, kind: "running", title: "make release", place: "~/code/kiwi", elapsed: 83, progress: 64)
     let done = Entry(id: 1, kind: "done", title: "make release", note: "Took 2:08", place: "~/code/kiwi", ago: 1)
-    listings = [Listing(lead: 1, flash: nil, serial: 0, items: [build]), Listing(lead: 1, flash: 1, serial: 1, items: [done]), Listing(lead: 1, flash: nil, serial: 1, items: [done]),
-                Listing(lead: nil, flash: nil, serial: 1, items: []), Listing(lead: nil, flash: nil, serial: 1, items: [])]
+    listings = [Listing(lead: 1, flash: nil, serial: 0, look: nil, items: [build]), Listing(lead: 1, flash: 1, serial: 1, look: nil, items: [done]), Listing(lead: 1, flash: nil, serial: 1, look: nil, items: [done]),
+                Listing(lead: nil, flash: nil, serial: 1, look: nil, items: []), Listing(lead: nil, flash: nil, serial: 1, look: nil, items: [])]
     panel = NotchView(frame: NSRect(origin: .zero, size: size))
     super.init(frame: NSRect(origin: .zero, size: size))
     wantsLayer = true; layer?.cornerRadius = 10; layer?.masksToBounds = true
@@ -357,7 +373,8 @@ private enum Stage: String { case idle, compact, peek, open }
   }
   func advance(animated: Bool) {
     panel.listing = listings[step % order.count]; panel.receivedAt = monotonic()
-    panel.show(order[step % order.count], animated: animated)
+    let stage = order[step % order.count]
+    panel.show(stage == .peek && look.stay == 0 ? .compact : stage, animated: animated)
     step += 1
   }
   override func viewDidMoveToWindow() { // it moves only while the page is open
@@ -371,6 +388,7 @@ private enum Stage: String { case idle, compact, peek, open }
   }
 }
 @MainActor func kiwiNotchPreview(_ size: NSSize) -> NSView { NotchSample(size) }
+@MainActor func kiwiNotchPreview(_ view: NSView?, _ look: NotchLook) { (view as? NotchSample)?.look = look }
 
 private final class NotchPanel: NSPanel {
   override var canBecomeKey: Bool { false } // it never takes the keyboard from the app in front
@@ -382,35 +400,41 @@ private final class NotchPanel: NSPanel {
   var panel: NotchPanel?, view: NotchView?
   var chosen: [String] = [], handedOver: UnsafeMutablePointer<CChar>?
   var timer: Timer?, opening: Timer?, closing: Timer?
-  var inside = false, serial = 0, observer: NSObjectProtocol?
+  var inside = false, serial = 0, observer: NSObjectProtocol?, switched: NSObjectProtocol?
 
-  /// The display with a notch, or else the one with the menu bar.
-  static func place() -> (NSScreen, NSSize, Bool)? {
-    for screen in NSScreen.screens where screen.safeAreaInsets.top > 0 {
+  /// The display with a notch, or else the one with the menu bar; or as `notch-display` says.
+  static func place(_ display: String) -> (NSScreen, NSSize, Bool)? {
+    let wanted = display == "active" ? NSScreen.main : display == "menu-bar" ? NSScreen.screens.first : nil
+    for screen in wanted.map({ [$0] }) ?? NSScreen.screens where screen.safeAreaInsets.top > 0 {
       if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
         return (screen, NSSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top), true)
       }
     }
-    guard let screen = NSScreen.screens.first else { return nil }
+    guard let screen = wanted ?? NSScreen.screens.first else { return nil }
     return (screen, NSSize(width: 12, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY)), false)
   }
 
+  static func frame(_ screen: NSScreen) -> NSRect { NSRect(x: screen.frame.midX - 320, y: screen.frame.maxY - 600, width: 640, height: 600) }
   func settle() {
-    guard let panel, let view, let (screen, notch, real) = Self.place() else { return }
-    let size = NSSize(width: 640, height: 600)
-    panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height), display: false)
+    guard let panel, let view, let (screen, notch, real) = Self.place(view.look.display) else { return }
+    panel.setFrame(Self.frame(screen), display: false)
     view.notch = notch; view.real = real
     view.show(rest, animated: false)
   }
 
-  var rest: Stage { view?.entry(view?.listing.lead) != nil ? .compact : .idle }
+  /// To the display that `notch-display` means now, unless the panel is in use.
+  func follow() {
+    guard let panel, let view, view.stage == .idle || view.stage == .compact, let (screen, _, _) = Self.place(view.look.display), panel.frame != Self.frame(screen) else { return }
+    settle()
+  }
+
+  var rest: Stage { view?.entry(view?.listing.lead) != nil && view?.look.beside.isEmpty == false ? .compact : .idle }
 
   func set(_ listing: Listing) {
     if panel == nil {
       let made = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
       made.isOpaque = false; made.backgroundColor = .clear; made.hasShadow = false; made.isReleasedWhenClosed = false; made.hidesOnDeactivate = false
       made.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-      made.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
       made.title = "Kiwi Activity"
       made.setAccessibilityLabel("Kiwi Activity")
       let drawn = NotchView(frame: NSRect(x: 0, y: 0, width: 640, height: 600))
@@ -419,21 +443,29 @@ private final class NotchPanel: NSPanel {
       observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
         MainActor.assumeIsolated { kiwiNotch.settle() }
       }
-      view?.listing = listing; view?.receivedAt = monotonic()
+      switched = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { kiwiNotch.follow() }
+      }
+      view?.listing = listing; view?.receivedAt = monotonic(); view?.look = listing.look ?? NotchLook()
+      made.collectionBehavior = behavior
       settle()
       made.orderFrontRegardless()
     }
     guard let view else { return }
-    view.listing = listing; view.receivedAt = monotonic()
+    view.listing = listing; view.receivedAt = monotonic(); view.look = listing.look ?? NotchLook()
+    if panel?.collectionBehavior != behavior { panel?.collectionBehavior = behavior }
+    follow()
     if view.stage == .open { view.show(.open, animated: false) }
-    else if listing.flash != nil && listing.serial != serial {
+    else if listing.flash != nil && listing.serial != serial && view.look.stay > 0 {
       serial = listing.serial
       view.show(.peek, animated: true)
-      close(after: view.rows.first?.buttons.isEmpty == false ? 12 : 4)
+      close(after: view.rows.first?.buttons.isEmpty == false ? max(12, view.look.stay) : view.look.stay)
     } else if view.stage != .peek { view.show(rest, animated: true) }
     else if view.entry(listing.flash) == nil && closing == nil { view.show(rest, animated: true) }
     schedule()
   }
+
+  var behavior: NSWindow.CollectionBehavior { [.canJoinAllSpaces, .stationary, .ignoresCycle, view?.look.fullScreen == false ? .fullScreenNone : .fullScreenAuxiliary] }
 
   /// Once a second and only while a time is on screen; nothing of this wakes Lua.
   func schedule() {
@@ -460,18 +492,19 @@ private final class NotchPanel: NSPanel {
     if now {
       closing?.invalidate(); closing = nil
       // A pointer on its way to the menu bar should not open it.
-      if view?.stage != .open { opening = later(view?.stage == .peek ? 0.35 : 0.15) { [self] in opening = nil; open() } }
+      guard let view, view.look.open == "hover" else { return }
+      if view.stage != .open { opening = later(view.look.delay + (view.stage == .peek ? 0.2 : 0)) { [self] in opening = nil; open() } }
     } else { close(after: 0.25) }
   }
   func open() {
     guard let view, view.stage != .open else { return }
-    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    if view.look.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     view.show(.open, animated: true); schedule()
   }
   func clicked() { if view?.stage != .open { opening?.invalidate(); opening = nil; open() } }
   func choose(_ choice: String) {
     chosen.append(choice)
-    if choice == "new-window" || choice == "overview" { NSApp.activate(ignoringOtherApps: true) } // or it opens behind the app in front
+    if ["new-window", "overview", "settings"].contains(choice) { NSApp.activate(ignoringOtherApps: true) } // or it opens behind the app in front
     if !choice.hasPrefix("answer ") { view?.show(rest, animated: true); schedule() }
     glfwPostEmptyEvent()
   }
@@ -479,7 +512,8 @@ private final class NotchPanel: NSPanel {
     [timer, opening, closing].forEach { $0?.invalidate() }
     timer = nil; opening = nil; closing = nil; inside = false; serial = 0; chosen = []
     if let observer { NotificationCenter.default.removeObserver(observer) }
-    observer = nil
+    if let switched { NSWorkspace.shared.notificationCenter.removeObserver(switched) }
+    observer = nil; switched = nil
     panel?.orderOut(nil); panel?.close(); panel = nil; view = nil
   }
 }
@@ -494,7 +528,7 @@ public func kiwi_notch_set(_ json: UnsafePointer<CChar>?) -> Int32 {
   return 1
 }
 
-/// The next choice: an entry's number, "new-window", "quick-terminal", "overview", "answer TOKEN NUMBER", or NULL.
+/// The next choice: an entry's number, "new-window", "quick-terminal", "overview", "settings", "answer TOKEN NUMBER", or NULL.
 @MainActor @_cdecl("kiwi_notch_take")
 public func kiwi_notch_take() -> UnsafePointer<CChar>? {
   guard !kiwiNotch.chosen.isEmpty else { return nil }
@@ -518,7 +552,7 @@ public func kiwi_notch_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<CC
     guard parts.count == 5, let stage = Stage(rawValue: parts[1]), let listing = try? JSONDecoder().decode(Listing.self, from: Data(parts[4].utf8)) else { return nil }
     let size = NSSize(width: 640, height: 600), view = NotchView(frame: NSRect(origin: .zero, size: size))
     view.notch = parts[2] == "notch" ? NSSize(width: 179, height: 32) : NSSize(width: 12, height: 24); view.real = parts[2] == "notch"
-    view.listing = listing; view.receivedAt = monotonic()
+    view.listing = listing; view.receivedAt = monotonic(); view.look = listing.look ?? NotchLook()
     view.show(stage, animated: false); view.layoutSubtreeIfNeeded()
     guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1280, pixelsHigh: 1200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let context = NSGraphicsContext(bitmapImageRep: image) else { return nil }
