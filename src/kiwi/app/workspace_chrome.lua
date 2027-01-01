@@ -1,12 +1,13 @@
+local Activity = require("kiwi.app.activity")
 local PaneLayout = require("kiwi.app.pane_layout")
 local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
 
-local Chrome = { scrollbar = 1, vertical = 2, horizontal = 3, hint = 4, map = 5, map_seconds = 0.1 }
+local Chrome = { scrollbar = 1, vertical = 2, horizontal = 3, hint = 4, map = 5, progress = 6, progress_height = 3, map_seconds = 0.1 }
 Chrome.__index = Chrome
 
 function Chrome.new(window)
-  return setmetatable({ window = window, scrollbars = {}, maps = {}, visible = false }, Chrome)
+  return setmetatable({ window = window, scrollbars = {}, maps = {}, progress = {}, visible = false }, Chrome)
 end
 
 -- A tooltip: the command, then how it went. Kept on the region, because it changes only when the command ends.
@@ -69,8 +70,15 @@ function Chrome:sync(spec, handler)
   for id in pairs(self.maps) do
     if not layouts[id] then self.maps[id] = nil; changed = true end
   end
+  for id in pairs(self.progress) do
+    if not layouts[id] then self.progress[id] = nil; changed = true end
+  end
   for id, layout in pairs(layouts) do
     local model = Terminal.state(spec.workspace.panes[id].session.terminal)
+    local kind, percent
+    if spec.progress_bar then kind, percent = Activity.bar(model) end
+    local key = kind and kind * 1000 + (percent or 999) or nil
+    if self.progress[id] ~= key then self.progress[id] = key; changed = true end
     local size = spec.scrollbar == "always" and model.active_screen == model.primary and model:view_history_size() or 0
     local offset = model:view_offset() + (model.history_fraction or 0)
     local bar = self.scrollbars[id]
@@ -94,6 +102,14 @@ function Chrome:sync(spec, handler)
   local map_width = spec.command_map and math.ceil(PaneLayout.map_width * scale) or 0
   for id, layout in pairs(layouts) do
     local bar, map, viewport = self.scrollbars[id], self.maps[id], layout.viewport
+    local progress = self.progress[id]
+    if progress then -- along the pane's top edge, out to the window's where nothing is in between
+      local bounds = layout.bounds
+      local left = bounds.x <= spec.inset and PaneLayout.sidebar(self.window, scale) or bounds.x
+      local right = bounds.x + bounds.width + font.cell_width >= spec.width - spec.inset - (spec.gutter or 0) and spec.width or bounds.x + bounds.width
+      local item = add(Chrome.progress, id, left, bounds.y <= spec.inset_y and 0 or bounds.y, right - left, Chrome.progress_height * scale)
+      item.value, item.upper = progress % 1000 <= 100 and progress % 1000 or -1, math.floor(progress / 1000)
+    end
     -- Right after the text, in room the grid keeps for it, so before a bar that stays visible.
     local map_x = viewport.x + viewport.width
     if map and #map.marks > 0 and map_x + map_width <= (layout.scrollbar_right or spec.width) then

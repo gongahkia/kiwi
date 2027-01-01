@@ -72,6 +72,7 @@ Config.edit_template = [[# Kiwi configuration
 # restore-command-blocks = false
 # scrollbar = always
 # command-map = true
+# progress-bar = true
 # overview-pinch = true
 # peek = true
 # command-timer = true
@@ -274,6 +275,7 @@ local function defaults()
     restore_command_blocks = false,
     scrollbar = "always",
     command_map = true,
+    progress_bar = true,
     overview_pinch = true,
     peek = true,
     command_timer = true,
@@ -707,6 +709,8 @@ local function apply_value(config, key, raw, line)
     config.peek = parse_boolean(raw, line)
   elseif key == "overview-pinch" then
     config.overview_pinch = parse_boolean(raw, line)
+  elseif key == "progress-bar" then
+    config.progress_bar = parse_boolean(raw, line)
   elseif key == "command-map" then
     config.command_map = parse_boolean(raw, line)
   elseif key == "command-timer" then

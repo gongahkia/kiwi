@@ -1973,7 +1973,8 @@ function Controller.run(window, host, options)
       if configuration.activity_indicators then
         -- Each AppKit tab is a window. Its tab carries what this window's panes
         -- report; without a tab bar the title does.
-        title = require("kiwi.app.activity").badge(states, panel.mark_tab(states)) .. title
+        title = require("kiwi.app.activity").badge(states, panel.mark_tab(states),
+          configuration.progress_bar and window.sync_workspace_chrome ~= nil) .. title
       elseif panel.tab_kind then
         panel.mark_tab({})
       end
@@ -3434,7 +3435,7 @@ function Controller.run(window, host, options)
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = panel.rewound and panel.chrome_layouts() or pane_layouts, font = font,
           dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
-          command_map = configuration.command_map, now = now,
+          command_map = configuration.command_map, progress_bar = configuration.progress_bar, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end
 

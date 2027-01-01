@@ -30,6 +30,11 @@ return {
     Assert.equal(kind, "working"); Assert.equal(progress, nil)
     Assert.equal(Activity.mark_text(kind, progress, record, "09:12"), "Claude Code is working, since 09:12")
     Assert.equal(Activity.badge({ agent }, true), "")
+    Assert.equal(Activity.badge({ pane("\27]9;4;1;30\7") }, false, true), "") -- the line along the top shows these
+    Assert.equal(Activity.badge({ pane("\27]9;4;2\7") }, false, true), "")
+    Assert.equal(Activity.badge({ pane("\27]7501;state=working\7") }, false, true), "")
+    Assert.equal(Activity.badge({ pane("\27]7501;state=blocked\7") }, false, true), "⚠ ")
+    Assert.equal(Activity.badge({ pane("\27]7501;state=done\7") }, false, true), "✓ ")
     kind, progress, record = Activity.mark({ agent, pane("\27]7501;state=blocked:kind=permission:app=claude-code\7") })
     Assert.equal(Activity.mark_text(kind, progress, record), "Claude Code needs your permission")
     Assert.equal(Activity.mark({ pane("\27]9;4;4;5\7") }), "paused")

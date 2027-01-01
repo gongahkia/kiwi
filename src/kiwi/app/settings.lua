@@ -75,6 +75,7 @@ Settings.pages = {
     { title = "Commands", items = {
       switch("command-timer", "Command timer", "How long the command takes, and how long it usually does."),
       number("command-timer-after", "Show the timer after", nil, 1, 60, 1, { unit = "s", top = 86400, needs = "command-timer" }),
+      switch("progress-bar", "Progress bar", "A line along the top of a pane while its program reports progress."),
       switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
       number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
     } },

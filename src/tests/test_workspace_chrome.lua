@@ -127,4 +127,38 @@ return {
     Assert.equal(PaneLayout.project(right, font, 100, 30, 12, 12, gutter).columns, plain.columns)
     Assert.equal(PaneLayout.project({ x = 0, y = 0, width = 2, height = 30 }, font, 100, 30, 12, 12, gutter).columns, 1)
   end,
+
+  a_line_along_the_top_shows_each_panes_progress = function()
+    local left, right = Terminal.new({ columns = 10, rows = 10 }), Terminal.new({ columns = 10, rows = 10 })
+    local workspace = { panes = { { id = 1, session = { terminal = left } }, { id = 2, session = { terminal = right } } } }
+    workspace.active_pane = function() return workspace.panes[1] end
+    local font = { cell_width = 18, cell_height = 34, content_scale = 2 }
+    local function layout(x) return { viewport = { x = x, y = 12, width = 180, height = 340 }, bounds = { x = x, y = 12, width = 180, height = 340 }, rows = 10 } end
+    local spec = { workspace = workspace, state = Terminal.state(left), layouts = { layout(20), layout(200) }, font = font, dividers = {},
+      inset = 20, inset_y = 12, width = 400, visible = true, scrollbar = "never", progress_bar = true }
+    local sent = 0
+    local shown
+    local chrome = Chrome.new({ sync_workspace_chrome = function(_, items)
+      sent, shown = sent + 1, {}
+      for _, item in ipairs(items) do
+        if item.kind == Chrome.progress then shown[item.id] = table.concat({ item.x, item.y, item.width, item.height, item.upper, item.value }, " ") end
+      end
+    end })
+    local function sync() chrome:sync(spec, function() end); return shown end
+    Assert.equal(next(sync()), nil)
+    left:write("\27]9;4;1;40\7"); right:write("\27]9;4;3\7")
+    sync(); Assert.equal(shown[1], "0 0 100 3 1 40"); Assert.equal(shown[2], "100 0 100 3 1 -1")
+    local before = sent
+    sync(); Assert.equal(sent, before) -- a moving segment needs nothing from here
+    left:write("\27]9;4;2;40\7"); right:write("\27]9;4;4;70\7")
+    sync(); Assert.equal(shown[1], "0 0 100 3 2 40"); Assert.equal(shown[2], "100 0 100 3 3 70")
+    left:write("\27]9;4;0\7"); right:write("\27]9;4;0\7\27]7501;state=working\7") -- a coding agent at work
+    sync(); Assert.equal(shown[1], nil); Assert.equal(shown[2], "100 0 100 3 1 -1")
+    right:write("\27]7501;state=blocked:kind=question\7")
+    sync(); Assert.equal(shown[2], "100 0 100 3 3 -1")
+    right:write("\27]7501;state=done\7")
+    sync(); Assert.equal(shown[2], nil)
+    left:write("\27]9;4;3\7"); spec.progress_bar = false
+    sync(); Assert.equal(shown[1], nil)
+  end,
 }
