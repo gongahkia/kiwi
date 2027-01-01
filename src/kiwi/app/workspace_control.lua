@@ -259,6 +259,7 @@ function Control:handle(request)
     return self:events(request.after, request.kinds)
   end
   if tab_actions[action] then return self:tab_action(request) end
+  if action:find("^browser%-") then return require("kiwi.app.browser_control").handle(self, request) end
   if action == "close-window" then
     local adapter = integer(request.window_id) and controls(self.manager:controller(request.window_id))
     if not adapter then return nil, "unknown window" end
@@ -459,7 +460,12 @@ function Control:respond(packet, client)
     return encode_reply(self, { version = Control.version, result = batch })
   end
   local ok, result, reason
-  if decoded then ok, result, reason = pcall(self.handle, self, request) end
+  if decoded and type(request) == "table" and type(request.action) == "string" and request.action:find("^browser%-") then
+    local ours, answer, why, wake
+    ok, ours, answer, why, wake = pcall(require("kiwi.app.browser_control").respond, self, request, client)
+    if ok and wake then return nil, wake end
+    if not ok then result = ours elseif ours then result, reason = answer, why else ok, result, reason = pcall(self.handle, self, request) end
+  elseif decoded then ok, result, reason = pcall(self.handle, self, request) end
   self:sync_workspace()
   if decoded and not ok then
     io.stderr:write("Kiwi workspace control failed: ", tostring(result), "\n")
@@ -473,6 +479,7 @@ end
 -- The transport dropped a waiting client (it disconnected or timed out).
 function Control:forget_waiting(client)
   if client and client.request then
+    if client.browser_job then self.manager:preview():forget(client.browser_job); client.browser_job = nil end
     client.request = nil
     self.waiting = self.waiting - 1
   end
@@ -491,7 +498,8 @@ end
 -- hooks for anything new. Cheap when nothing happened.
 function Control:flush()
   self:sync_workspace()
-  if self.sequence == self.flushed_sequence then return end
+  if self.sequence == self.flushed_sequence and not self.answered then return end
+  self.answered = nil
   self.flushed_sequence = self.sequence
   if self.transport and self.waiting > 0 and self.transport.retry then
     self.transport:retry(function(packet, client) return self:respond(packet, client) end,

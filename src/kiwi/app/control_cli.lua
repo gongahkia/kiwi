@@ -18,6 +18,14 @@ local commands = {
   ["move-tab"] = { method = "move_tab", minimum = 3, maximum = 4, all_numeric = true, before = true },
   ["close-window"] = { method = "close_window", minimum = 1, maximum = 1, numeric = true },
   ["undo-close"] = { method = "undo_close", minimum = 1, maximum = 1, numeric = true },
+  ["browser-open"] = { method = "browser_open", minimum = 2, maximum = 3, numeric = true },
+  ["browser-state"] = { method = "browser_state", minimum = 1, maximum = 1, numeric = true },
+  ["browser-text"] = { method = "browser_text", minimum = 1, maximum = 1, numeric = true },
+  ["browser-errors"] = { method = "browser_errors", minimum = 1, maximum = 1, numeric = true },
+  ["browser-screenshot"] = { method = "browser_screenshot", minimum = 2, maximum = 2, numeric = true },
+  ["browser-run"] = { method = "browser_run", minimum = 2, maximum = 2, numeric = true },
+  ["browser-reload"] = { method = "browser_reload", minimum = 1, maximum = 1, numeric = true },
+  ["browser-close"] = { method = "browser_close", minimum = 1, maximum = 1, numeric = true },
   ["zoom-pane"] = { method = "zoom_pane", minimum = 1, maximum = 2, numeric = true },
   ["focus-direction"] = { method = "focus_direction", minimum = 2, maximum = 2, numeric = true },
   ["swap-pane"] = { method = "swap_pane", minimum = 2, maximum = 2, numeric = true },
@@ -226,6 +234,10 @@ function Cli.run(arguments)
     local cells = positional[3]
     if cells ~= nil and not cells:match("^%d+$") then return nil, "cells must be a whole number" end
     result, reason = client:resize_pane(first, positional[2], cells and tonumber(cells))
+  elseif action == "browser-open" then
+    local wait = positional[3]
+    if wait and not tonumber(wait) then return nil, "the seconds to wait must be a number" end
+    result, reason = client:browser_open(first, positional[2], tonumber(wait))
   elseif action == "move-tab" then
     if options.before and not positional[4] then return nil, "--before needs an anchor tab" end
     result, reason = client:move_tab(first, positional[2], positional[3], { tab_id = positional[4], before = options.before })

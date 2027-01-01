@@ -114,9 +114,19 @@ function Client:move_tab(window_id, tab_id, target_window_id, options)
     target_tab_id = options and options.tab_id, before = options and options.before })
 end
 
+-- The preview in a window. `wait`: seconds to wait until the page has loaded.
+function Client:browser_open(window_id, url, wait)
+  return self:request("browser-open", { window_id = window_id, url = url, wait = wait }, wait and wait + 2.5 or nil)
+end
+for _, name in ipairs({ "state", "errors", "reload", "close", "text" }) do
+  Client["browser_" .. name] = function(self, window_id) return self:request("browser-" .. name, { window_id = window_id }, 12.5) end
+end
+function Client:browser_screenshot(window_id, path) return self:request("browser-screenshot", { window_id = window_id, path = path }, 12.5) end
+function Client:browser_run(window_id, script) return self:request("browser-run", { window_id = window_id, script = script }, 12.5) end
+
 -- Any action by name, with a table of parameters. See `describe`.
 function Client:call(action, params)
-  local wait = action == "events" and type(params) == "table" and params.wait
+  local wait = type(params) == "table" and params.wait or action:find("^browser%-") and 10
   return self:request(action, params, type(wait) == "number" and wait + 2.5 or nil)
 end
 
