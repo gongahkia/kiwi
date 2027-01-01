@@ -1194,7 +1194,10 @@ def exercise_settings_and_notch(kiwi, config):
     kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
 
     def told(what, test, description, seconds=8):
-        return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(2, what + " describe") and kiwi.last_reply["native_text"]), description, seconds)
+        try:
+            return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(2, what + " describe") and kiwi.last_reply["native_text"]), description, seconds)
+        except AssertionError as error:
+            raise AssertionError(f"{error}. It says: {kiwi.last_reply['native_text']!r}") from error
 
     told("notch", lambda t: t == "closed", "no panel by default")
     kiwi.send(2, "action show-settings")
@@ -1247,6 +1250,7 @@ def run_agents(root, work, report):
         exercise_inbox(kiwi, root, work)
         kiwi.quit()
     (work / "layout.json").unlink(missing_ok=True)
+    config.write_text(config.read_text().replace("live-config-reload = false\n", ""))  # Settings follows the file
     with Kiwi(root, work, report.parent, "notch") as kiwi:
         exercise_settings_and_notch(kiwi, config)
         kiwi.quit()
