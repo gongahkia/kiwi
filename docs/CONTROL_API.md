@@ -348,7 +348,7 @@ Tell what a window's preview shows.
 
 - `window_id` (integer, required): Window ID from `list`.
 
-Returns `open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network` and `focused`. Untrusted text from the page.
+Returns `open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network`, `popup` (whether a window it asked for is open) and `focused`. Untrusted text from the page.
 
 ```sh
 kiwi ctl NAME browser-state WINDOW_ID

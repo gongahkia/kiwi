@@ -76,6 +76,20 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
   case "found": return browser.hand(view?.find == nil ? "closed" : view!.find!.status.stringValue)
   case "find-key": if let bar = view?.find { _ = bar.control(bar.entry, textView: NSTextView(), doCommandBy: NSSelectorFromString(rest)) }
   case "edit": return browser.hand(view?.edit(rest) == true ? "taken" : "no")
+  case "click", "popup-click": // "click SELECTOR": a real mouse click on it
+    guard let web = verb == "click" ? view?.web : view?.popup?.web, let window = web.window else { return browser.hand("no page") }
+    var place: [Double]?, asked = false
+    web.evaluateJavaScript("(()=>{const r=document.querySelector(\(json(rest))).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()") { value, _ in place = value as? [Double]; asked = true }
+    while !asked { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
+    guard let place else { return browser.hand("nothing there") }
+    let point = web.convert(NSPoint(x: place[0], y: web.isFlipped ? place[1] : web.bounds.height - place[1]), to: nil)
+    for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      guard let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+      if kind == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+    }
+    return browser.hand("clicked")
+  case "popup": return browser.hand(view?.popup.map { [$0.title, $0.shown, $0.problem ?? ""].joined(separator: "|") } ?? "none")
+  case "popup-close": return browser.hand(view?.popup?.edit("close") == true ? "closed" : "none")
   case "remember": browser.remembersFrames = rest == "1"
   case "full": window?.toggleFullScreen(nil)
   case "is-full": return browser.hand(window?.styleMask.contains(.fullScreen) == true ? "yes" : "no")

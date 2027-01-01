@@ -67,7 +67,7 @@ function BrowserControl.add(Schema, kit)
       return answer and { window_id = request.window_id, status = answer.status, failed = answer.problem ~= nil } or "wait"
     end })
   action("browser-state", "content", "Tell what a window's preview shows.", {},
-    "`open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network` and `focused`. Untrusted text from the page.", { run = function(control, request)
+    "`open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network`, `popup` (whether a window it asked for is open) and `focused`. Untrusted text from the page.", { run = function(control, request)
       local browser, reason, code = browser_for(control, request)
       if not browser then return nil, reason, code end
       local facts = browser:facts(request.window_id)

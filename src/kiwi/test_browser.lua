@@ -236,6 +236,31 @@ part("find in the page", function()
   write(work .. "/many.html", "<p>" .. ("a "):rep(1500)); open(1, work .. "/many.html"); equal(test(1, "found"), "closed"); test(1, "find a"); found("1/1000+")
 end)
 
+part("windows that a page asks for", function()
+  serve("bank", base + 4); until_("the other server", function() return answers(base + 4) end)
+  local other = "http://127.0.0.1:" .. base + 4
+  local app = "http://localhost:" .. port .. "/app?with=" .. other
+  local function popup(wanted) until_("the pop-up " .. wanted, function() return test(1, "popup"):find(wanted, 1, true) end) end
+  local function value(script) return ask(1, "run", "return " .. script).value end
+  open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); equal(browser:facts(1).popup, true) -- the address, and not the title it claims
+  equal(test(1, "popup-click #save"), "clicked"); spin(0.4); popup("/login"); equal(test(1, "popup-click #yes"), "clicked")
+  until_("the answer", function() return value("got") == "signed in who=me" end); popup("none"); equal(value("pop.closed"), true)
+  ask(1, "run", "document.getElementById('sign').click()"); strip(1, "no click of yours"); equal(test(1, "popup"), "none") -- a script, here one from the control API
+  ask(1, "run", "window.direct = !!window.open('/new')"); equal(value("direct"), false)
+  test(1, "click #late"); until_("the timer", function() return value("window.tries") == 1 end, 20); equal(value("early"), false); equal(test(1, "popup"), "none")
+  test(1, "click #two"); until_("both", function() return value("window.pair") ~= Json.null and value("window.pair") ~= "<null>" end); equal(value("pair"), "true,false"); popup("/new")
+  equal(test(1, "popup-close"), "closed"); popup("none"); test(1, "click #blank"); title(1, "New"); equal(test(1, "popup"), "none") -- a plain link stays in the preview
+  open(1, app); test(1, "click #sign"); popup("/login"); open(1, tostring(port)); equal(test(1, "popup"), "none") -- it closes with its page
+  assert(browser:open_text(1, app, work, false, nil, true)); loaded(1); test(1, "click #sign"); popup("/login"); test(1, "popup-click #yes"); until_("the answer", function() return value("got") == "signed in who=me" end)
+  open(1, other .. "/cookie"); title(1, "who=me"); assert(browser:open_text(1, other .. "/cookie", work, false, nil, true)); title(1, "none") -- the private one kept nothing
+  configure("browser-popups = false\nbrowser-scripts = true"); open(1, app); test(1, "click #sign"); strip(1, "Kiwi blocks those"); equal(test(1, "popup"), "none"); configure("browser-scripts = true")
+  write(work .. "/pop.html", "<button id=b onclick=\"window.w = String(window.open('" .. other .. "/new'))\">x</button>")
+  for _, network in ipairs({ false, true }) do
+    stream(1, "cat '" .. work .. "/pop.html'", { network = network }); until_("the page", function() return ask(1, "text").text == "x" end)
+    test(1, "click #b"); until_("the click", function() return tostring(value("window.w")) == "null" end); equal(test(1, "popup"), "none")
+  end
+end)
+
 part("a window of its own, and back", function()
   open(1, tostring(port)); ask(1, "run", "document.body.style.height = '4000px'; window.kept = 7; history.pushState(1, '', '/second'); scrollTo(0, 900)")
   local function same() equal(ask(1, "run", "return [window.kept, history.length > 1, scrollY, location.pathname].join()").value, "7,true,900,/second") end

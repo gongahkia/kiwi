@@ -81,6 +81,7 @@ Config.edit_template = [[# Kiwi configuration
 # browser-from-shell = true
 # browser-stream-network = false
 # browser-keep-data = true
+# browser-popups = true
 # browser-inspector = true
 # browser-scripts = false
 # compare-view = side
@@ -480,6 +481,7 @@ local function defaults()
     browser_from_shell = true,
     browser_stream_network = false,
     browser_keep_data = true,
+    browser_popups = true,
     browser_inspector = true,
     browser_scripts = false,
     compare_view = "side",
@@ -778,7 +780,7 @@ end
 
 local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["browser-place"] = "sidebar window", ["browser-page-width"] = "fit phone tablet laptop desktop", ["browser-links"] = "never local all", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
 
-local browser_switches = { browser = true, ["browser-live-reload"] = true, ["browser-from-shell"] = true, ["browser-stream-network"] = true, ["browser-keep-data"] = true,
+local browser_switches = { browser = true, ["browser-live-reload"] = true, ["browser-from-shell"] = true, ["browser-stream-network"] = true, ["browser-keep-data"] = true, ["browser-popups"] = true,
   ["browser-inspector"] = true, ["browser-scripts"] = true }
 
 local function apply_value(config, key, raw, line)

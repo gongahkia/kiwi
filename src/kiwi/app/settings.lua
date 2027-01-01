@@ -281,6 +281,7 @@ Settings.pages = {
       row("button", "browser-clear-data", "Website data", "What pages have kept so far.", { button = "Clear Website Data…" }),
     } },
     { title = "Safety", items = {
+      switch("browser-popups", "Small windows when you click", "Many sites sign you in through one. Off, pages open none. A page never opens one by itself.", { needs = "browser" }),
       switch("browser-from-shell", "kiwi browse", "Lets commands you run open a page.", { needs = "browser" }),
       switch("browser-stream-network", "Network for piped HTML", "Otherwise you allow it page by page.", { needs = "browser" }),
     } },

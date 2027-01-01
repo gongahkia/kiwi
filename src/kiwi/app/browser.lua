@@ -25,7 +25,7 @@ function Browser:configure(configuration)
   self.configuration = configuration
   if configuration.browser_width ~= self.configured_width then self.configured_width, self.width = configuration.browser_width, configuration.browser_width end
   if not self.api then return end
-  local style = Json.encode({ device = configuration.browser_page_width, reload = configuration.browser_live_reload, keep = configuration.browser_keep_data, inspector = configuration.browser_inspector })
+  local style = Json.encode({ device = configuration.browser_page_width, reload = configuration.browser_live_reload, keep = configuration.browser_keep_data, popups = configuration.browser_popups, inspector = configuration.browser_inspector })
   if style ~= self.style then self.style = style; self.api.style(style) end
 end
 

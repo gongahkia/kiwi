@@ -17,6 +17,15 @@ pages = {
         ask('microphone', yes => navigator.mediaDevices.getUserMedia({audio: true}).then(yes, () => {}));
         ask('place', yes => navigator.geolocation.getCurrentPosition(yes, () => {}));
         ask('window', yes => { if (window.open('/popup')) yes() })</script>""",
+    # Signing in with another server, as a site does: a window, a login there, and the answer back to the page that asked.
+    "/app": """<title>App</title><button id=sign>Sign in</button><button id=late>Late</button><button id=two>Two</button><a id=blank target=_blank href='/new'>new</a><script>
+        const other = new URLSearchParams(location.search).get('with'); window.got = 'nothing';
+        sign.onclick = () => { window.pop = window.open(other + '/login?back=' + encodeURIComponent(location.origin), 'login', 'width=420,height=380') };
+        late.onclick = () => { window.tries = 0; setTimeout(() => { tries++; window.early = !!window.open('/new', 'late') }, 20) };
+        two.onclick = () => { window.pair = [!!window.open('/new', 'a'), !!window.open('/new', 'b')].join() };
+        addEventListener('message', e => { if (e.origin === other) { window.got = e.data } })</script>""",
+    "/login": """<title>Your Bank</title><button id=yes>Yes</button><a id=save href='/download'>save</a><script>document.cookie = 'who=me; max-age=9999';
+        yes.onclick = () => { opener.postMessage('signed in ' + document.cookie, new URLSearchParams(location.search).get('back')); window.close() }</script>""",
     "/tofile": "<p>still here</p><script>try { location = 'file:///etc/hosts' } catch (e) {}</script>",
 }
 class Handler(http.server.BaseHTTPRequestHandler):

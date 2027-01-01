@@ -13,7 +13,7 @@ import WebKit
 
 @_silgen_name("glfwPostEmptyEvent") private func glfwPostEmptyEvent()
 
-struct BrowserStyle: Decodable { var device = "fit", reload = true, keep = true, inspector = true }
+struct BrowserStyle: Decodable { var device = "fit", reload = true, keep = true, inspector = true, popups = true }
 /// `kind`: web, file or stream. `root`: the folder a file may load from; nil means the file alone.
 struct BrowserTarget: Decodable { var window: Int, kind: String, url: String?, path: String?, root: String?, pipe: String?, title: String?, network: Bool?, `private`: Bool? }
 
@@ -284,7 +284,7 @@ private final class BrowserListener: NSObject, WKScriptMessageHandler {
   weak var panel: BrowserPanel?
   init(_ panel: BrowserPanel) { self.panel = panel }
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-    guard let parts = message.body as? [String], parts.count == 2 else { return }
+    guard let parts = message.body as? [String], parts.count == 2, message.webView === panel?.web else { return }
     panel?.heard(parts[0], parts[1])
   }
 }
@@ -332,6 +332,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private let line = NSBox(), edge = BrowserEdge(), bar = NSView(), ring = NSView(), progress = NSView()
   let notice = BrowserNotice(), page = NSView()
   var find: BrowserFind?, lastSearch = ""
+  var popup: BrowserPopup?, clicking: Date? // since when the page is dealing with a click
   private(set) var web: WKWebView?, target: BrowserTarget?, problem: String?, status = 0
   private(set) var errors: [(kind: String, text: String)] = [], errorCount = 0
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
@@ -443,6 +444,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     web = nil
     stream?.changed = {}; stream?.stop(); stream = nil
     find?.removeFromSuperview(); find = nil
+    popup?.finish(); clicking = nil
     forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false
     hideStrip()
   }
@@ -450,7 +452,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private(set) var signedIn = false
   /// Whether the next one will have them. A file or a stream never does, wherever its links lead.
   var keeps: Bool { browser.style.keep && target?.kind == "web" && target?.private != true }
-  private var offline: Bool { stream.map { !$0.network } ?? false }
+  var offline: Bool { stream.map { !$0.network } ?? false }
 
   /// A new web view for the target. What it may do is fixed before it loads anything.
   private func start() {
@@ -494,6 +496,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     if browser.style.inspector, setting.preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) { setting.preferences.setValue(true, forKey: "developerExtrasEnabled") }
     controller.addUserScript(WKUserScript(source: consoleScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
     controller.add(BrowserListener(self), name: "kiwiConsole")
+    controller.addUserScript(WKUserScript(source: browserClicks, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: browserWorld))
+    controller.add(BrowserClicks(self), contentWorld: browserWorld, name: "kiwiClick")
     if let stream { setting.setURLSchemeHandler(stream, forURLScheme: streamScheme) }
     if let rules {
       controller.add(rules)
@@ -560,7 +564,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     return real.hasPrefix(base + "/") || real == base
   }
   // The same as .allow, but a link that an app has claimed stays here.
-  private static let here = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+  static let here = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 
   func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
     let url = action.request.url, scheme = url?.scheme?.lowercased() ?? "", main = action.targetFrame?.isMainFrame ?? true
@@ -586,10 +590,10 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     decisionHandler(.cancel)
     if response.isForMainFrame { say("This is a file to download, and Kiwi's preview downloads nothing.", button: "Open in Browser") { [weak self] in self?.openOutside() } }
   }
-  /// A link that wants a new window opens here instead; a script that wants one gets none.
+  /// A link that wants a new window opens here instead; a script gets a small one for a click of the user's.
   func webView(_ view: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-    if action.navigationType == .linkActivated { view.load(action.request) }
-    return nil
+    if action.navigationType == .linkActivated { view.load(action.request); return nil }
+    return makePopup(configuration, windowFeatures)
   }
   func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
     decisionHandler(.deny)
@@ -620,6 +624,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { settling = true; refresh() }
   func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
     forgetErrors(); problem = nil; committed = true
+    popup?.finish() // it belonged to the page before
     notice.isHidden = true; showing = false
     page.isHidden = false
     if stripAction == nil { hideStrip() }
@@ -928,7 +933,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
   var facts: [String: Any] {
     var all: [String: Any] = ["kind": target?.kind ?? "empty", "url": target?.kind == "stream" && web?.url?.scheme == streamScheme ? "" : (problem != nil ? wanted ?? web?.url : web?.url ?? wanted)?.absoluteString ?? "", "title": web?.title ?? "",
-      "loading": settling || web?.isLoading == true, "errors": errorCount, "page_width": deviceName, "network": !offline, "focused": holdsFocus, "place": apart ? "window" : "sidebar", "private": !signedIn]
+      "loading": settling || web?.isLoading == true, "errors": errorCount, "page_width": deviceName, "network": !offline, "focused": holdsFocus, "place": apart ? "window" : "sidebar", "popup": popup != nil, "private": !signedIn]
     if let problem { all["problem"] = problem }
     if status > 0 { all["status"] = status }
     return all
@@ -1049,4 +1054,7 @@ public func kiwi_browser_ask(_ pointer: UnsafeMutableRawPointer?, _ id: Int32, _
 public func kiwi_browser_take() -> UnsafePointer<CChar>? { autoreleasepool { () -> UnsafePointer<CChar>? in browser.choices.isEmpty ? nil : browser.hand(browser.choices.removeFirst()) } }
 /// Menu commands such as "copy"; 0 when the preview does not have the keyboard.
 @MainActor @_cdecl("kiwi_browser_edit_action")
-public func kiwi_browser_edit_action(_ pointer: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>) -> Int32 { autoreleasepool { () -> Int32 in panel(owner(pointer))?.edit(String(cString: name)) == true ? 1 : 0 } }
+public func kiwi_browser_edit_action(_ pointer: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>) -> Int32 { autoreleasepool { () -> Int32 in
+  if let popup = owner(pointer) as? BrowserPopup { return popup.edit(String(cString: name)) ? 1 : 0 }
+  return panel(owner(pointer))?.edit(String(cString: name)) == true ? 1 : 0
+} }

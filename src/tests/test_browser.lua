@@ -54,7 +54,7 @@ return {
   browser_loads_nothing_before_the_first_page = function()
     local w = world(); w.browser:pump(); Assert.equal(w.room(), 0); Assert.equal(w.browser:facts(1).open, false); Assert.equal(w.loads, 0)
     w.browser:open_text(1, "3000"); Assert.equal(w.loads, 1); Assert.equal(w.room(), 480 * 2); Assert.equal(w.window.focused, nil) -- a page takes no keys
-    same(w.style, { device = "fit", reload = true, keep = true, inspector = true })
+    same(w.style, { device = "fit", reload = true, keep = true, inspector = true, popups = true })
   end,
   browser_keeps_room_for_the_terminal_and_the_notes = function()
     local w = world("browser-width = 800"); w.window.notes_width = 320; w.browser:open_text(1, "3000")
