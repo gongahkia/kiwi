@@ -187,7 +187,7 @@ end)
 
 part("a page from a server, its errors and its picture", function()
   local facts = open(1, tostring(port))
-  equal(facts.title, "Home"); equal(facts.status, 200); equal(facts.url, "http://localhost:" .. port .. "/")
+  title(1, "Home"); equal(facts.status, 200); equal(facts.url, "http://localhost:" .. port .. "/")
   until_("two errors", function() return browser:facts(1).errors >= 2 end)
   local errors = ask(1, "errors").errors
   equal(errors[1].text, 'first {"a":1}'); has(errors[2].text, "late")
