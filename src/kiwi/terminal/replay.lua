@@ -160,7 +160,7 @@ end
 
 local function signature(state, stats)
   return Snapshot.encode(state) .. "\n" .. Json.encode({
-    parser = stats,
+    parser = { bytes = stats.bytes, errors = stats.errors, ignored = stats.ignored }, -- not actions: kiwi.terminal.flood does without them
     responses = state:pop_responses(),
     unknown = state.stats.unknown,
   })

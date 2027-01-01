@@ -85,6 +85,18 @@ return {
       Assert.equal(stats.errors, 0)
     end)
   end,
+  recording_replay_is_invariant_when_large_output_takes_the_fast_lane = function()
+    with_temporary_recording(function(path)
+      local recording, lines = Replay.Recorder.new(path), {}
+      for row = 1, 1200 do lines[row] = string.format("%5d process-%d  0.0 00:00.01\r\n", row, row * 7) end
+      recording:resize(80, 24)
+      recording:output(table.concat(lines))
+      recording:close()
+      local _, stats = Replay.verify_chunk_invariance(path)
+      Assert.truthy(stats.actions < stats.bytes / 2) -- the fast lane ran
+      Assert.equal(stats.errors, 0)
+    end)
+  end,
   recording_replay_is_invariant_under_adversarial_output_chunking = function()
     with_temporary_recording(function(path)
       local recording = Replay.Recorder.new(path)
