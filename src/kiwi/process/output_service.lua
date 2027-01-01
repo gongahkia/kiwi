@@ -13,10 +13,11 @@ Service.stream_bytes = 512 -- a shorter read is typing or a finished program, no
 -- A pane that prints more than reader_bytes in a turn gets a thread that reads
 -- ahead, and then one large block a turn: as much as was processed lately in
 -- block_seconds. Every block costs a screenful of ordinary work however large it
--- is (see kiwi.terminal.flood), and only the last one before a frame is seen.
+-- is (see kiwi.terminal.flood), and only the last one before a frame is seen. The
+-- thread holds one block at most: a reply to typing waits behind all of it.
 Service.reader_bytes = 2 * 1024
 Service.first_block = 64 * 1024 -- until its speed is known
-Service.minimum_block = 8 * 1024
+Service.minimum_block = 64 * 1024 -- smaller ones would mostly pay for their screenful, on a slow Mac above all
 Service.maximum_block = 2 * 1024 * 1024
 Service.block_seconds = 0.006
 Service.gather_seconds = 0.004
@@ -38,7 +39,7 @@ end
 function Service:read_ahead(pty, bytes)
   pty.streamed = (pty.streamed or 0) + bytes
   if pty.streamed < Service.reader_bytes or not pty.start_reader or not pty.fd or pty.eof then return end
-  if pty.reader or pty:start_reader() then pty.block = Service.first_block end
+  if pty.reader or pty:start_reader() then pty:set_block(Service.first_block) end
 end
 
 function Service:drain(sessions, consume)
@@ -91,7 +92,7 @@ function Service:drain(sessions, consume)
         local target, took = Service.block_seconds / math.max(1, streams), math.max(now - previous, 1e-5)
         local size = #output * target / took
         if took <= target then size = math.max(block, size, #output * 4) else size = math.max(size, block / 4) end
-        session.pty.block = math.floor(math.max(Service.minimum_block, math.min(Service.maximum_block, size)))
+        session.pty:set_block(math.floor(math.max(Service.minimum_block, math.min(Service.maximum_block, size))))
       elseif ordinary and not block then self:read_ahead(session.pty, #output) end
       previous = now
       if now - started >= (block and Service.gather_seconds or Service.max_seconds) then break end

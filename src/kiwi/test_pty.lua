@@ -468,6 +468,20 @@ test("pty_sessions_keep_input_output_and_lifecycle_isolated", function()
   Assert.equal(second_status.kind, "exit")
 end)
 
+test("pty_reader_holds_no_more_than_the_next_block", function()
+  local pty = Pty.spawn({ "/usr/bin/yes", "a line that never ends" }, 80, 24)
+  assert(pty:start_reader())
+  for _, block in ipairs({ 64 * 1024, 256 * 1024, 32 * 1024 }) do
+    pty:set_block(block)
+    while #pty:read_available(Pty.reader_bytes) > 0 do if pty:backlog() <= block then break end end
+    pty:gather(block, 2)
+    local deadline = Metrics.monotonic_seconds() + 0.1
+    while Metrics.monotonic_seconds() < deadline do assert(pty:backlog() <= block + 16 * 1024, "read too far ahead") end -- a reply would wait behind it
+    assert(pty:backlog() >= block, "and no less") -- one 16 KiB read may have been under way when the limit fell
+  end
+  pty:shutdown()
+end)
+
 test("pty_cooperative_service_preserves_flood_output_and_another_child_reply", function()
   local sessions = {}
   local ok, message = xpcall(function()

@@ -229,6 +229,7 @@ return {
     local pty = stream.pty
     pty.fd = 1
     pty.start_reader = function(self) self.reader = true; return true end
+    pty.set_block = function(self, bytes) self.block = bytes end
     pty.gather = function(_, bytes) gathered[#gathered + 1] = bytes end
     local read = pty.read_available
     pty.read_available = function(self, bytes) local output = read(self, bytes); self.last_read_bytes = #output; return output end

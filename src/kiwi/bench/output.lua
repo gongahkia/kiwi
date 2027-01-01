@@ -18,6 +18,7 @@ local result = { kind = kind, mebibytes = mebibytes }
 local function child() return Pty.spawn({ "/bin/sh", "-c", 'stty raw; exec cat "$1"', "sh", file }, 182, 51) end
 local pty = child()
 pty:start_reader()
+pty:set_block(Service.maximum_block)
 local started, total = nil, 0
 while not pty.eof do
   local output = pty:read_available(Pty.reader_bytes)

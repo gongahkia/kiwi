@@ -1012,6 +1012,7 @@ typedef struct KiwiPtyReader {
   pthread_cond_t room;
   pthread_cond_t gathered;
   size_t wanted;
+  size_t limit; /* read no further ahead: a reply to typing waits behind all of it */
   uint64_t since; /* when the oldest unread byte came, or the last take left some */
   int master;
   int ready[2];
@@ -1063,7 +1064,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
     do { ready = poll(fds, 2, -1); } while (ready < 0 && errno == EINTR);
     const int poll_error = ready < 0 ? errno : 0;
     pthread_mutex_lock(&reader->mutex);
-    while (!reader->stopping && reader->length == KIWI_PTY_READER_CAPACITY)
+    while (!reader->stopping && reader->length >= reader->limit)
       pthread_cond_wait(&reader->room, &reader->mutex);
     if (reader->stopping || (ready > 0 && fds[0].revents)) {
       pthread_mutex_unlock(&reader->mutex);
@@ -1072,7 +1073,7 @@ static void *kiwi_pty_reader_worker(void *argument) {
     if (reader->length == 0) reader->head = 0; /* touch no more memory than needed */
     const size_t tail = (reader->head + reader->length) % KIWI_PTY_READER_CAPACITY;
     size_t span = KIWI_PTY_READER_CAPACITY - tail;
-    const size_t free_bytes = KIWI_PTY_READER_CAPACITY - reader->length;
+    const size_t free_bytes = reader->limit - reader->length;
     if (span > free_bytes) span = free_bytes;
     if (span > KIWI_PTY_READER_CHUNK) span = KIWI_PTY_READER_CHUNK;
     KiwiPtyReadResult result = { .error_number = poll_error };
@@ -1100,6 +1101,7 @@ KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd) {
   KiwiPtyReader *reader = calloc(1, sizeof(*reader));
   if (reader == NULL) return NULL;
   reader->master = master;
+  reader->limit = KIWI_PTY_READER_CHUNK;
   int error = pthread_mutex_init(&reader->mutex, NULL);
   if (error) goto free_reader;
   error = pthread_cond_init(&reader->room, NULL);
@@ -1130,6 +1132,15 @@ free_reader:
   return NULL;
 }
 
+void kiwi_pty_reader_limit(KiwiPtyReader *reader, size_t limit) {
+  if (limit < KIWI_PTY_READER_CHUNK) limit = KIWI_PTY_READER_CHUNK;
+  if (limit > KIWI_PTY_READER_CAPACITY) limit = KIWI_PTY_READER_CAPACITY;
+  pthread_mutex_lock(&reader->mutex);
+  reader->limit = limit;
+  pthread_cond_signal(&reader->room);
+  pthread_mutex_unlock(&reader->mutex);
+}
+
 /* Bytes not taken yet, and for how long they have been waiting. For traces. */
 size_t kiwi_pty_reader_backlog(KiwiPtyReader *reader, double *waited_ms) {
   pthread_mutex_lock(&reader->mutex);
@@ -1143,8 +1154,8 @@ size_t kiwi_pty_reader_backlog(KiwiPtyReader *reader, double *waited_ms) {
    program has printed nothing for `quiet_us`. */
 void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us) {
   const uint64_t end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + (uint64_t)timeout_us * 1000;
-  if (target > KIWI_PTY_READER_CAPACITY) target = KIWI_PTY_READER_CAPACITY;
   pthread_mutex_lock(&reader->mutex);
+  if (target > reader->limit) target = reader->limit;
   reader->wanted = target;
   while (reader->length < target && !reader->eof && !reader->error_number) {
     const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);

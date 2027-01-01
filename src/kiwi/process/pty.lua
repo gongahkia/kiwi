@@ -28,6 +28,7 @@ size_t kiwi_pty_read_available(int fd, unsigned char *buffer, size_t capacity, K
 typedef struct KiwiPtyReader KiwiPtyReader;
 KiwiPtyReader *kiwi_pty_reader_new(int master, int *ready_fd);
 size_t kiwi_pty_reader_take(KiwiPtyReader *reader, unsigned char *buffer, size_t capacity, KiwiPtyReadResult *result);
+void kiwi_pty_reader_limit(KiwiPtyReader *reader, size_t limit);
 size_t kiwi_pty_reader_backlog(KiwiPtyReader *reader, double *waited_ms);
 void kiwi_pty_reader_gather(KiwiPtyReader *reader, size_t target, unsigned int timeout_us, unsigned int quiet_us);
 void kiwi_pty_reader_destroy(KiwiPtyReader *reader);
@@ -232,6 +233,12 @@ function Pty:backlog()
   if not self.reader then return 0, 0 end
   local waited = ffi.new("double[1]")
   return tonumber(native.kiwi_pty_reader_backlog(self.reader, waited)), waited[0]
+end
+
+-- Output is processed `bytes` at a time from now on, so read no further ahead than that.
+function Pty:set_block(bytes)
+  self.block = bytes
+  if self.reader then native.kiwi_pty_reader_limit(self.reader, bytes) end
 end
 
 -- Let the reader thread collect up to `bytes`, for at most `seconds`.
