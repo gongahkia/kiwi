@@ -147,10 +147,10 @@ part("a saved file loads again", function()
 end)
 
 part("HTML from a command shows as it comes", function()
-  stream(1, "printf '<title>Live</title><p>one</p>'; sleep 1.2; printf '<p>two</p>'", { title = "make report" })
+  stream(1, "printf '<title>Live</title><p>one</p>'; while [ ! -e '" .. work .. "/more' ]; do sleep 0.05; done; printf '<p>two</p>'", { title = "make report" })
   until_("the first bytes", function() local job = browser:ask(1, "text"); return job and (function() until_("text", function() return job.answer end); return (job.answer.text or ""):find("one") end)() end)
   local text = ask(1, "text").text
-  assert(not text:find("two"), text); equal(browser:facts(1).loading, true); equal(test(1, "address"), "make report")
+  assert(not text:find("two"), text); equal(browser:facts(1).loading, true); equal(test(1, "address"), "make report"); write(work .. "/more", "")
   local all = loaded(1); has(ask(1, "text").text, "two"); equal(all.title, "Live"); equal(all.network, false); equal(all.url, "")
   api.reload(windows[1]); loaded(1); has(ask(1, "text").text, "two") -- from memory
 end)
@@ -300,8 +300,8 @@ part("windows that a page asks for", function()
   local function popup(wanted) until_("the pop-up " .. wanted, function() return test(1, "popup"):find(wanted, 1, true) end) end
   local function value(script) return ask(1, "run", "return " .. script).value end
   open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); if pictures then equal(test(1, "popup-picture " .. pictures .. "/popup.png"), "drawn") end
-  test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); popup("very-long-name.localhost"); if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
-  equal(test(1, "popup-address"):gsub("%%3A%d+$", ""):sub(-10), ".localhost"); equal(test(1, "popup-close"), "closed"); test(1, "click #sign"); popup("/login")
+  test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); until_("the end of a long name", function() return test(1, "popup-address"):sub(-25) == ".very-long-name.localhost" end); if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
+  equal(test(1, "popup-close"), "closed"); test(1, "click #sign"); popup("/login")
   equal(browser:facts(1).popup, true) -- the address, and not the title it claims
   equal(test(1, "popup-click #save"), "clicked"); spin(0.4); popup("/login"); equal(test(1, "popup-click #yes"), "clicked")
   until_("the answer", function() return value("got") == "signed in who=me" end); popup("none"); equal(value("pop.closed"), true)

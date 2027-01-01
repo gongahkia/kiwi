@@ -118,7 +118,11 @@ function Commands.add(Schema, kit)
         end
         local command = request.command:gsub("[\r\n]+$", "")
         if command == "" then return nil, "the command is empty", "invalid-request" end
-        if command:find("[\r\n]") and not state.modes.bracketed_paste then return nil, "this shell cannot take several lines at once; send one line", "refused" end
+        if command:find("[\r\n]") and not state.modes.bracketed_paste then
+          memory.several = memory.several or now
+          if now - memory.several < 1 then return "wait" end -- a shell turns it on just after it draws the prompt
+          return nil, "this shell cannot take several lines at once; send one line", "refused"
+        end
         local bytes = require("kiwi.app.pane_text").input(state, command, true) .. "\r"
         memory.region, memory.cursor, memory.sent = prompt.id, control.sequence, now
         local sent, reason = adapter.send_text(pane.id, bytes, false)
