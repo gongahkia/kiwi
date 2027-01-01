@@ -97,6 +97,18 @@ function Palette:reset_indexed(index)
   self.indexed_overrides[index] = nil
 end
 
+-- New configured colors under the ones a program has set, which stay. Returns whether any changed.
+function Palette:drift(options)
+  local foreground, background, changed = options.foreground, options.background, false
+  if self.foreground == self.configured_foreground then changed = self.foreground ~= foreground; self.foreground = foreground end
+  if self.background == self.configured_background then changed = changed or self.background ~= background; self.background = background end
+  for index = 0, 255 do
+    if (options.palette[index] or indexed_color(index)) ~= (self.configured_indexed[index] or indexed_color(index)) then changed = true; break end
+  end
+  self.configured_foreground, self.configured_background, self.configured_indexed = foreground, background, copy_configured_indexed(options.palette)
+  return changed
+end
+
 function Palette:configure(options)
   assert(type(options) == "table", "terminal palette configuration must be a table")
   local foreground = assert(options.foreground, "terminal palette configuration needs a foreground colour")

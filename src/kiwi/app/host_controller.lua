@@ -208,11 +208,13 @@ function Controller.run(window, host, options)
   local configuration_source = { dependencies = {} }
   function configuration_source.load()
     configuration_source.dependencies = {}
-    return Config.load(options.config, nil, {
+    local candidate, path = Config.load(options.config, nil, {
       appearance = system_appearance,
       command_line_overrides = options.configuration_overrides,
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
+    if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    return candidate, path
   end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
@@ -1724,6 +1726,22 @@ function Controller.run(window, host, options)
       return true
     end
 
+    -- Ambient mode: take the next small step of the colors, straight into the panes, when it is due.
+    function panel.step_ambient(appearance)
+      if not configuration.ambient_mode then panel.ambient_due = nil; return end
+      local today = os.time() -- not the monotonic clock, which stands still while the Mac sleeps
+      if configuration == panel.ambient_configuration and today < panel.ambient_due and today > panel.ambient_due - 600 and appearance == panel.ambient_appearance then return end
+      local changed, wait = require("kiwi.app.ambient").apply(configuration, today, appearance)
+      panel.ambient_due, panel.ambient_appearance = today + math.ceil(wait), appearance
+      if configuration ~= panel.ambient_configuration then panel.ambient_configuration, panel.ambient_dark = configuration, nil
+      elseif not changed then return end
+      for _, pane in pairs(workspace.panes) do
+        if not (pane.session.profile and pane.session.profile.theme) then Terminal.state(pane.session.terminal):drift_palette(configuration) end
+      end
+      local dark = Config.window_appearance(configuration)
+      if host.set_appearance and dark ~= panel.ambient_dark then host.set_appearance(window, dark); panel.ambient_dark = dark end
+    end
+
     local function recreate_gpu()
       panel.release()
       for _, pane in pairs(workspace.panes) do
@@ -3031,6 +3049,7 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
       requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
+      if panel.ambient_due then requested_wait = math.min(requested_wait, math.max(0.05, panel.ambient_due - os.time())) end
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -3083,10 +3102,12 @@ function Controller.run(window, host, options)
         end
       end
       local observed_appearance = host.system_appearance and host.system_appearance(window) or nil
-      if configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
+      if configuration.ambient_mode then system_appearance = observed_appearance or system_appearance
+      elseif configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
         system_appearance = observed_appearance
         configuration_reload_requested = true
       end
+      panel.step_ambient(system_appearance)
       if configuration_reload_requested then
         configuration_reload_requested = false
         configuration_status:acknowledge()

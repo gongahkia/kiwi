@@ -3303,12 +3303,15 @@ function State:report_device_attributes(action)
   end
 end
 
+local function is_light(color)
+  local value = Color.unpack(color)
+  return 0.299 * value.red + 0.587 * value.green + 0.114 * value.blue >= 128
+end
+
 function State:report_color_scheme()
   -- Report the configured terminal palette, which may intentionally differ
   -- from the OS appearance. Application OSC colour changes do not notify.
-  local background = Color.unpack(self.colors.configured_background)
-  local brightness = 0.299 * background.red + 0.587 * background.green + 0.114 * background.blue
-  self:respond(brightness >= 128 and "\27[?997;2n" or "\27[?997;1n")
+  self:respond(is_light(self.colors.configured_background) and "\27[?997;2n" or "\27[?997;1n")
 end
 
 function State:report_visibility()
@@ -3727,7 +3730,7 @@ function State:refresh_palette_slots(change)
   if change.all_indexed or changed_indexes ~= nil or refresh_foreground or refresh_background then
     self.damage:mark_all()
     self.text_damage:mark_all()
-    self:invalidate_search()
+    if not change.drift then self:invalidate_search() end
   end
 end
 
@@ -3742,6 +3745,15 @@ function State:configure_palette(configuration)
   local changed = previous_foreground ~= self.colors.foreground or previous_background ~= self.colors.background
   for index = 0, 255 do if previous_indexed[index] ~= self.colors:indexed(index) then changed = true; break end end
   if changed and self.modes.color_scheme_reporting then self:report_color_scheme() end
+end
+
+-- Ambient mode's small steps: programs hear of one only when the background turns from light to dark or back.
+function State:drift_palette(configuration)
+  local before = self.colors.configured_background
+  if not self.colors:drift(configuration) then return false end
+  self:refresh_palette_slots({ all_indexed = true, channels = { foreground = true, background = true }, drift = true })
+  if self.modes.color_scheme_reporting and is_light(before) ~= is_light(self.colors.configured_background) then self:report_color_scheme() end
+  return true
 end
 
 function State:configure_osc52_write(enabled)

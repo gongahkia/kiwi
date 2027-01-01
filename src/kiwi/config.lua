@@ -37,6 +37,16 @@ Config.edit_template = [[# Kiwi configuration
 # cursor-click-to-move = true
 # copy-animation = true
 # window-theme = auto
+# ambient-mode = false
+# ambient-schedule = sun
+# ambient-place = auto
+# ambient-day-at = 07:00
+# ambient-night-at = 19:00
+# ambient-day-theme = auto
+# ambient-night-theme = auto
+# ambient-dawn-theme = none
+# ambient-dusk-theme = none
+# ambient-transition = 60
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
@@ -317,6 +327,16 @@ local function defaults()
     mouse_hide_while_typing = false,
     copy_animation = true,
     window_theme = "auto",
+    ambient_mode = false,
+    ambient_schedule = "sun",
+    ambient_place = "auto",
+    ambient_day_at = "07:00",
+    ambient_night_at = "19:00",
+    ambient_day_theme = "auto",
+    ambient_night_theme = "auto",
+    ambient_dawn_theme = "none",
+    ambient_dusk_theme = "none",
+    ambient_transition = 60,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
     clipboard_paste_protection = true,
@@ -390,7 +410,7 @@ end
 -- already follows macOS must, or the window could no longer tell when it changes.
 function Config.window_appearance(config)
   if config.window_theme == "light" or config.window_theme == "dark" then return config.window_theme end
-  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" then return nil end
+  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" and not config.ambient_mode then return nil end
   return Contrast.is_dark(config.background) and "dark" or "light"
 end
 
@@ -626,6 +646,8 @@ local function apply_value(config, key, raw, line)
     config.mouse_hide_while_typing = parse_boolean(raw, line)
   elseif key == "copy-animation" then
     config.copy_animation = parse_boolean(raw, line)
+  elseif key:sub(1, 8) == "ambient-" then
+    require("kiwi.app.ambient").parse_setting(config, key, raw, line, function(name) return themes[name] ~= nil end)
   elseif key == "window-theme" then
     if raw ~= "auto" and raw ~= "system" and raw ~= "light" and raw ~= "dark" then
       error("configuration line " .. line .. " window-theme must be auto, system, light, or dark")

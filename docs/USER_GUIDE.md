@@ -941,6 +941,32 @@ forces that selection; `appearance = system` follows the system
 when it reports a change. Explicit `foreground`, `background`, and
 `palette-N` values remain in effect across a system-appearance change.
 
+### Ambient mode
+
+With `ambient-mode = true` the colors drift between a day and a night theme as the
+day goes by. It is off by default, and takes the place of `theme`, `theme = system`
+and `theme-file` while it is on.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ambient-schedule` | `sun` | `sun` follows sunrise and sunset, `times` two fixed times, `macos` the light and dark mode of macOS |
+| `ambient-place` | `auto` | Where the sun is looked up: `auto` (the main city of the Mac's time zone), a time zone city such as `Berlin`, or a latitude and longitude such as `52.5, 13.4` |
+| `ambient-day-at`, `ambient-night-at` | `07:00`, `19:00` | For `times`, and for `sun` if the place cannot be found |
+| `ambient-day-theme`, `ambient-night-theme` | `auto` | A built-in theme, or `auto` for `theme-light` and `theme-dark` |
+| `ambient-dawn-theme`, `ambient-dusk-theme` | `none` | A built-in theme to pass through on the way |
+| `ambient-transition` | `60` | Minutes the drift takes, around the turning point; `0` changes at once. With `macos` it starts when macOS changes and takes at most 5 |
+
+- Sunrise and sunset are worked out on the Mac. Kiwi asks for no location and uses no
+  network. Where the sun stays up or down all day, the colors stay with it.
+- Text keeps the contrast its two themes give it, up to 4.5:1. Between a light and a
+  dark theme the text has to change sides once: it goes from dark to light, or back, at the
+  point where both read equally well. The background does not jump.
+- `foreground`, `background` and `palette-N` lines stay as written, profiles with their
+  own theme keep it, and so do colors that a program has set.
+- Programs that ask for colors get those of the moment. Programs that follow light
+  and dark mode hear of it once, when the background crosses over.
+- Custom shaders run over the drifting picture and are not rebuilt.
+
 `theme-file = /absolute/path/to/theme.conf` is an alternative to `theme` in
 the same configuration layer. It loads only local, absolute, NUL-free files of
 at most 32 KiB and 256 lines.

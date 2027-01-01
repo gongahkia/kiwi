@@ -147,6 +147,7 @@ local suites = {
   "tests.test_hints",
   "tests.test_window_title",
   "tests.test_window_merge",
+  "tests.test_ambient",
   "tests.test_widgets",
   "tests.test_widget_picture",
   "tests.test_context_menu",

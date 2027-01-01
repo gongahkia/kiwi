@@ -34,6 +34,12 @@ for _, name in ipairs(Config.theme_names()) do
 end
 local theme_choices = { { "system", "Follow macOS" } }
 for _, theme in ipairs(themes) do theme_choices[#theme_choices + 1] = theme end
+local function with(first, title) local options = { { first, title } }; for _, theme in ipairs(themes) do options[#options + 1] = theme end; return options end
+local hours, places = {}, { { "auto", "From the time zone" } }
+for half = 0, 47 do local text = ("%02d:%02d"):format(math.floor(half / 2), half % 2 * 30); hours[half + 1] = { text, text } end
+for city in ("Amsterdam Athens Auckland Bangkok Berlin Buenos_Aires Cairo Chicago Denver Dubai Hong_Kong Istanbul Jakarta Johannesburg Kolkata Lagos London Los_Angeles Madrid Manila Mexico_City Nairobi New_York Oslo Paris Rome Sao_Paulo Seoul Shanghai Singapore Stockholm Sydney Tokyo Toronto Vancouver"):gmatch("%S+") do
+  places[#places + 1] = { (city:gsub("_", " ")), (city:gsub("_", " ")) }
+end
 local policies = { { "never", "Never" }, { "unfocused", "When Kiwi is in the background" }, { "always", "Always" } }
 local mib = 1024 * 1024
 
@@ -58,6 +64,18 @@ Settings.pages = {
       choice("window-theme", "Title bar and sheets", nil, { { "auto", "Match the theme" }, { "system", "Follow macOS" }, { "light", "Light" }, { "dark", "Dark" } }),
       number("background-opacity", "Background opacity", nil, 0, 1, 0.05, { percent = true }),
       number("minimum-contrast", "Minimum contrast", "Makes faint text readable. 1 changes nothing.", 1, 21, 0.5),
+    } },
+    { title = "Ambient mode", items = {
+      switch("ambient-mode", "Shift with the time of day", "Colors drift between a day and a night theme. Used in place of the theme above."),
+      choice("ambient-schedule", "Follow", nil, { { "sun", "Sunrise and sunset" }, { "times", "Fixed times" }, { "macos", "Light and dark mode of macOS" } }, { needs = "ambient-mode" }),
+      choice("ambient-place", "Place", "For the sun. Worked out on this Mac, without asking for your location.", places, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-at", "Day at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-night-at", "Night at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-theme", "By day", nil, with("auto", "As in light mode"), { needs = "ambient-mode" }),
+      choice("ambient-night-theme", "By night", nil, with("auto", "As in dark mode"), { needs = "ambient-mode" }),
+      choice("ambient-dawn-theme", "At dawn", nil, with("none", "None"), { needs = "ambient-mode" }),
+      choice("ambient-dusk-theme", "At dusk", nil, with("none", "None"), { needs = "ambient-mode" }),
+      number("ambient-transition", "Drift for", "Following macOS it takes 5 minutes at most.", 0, 240, 10, { unit = "min", zero = "At once", needs = "ambient-mode" }),
     } },
     { title = "Text", items = {
       row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
@@ -204,6 +222,10 @@ function Settings.value(item, configuration)
     return value
   end
   if item.kind == "number" then return value / (item.scale or 1) end
+  if item.free then -- the file can say more than the list
+    for _, option in ipairs(item.options) do if option[1] == value then return value end end
+    return nil, value
+  end
   return tostring(value)
 end
 
