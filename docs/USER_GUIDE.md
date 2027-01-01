@@ -154,7 +154,7 @@ undo-close-seconds = 10
 quick-terminal-position = top
 quick-terminal-size = 50%
 quick-terminal-autohide = true
-quick-terminal-animation-duration = 0
+quick-terminal-animation-duration = 0.2
 menu-bar-item = false
 menu-bar-commands = true
 notch-panel = false
@@ -1695,7 +1695,7 @@ action do the same from inside Kiwi, with or without a key.
 | `quick-terminal-position` | `top` (default), `bottom`, `left`, `right` or `center`. |
 | `quick-terminal-size` | How far it comes out from its edge, as `50%` of the screen (default) or `400px`. A second size after a comma sets the other side, which otherwise fills the screen. In the center the first is the height and both default to the same. |
 | `quick-terminal-autohide` | Hide it when another window gets the keyboard. On by default. |
-| `quick-terminal-animation-duration` | Seconds it takes to slide in or out, up to 1. The default 0 is instant, as is any value with Reduce Motion on. |
+| `quick-terminal-animation-duration` | Seconds it takes to slide in or out, up to 1. The default is 0.2. At 0 it is instant, as is any value with Reduce Motion on. |
 
 With a key set, Kiwi starts the quick terminal hidden shortly after launch, its
 shell included, so the key only has to show it. While hidden it draws nothing,

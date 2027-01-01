@@ -96,7 +96,7 @@ return {
     Assert.equal(defaults.quick_terminal_key, nil)
     Assert.equal(defaults.quick_terminal_position, "top")
     Assert.equal(defaults.quick_terminal_autohide, true)
-    Assert.equal(defaults.quick_terminal_animation_duration, 0)
+    Assert.equal(defaults.quick_terminal_animation_duration, 0.2)
     Assert.equal(Config.parse(keyed, "test").quick_terminal_key.text, "ctrl+grave")
     Assert.equal(Config.parse("quick-terminal-key = f12", "test").quick_terminal_key.key, "f12")
     Assert.equal(Config.parse(keyed .. "\nquick-terminal-key = none", "test").quick_terminal_key, nil)

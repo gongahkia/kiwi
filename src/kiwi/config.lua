@@ -47,7 +47,7 @@ Config.edit_template = [[# Kiwi configuration
 # quick-terminal-position = top
 # quick-terminal-size = 50%
 # quick-terminal-autohide = true
-# quick-terminal-animation-duration = 0
+# quick-terminal-animation-duration = 0.2
 # menu-bar-item = false
 # menu-bar-commands = true
 # notch-panel = false
@@ -327,7 +327,7 @@ local function defaults()
     quick_terminal_position = "top",
     quick_terminal_size = { { value = 50, unit = "%" } },
     quick_terminal_autohide = true,
-    quick_terminal_animation_duration = 0,
+    quick_terminal_animation_duration = 0.2,
     menu_bar_item = false,
     menu_bar_commands = true,
     notch_panel = false,
