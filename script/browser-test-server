@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""A web server for script/test-browser, on this Mac only. Writes each path it is asked for to a file."""
+import http.server, socket, ssl, sys, threading, os
+port, log, certificate = int(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
+def note(text):
+    with open(log, "a") as file: file.write(text + "\n")
+pages = {
+    "/": "<title>Home</title><h1>Hello from %d</h1><a id=a href='mailto:x@example.invalid'>mail</a><a id=n target=_blank href='/new'>new</a><script>console.error('first', {a: 1}); setTimeout(() => { throw new Error('late') }, 0)</script>" % os.getpid(),
+    "/new": "<title>New</title>new page",
+    "/cookie": "<script>document.title = document.cookie || 'none'; document.cookie = 'seen=yes; max-age=9999'</script>",
+    "/say": "<script>alert('hi'); document.title = String(confirm('sure?')) + String(prompt('name?'))</script>",
+    "/width": "<meta name=viewport content='width=device-width'><script>document.title = String(innerWidth)</script>",
+    "/rights": """<script>(async () => { const found = [], late = () => new Promise((_, no) => setTimeout(no, 700));
+        try { await Promise.race([navigator.mediaDevices.getUserMedia({video: true}), late()]); found.push('camera') } catch (e) { found.push('no camera') }
+        try { await Promise.race([navigator.mediaDevices.getUserMedia({audio: true}), late()]); found.push('microphone') } catch (e) { found.push('no microphone') }
+        await new Promise(done => { setTimeout(() => { found.push('no place'); done() }, 1500); navigator.geolocation ? navigator.geolocation.getCurrentPosition(() => { found.push('place'); done() }, () => {}) : 0 });
+        found.push(window.open('/popup') ? 'window' : 'no window');
+        document.title = found.join(', ') })()</script>""",
+    "/tofile": "<p>still here</p><script>try { location = 'file:///etc/hosts' } catch (e) {}</script>",
+}
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_POST(self): note("POST " + self.path); self.answer("", "text/plain")
+    def do_GET(self):
+        note(self.path)
+        if self.path == "/download": self.answer("data", "application/zip", "attachment; filename=x.zip")
+        elif self.path == "/missing": self.answer("<title>Lost</title>nothing here", status=404)
+        else: self.answer(pages.get(self.path.split("?")[0], "ok"))
+    def answer(self, text, kind="text/html; charset=utf-8", disposition=None, status=200):
+        data = text.encode(); self.send_response(status)
+        self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data))); self.send_header("Access-Control-Allow-Origin", "*")
+        if disposition: self.send_header("Content-Disposition", disposition)
+        self.end_headers(); self.wfile.write(data)
+def datagrams():
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); udp.bind(("127.0.0.1", port))
+    while True: udp.recvfrom(2048); note("datagram")
+threading.Thread(target=datagrams, daemon=True).start()
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+if certificate:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(certificate); server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
