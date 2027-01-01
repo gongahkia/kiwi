@@ -118,7 +118,11 @@ function Dispatcher:handle(action)
     local entries = Actions.palette_entries(current.command_palette_entries, shortcuts,
       context.session_picker ~= nil, context.save_workspace_template ~= nil,
       context.open_profile ~= nil and #(current.profiles or {}) > 0)
+    local choose
+    if context.script_entries then entries = context.script_entries(entries, shortcuts) end
+    if context.palette then entries, choose = context.palette(entries) end
     local opened, reason = host.show_command_palette(context.window, entries, function(selected)
+      if choose and choose(selected) then return end
       local handled, layout_changed = self:handle(selected)
       if handled and layout_changed then mark_layout_dirty(application) end
     end)

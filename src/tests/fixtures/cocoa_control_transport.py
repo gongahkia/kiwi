@@ -58,7 +58,7 @@ def wait_for_reply(process):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and process.poll() is None:
         try:
-            return request(b"p" * 4096)
+            return request(b"p" * 65536)
         except (ConnectionRefusedError, FileNotFoundError):
             time.sleep(0.01)
     raise AssertionError("the control server did not start")
@@ -82,8 +82,8 @@ def exercise(process):
         result = subprocess.run([LUA, "src/kiwi/app/main.lua", "ctl", NAME, "list"],
                                 check=True, capture_output=True, timeout=5)
         assert json.loads(result.stdout) == {"windows": []}
-        assert request(b"p" * 3000, b"p" * 1096) == b"limit"
-        assert request(b"p" * 4097) == b""
+        assert request(b"p" * 30000, b"p" * 35536) == b"limit"
+        assert request(b"p" * 65537) == b""
         assert stalled.recv(1) == b""
     assert request(b"large") == b"x" * (192 * 1024)
     assert request(b"quit") == b"bye"

@@ -59,7 +59,10 @@ daily-use-soak: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: menu-bar-check projects-check agents-check notes-check
+.PHONY: menu-bar-check projects-check agents-check notes-check window-merge-check
+window-merge-check: native terminfo
+	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/window-merge/screenshots)" ./script/desktop-workflow-smoke --merge-only --report .build/window-merge/report.json
+
 notes-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/notes/screenshots)" ./script/desktop-workflow-smoke --notes-only --report .build/notes/report.json
 
@@ -195,6 +198,11 @@ test-cocoa-control: native
 test-control-events: native
 	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_events_transport.py
 
+.PHONY: test-control-api
+# Every control action, MCP, permissions, Lua hooks and examples/automation, with real shells and no window.
+test-control-api: native terminfo
+	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_api_transport.py
+
 test-cocoa-pane-gesture:
 	@mkdir -p .build
 	$(CC) -std=c17 -Wall -Wextra -Werror -Inative src/tests/fixtures/cocoa_pane_gesture_test.c -o .build/test-cocoa-pane-gesture
@@ -259,6 +267,10 @@ test: native
 test-core:
 	$(LUAJIT) src/kiwi/test.lua --core
 	LUAJIT="$(LUAJIT)" ./script/test-cli
+
+.PHONY: test-palette
+test-palette: native
+	$(LUAJIT) src/kiwi/test_palette.lua
 
 .PHONY: test-compiled-code
 test-compiled-code:
@@ -408,12 +420,16 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-agent-changes test-text-tools test-browser test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-palette test-agent-changes test-text-tools test-browser test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-control-api test-cocoa-pane-gesture test-regex-oracle test-shaders terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 
 clean:
 	./script/clean
+
+.PHONY: test-shaders
+test-shaders: native # draws on the GPU, without a window
+	$(LUAJIT) src/kiwi/test_shaders.lua
 
 .PHONY: appearance-smoke
 appearance-smoke: native

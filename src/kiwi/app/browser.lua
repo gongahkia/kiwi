@@ -17,7 +17,7 @@ local page_kinds = { html = true, htm = true, xhtml = true, svg = true, pdf = tr
 -- `load` gives the native half, kiwi.platform.browser; it runs when the first page opens.
 function Browser.new(manager, options)
   return setmetatable({ manager = manager, load = options.load, clock = options.clock, home = options.home or os.getenv("HOME"), requests = options.requests,
-    pages = {}, jobs = {}, next_job = 0 }, Browser)
+    pages = {}, jobs = setmetatable({}, { __mode = "v" }), next_job = 0 }, Browser)
 end
 
 function Browser:configure(configuration)
@@ -292,6 +292,7 @@ function Browser:facts(id)
   return facts
 end
 
+-- The caller keeps the job; one that nobody waits for any more goes by itself.
 -- Starts "text", "errors", "screenshot", "run", or "load", which ends when the page has loaded or failed.
 function Browser:ask(id, verb, argument)
   local page, window = self.pages[id], self:window(id)
@@ -302,11 +303,9 @@ function Browser:ask(id, verb, argument)
   if not job.load and not self.api.ask(window, job.id, verb, argument) then self.jobs[job.id] = nil; return nil, "no page is open" end
   return job
 end
-function Browser:forget(job) self.jobs[job.id] = nil end
 
 function Browser:finish(job, answer)
   self.jobs[job.id], job.answer = nil, answer
-  if self.manager.control then self.manager.control.answered = true end
 end
 
 function Browser:pump()
@@ -335,7 +334,7 @@ function Browser:pump()
       if page and page.open then
         page.loading = false
         local facts = self:facts(id)
-        self:publish("browser-loaded", id, { url = (facts.url or ""):sub(1, 2048), title = require("kiwi.app.control_schema").clean_text(facts.title or "", 256), problem = facts.problem, status = facts.status })
+        self:publish("browser-loaded", id, { status = facts.status, failed = facts.problem ~= nil })
         for _, job in pairs(self.jobs) do if job.load and job.window == id then self:finish(job, facts) end end
       end
     end

@@ -16,7 +16,6 @@ typedef struct KiwiCocoaTextInput KiwiCocoaTextInput;
 typedef void (*KiwiCocoaTextInputCallback)(void* userdata, const char* text, size_t text_bytes, int32_t selection_start, int32_t selection_end);
 typedef void (*KiwiCocoaMenuCallback)(void* userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void* userdata, uint32_t action);
-typedef struct KiwiCocoaCommandPaletteEntry { const char* title; const char* description; const char* shortcut; } KiwiCocoaCommandPaletteEntry;
 KiwiCocoaTextInput* kiwi_cocoa_text_input_new(void* window, KiwiCocoaTextInputCallback preedit, KiwiCocoaTextInputCallback commit, void* userdata);
 void kiwi_cocoa_text_input_destroy(KiwiCocoaTextInput* adapter);
 typedef int (*KiwiCocoaKeyFilter)(void* userdata, uint32_t key_code, uint32_t modifiers, int phase);
@@ -70,15 +69,19 @@ int kiwi_cocoa_window_detach_tab(void* window);
 int kiwi_cocoa_window_select_tab(void* window, unsigned int index);
 int kiwi_cocoa_window_select_next_tab(void* window);
 int kiwi_cocoa_window_select_previous_tab(void* window);
-int kiwi_cocoa_command_palette_show(void* window, const KiwiCocoaCommandPaletteEntry* entries, size_t count, const char* heading, KiwiCocoaMenuCallback callback, void* userdata);
-void kiwi_cocoa_command_palette_remove(void* window);
-int kiwi_cocoa_command_palette_invoke_smoke(void* window);
+int kiwi_palette_show(void* window, const char* text, KiwiCocoaMenuCallback callback, void* userdata);
+void kiwi_palette_remove(void* window);
+const char* kiwi_palette_test(const char* request);
+int kiwi_stats_show(const char* json, int front);
+const char* kiwi_stats_take(void);
+const char* kiwi_stats_test(const char* request);
 typedef void (*KiwiCocoaOutputAction)(uint32_t action, const char* query, size_t bytes);
 int kiwi_cocoa_output_bar_place(void* window, int x, int y, int width, int height, int scrollback, KiwiCocoaOutputAction callback);
 int kiwi_cocoa_output_bar_height(void* window);
 void kiwi_cocoa_output_bar_update(void* window, const char* command, const char* query, const char* status, int filter);
 void kiwi_cocoa_output_bar_focus(void* window, int entry);
 int kiwi_cocoa_output_bar_has_focus(void* window);
+int kiwi_cocoa_terminal_has_keyboard(void* window);
 typedef void (*KiwiRewindAction)(int32_t action, double value);
 double kiwi_rewind_height(double width);
 void kiwi_rewind_place(void* window, double x, double y, double width, double height, KiwiRewindAction action);
@@ -147,7 +150,6 @@ typedef struct { int region, state, y; const char* label; } KiwiCocoaMapMark;
 typedef struct { int kind, id, x, y, width, height; double value, upper, page; const char* label; const KiwiCocoaMapMark* marks; int mark_count; } KiwiCocoaChromeItem;
 int kiwi_cocoa_scrollers_stay_visible(void);
 void kiwi_cocoa_workspace_chrome(void* window, const KiwiCocoaChromeItem* items, size_t count, KiwiCocoaChromeAction callback);
-int kiwi_cocoa_palette_test_select(void* window, const char* label, int invoke);
 int kiwi_cocoa_tab_test_reorder(void* window, unsigned int index);
 int kiwi_cocoa_chrome_test_input(void* window, int kind, int id, int invoke, double x, double y);
 typedef uint32_t (*KiwiCocoaPaneDrag)(int, uint32_t, uint32_t, double, double);
@@ -205,11 +207,21 @@ void kiwi_cocoa_notch_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
 int kiwi_settings_show(const char* json, int front);
+int kiwi_paste_review(void* window, const char* json);
+char* kiwi_choose_file(void* window, const char* prompt, const char* message, const char* directory);
+void free(void* pointer);
+int kiwi_paste_review_picture(const char* json, int dark, const char* path);
 const char* kiwi_settings_take(void);
 void kiwi_settings_reveal(const char* path);
 const char* kiwi_settings_test(const char* request);
 const char* kiwi_notch_take(void);
 const char* kiwi_notch_test(const char* request);
+void kiwi_mascot_place(void* window, int place, double x, double y, double side, int mirrored, int liveliness, double sleep_after);
+void kiwi_mascot_show(void* window, int shown);
+void kiwi_mascot_tell(void* window, const char* resting, const char* moment);
+void kiwi_mascot_notch(int liveliness);
+const char* kiwi_mascot_test(void* window, int click);
+int kiwi_mascot_picture(const char* path, double side);
 const char* kiwi_menu_bar_take(void);
 const char* kiwi_menu_bar_test(const char* request);
 int kiwi_project_begin(void* window, const char* json);
@@ -701,19 +713,45 @@ end
 function Window:show_cocoa_context_menu(items)
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
   local chosen = native.kiwi_cocoa_context_menu(self.handle, spec)
-  return cocoa_menu_actions[tonumber(chosen)]
+  return require("kiwi.app.context_menu").chosen(items, tonumber(chosen), cocoa_menu_actions)
 end
 
 -- Open the context menu and choose the item at a zero-based menu index from inside
 -- menu tracking. Used by the Cocoa smoke.
 function Window:cocoa_context_menu_smoke(items, index)
   local spec = require("kiwi.app.context_menu").spec(items, cocoa_menu_action_ids)
-  return cocoa_menu_actions[tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index))]
+  return require("kiwi.app.context_menu").chosen(items, tonumber(native.kiwi_cocoa_context_menu_smoke(self.handle, spec, index)), cocoa_menu_actions)
 end
 
 -- Press a button of the next sheet, so an automated run can answer it.
 function Window:cocoa_confirm_answer_smoke(accept, delay)
   native.kiwi_cocoa_confirm_answer_smoke(self.handle, accept and 1 or 0, delay)
+end
+
+-- Ask about a risky paste. Returns the number of the choice, 0 for none, or nil when no sheet can be shown.
+function Window:review_paste(question)
+  local answer = native.kiwi_paste_review(glfw.lib.glfwGetCocoaWindow(self.handle), Window.paste_review_json(question))
+  return answer >= 0 and answer or nil
+end
+
+function Window.paste_review_json(question)
+  local Json, choices = require("kiwi.json"), {}
+  for index, choice in ipairs(question.choices) do choices[index] = { title = choice.title, note = choice.note, preview = Json.array(choice.preview) } end
+  return Json.encode({ title = question.title, reasons = Json.array(question.reasons), choices = Json.array(choices), chosen = question.chosen })
+end
+
+-- Ask for a file: its path, or false when the user picks none.
+function Window:choose_file(prompt, message, directory)
+  local path = native.kiwi_choose_file(glfw.lib.glfwGetCocoaWindow(self.handle), prompt, message, directory or "")
+  if path == nil then return false end
+  local chosen = ffi.string(path)
+  ffi.C.free(path)
+  return chosen
+end
+
+-- Draws the sheet into a file without showing it.
+function Window.paste_review_picture(question, dark, path)
+  return native.kiwi_paste_review_picture(Window.paste_review_json(question), dark and 1 or 0, path) ~= 0
 end
 
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,
@@ -910,24 +948,32 @@ function Window:cocoa_select_previous_window_tab()
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
-local function command_palette_entries(entries)
-  assert(type(entries) == "table" and #entries > 0 and #entries <= 80, "Cocoa command palette needs one through 80 entries")
-  local values = ffi.new("KiwiCocoaCommandPaletteEntry[?]", #entries)
+local function palette_text(value, limit)
+  value = value or ""
+  assert(type(value) == "string", "palette entries hold text")
+  if value:find("%c") then value = value:gsub("%c+", " ") end
+  if #value <= limit then return value end
+  while value:find("^[\128-\191]", limit + 1) do limit = limit - 1 end
+  return value:sub(1, limit)
+end
+
+-- `entries`: { action, title, description, shortcut, kind, icon, weight, hidden }; see native/palette.swift
+-- and kiwi.app.palette. `handler(action)` runs once the palette has closed.
+function Window.palette_listing(entries, heading)
+  assert(type(entries) == "table" and #entries > 0, "the palette needs an entry")
+  local main = not heading or heading == "Command Palette"
+  local lines = { palette_text(heading or "Command Palette", 256) .. "\31" .. (main and "Search for a command, tab or setting" or palette_text(heading, 256)) }
   for index, entry in ipairs(entries) do
-    assert(type(entry) == "table", "Cocoa command palette entry must be a table")
-    assert(type(entry.action) == "string" and #entry.action > 0, "Cocoa command palette entry needs a stable action")
-    assert(type(entry.title) == "string" and #entry.title > 0 and #entry.title <= 128 and not entry.title:find("\0", 1, true), "Cocoa command palette title is invalid")
-    assert(type(entry.description) == "string" and #entry.description <= 256 and not entry.description:find("\0", 1, true), "Cocoa command palette description is invalid")
-    values[index - 1].title = entry.title
-    values[index - 1].description = entry.description
-    values[index - 1].shortcut = entry.shortcut or ""
+    assert(type(entry.action) == "string" and #entry.action > 0, "a palette entry needs an action")
+    local title = palette_text(entry.title, 512)
+    assert(title ~= "", "a palette entry needs a title")
+    lines[index + 1] = table.concat({ entry.kind or "", title, palette_text(entry.description, 512), entry.shortcut or "", entry.icon or "", tostring(entry.weight or 0), entry.hidden and "0" or "1" }, "\31")
   end
-  return values
+  return table.concat(lines, "\30")
 end
 
 function Window:show_cocoa_command_palette(entries, handler, heading)
   assert(type(handler) == "function", "Cocoa command palette needs an action handler")
-  local values = command_palette_entries(entries)
   if self.callbacks.cocoa_command_palette == nil then
     self.callbacks.cocoa_command_palette = ffi.cast("KiwiCocoaMenuCallback", function(_, row)
       local entry = self.cocoa_palette_entries and self.cocoa_palette_entries[tonumber(row)]
@@ -936,16 +982,14 @@ function Window:show_cocoa_command_palette(entries, handler, heading)
       if not ok then io.stderr:write("Kiwi Cocoa command palette action failed: ", tostring(message), "\n") end
     end)
   end
-  if native.kiwi_cocoa_command_palette_show(self.handle, values, #entries, heading, self.callbacks.cocoa_command_palette, nil) ~= 0 then
-    self.cocoa_palette_entries, self.cocoa_palette_handler = entries, handler
-    return true
-  end
-  return false, ffi.string(native.kiwi_surface_last_error())
+  if native.kiwi_palette_show(glfw.lib.glfwGetCocoaWindow(self.handle), Window.palette_listing(entries, heading), self.callbacks.cocoa_command_palette, nil) == 0 then return false, "the palette rejected its entries" end
+  self.cocoa_palette_entries, self.cocoa_palette_handler = entries, handler
+  return true
 end
 
 function Window:cocoa_command_palette_invoke_smoke()
-  if native.kiwi_cocoa_command_palette_invoke_smoke(self.handle) ~= 0 then return true end
-  return false, ffi.string(native.kiwi_surface_last_error())
+  if native.kiwi_palette_test("invoke") ~= nil then return true end
+  return false, "the palette is not open or has no entry"
 end
 
 function Window:cocoa_prepare_notifications()
@@ -1238,7 +1282,7 @@ function Window:cocoa_display_timing()
 end
 
 function Window:cocoa_palette_test_select(title, invoke)
-  return native.kiwi_cocoa_palette_test_select(self.handle, title, invoke and 1 or 0) ~= 0
+  return native.kiwi_palette_test((invoke and "choose " or "probe ") .. title) ~= nil
 end
 
 function Window:cocoa_tab_test_reorder(index)
@@ -1388,6 +1432,8 @@ function Window:cocoa_output_bar_input_smoke(verb, value)
   return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
 end
 
+function Window:terminal_has_keyboard() return native.kiwi_cocoa_terminal_has_keyboard(self.handle) ~= 0 end
+
 function Window:output_bar_has_focus()
   return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0
 end
@@ -1424,7 +1470,7 @@ function Window:destroy()
     native.kiwi_cocoa_workspace_chrome(self.handle, nil, 0, nil)
     self:clipboard_toast()
     self:close_command_tools()
-    native.kiwi_cocoa_command_palette_remove(self.handle)
+    native.kiwi_palette_remove(glfw.lib.glfwGetCocoaWindow(self.handle))
     native.kiwi_cocoa_menu_remove(self.handle)
     -- A LuaJIT callback slot is a limited, process-wide resource, and it keeps
     -- its Lua closure alive until freed.
@@ -1575,8 +1621,21 @@ function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~
 function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "the notch panel rejected its listing") end
 function Window.settings_show(listing, front) assert(native.kiwi_settings_show(listing, front and 1 or 0) ~= 0, "the Settings window rejected its listing") end
 function Window.settings_open(path, reveal) if reveal then native.kiwi_settings_reveal(path) else native.kiwi_open_text_file(path) end end
+function Window.palette_fill(entries, heading) return native.kiwi_palette_show(nil, Window.palette_listing(entries, heading), nil, nil) ~= 0 end
+function Window.palette_test(request) return text(native.kiwi_palette_test(request)) end
+function Window.stats_show(listing, front) assert(native.kiwi_stats_show(listing, front and 1 or 0) ~= 0, "the Command Stats window rejected its listing") end
+function Window.stats_take() return text(native.kiwi_stats_take()) end
+function Window.stats_test(request) return text(native.kiwi_stats_test(request)) end
 function Window.settings_take() return text(native.kiwi_settings_take()) end
 function Window.settings_test(request) return text(native.kiwi_settings_test(request)) end
+-- The kiwi in the corner, driven by kiwi.app.mascot. Places: 0 none, 1 over the panes, 2 the title bar.
+function Window:mascot_place(place, x, y, side, mirrored, liveliness, sleep_after)
+  native.kiwi_mascot_place(glfw.lib.glfwGetCocoaWindow(self.handle), place, x, y, side, mirrored and 1 or 0, liveliness, sleep_after)
+end
+function Window:mascot_show(shown) native.kiwi_mascot_show(glfw.lib.glfwGetCocoaWindow(self.handle), shown and 1 or 0) end
+function Window:mascot_tell(resting, moment) native.kiwi_mascot_tell(glfw.lib.glfwGetCocoaWindow(self.handle), resting, moment or "") end
+function Window:mascot_state(click) return text(native.kiwi_mascot_test(glfw.lib.glfwGetCocoaWindow(self.handle), click and 1 or 0)) end
+function Window.mascot_notch(liveliness) native.kiwi_mascot_notch(liveliness or -1) end
 function Window.notch_take() return text(native.kiwi_notch_take()) end
 function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end

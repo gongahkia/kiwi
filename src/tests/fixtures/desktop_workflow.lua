@@ -269,7 +269,7 @@ local function status(manager)
           local view_at = entry.viewport
           if model.selection_text and model.cell_width then panes[#panes + 1] = { x = view_at.x / scale, y = view_at.y / scale, width = view_at.width / scale,
             height = view_at.height / scale, cell_width = model.cell_width / scale, cell_height = model.cell_height / scale,
-            columns = model.columns, rows = model.rows, selection = model:selection_text(65536) or "",
+            columns = model.columns, typing_elsewhere = model.typing_elsewhere == true, rows = model.rows, selection = model:selection_text(65536) or "",
             preedit = model.ime_preedit and model.ime_preedit.text or "", cursor = { model.cursor.column, model.cursor.row } } end -- tool panels have no cell size
           labels[entry_index], details[entry_index] = preview[1], preview[2] or ""
           previews[entry_index] = preview

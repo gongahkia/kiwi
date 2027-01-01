@@ -42,6 +42,12 @@ return {
     end)
   end,
 
+  settings_show_what_only_the_file_can_say = function()
+    local value, custom = Settings.value(Settings.find("ambient-day-at"), Config.parse("ambient-day-at = 06:45", "test")); Assert.equal(value, nil); Assert.equal(custom, "06:45")
+    value, custom = Settings.value(Settings.find("ambient-place"), Config.parse("ambient-place = 52.5, 13.4", "test")); Assert.equal(value, nil); Assert.equal(custom, "52.5, 13.4")
+    Settings.each(function(item) if item.key == "ambient-place" then for _, option in ipairs(item.options) do Assert.truthy(require("kiwi.app.ambient").place(option[1]), option[1]) end end end)
+  end,
+
   settings_refuse_what_the_file_could_not_hold = function()
     local defaults = Config.parse("", "test")
     Assert.equal(Settings.text(Settings.find("font-size"), "big", defaults), nil)

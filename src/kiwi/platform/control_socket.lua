@@ -15,7 +15,7 @@ int unlink(const char *path);
 ]]
 
 local C = ffi.C
-local Socket = { maximum_request = 4096, maximum_reply = 192 * 1024 }
+local Socket = { maximum_request = 64 * 1024, maximum_reply = 192 * 1024 }
 local Server = {}
 Server.__index = Server
 local maximum_clients = 16

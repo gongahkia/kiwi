@@ -4,11 +4,12 @@ Options.help = [=[Usage: kiwi [options] [-- command [args...]]
        kiwi ctl NAME ACTION [ARGUMENTS]
        kiwi widget TYPE [ARGUMENTS]   (see kiwi widget --help)
        kiwi browse ADDRESS|FILE       (see kiwi browse --help)
+       kiwi shader-check FILE...      (see kiwi shader-check --help)
 
 Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, send-text,
 get-text, user-vars, program-status, zoom-pane, focus-direction, swap-pane, resize-pane, focus-tab, close-tab,
-move-tab, close-window, undo-close, browser-open, browser-state, browser-text, browser-errors,
-browser-screenshot, browser-run, browser-reload, browser-close, events, subscribe, api, lua.
+move-tab, close-window, undo-close, events, subscribe, api, lua, mcp. `kiwi ctl NAME help` lists
+the others: settings, the preview, command output, search, notes, waits and every action a key can have.
 Use --profile NAME with list, new-window, new-tab, or split. Launch actions also accept --cwd DIR.
 `events [CURSOR] --wait SECONDS` waits for the next event; `subscribe [--kind KIND]...` prints
 events as JSON lines as they happen. `api list`, `api describe NAME` and `api call ACTION JSON`
@@ -42,6 +43,8 @@ Without a command, Kiwi starts your default shell.
   --project FOLDER            Open a folder with the tabs saved for it, or show its window
   --profile NAME              Launch a profile defined in the Kiwi configuration
   --control NAME              Enable a named local workspace control socket
+  --control-access ACCESS     What it may do: full (default), read-only, or a list of
+                              state, content, control, input and settings
   --table                     Send a TSV result from stdin to the current Kiwi pane
   --no-restore-layout         Start fresh without saving or restoring layout
   --no-extensions             Disable trusted local renderer extensions
@@ -139,6 +142,10 @@ function Options.parse(arguments, environment, release_mode)
       assert(#options.control_name <= 32, "--control names must be at most 32 bytes")
       validate_name(options.control_name, value)
       index = index + 1
+    elseif value == "--control-access" then
+      options.control_access = option_value(arguments, index, value)
+      assert(require("kiwi.app.control_schema").access(options.control_access))
+      index = index + 1
     elseif value == "--workspace" then
       options.workspace_name = option_value(arguments, index, value)
       validate_name(options.workspace_name, value)
@@ -231,6 +238,7 @@ function Options.parse(arguments, environment, release_mode)
     "--table cannot be combined with a command, recording, replay or demo")
   assert(not options.session_backend or session_name or options.list_sessions, "--session-backend requires a session option")
   local utility = options.command_table or options.list_sessions or options.replay or options.demo
+  assert(not options.control_access or options.control_name, "--control-access needs --control")
   assert(not options.control_name or not (utility or options.record), "--control requires an interactive workspace without recording")
   assert(not options.list_sessions or not (options.command_table or options.command or options.replay or options.record or options.demo),
     "--list-sessions must be used as a standalone command")

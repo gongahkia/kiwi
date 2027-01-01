@@ -70,8 +70,8 @@ function Status.key(region)
 end
 
 -- Name new commands while their text is still on screen, and learn how long
--- finished ones took. Does nothing until a marker arrives.
-function Status.observe(state, history)
+-- finished ones took. Does nothing until a marker arrives. `finished(region, state)` hears of each one that ended.
+function Status.observe(state, history, finished)
   local regions = state.command_regions
   local running = Status.running(regions)
   if running and state.active_screen ~= state.primary then running.full_screen = true end -- an editor or pager, not work to time
@@ -89,6 +89,7 @@ function Status.observe(state, history)
       region.settled = true
       local key, seconds = Status.key(region), Status.elapsed(region)
       if outcome == "succeeded" and key and seconds and not region.full_screen then history:add(key, seconds) end
+      if finished and outcome then finished(region, state) end
     end
   end
   return true
@@ -147,8 +148,15 @@ function Status.marks(state, height)
   local function row_of(position)
     return position and position.scope == "primary" and (on_screen[position.line_id] or state.scrollback:position(position.line_id))
   end
+  local newest = {} -- a later command on the same line was drawn over the earlier one, as a watched command is
+  for _, region in ipairs(state.command_regions.regions) do
+    local start = region.prompt_start or region.start
+    if start and Status.outcome(region) then newest[start.line_id] = region end
+  end
   for _, region in ipairs(state.command_regions.regions) do
     local kind = Status.outcome(region)
+    local start = region.prompt_start or region.start
+    if start and newest[start.line_id] ~= region then kind = nil end
     local row = kind and (row_of(region.prompt_start or region.start) or row_of(region.output_start))
     if row then
       local step = math.min(steps - 1, math.floor((Folds.shown(state, row) - 1) / total * height / Status.mark_step))

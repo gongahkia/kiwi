@@ -37,7 +37,7 @@ function Pipeline.create(self, label, vertex_entry, fragment_entry, shader, blen
   local descriptor = ffi.new("WGPURenderPipelineDescriptor")
   descriptor.label = string_view(label)
   descriptor.layout = pipeline_layout or self.pipeline_layout
-  descriptor.vertex.module = shader.handle
+  descriptor.vertex.module = shader.vertex or shader.handle -- GLSL fragment shaders use a vertex stage from another module
   descriptor.vertex.entryPoint = string_view(vertex_entry)
   if self.vertex_buffers then
     descriptor.vertex.bufferCount = 1

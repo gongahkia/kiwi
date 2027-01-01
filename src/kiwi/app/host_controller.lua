@@ -208,11 +208,13 @@ function Controller.run(window, host, options)
   local configuration_source = { dependencies = {} }
   function configuration_source.load()
     configuration_source.dependencies = {}
-    return Config.load(options.config, nil, {
+    local candidate, path = Config.load(options.config, nil, {
       appearance = system_appearance,
       command_line_overrides = options.configuration_overrides,
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
+    if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    return candidate, path
   end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
@@ -230,12 +232,13 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
   end
   if options.application.configure_text then options.application:configure_text(configuration) end
+  if options.application.configure_events then options.application:configure_events(configuration) end
   if options.application.notes then
     options.application.notes:register(options.controller_id, window)
     if not options.quick_terminal then
@@ -275,7 +278,7 @@ function Controller.run(window, host, options)
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
       background_opacity = configuration.background_opacity,
-      custom_shader_source = configuration.custom_shader_source,
+      custom_shaders = configuration.custom_shaders,
       custom_shader_animation = configuration.custom_shader_animation,
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
@@ -349,7 +352,7 @@ function Controller.run(window, host, options)
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
-      local child = Pty.spawn(command, child_columns, child_rows, environment,
+      local child = Pty.spawn(require("kiwi.app.pin").with_settings(command, configuration), child_columns, child_rows, environment,
         { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
       child.startup_command, child.startup_directory, child.integrated = startup_command, cwd, integrated
       require("kiwi.diagnostics.log").event("pane", "spawned", { window = options.controller_id, pid = child.pid, columns = child_columns, rows = child_rows, integrated = integrated })
@@ -584,6 +587,8 @@ function Controller.run(window, host, options)
       say = function(kind) if window.clipboard_toast then window:clipboard_toast(kind) end end,
       clock = window.clock,
       open_pin = function(...) return panel.open_pin(...) end,
+      interval = function() return configuration.watch_interval end,
+      choose_file = function(directory) return window:choose_file("Follow", "Which file should this pane follow?", directory) end,
     })
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end
@@ -967,7 +972,10 @@ function Controller.run(window, host, options)
     local pending_transfer, undo_transfer
     local transferred_away
     options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
-    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
+    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history, function(region, source)
+      if options.application.command_log then options.application.command_log:observe(region, source) end
+    end)
+    panel.mascot = window.mascot_place and not options.quick_terminal and require("kiwi.app.mascot").new(window) or nil
     panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
@@ -1110,6 +1118,7 @@ function Controller.run(window, host, options)
       workspace = function() return workspace end,
       focus_pane = panel.focus_pane,
       bring_forward = panel.bring_forward,
+      type_command = function(text) return panel.type_command(text) end,
       looked_at = function() return panel.looked_at end,
       reload_configuration = function() configuration_reload_requested = true end,
       directory = function() return require("kiwi.app.workspace_template").directory(active_session) end,
@@ -1224,6 +1233,17 @@ function Controller.run(window, host, options)
           return require("kiwi.app.pane_text").read(Terminal.state(workspace.panes[id].session.terminal), start_line, end_line, maximum_bytes)
         end,
         request_focus = panel.bring_forward,
+        open_pin = panel.open_pin,
+        notify = host.notify and function(id, title, body) return host.notify(window, title, body) end or nil,
+        run_action = function(action)
+          if window:should_close() then return nil, "window-closing" end
+          action_dispatcher.rejection = nil
+          local handled, layout_changed = action_dispatcher:handle(action)
+          if handled and layout_changed then options.application:mark_layout_dirty() end
+          if options.application.control then options.application.control.workspace_dirty = true end
+          if action_dispatcher.rejection then return nil, action_dispatcher.rejection end
+          return handled or nil, "this window cannot do that"
+        end,
       } or nil,
       native_tab = native_tabs and window.cocoa_tab_membership and function() return window:cocoa_tab_membership() end or nil,
     }))
@@ -1705,15 +1725,19 @@ function Controller.run(window, host, options)
       plan:activate()
       context:set_effects(effect)
       context_options.background_opacity = reloaded.background_opacity
-      context_options.custom_shader_source = reloaded.custom_shader_source
+      context_options.custom_shaders = reloaded.custom_shaders
       context_options.custom_shader_animation = reloaded.custom_shader_animation
       font = plan.font
+      local previous_effects = configuration.host_effects
       configuration, configuration_path = reloaded, path
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
       if host.set_appearance then host.set_appearance(window, Config.window_appearance(reloaded)) end
+      if previous_effects then candidate_effects.command_starts = previous_effects.command_starts end -- what runs now still gets its notification
       configuration.host_effects = candidate_effects
+      require("kiwi.diagnostics.usage_report").configure(configuration.diagnostics_report)
       product_actions, render_options = candidate_actions, candidate_options
+      panel.script_generation = nil
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       workspace_columns, workspace_rows = plan.columns, plan.rows
       local _, _, padding, padding_y, reserved = dimensions(window, font, configuration)
@@ -1740,6 +1764,22 @@ function Controller.run(window, host, options)
       end
       if update_automation_action_handler then update_automation_action_handler() end
       return true
+    end
+
+    -- Ambient mode: take the next small step of the colors, straight into the panes, when it is due.
+    function panel.step_ambient(appearance)
+      if not configuration.ambient_mode then panel.ambient_due = nil; return end
+      local today = os.time() -- not the monotonic clock, which stands still while the Mac sleeps
+      if configuration == panel.ambient_configuration and today < panel.ambient_due and today > panel.ambient_due - 600 and appearance == panel.ambient_appearance then return end
+      local changed, wait = require("kiwi.app.ambient").apply(configuration, today, appearance)
+      panel.ambient_due, panel.ambient_appearance = today + math.ceil(wait), appearance
+      if configuration ~= panel.ambient_configuration then panel.ambient_configuration, panel.ambient_dark = configuration, nil
+      elseif not changed then return end
+      for _, pane in pairs(workspace.panes) do
+        if not (pane.session.profile and pane.session.profile.theme) then Terminal.state(pane.session.terminal):drift_palette(configuration) end
+      end
+      local dark = Config.window_appearance(configuration)
+      if host.set_appearance and dark ~= panel.ambient_dark then host.set_appearance(window, dark); panel.ambient_dark = dark end
     end
 
     local function recreate_gpu()
@@ -1799,20 +1839,20 @@ function Controller.run(window, host, options)
     -- Typing shows the prompt again. A key's release and a modifier alone are not typing.
     function panel.type_input(bytes, key, action)
       enqueue_input(bytes)
+      if active_session.paste_steps then require("kiwi.app.paste_steps").typed(active_session, bytes) end
       if action == glfw.release or key and key >= 340 and key <= 347 then return end
       if configuration.mouse_hide_while_typing and window.hide_pointer then window:hide_pointer() end
       if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
     end
 
     -- The sheet runs AppKit's event loop, so the pane can close or lose focus while it is up.
-    local function confirm_paste(text, risk)
-      if not configuration.clipboard_paste_protection then return true end
+    local function confirm_paste(text)
       local session = active_session
-      local message, informative = require("kiwi.app.paste_protection").question(text, risk)
-      local answer
-      if window.confirm_close then answer = window:confirm_close(message, informative, "Paste") end
+      local answer, steps = require("kiwi.app.paste_steps").confirm(text, configuration, state, pty, window)
       if answer == nil then io.stderr:write("Kiwi clipboard paste rejected: could not ask about risky text\n") end
-      return answer == true and session == active_session and not session.pty.exited
+      if not answer or session ~= active_session or session.pty.exited then return false end
+      session.paste_steps = steps
+      return answer
     end
 
     function panel.directory() return require("kiwi.app.workspace_template").directory(active_session) end
@@ -1907,6 +1947,19 @@ function Controller.run(window, host, options)
         local copied = value and clipboard:copy_text(value)
         window:command_tools_status(copied and "Copied" or "Nothing copied")
       end
+    end
+
+    -- Whether text can be put at the shell's prompt, and doing so: never runs it, and the view goes back to the prompt.
+    function panel.can_type()
+      return not panel.view and not panel.rewound and state.modes.bracketed_paste and require("kiwi.app.command_panel").prompt(state, pty:is_foreground(), true) or nil
+    end
+    function panel.type_command(text)
+      if not panel.can_type() then return nil, "the shell is not at its prompt" end
+      state:scroll_history(-math.huge)
+      local Panel = require("kiwi.app.command_panel")
+      local bytes, reason = Panel.submission({ kind = "edit" }, state, Panel.prompt(state, true), true, false, text)
+      if not bytes then return nil, reason end
+      return enqueue_input(bytes) or nil, "the input was dropped"
     end
 
     function panel.save_workspace_template()
@@ -2005,13 +2058,29 @@ function Controller.run(window, host, options)
       return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
     end
 
+    -- What the Lua script adds: its keys when it was (re)loaded, and its pieces of the title.
+    function panel.script_title(title)
+      local scripting = options.application.scripting
+      if not scripting then return title end
+      if panel.script_generation ~= scripting.generation then
+        panel.script_generation = scripting.generation
+        local built, actions = pcall(ProductActions.new, scripting:keys(configuration.keybindings), glfw, host.platform)
+        if built then
+          product_actions = actions
+          if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
+        else scripting.report("keys of the script are not used: " .. tostring(actions):gsub("^.*configuration line %S+ ", "")) end
+      end
+      local control, pane = options.application.control, workspace:active_pane()
+      return scripting:title(title, control and pane and control:pane_id(pane.session))
+    end
+
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
         or panel.own_title()
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
-      title = configuration_status:title(title)
+      title = configuration_status:title(panel.script_title(title))
       if product_actions.mode then title = "[" .. product_actions.mode .. "] " .. title end
       local states = {}
       for _, pane in pairs(workspace.panes) do states[#states + 1] = Terminal.state(pane.session.terminal) end
@@ -2139,6 +2208,12 @@ function Controller.run(window, host, options)
       controller_id = options.controller_id,
       create_split = create_split,
       shortcut_labels = function() return product_actions:shortcut_labels() end,
+      script_entries = function(entries, shortcuts) return options.application.scripting and options.application.scripting:palette(entries, shortcuts) or entries end,
+      palette = function(entries)
+        local Palette = require("kiwi.app.palette")
+        return Palette.items(entries, { manager = options.application, id = options.controller_id, configuration = configuration, record = recorder ~= nil,
+          directory = Palette.directory(state, require("kiwi.process.local_directory").hostname()), type = panel.can_type() and panel.type_command })
+      end,
       create_tab = create_tab,
       open_profile = host.show_command_palette and not recorder and open_profile or nil,
       explicit_configuration_path = options.config,
@@ -2162,6 +2237,7 @@ function Controller.run(window, host, options)
         end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
+        if action == "show-command-stats" then return options.application:show_command_stats(options.controller_id) end
         if action == "show-settings" then return options.application:show_settings() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
@@ -2196,7 +2272,7 @@ function Controller.run(window, host, options)
       perform_command_action = function(action) return panel.commands:perform(action) end,
       host = host,
       initial_working_directory = active_working_directory,
-      report = function(message) io.stderr:write(message, "\n") end,
+      report = function(message) action_dispatcher.rejection = message; io.stderr:write(message, "\n") end,
       request_configuration_reload = function() configuration_reload_requested = true end,
       session_move_smoke_requester = options.session_move_smoke_requester,
       session_picker = panel.session_picker,
@@ -2827,8 +2903,9 @@ function Controller.run(window, host, options)
         local selection = state:selection_view()
         local column, row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
         local command, link = panel.commands:at(row), panel.link_at(row, column)
-        local chosen = host.show_context_menu(window, require("kiwi.app.context_menu").items(
-          selection.active and selection.visible and not selection.empty, command, link))
+        local items = require("kiwi.app.context_menu").items(selection.active and selection.visible and not selection.empty, command, link)
+        if options.application.scripting then options.application.scripting:menu(items) end
+        local chosen = host.show_context_menu(window, items)
         panel.commands.target, panel.link_target = command, link
         if chosen then handle_native_product_action(chosen) end
         panel.commands.target, panel.link_target = nil, nil
@@ -3084,8 +3161,9 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait, panel.rewound and panel.rewound:wait() or math.huge)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
-      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now),
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now), math.max(0, (panel.mascot and panel.mascot.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
+      if panel.ambient_due then requested_wait = math.min(requested_wait, math.max(0.05, panel.ambient_due - os.time())) end
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -3138,10 +3216,12 @@ function Controller.run(window, host, options)
         end
       end
       local observed_appearance = host.system_appearance and host.system_appearance(window) or nil
-      if configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
+      if configuration.ambient_mode then system_appearance = observed_appearance or system_appearance
+      elseif configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
         system_appearance = observed_appearance
         configuration_reload_requested = true
       end
+      panel.step_ambient(system_appearance)
       if configuration_reload_requested then
         configuration_reload_requested = false
         configuration_status:acknowledge()
@@ -3169,9 +3249,10 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             if options.application.configure_text then options.application:configure_text(configuration) end
+            if options.application.configure_events then options.application:configure_events(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
@@ -3400,6 +3481,7 @@ function Controller.run(window, host, options)
             end
           end
         end
+        if session.paste_steps then require("kiwi.app.paste_steps").pump(session) end
         session.terminal:poll_clipboard(window, session.pty, now)
         session.pty:flush()
         session.child_status = session.pty:poll_exit()
@@ -3476,8 +3558,9 @@ function Controller.run(window, host, options)
         end
       end
       panel.looked_at = window_focused and active_session or nil
-      if panel.typing_at ~= panel.looked_at or panel.typing_entries ~= pane_entries then
-        panel.typing_at, panel.typing_entries = panel.looked_at, pane_entries
+      local typing_at = panel.looked_at and (not window.terminal_has_keyboard or window:terminal_has_keyboard()) and panel.looked_at or nil -- not while a sidebar has the keyboard
+      if panel.typing_at ~= typing_at or panel.typing_entries ~= pane_entries then
+        panel.typing_at, panel.typing_entries = typing_at, pane_entries
         for _, entry in ipairs(pane_entries) do
           local elsewhere = entry.model ~= (panel.typing_at and Terminal.state(panel.typing_at.terminal))
           if (entry.model.typing_elsewhere or false) ~= elsewhere then
@@ -3499,6 +3582,11 @@ function Controller.run(window, host, options)
       panel.peek.enabled = configuration.peek
       if configuration.peek then panel.peek:watch(workspace.panes, now) end
       panel.peek:step(now)
+      if panel.mascot and (configuration.mascot or panel.mascot.place) then
+        local spot = pane_layouts[workspace:active_pane().id]
+        panel.mascot:step({ panes = workspace.panes, state = Terminal.state(active_session.terminal), viewport = spot and spot.viewport, font = font, configuration = configuration, now = now,
+          blocked = panel.view ~= nil or panel.rewound ~= nil or state.hints.active or state.search.editing or not window_visible })
+      end
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
@@ -3531,6 +3619,7 @@ function Controller.run(window, host, options)
         end
         shown = panel.entries()
         local frame_paced = not window.resized and not frame_pacer:ready(window:time()) -- not now: this turn's output took milliseconds of the wait
+        compositor.active, compositor.focused = renderer, window_focused
         if not frame_paced and compositor:needs_render(shown, now) and compositor:can_present(shown) then
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil

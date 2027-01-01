@@ -10,6 +10,7 @@
 local Schema = require("kiwi.app.control_schema")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
 local CommandView = require("kiwi.app.command_view")
+local Actions = require("kiwi.app.actions")
 
 local Scripting = {}
 Scripting.__index = Scripting
@@ -20,6 +21,11 @@ Scripting.callback_budget_seconds = 0.05
 Scripting.maximum_calls_per_callback = 256
 Scripting.maximum_handlers = 256
 Scripting.maximum_actions = 64
+Scripting.maximum_bindings = 64
+Scripting.maximum_timers = 16
+Scripting.minimum_interval_seconds = 1
+Scripting.maximum_status = 8
+Scripting.maximum_status_bytes = 80
 Scripting.maximum_queued_events = 1024
 Scripting.events_per_run = 256
 Scripting.failures_before_disable = 5
@@ -50,7 +56,7 @@ function Scripting.new(control, options)
     clock = options.clock or os.clock,
     report = options.report or function(message) io.stderr:write("Kiwi script: ", message, "\n") end,
     queue = {}, queue_head = 1, queue_tail = 0, dropped = 0, pending_actions = {},
-    handlers = {}, wildcard = {}, actions = {}, views = {},
+    handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, generation = 0,
   }, Scripting)
   control:add_listener(function(event)
     if self.source == nil then return end
@@ -151,7 +157,20 @@ function Scripting:environment(registry)
       table.insert(registry.handlers[kind], entry)
     end
   end)
+  -- `kiwi.action(name, run)`, or a table with `run` and, if wanted, `title`, `description`, `key` and `menu`.
   kiwi.action = self:library(function(name, callback)
+    local spec = type(callback) == "table" and callback or { run = callback }
+    callback = spec.run
+    for key in pairs(spec) do
+      if key ~= "run" and key ~= "title" and key ~= "description" and key ~= "key" and key ~= "menu" and key ~= "palette" then error("kiwi.action has no field " .. tostring(key)) end
+    end
+    for field, maximum in pairs({ title = Actions.maximum_palette_title_bytes, description = Actions.maximum_palette_description_bytes }) do
+      local text = spec[field]
+      if text ~= nil and (type(text) ~= "string" or text == "" or #text > maximum or text:find("%c") or Schema.clean_text(text, maximum) ~= text) then
+        error(field .. " must be one line of at most " .. maximum .. " bytes")
+      end
+    end
+    for _, field in ipairs({ "menu", "palette" }) do if spec[field] ~= nil and type(spec[field]) ~= "boolean" then error(field .. " must be true or false") end end
     if type(name) ~= "string" or #name > Scripting.maximum_action_name_bytes or not name:match(Scripting.action_pattern) then
       error("action names use letters, digits, _ and -, at most 64 bytes")
     end
@@ -160,7 +179,43 @@ function Scripting:environment(registry)
       registry.action_count = registry.action_count + 1
       if registry.action_count > Scripting.maximum_actions then error("at most " .. Scripting.maximum_actions .. " actions") end
     end
-    registry.actions[name] = { callback = callback, failures = 0 }
+    registry.actions[name] = { name = name, callback = callback, failures = 0, title = spec.title, description = spec.description,
+      menu = spec.menu == true, palette = spec.palette ~= false and spec.title ~= nil }
+    if spec.key ~= nil then registry.bind(spec.key, "lua:" .. name) end
+  end)
+  -- `kiwi.bind(key, action)`: a key for any action, written as in the configuration, which wins over this.
+  function registry.bind(key, action)
+    if type(key) ~= "string" or type(action) ~= "string" then error("kiwi.bind needs a key and an action") end
+    if #registry.bindings >= Scripting.maximum_bindings then error("at most " .. Scripting.maximum_bindings .. " key bindings") end
+    local ok, parsed = pcall(Actions.parse, key .. " = " .. action, 0)
+    if not ok then error((tostring(parsed):gsub("^.*configuration line 0 ", "kiwi.bind "))) end
+    registry.bindings[#registry.bindings + 1], self.generation = parsed, self.generation + 1
+  end
+  kiwi.bind = self:library(registry.bind)
+  -- `kiwi.every(seconds, run)` calls a function again and again.
+  kiwi.every = self:library(function(seconds, callback)
+    if type(seconds) ~= "number" or seconds ~= seconds or seconds < Scripting.minimum_interval_seconds or seconds > 86400 then error("kiwi.every needs 1 to 86400 seconds") end
+    if type(callback) ~= "function" then error("kiwi.every needs a function") end
+    if #registry.timers >= Scripting.maximum_timers then error("at most " .. Scripting.maximum_timers .. " timers") end
+    registry.timers[#registry.timers + 1] = { seconds = seconds, callback = callback, failures = 0, due = self.control.clock() + seconds }
+  end)
+  -- `kiwi.status(text, options)` puts a piece of text before the window title; nil takes it away. Options:
+  -- `name`, for more than one piece, and `pane_id`, for a pane's window only while that pane is active.
+  kiwi.status = self:library(function(text, options)
+    options = options or {}
+    if type(options) ~= "table" then error("kiwi.status options must be a table") end
+    local name = options.name or "status"
+    if type(name) ~= "string" or #name > 32 then error("a status name has at most 32 bytes") end
+    if options.pane_id ~= nil and type(options.pane_id) ~= "number" then error("pane_id must be a number") end
+    if text ~= nil and type(text) ~= "string" then error("kiwi.status needs text or nil") end
+    local pieces = registry.status
+    for index, piece in ipairs(pieces) do
+      if piece.name == name and piece.pane_id == options.pane_id then table.remove(pieces, index); break end
+    end
+    if text == nil or text == "" then return end
+    if #pieces >= Scripting.maximum_status then error("at most " .. Scripting.maximum_status .. " status texts") end
+    pieces[#pieces + 1] = { name = name, pane_id = options.pane_id, text = Schema.clean_text(text:gsub("%c", " "), Scripting.maximum_status_bytes) }
+    table.sort(pieces, function(a, b) if a.name ~= b.name then return a.name < b.name end return (a.pane_id or 0) < (b.pane_id or 0) end)
   end)
   -- `kiwi.view(name, spec)` adds a way to act on a command's output; the same name replaces a built-in.
   kiwi.view = self:library(function(name, spec)
@@ -215,7 +270,7 @@ function Scripting:environment(registry)
 end
 
 local function new_registry()
-  return { handlers = {}, wildcard = {}, actions = {}, views = {}, count = 0, action_count = 0 }
+  return { handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, count = 0, action_count = 0 }
 end
 
 -- Loads the configured script, or unloads it when `source` is nil. A script
@@ -224,7 +279,8 @@ function Scripting:configure(path, source)
   if source == self.source and path == self.path then return true end
   if source == nil then
     self.path, self.source = nil, nil
-    self.handlers, self.wildcard, self.actions, self.views = {}, {}, {}, {}
+    self.handlers, self.wildcard, self.actions, self.views, self.bindings, self.timers, self.status = {}, {}, {}, {}, {}, {}, {}
+    self.generation = self.generation + 1
     self.queue, self.queue_head, self.queue_tail, self.pending_actions = {}, 1, 0, {}
     return true
   end
@@ -241,6 +297,8 @@ function Scripting:configure(path, source)
   if not ok then return nil, describe_error(failure) end
   self.path, self.source = path, source
   self.handlers, self.wildcard, self.actions, self.views = registry.handlers, registry.wildcard, registry.actions, registry.views
+  self.bindings, self.timers, self.status, self.generation = registry.bindings, registry.timers, registry.status, self.generation + 1
+  self.control:record_event({ kind = "script-loaded" })
   -- Events from before the script (re)loaded are not replayed.
   self.queue, self.queue_head, self.queue_tail = {}, 1, 0
   return true
@@ -248,6 +306,50 @@ end
 
 function Scripting:has_action(name)
   return self.actions[name] ~= nil
+end
+
+-- The actions with what a palette or menu shows of them, by name.
+function Scripting:action_list()
+  local list = {}
+  for name, entry in pairs(self.actions) do list[#list + 1] = { name = name, title = entry.title, description = entry.description, menu = entry.menu, palette = entry.palette } end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return list
+end
+
+-- Adds the script's actions to palette entries or context menu items.
+function Scripting:palette(entries, shortcuts)
+  local listed = {}
+  for _, entry in ipairs(entries) do listed[entry.action] = true end
+  for _, entry in ipairs(self:action_list()) do
+    local action = "lua:" .. entry.name
+    if entry.palette and not listed[action] then entries[#entries + 1] = { action = action, title = entry.title, description = entry.description or "From your Lua script.", shortcut = shortcuts and shortcuts[action] } end
+  end
+  return entries
+end
+function Scripting:menu(items)
+  local first = true
+  for _, entry in ipairs(self:action_list()) do
+    if entry.menu then
+      if first then items[#items + 1], first = "separator", false end
+      items[#items + 1] = { action = "lua:" .. entry.name, title = entry.title or entry.name, enabled = true }
+    end
+  end
+  return items
+end
+
+-- The script's key bindings, then the configuration's, which so win.
+function Scripting:keys(configured)
+  local all = {}
+  for _, parsed in ipairs(self.bindings) do all[#all + 1] = parsed end
+  for _, parsed in ipairs(configured) do all[#all + 1] = parsed end
+  return all
+end
+
+-- The title with the script's pieces before it.
+function Scripting:title(title, pane_id)
+  local parts = {}
+  for _, piece in ipairs(self.status) do if not piece.pane_id or piece.pane_id == pane_id then parts[#parts + 1] = piece.text end end
+  return #parts > 0 and table.concat(parts, " · ") .. " — " .. title or title
 end
 
 -- Key bindings and palette entries queue actions; they run from the main
@@ -296,7 +398,11 @@ function Scripting:pending()
 end
 
 function Scripting:timeout(timeout)
-  return self:pending() and 0 or timeout
+  if self:pending() then return 0 end
+  for _, timer in ipairs(self.timers) do
+    if not timer.disabled then timeout = math.min(timeout, math.max(0, timer.due - self.control.clock())) end
+  end
+  return timeout
 end
 
 function Scripting:run()
@@ -306,6 +412,13 @@ function Scripting:run()
   for _, request in ipairs(actions) do
     local entry = self.actions[request.name]
     if entry then self:invoke(entry, "action " .. request.name, request.context) end
+  end
+  for _, timer in ipairs(self.timers) do
+    local now = self.control.clock()
+    if not timer.disabled and now >= timer.due then
+      timer.due = now + timer.seconds
+      self:invoke(timer, "timer")
+    end
   end
   if self.dropped > 0 then
     self.report(self.dropped .. " events were not delivered to Lua handlers because too many were queued")

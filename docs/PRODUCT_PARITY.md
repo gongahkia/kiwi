@@ -154,8 +154,8 @@ that output interrupts the wait. It is not a display-latency benchmark.
 
 Command+1–9 now selects native macOS tabs by visible order, and
 Command+Shift+P opens the palette. `background-opacity` and `custom-shader`
-are user-facing WGPU settings, with watched WGSL files and transactional reload
+are user-facing WGPU settings, with watched WGSL and GLSL files and transactional reload
 recovery. Native macOS GPU readback covers transparency, opaque text, shader
 output and resizing.
-Window blur, shader chains and direct Ghostty GLSL shader
-compatibility remain gaps. See the [configuration guide](USER_GUIDE.md#custom-shaders).
+Ghostty's GLSL shaders run unmodified, also several in a row
+([ADR 0053](adr/0053-glsl-shaders.md)). Window blur remains a gap. See the [configuration guide](USER_GUIDE.md#custom-shaders).

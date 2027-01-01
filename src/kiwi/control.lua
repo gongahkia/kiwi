@@ -1,6 +1,7 @@
 local Json = require("kiwi.json")
 local Socket = require("kiwi.platform.control_socket")
 local WorkspaceEvents = require("kiwi.app.workspace_events")
+local Schema = require("kiwi.app.control_schema")
 
 local Client = {}
 Client.__index = Client
@@ -11,7 +12,8 @@ function Client.connect(name)
   return setmetatable({ name = name, handlers = {} }, Client)
 end
 
--- `timeout` is how long to wait for the reply, in seconds (default 2.5).
+-- `timeout` is how long to wait for the reply, in seconds (default 2.5). Returns the result, or nil, a message
+-- and one of Schema.errors' codes; no code when Kiwi could not be reached.
 function Client:request(action, fields, timeout)
   local request = { version = Client.version, action = action }
   for key, value in pairs(fields or {}) do
@@ -23,7 +25,7 @@ function Client:request(action, fields, timeout)
   if not ok or type(response) ~= "table" or response.version ~= Client.version then
     return nil, "invalid control response"
   end
-  return response.result, response.error
+  return response.result, response.error, response.code
 end
 
 function Client:list(window_id, options)
@@ -114,20 +116,14 @@ function Client:move_tab(window_id, tab_id, target_window_id, options)
     target_tab_id = options and options.tab_id, before = options and options.before })
 end
 
--- The preview in a window. `wait`: seconds to wait until the page has loaded.
-function Client:browser_open(window_id, url, wait)
-  return self:request("browser-open", { window_id = window_id, url = url, wait = wait }, wait and wait + 2.5 or nil)
-end
-for _, name in ipairs({ "state", "errors", "reload", "close", "text" }) do
-  Client["browser_" .. name] = function(self, window_id) return self:request("browser-" .. name, { window_id = window_id }, 12.5) end
-end
-function Client:browser_screenshot(window_id, path) return self:request("browser-screenshot", { window_id = window_id, path = path }, 12.5) end
-function Client:browser_run(window_id, script) return self:request("browser-run", { window_id = window_id, script = script }, 12.5) end
-
 -- Any action by name, with a table of parameters. See `describe`.
 function Client:call(action, params)
-  local wait = type(params) == "table" and params.wait or action:find("^browser%-") and 10
-  return self:request(action, params, type(wait) == "number" and wait + 2.5 or nil)
+  params = type(params) == "table" and params or {}
+  local spec = Schema.by_name[action]
+  local wait = action == "events" and params.wait or spec and spec.seconds and spec.seconds(params)
+  local fields = {}
+  for key, value in pairs(params) do fields[key] = spec and spec.by_name[key] and spec.by_name[key].type == "array" and type(value) == "table" and Json.array(value) or value end
+  return self:request(action, fields, type(wait) == "number" and wait + 2.5 or nil)
 end
 
 -- The API description, or one action's or event's JSON Schema.
@@ -193,6 +189,12 @@ function Client:run(wait)
     if not batch then return nil, reason end
     if not continue then return true end
   until false
+end
+
+-- Every other action, as client:command_output({ pane_id = 1 }).
+for _, spec in ipairs(Schema.actions) do
+  local method = spec.name:gsub("%-", "_")
+  if Client[method] == nil then Client[method] = function(self, params) return self:call(spec.name, params) end end
 end
 
 return Client

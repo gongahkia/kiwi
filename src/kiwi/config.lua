@@ -5,12 +5,14 @@ local Filesystem = require("kiwi.platform.filesystem")
 local Regex = require("kiwi.input.regex")
 local Launch = require("kiwi.session.launch")
 local Contrast = require("kiwi.terminal.contrast")
+local Keys = require("kiwi.config_keys")
 
 local Config = {}
 
 Config.maximum_bytes = 64 * 1024
 Config.maximum_lines = 512
 Config.maximum_shader_bytes = 64 * 1024
+Config.maximum_shaders = 8
 Config.maximum_script_bytes = 256 * 1024
 Config.maximum_theme_bytes = 32 * 1024
 Config.maximum_theme_lines = 256
@@ -37,9 +39,30 @@ Config.edit_template = [[# Kiwi configuration
 # cursor-click-to-move = true
 # copy-animation = true
 # window-theme = auto
+# ambient-mode = false
+# ambient-schedule = sun
+# ambient-place = auto
+# ambient-day-at = 07:00
+# ambient-night-at = 19:00
+# ambient-day-theme = auto
+# ambient-night-theme = auto
+# ambient-dawn-theme = none
+# ambient-dusk-theme = none
+# ambient-transition = 60
+# mascot = false
+# mascot-place = pane
+# mascot-corner = bottom-right
+# mascot-size = 48
+# mascot-liveliness = normal
+# mascot-reacts = running, results, agents, bells
+# mascot-after = 3
+# mascot-sleep = 300
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
+# clipboard-paste-large = 1
+# clipboard-paste-suggest = true
+# clipboard-paste-strip-prompts = false
 # activity-indicators = true
 # dock-badge = true
 # notes-sidebar = false
@@ -96,6 +119,10 @@ Config.edit_template = [[# Kiwi configuration
 # notch-buttons = new-window, quick-terminal, overview
 # notch-display = notch
 # notch-in-full-screen = true
+# palette-show = tabs, projects, settings
+# palette-recent-commands = 8
+# command-history = session
+# command-history-days = 90
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -104,7 +131,7 @@ Config.edit_template = [[# Kiwi configuration
 # font-family = "JetBrains Mono"
 # font-size = 18
 # background-opacity = 1.0
-# custom-shader = "effects/scanlines.wgsl"
+# custom-shader = "effects/crt.glsl"
 # custom-shader-animation = false
 # ligatures = false
 # contextual-alternates = false
@@ -122,6 +149,10 @@ Config.edit_template = [[# Kiwi configuration
 # command-timer = true
 # command-timer-after = 5
 # widgets = true
+# watch-interval = 2
+# watch-highlight = last
+# watch-chart = true
+# watch-pause-hidden = false
 # fold-long-output = 0
 # mouse-shift-capture = false
 # osc52-read = deny
@@ -326,6 +357,10 @@ local function defaults()
     command_timer = true,
     command_timer_after = 5,
     widgets = true,
+    watch_interval = 2, -- seconds
+    watch_highlight = "last", -- changes since the "last" run or the "start", or "off"
+    watch_chart = true,
+    watch_pause_hidden = false,
     fold_long_output = 0, -- lines; 0 folds nothing by itself
     ambiguous_width = 1,
     foreground = nil,
@@ -360,9 +395,30 @@ local function defaults()
     mouse_hide_while_typing = false,
     copy_animation = true,
     window_theme = "auto",
+    ambient_mode = false,
+    ambient_schedule = "sun",
+    ambient_place = "auto",
+    ambient_day_at = "07:00",
+    ambient_night_at = "19:00",
+    ambient_day_theme = "auto",
+    ambient_night_theme = "auto",
+    ambient_dawn_theme = "none",
+    ambient_dusk_theme = "none",
+    ambient_transition = 60,
+    mascot = false,
+    mascot_place = "pane",
+    mascot_corner = "bottom-right",
+    mascot_size = 48,
+    mascot_liveliness = "normal",
+    mascot_reacts = { running = true, results = true, agents = true, bells = true },
+    mascot_after = 3,
+    mascot_sleep = 300,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
-    clipboard_paste_protection = true,
+    clipboard_paste_protection = true, -- or false, or "careful"
+    clipboard_paste_large = 1,
+    clipboard_paste_suggest = true,
+    clipboard_paste_strip_prompts = false,
     macos_option_as_alt = false,
     macos_auto_secure_input = true,
     activity_indicators = true,
@@ -401,6 +457,10 @@ local function defaults()
     notch_buttons = { ["new-window"] = true, ["quick-terminal"] = true, overview = true, settings = false },
     notch_display = "notch",
     notch_in_full_screen = true,
+    palette_show = { tabs = true, projects = true, settings = true },
+    palette_recent_commands = 8,
+    command_history = "session",
+    command_history_days = 90,
     agent_changes = true,
     inbox = false,
     notes_sidebar = false,
@@ -476,7 +536,7 @@ end
 -- already follows macOS must, or the window could no longer tell when it changes.
 function Config.window_appearance(config)
   if config.window_theme == "light" or config.window_theme == "dark" then return config.window_theme end
-  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" then return nil end
+  if config.window_theme == "system" or config.theme_mode == "system" and config.appearance == "system" and not config.ambient_mode then return nil end
   return Contrast.is_dark(config.background) and "dark" or "light"
 end
 
@@ -682,6 +742,7 @@ Config.lists = {
   ["notch-show"] = { "commands", "results", "pins", "passwords", "bells", "agents" },
   ["notch-beside"] = { "mark", "time", "name" },
   ["notch-buttons"] = { "new-window", "quick-terminal", "overview", "settings" },
+  ["palette-show"] = { "tabs", "projects", "settings" },
 }
 local bounds = { ["menu-bar-list-length"] = { 1, 30 }, ["menu-bar-failed-minutes"] = { 0, 1440 },
   ["notch-after"] = { 1, 3600 }, ["notch-stay"] = { 0, 60 }, ["notch-width"] = { 360, 600 } }
@@ -760,6 +821,10 @@ local function apply_value(config, key, raw, line)
     config.mouse_hide_while_typing = parse_boolean(raw, line)
   elseif key == "copy-animation" then
     config.copy_animation = parse_boolean(raw, line)
+  elseif key:sub(1, 8) == "ambient-" then
+    require("kiwi.app.ambient").parse_setting(config, key, raw, line, function(name) return themes[name] ~= nil end)
+  elseif key:sub(1, 6) == "mascot" then
+    require("kiwi.app.mascot").parse_setting(config, key, raw, line)
   elseif key == "window-theme" then
     if raw ~= "auto" and raw ~= "system" and raw ~= "light" and raw ~= "dark" then
       error("configuration line " .. line .. " window-theme must be auto, system, light, or dark")
@@ -768,7 +833,14 @@ local function apply_value(config, key, raw, line)
   elseif key == "clipboard-trim-trailing-spaces" then
     config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then
-    config.clipboard_paste_protection = parse_boolean(raw, line)
+    if raw ~= "true" and raw ~= "false" and raw ~= "careful" then error("configuration line " .. line .. " clipboard-paste-protection must be true, false or careful") end
+    config.clipboard_paste_protection = raw == "careful" and raw or raw == "true"
+  elseif key == "clipboard-paste-large" then
+    config.clipboard_paste_large = parse_integer(raw, line, 0, 16)
+  elseif key == "clipboard-paste-suggest" then
+    config.clipboard_paste_suggest = parse_boolean(raw, line)
+  elseif key == "clipboard-paste-strip-prompts" then
+    config.clipboard_paste_strip_prompts = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
   elseif key == "macos-auto-secure-input" then
@@ -799,6 +871,14 @@ local function apply_value(config, key, raw, line)
     local value = tonumber(parse_string(raw, line))
     if not value or not (value >= 0 and value <= 2) then error("configuration line " .. line .. " notch-hover-delay must be 0 to 2 seconds") end
     config.notch_hover_delay = value
+  elseif key == "palette-recent-commands" then
+    config.palette_recent_commands = parse_integer(raw, line, 0, 50)
+  elseif key == "command-history" then
+    local value = parse_string(raw, line)
+    if value ~= "off" and value ~= "session" and value ~= "saved" then error("configuration line " .. line .. " command-history must be off, session or saved") end
+    config.command_history = value
+  elseif key == "command-history-days" then
+    config.command_history_days = parse_integer(raw, line, 0, 3650)
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "notes-sidebar" or key == "notes-spelling" or key == "compare-words" then
@@ -866,6 +946,15 @@ local function apply_value(config, key, raw, line)
     config.command_timer_after = parse_integer(raw, line, 1, 86400)
   elseif key == "widgets" then
     config.widgets = parse_boolean(raw, line)
+  elseif key == "watch-interval" then
+    config.watch_interval = parse_integer(raw, line, 1, 86400)
+  elseif key == "watch-highlight" then
+    if raw ~= "last" and raw ~= "start" and raw ~= "off" then error("configuration line " .. line .. " watch-highlight must be last, start or off") end
+    config.watch_highlight = raw
+  elseif key == "watch-chart" then
+    config.watch_chart = parse_boolean(raw, line)
+  elseif key == "watch-pause-hidden" then
+    config.watch_pause_hidden = parse_boolean(raw, line)
   elseif key == "fold-long-output" then
     config.fold_long_output = parse_integer(raw, line, 0, 1000000)
   elseif key == "bell" then
@@ -890,7 +979,7 @@ local function apply_value(config, key, raw, line)
       error("configuration line " .. line .. " custom-shader needs a bounded file path")
     end
     config.custom_shader = path ~= "" and path or nil
-    config.custom_shader_source = nil
+    config.custom_shader_source, config.custom_shaders = nil, nil
   elseif key == "script" then
     local path = parse_string(raw, line)
     if #path > 4096 or path:find("%z") or path:find("[\r\n]") then
@@ -1006,6 +1095,7 @@ function Config.parse(text, source, base, options)
     if line ~= "" and line:sub(1, 1) ~= "#" then
       local key, value = line:match("^([a-z][a-z0-9%-]*)%s*=%s*(.-)%s*$")
       if key == nil then error("configuration line " .. count .. " must use key = value") end
+      if key ~= "import" and not Keys.find(key) and not key:find("^palette%-%d+$") then error("configuration line " .. count .. " has an unknown key: " .. key) end
       local target = key == "import" and imports or assignments
       target[#target + 1] = { key = key, value = value, line = count }
     end
@@ -1074,12 +1164,19 @@ function Config.parse(text, source, base, options)
     apply_color_overrides(config)
     config.theme_mode = "system"
   end
+  local shaders = {}
   for _, assignment in ipairs(assignments) do
     if assignment.key ~= "theme" and assignment.key ~= "theme-dark" and assignment.key ~= "theme-light"
       and assignment.key ~= "appearance" and assignment.key ~= "theme-file" then
       apply_value(config, assignment.key, assignment.value, assignment.line)
-      if assignment.key == "custom-shader" and config.custom_shader and config.custom_shader:sub(1, 1) ~= "/" then
-        config.custom_shader = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.custom_shader
+      if assignment.key == "custom-shader" then
+        -- Lines in one file run in order, as in Ghostty. The first one replaces what an import or an earlier file chose.
+        local path = config.custom_shader
+        if path and path:sub(1, 1) ~= "/" then path = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. path end
+        if path then shaders[#shaders + 1] = { path = path } else shaders = {} end
+        if #shaders > Config.maximum_shaders then error("configuration line " .. assignment.line .. " at most " .. Config.maximum_shaders .. " custom-shader lines can be used") end
+        config.custom_shader = shaders[1] and shaders[1].path
+        config.custom_shaders = shaders[1] and copy_table(shaders) or nil
       end
       if assignment.key == "script" and config.script and config.script:sub(1, 1) ~= "/" then
         config.script = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.script
@@ -1215,7 +1312,9 @@ function Config.load(path, environment, options)
         if imported:sub(1, 1) ~= "/" then
           imported = (candidate:match("^(.*)/[^/]+$") or ".") .. "/" .. imported
         end
-        return read(imported, inherited, true)
+        local fine, result, found = pcall(read, imported, inherited, true)
+        if not fine then error(tostring(result):find(" (in ", 1, true) and result or tostring(result) .. " (in " .. imported .. ")", 0) end
+        return result, found
       end,
     })
     depth, visiting[identity] = depth - 1, nil
@@ -1234,16 +1333,17 @@ function Config.load(path, environment, options)
     theme_loader = theme_loader,
   })
   config.path = loaded_path
-  if config.custom_shader then
-    dependency(config.custom_shader)
-    local file, reason = io.open(config.custom_shader, "rb")
-    if not file then error("could not open custom shader " .. config.custom_shader .. ": " .. tostring(reason)) end
+  for index, shader in ipairs(config.custom_shaders or {}) do
+    dependency(shader.path)
+    local file, reason = io.open(shader.path, "rb")
+    if not file then error("could not open custom shader " .. shader.path .. ": " .. tostring(reason)) end
     local source = file:read(Config.maximum_shader_bytes + 1)
     file:close()
     if not source or #source == 0 or #source > Config.maximum_shader_bytes or source:find("%z") then
-      error("custom shader must contain 1 through " .. Config.maximum_shader_bytes .. " bytes of NUL-free WGSL")
+      error("custom shader must contain 1 through " .. Config.maximum_shader_bytes .. " bytes of NUL-free WGSL or GLSL")
     end
-    config.custom_shader_source = source
+    shader.source = source
+    if index == 1 then config.custom_shader_source = source end
   end
   if config.script then
     -- Watched like an import, so editing the script reloads it.

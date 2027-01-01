@@ -1,0 +1,6 @@
+#!/bin/sh
+# Writes docs/CONTROL_API.md from the control schema.
+set -eu
+cd "$(dirname "$0")/.."
+LUA_PATH='src/?.lua;src/?/init.lua;;' "${LUAJIT:-luajit}" -e 'io.write(require("kiwi.app.control_docs")())' > docs/CONTROL_API.md.new
+mv docs/CONTROL_API.md.new docs/CONTROL_API.md

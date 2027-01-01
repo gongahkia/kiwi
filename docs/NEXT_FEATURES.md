@@ -116,6 +116,20 @@ colors and sections; no code was taken) and a search through every pane.
 only for agents: the sidebar lists commands too, and the next features should be useful
 without any.
 
+## Programmable Kiwi, agreed 2027-01-01
+
+The owner's goal from the start: settings that change live, and an API that reaches
+everything, for people, coding agents and uses nobody has thought of yet. Built;
+[evidence](evidence/2027-01-01-programmable.md).
+
+- **Settings:** each one has a line in `src/kiwi/config_keys.lua`; the parser refuses a name
+  that has none, and a test changes every one in a running configuration.
+- **Actions and events:** one entry in `src/kiwi/app/control_schema.lua` or `control_features.lua`
+  gives the CLI, Lua, MCP, checks and [reference](CONTROL_API.md). A new product action needs
+  a permission there, or a reason not to be offered; a test fails otherwise.
+- **After adding one:** run `script/control-api-docs`.
+- **Still to add here:** the browser preview's own actions.
+
 ## Notch panel and Settings window, agreed 2027-01-01
 
 The owner wants a polished panel like Alcove's for all of Kiwi, not for agents, with sensible
@@ -175,19 +189,19 @@ own settings, in the file and in the Settings window.
 
 | Feature | What was agreed | Status |
 | --- | --- | --- |
-| Native feel | A UI pass, and dragging one window into another with a glass-like preview | Being built |
-| Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Being built |
-| Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Being built |
-| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Being built |
-| Command palette | Fuzzy search over every action and recent commands | To do |
-| Scratchpad | A pane for notes beside the shell | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
-| Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
+| Native feel | A UI pass, and dragging one window into another with a glass-like preview | Built, window checks pass ([note](evidence/2027-01-01-native-polish.md)) |
+| Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Built, window checks pass ([note](evidence/2027-01-01-native-polish.md)) |
+| Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Built; every choice still to be tried in a window ([note](evidence/2027-01-01-configurable-features.md)) |
+| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Built, not yet seen in a window ([evidence](evidence/2027-01-01-glsl-shaders.md)) |
+| Command palette | Fuzzy search over every action and recent commands | Built, and searches tabs, projects and settings too. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
+| Scratchpad | A pane for notes beside the shell | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
+| Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
 | Browser preview | A page, a file or piped HTML beside the terminal. A preview, not a browser | Built, not yet checked in a window ([note](evidence/2027-01-01-browser-preview.md)) |
-| Command stats | Most used and slowest commands | To do |
-| Ambient mode | The look shifts with the time of day | To do |
-| Smart paste | Builds on paste protection: says what is risky and offers a safer paste | To do |
-| Watch | A pane that reruns a command or follows a file, and shows how it changes | To do |
-| Mascot | A small companion that reacts to builds. For fun | To do |
+| Command stats | Most used and slowest commands | Built. Kept until Kiwi quits unless turned on. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
+| Ambient mode | The look shifts with the time of day | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
+| Smart paste | Builds on paste protection: says what is risky and offers a safer paste | Built; not yet tried in a live window ([note](evidence/2027-01-01-smart-paste.md)) |
+| Watch | A pane that reruns a command or follows a file, and shows how it changes | Built; not yet tried in a live window ([note](evidence/2027-01-01-watch.md)) |
+| Mascot | A small companion that reacts to builds. For fun | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 
 Left out: a session recorder (rewind covers it) and snippets with blanks (aliases and history
 cover them). Still to be thought through with the owner: typing into several panes at once, and

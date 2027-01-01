@@ -65,6 +65,7 @@ function Compositor:needs_render(entries, time)
   if self.retry_at and time < self.retry_at and not self.context.window.resized then return false end
   local effect = self.context.effect
   if effect and effect.animated and time >= (effect.next_frame or 0) then return true end
+  if effect and effect.uses_focus and effect.globals.focus ~= (self.focused ~= false and 1 or 0) then return true end
   for _, entry in ipairs(entries) do
     if entry.renderer:needs_render(time) then return true end
   end
@@ -92,6 +93,14 @@ function Compositor:update_models(entries)
       entry.model.text_damage:clear()
     end
   end
+end
+
+-- Tells shaders about the focused pane: `active` is its renderer and `focused` whether the window has the keyboard.
+function Compositor:observe(effect, entries)
+  local chosen = entries[1]
+  for _, entry in ipairs(entries) do if entry.renderer == self.active then chosen = entry end end
+  local model, prepared = chosen.present_model or chosen.model, chosen.renderer.prepared_frame
+  if prepared and model.colors then effect:observe(prepared.frame[0], chosen.viewport, model.colors, self.focused ~= false) end
 end
 
 function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectangles)
@@ -125,6 +134,7 @@ function Compositor:render(entries, time, debug_dirty, debug_boundaries, rectang
       self.rectangles = self.rectangles or require("kiwi.renderer.rectangles").new(self.context)
       self.rectangles:draw(presentation, rectangles)
     end
+    if presentation.effect and presentation.effect.observe then self:observe(presentation.effect, entries) end
     if self.context.finish_presentation_effects then self.context:finish_presentation_effects(presentation) end
     self.frame = self.frame + 1
     if self.context.begin_framebuffer_capture then capture_started = self.context:begin_framebuffer_capture(self.frame) == true end

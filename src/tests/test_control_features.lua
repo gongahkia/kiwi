@@ -1,0 +1,168 @@
+local Actions = require("kiwi.app.actions")
+local Assert = require("tests.assert")
+local Cli = require("kiwi.app.control_cli")
+local Client = require("kiwi.control")
+local Control = require("kiwi.app.workspace_control")
+local Features = require("kiwi.app.control_features")
+local Json = require("kiwi.json")
+local Mcp = require("kiwi.app.control_mcp")
+local Schema = require("kiwi.app.control_schema")
+local Scripting = require("kiwi.app.scripting")
+
+local function set(list) local found = {}; for _, item in ipairs(list) do found[item.name] = true end; return found end
+local function control_with(access)
+  local control = Control.new({ controllers = {}, controller = function() end, reload_configuration = function() end })
+  control.access = assert(Schema.access(access))
+  return control
+end
+local function respond(control, action, fields)
+  fields = fields or {}; fields.version, fields.action = 1, action
+  return Json.decode(control:respond(Json.encode(fields), {}))
+end
+
+return {
+  control_every_product_action_is_offered_or_has_a_reason = function()
+    local known, permissions = {}, set(Schema.permissions)
+    for _, name in ipairs(Actions.names()) do
+      known[name] = true
+      Assert.truthy((Features.product[name] ~= nil) ~= (Features.refused[name] ~= nil), name .. " needs a permission or a reason in kiwi.app.control_features")
+    end
+    for name, permission in pairs(Features.product) do Assert.truthy(known[name] and permissions[permission], name) end
+    for name in pairs(Features.refused) do Assert.truthy(known[name], name) end
+  end,
+
+  control_every_entry_has_a_permission_and_words = function()
+    local permissions = set(Schema.permissions)
+    for _, action in ipairs(Schema.actions) do
+      Assert.truthy(permissions[action.permission], action.name .. " has no permission")
+      Assert.truthy(#action.summary > 0 and #action.result > 0, action.name)
+      for _, param in ipairs(action.params) do Assert.truthy(param.description, action.name .. " " .. param.name) end
+      Assert.truthy(type(Client[(action.name:gsub("%-", "_"))]) == "function", action.name .. " has no client method")
+    end
+    for _, event in ipairs(Schema.events) do for _, field in ipairs(event.fields) do Assert.truthy(field.description, event.name .. " " .. field.name) end end
+  end,
+
+  control_the_reference_is_current = function()
+    local file = assert(io.open("docs/CONTROL_API.md", "rb"))
+    local text = file:read("*a"); file:close()
+    Assert.truthy(text == require("kiwi.app.control_docs")(), "run script/control-api-docs")
+  end,
+
+  control_access_is_enforced_before_anything_runs = function()
+    local control = control_with("read-only")
+    for _, action in ipairs(Schema.actions) do
+      if action.permission ~= "state" and action.permission ~= "content" then
+        local fields = {}
+        for _, param in ipairs(action.params) do
+          if param.required then fields[param.name] = param.type == "integer" and 1 or param.enum and param.enum[1] or param.absolute_path and "/" or "x" end
+        end
+        Assert.equal(respond(control, action.name, fields).code, "denied", action.name)
+      end
+    end
+    Assert.truthy(respond(control, "list").result)
+    Assert.equal(respond(control_with("settings"), "settings-set", { name = "script", value = "/x" }).code, "denied")
+    Assert.equal(respond(control_with("settings"), "settings-set", { name = "font-size", value = "9" }).code, "unavailable")
+    Assert.equal(respond(control_with("control"), "run-action", { window_id = 1, name = "paste" }).code, "denied")
+    Assert.equal(respond(control_with("control"), "run-action", { window_id = 1, name = "lua:anything" }).code, "denied")
+    Assert.equal(Schema.access("everything"), nil)
+    Assert.equal(Schema.access(""), nil)
+  end,
+
+  control_errors_have_a_documented_code = function()
+    local control, codes = control_with("full"), set(Schema.errors)
+    for _, case in ipairs({ { "focus", { pane_id = 1 }, "not-found" }, { "focus", {}, "invalid-request" }, { "teleport", {}, "unknown-action" },
+      { "events", { wait = 1 }, "invalid-request" }, { "inbox", {}, "unavailable" }, { "describe", { name = "x" }, "not-found" } }) do
+      local code = respond(control, case[1], case[2]).code
+      Assert.equal(code, case[3], case[1]); Assert.truthy(codes[code])
+    end
+    Assert.equal(Json.decode(control:respond("{", {})).code, "invalid-request")
+    Assert.equal(Json.decode(control:respond('{"version":9,"action":"list"}', {})).code, "unsupported-version")
+  end,
+
+  control_command_line_is_read_from_the_schema = function()
+    local spec = Schema.by_name["settings-set"]
+    Assert.equal(Cli.usage(spec), "settings-set NAME VALUE [--add | --no-add]")
+    local params = assert(Cli.params(spec, { "font-size", "13", "--add" }, 1))
+    Assert.equal(params.name, "font-size"); Assert.equal(params.value, "13"); Assert.equal(params.add, true)
+    Assert.equal(assert(Cli.params(spec, { "--", "a", "--b" }, 1)).value, "--b")
+    for _, words in ipairs({ { "a" }, { "a", "b", "c" }, { "a", "b", "--nope" } }) do Assert.equal(Cli.params(spec, words, 1), nil) end
+    Assert.equal(assert(Cli.params(Schema.by_name.rewind, { "3", "--ago", "1.5" }, 1)).ago, 1.5)
+    Assert.equal(Cli.params(Schema.by_name.rewind, { "three" }, 1), nil)
+  end,
+
+  mcp_offers_only_what_the_access_allows = function()
+    local all, reading = Mcp.tools(assert(Schema.access("full"))), Mcp.tools(assert(Schema.access("read-only")))
+    Assert.equal(#all, #Schema.actions)
+    Assert.truthy(#reading < #all)
+    for _, tool in ipairs(reading) do Assert.equal(tool.annotations.readOnlyHint, true) end
+    Assert.equal(Mcp.answer(nil, {}, '{"jsonrpc":"2.0","method":"notifications/initialized"}'), nil)
+  end,
+
+  lua_scripts_add_actions_keys_menu_items_timers_and_status = function()
+    local control, now = control_with("full"), 100
+    control.clock = function() return now end
+    local reports = {}
+    local scripting = Scripting.new(control, { report = function(message) reports[#reports + 1] = message end, clock = function() return 0 end })
+    assert(scripting:configure("a.lua", [[
+      local ticks = 0
+      kiwi.action("hello", { title = "Say Hello", key = "ctrl+shift+h", menu = true, run = function() kiwi.log("hello") end })
+      kiwi.action("plain", function() end)
+      kiwi.bind("ctrl+shift+j", "new-tab")
+      kiwi.every(5, function() ticks = ticks + 1; kiwi.status("tick " .. ticks) end)
+      kiwi.status("here", { name = "b", pane_id = 7 })
+    ]]))
+    local map = { mod_shift = 1, mod_control = 2, mod_alt = 4, mod_super = 8 }
+    setmetatable(map, { __index = function(_, name) return name:find("^key_") and #name + name:byte(-1) or nil end })
+    local keys = scripting:keys({ Actions.parse("ctrl+shift+j=close-pane", 1) })
+    Assert.equal(#keys, 3); Assert.equal(keys[1].action, "lua:hello"); Assert.equal(keys[3].action, "close-pane") -- the configuration comes last and wins
+    local entries = scripting:palette({ { action = "new-tab" } }, { ["lua:hello"] = "^H" })
+    Assert.equal(#entries, 2); Assert.equal(entries[2].title, "Say Hello"); Assert.equal(entries[2].shortcut, "^H")
+    local items = scripting:menu({ { action = "copy", title = "Copy", enabled = true } })
+    local Menu = require("kiwi.app.context_menu")
+    local spec = Menu.spec(items, { copy = 5 })
+    Assert.equal(Menu.chosen(items, tonumber(spec:match("\n(%d+)\t1\tSay Hello$")), {}), "lua:hello")
+    Assert.equal(Menu.chosen(items, 5, { [5] = "copy" }), "copy"); Assert.equal(Menu.chosen(items, 0, {}), nil)
+    Assert.equal(scripting:title("zsh", 7), "here — zsh"); Assert.equal(scripting:title("zsh", 8), "zsh")
+    Assert.equal(scripting:timeout(60), 5)
+    now = 105; scripting:run()
+    Assert.equal(scripting:title("zsh", 8), "tick 1 — zsh")
+    Assert.equal(scripting:timeout(60), 5)
+    -- A new version replaces everything; one with a mistake changes nothing.
+    Assert.equal(scripting:configure("a.lua", "kiwi.action('x', { run = function() end, key = 'nonsense+' })"), nil)
+    Assert.equal(#scripting.bindings, 2)
+    Assert.equal(#scripting.timers, 1)
+    assert(scripting:configure("a.lua", "kiwi.on('bell', function() end)"))
+    Assert.equal(#scripting.timers + #scripting.bindings + #scripting.status + #scripting:action_list(), 0)
+  end,
+
+  lua_extensions_refuse_what_is_out_of_bounds = function()
+    for _, source in ipairs({ "kiwi.every(0.1, function() end)", "kiwi.every(5)", "kiwi.bind('ctrl+x', 'no-such-action')", "kiwi.bind('ctrl+x')", "kiwi.status(5)",
+      "kiwi.action('a', { title = 'x\\ny', run = function() end })", "kiwi.action('a', { run = function() end, colour = 1 })", "kiwi.action('a', { title = 'x' })",
+      "for i = 1, 17 do kiwi.every(5, function() end) end", "for i = 1, 9 do kiwi.status('x', { name = tostring(i) }) end", "kiwi.status('x', { name = ('n'):rep(33) })" }) do
+      Assert.equal(Scripting.new(control_with("full"), { report = function() end }):configure("b.lua", source), nil, source)
+    end
+  end,
+
+  lua_timers_that_fail_are_turned_off = function()
+    local control, now, reports = control_with("full"), 0, 0
+    control.clock = function() return now end
+    local scripting = Scripting.new(control, { report = function() reports = reports + 1 end })
+    assert(scripting:configure("c.lua", "kiwi.every(1, function() error('no') end)"))
+    for _ = 1, 9 do now = now + 1; scripting:run() end
+    Assert.equal(scripting.timers[1].disabled, true); Assert.equal(reports, Scripting.failures_before_disable + 1)
+    Assert.equal(scripting:timeout(60), 60)
+  end,
+
+  the_production_example_marks_the_title = function()
+    local control = control_with("full")
+    local scripting = Scripting.new(control, { report = error })
+    local file = assert(io.open("examples/automation/production-warning.lua", "rb"))
+    assert(scripting:configure("production.lua", file:read("*a"))); file:close()
+    local session = {}
+    local id = control:pane_id(session)
+    control:publish("cwd-changed", 1, session, { cwd = "/srv/prod-eu" }); scripting:run()
+    Assert.equal(scripting:title("zsh", id), "⚠ PRODUCTION — zsh")
+    control:publish("cwd-changed", 1, session, { cwd = "/srv/test" }); scripting:run()
+    Assert.equal(scripting:title("zsh", id), "zsh")
+  end,
+}

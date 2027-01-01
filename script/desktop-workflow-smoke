@@ -1249,6 +1249,7 @@ def exercise_notes(kiwi, work):
     told("notes", "describe", lambda t: t.startswith("open focused 320"), "Command-Shift-N opened the notes and gave them the keyboard")
     kiwi.until(1, lambda v: v["panes"][0]["columns"] < wide["columns"], "the terminal made room")
     kiwi.send(1, r"notes insert\necho from-the-notes")
+    kiwi.until(1, lambda v: v["panes"][0]["typing_elsewhere"], "the shell's cursor is an outline while the notes have the keyboard")
     kiwi.shot(1, "90-notes")
     assert not any("from-the-notes" in line for line in kiwi.send(0, "status")["1"]["previews"][0]), "the note was typed into the shell"
     kiwi.send(1, "notes key undo"); told("notes", "describe", lambda t: "from-the-notes" not in t, "Command-Z undid it")
@@ -1256,9 +1257,10 @@ def exercise_notes(kiwi, work):
     kiwi.send(1, "notes key return")
     kiwi.until(1, lambda v: any("echo from-the-notes" in line for line in v["previews"][0]), "the line is at the prompt")
     told("notes", "describe", lambda t: t.startswith("open 320"), "the terminal has the keyboard again")
+    kiwi.until(1, lambda v: not v["panes"][0]["typing_elsewhere"], "the shell's cursor is solid again")
     time.sleep(0.5)
     assert sum("from-the-notes" in line for line in kiwi.send(0, "status")["1"]["previews"][0]) == 1, "the line ran"
-    kiwi.send(1, "shell ")
+    kiwi.send(1, "enter ")
     kiwi.until(1, lambda v: sum("from-the-notes" in line for line in v["previews"][0]) >= 2, "Return ran it")
     kiwi.send(1, "action add-output-to-notes")
     told("notes", "describe", lambda t: t.rstrip().endswith("$ echo from-the-notes\nfrom-the-notes"), "the command and its output were added")
@@ -1786,7 +1788,8 @@ def exercise_merge(kiwi):
     kiwi.shot(1, "91-merge-tab")
     kiwi.send(3, "merge 1 release")
     views = wait_for(lambda: (lambda v: v if v["1"]["group"] == v["3"]["group"] and v["3"]["count"] == 2 else None)(kiwi.send(0, "status")), "the window became a tab")
-    assert views["3"]["selected"] == views["3"]["index"] and panes(3) == [third] and panes(1) == [first, second]
+    seen = (views["3"]["selected"], panes(3), panes(1))
+    assert seen == (True, [third], [first, second]), f"tab in front and the shells: {seen}, expected {third} and {[first, second]}"
 
 
 def run_folds_and_pins(root, work, report):

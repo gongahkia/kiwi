@@ -7,6 +7,7 @@ local Control = require("kiwi.app.workspace_control")
 local Json = require("kiwi.json")
 local Metrics = require("kiwi.bench.process_metrics")
 local Native = require("kiwi.platform.browser")
+local Schema = require("kiwi.app.control_schema")
 local work, pictures = arg[1], arg[2]
 local now = Metrics.monotonic_seconds
 
@@ -229,12 +230,13 @@ part("the control API", function()
     local answer = Json.decode(reply); return answer.result, answer.error
   end
   configure()
-  equal(assert(call("browser-open", { url = tostring(port), wait = 10 })).title, "Home")
-  equal(assert(call("browser-state")).open, true); has(assert(call("browser-text")).text, "Hello"); equal(assert(call("browser-errors")).errors[1].kind, "error")
+  local first = assert(call("browser-open", { url = tostring(port), wait = 10 })); equal(first.status, 200); equal(first.failed, false)
+  equal(assert(call("browser-state")).title, "Home"); has(assert(call("browser-text")).text, "Hello"); equal(assert(call("browser-errors")).errors[1].kind, "error")
   has(select(2, call("browser-run", { script = "return 1" })), "is off"); configure("browser-scripts = true"); equal(assert(call("browser-run", { script = "return {a: [1, 2]}" })).value.a[2], 2)
   has(select(2, call("browser-screenshot", { path = "/tmp/x.txt" })), ".png"); equal(assert(call("browser-screenshot", { path = work .. "/c.png" })).path, work .. "/c.png")
-  BrowserControl.wait_seconds = 0.5; has(select(2, call("browser-run", { script = "await new Promise(() => {})" })), "in time"); BrowserControl.wait_seconds = 10
-  equal(next(browser.jobs), nil); equal(control.waiting, 0)
+  BrowserControl.answer_seconds = 0.5; has(select(2, call("browser-run", { script = "await new Promise(() => {})" })), "within the time"); BrowserControl.answer_seconds = 10
+  equal(control.waiting, 0)
+  control.access = Schema.access("state,control"); has(select(2, call("browser-text")), "content permission"); control.access = Schema.access("full")
   assert(call("browser-close")); has(select(2, call("browser-text")), "no preview")
   local seen = {}; for _, event in ipairs(control:events(0).events) do seen[event.kind] = true end
   assert(seen["browser-loaded"] and seen["browser-closed"])

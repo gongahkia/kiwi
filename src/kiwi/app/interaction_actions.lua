@@ -128,6 +128,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 118, action = "show-command-stats", kind = "application", title = "Command Stats",
+  description = "The commands you use most, how long they take and how often they fail.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 105, action = "show-settings", kind = "application", title = "Settings…",
   description = "Change how Kiwi looks and what it does.",
 }
@@ -150,6 +154,14 @@ Interaction.entries[#Interaction.entries + 1] = {
 Interaction.entries[#Interaction.entries + 1] = {
   id = 98, action = "pin-command", kind = "command", title = "Pin Command",
   description = "Keep a finished command's output in a small pane and run it again when files change.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 128, action = "watch-command", kind = "command", title = "Watch Command",
+  description = "Run a finished command again every few seconds in a small pane, and show what changes.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 129, action = "follow-file", kind = "command", title = "Follow File…",
+  description = "Show new lines of a file as they come, such as a log. Uses the selected path, or asks for a file.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
   id = 99, action = "show-waiting-pane", kind = "application", title = "Show Pane Waiting for You",

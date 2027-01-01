@@ -128,39 +128,21 @@ return {
     Assert.equal(copied:match("^[^\n]*"), "one  two    ")
   end,
 
-  clipboard_paste_asks_only_about_text_that_could_run_by_itself = function()
-    local function paste(text, bracketed, answer)
+  clipboard_paste_sends_what_the_question_answers = function()
+    local function paste(text, answer)
       local asked
       local clipboard = Clipboard.new({ clipboard_read = function() return text end, clipboard_write = function() return true end })
-      local bytes, status = clipboard:paste({ modes = { bracketed_paste = bracketed } }, nil, function(value, risk)
-        Assert.equal(value, text)
-        asked = risk
-        return answer
-      end)
-      return asked, bytes, status, clipboard:snapshot().counters
+      local bytes, status = clipboard:paste({ modes = {} }, nil, function(value) asked = value; return answer end)
+      return bytes, status, asked, clipboard:snapshot().counters
     end
-    Assert.equal(paste("ls -la", false, false), nil)
-    Assert.equal(paste("a\nb", true, false), nil)
-    Assert.equal(paste("ls\n", false, true), "lines")
-    Assert.equal(paste("ls\r", false, true), "lines")
-    Assert.equal(paste("a\27[201~b", true, true), "marker")
-    local _, bytes, status, counters = paste("a\nb", false, false)
-    Assert.equal(bytes, nil)
-    Assert.equal(status, "cancelled")
-    Assert.equal(counters.paste_cancelled, 1)
-    Assert.equal(counters.paste_success, 0)
-    Assert.equal(select(2, paste("a\nb", false, nil)), nil)
-    Assert.equal(select(2, paste("a\nb", false, true)), "a\rb")
-  end,
-  clipboard_paste_question_shows_a_short_safe_preview = function()
-    local question = require("kiwi.app.paste_protection").question
-    local title, detail = question("rm -rf x\r\n\27[31mred\n", "lines")
-    Assert.equal(title, "Paste 2 lines into the terminal?")
-    Assert.truthy(detail:find("rm -rf x\n·[31mred", 1, true))
-    Assert.equal(question("one\n", "lines"), "Paste 1 line into the terminal?")
-    detail = select(2, question(("界"):rep(40) .. "\n2\n3\n4\n5\nsixth", "marker"))
-    Assert.truthy(detail:find(("界"):rep(26) .. "…\n2", 1, true))
-    Assert.truthy(not detail:find("sixth", 1, true))
+    Assert.equal(paste("a\nb", true), "a\rb")
+    Assert.equal(paste("a\nb", "a && b"), "a && b")
+    for _, answer in ipairs({ false, "", "\255" }) do
+      local bytes, status, asked, counters = paste("a\nb", answer)
+      Assert.equal(bytes, nil); Assert.equal(status, "cancelled"); Assert.equal(asked, "a\nb")
+      Assert.equal(counters.paste_cancelled, 1); Assert.equal(counters.paste_success, 0)
+    end
+    Assert.equal((paste("a", nil)), nil)
   end,
   clipboard_paste_rejects_invalid_unavailable_and_oversized_data_atomically = function()
     local clipboard = Clipboard.new(bridge("bad\0text"))

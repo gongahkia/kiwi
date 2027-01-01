@@ -171,8 +171,10 @@ function Manager:configure_script(path, source)
   end
   self.scripting = self.scripting or require("kiwi.app.scripting").new(self.control)
   local loaded, reason = self.scripting:configure(path, source)
+  if reason then reason = tostring(reason):gsub("^.-:(%d+): ", "line %1: ", 1) end
   -- Every window applies the configuration; report each broken script once.
   if not loaded and self.script_failure ~= source then
+    self.control:record_event({ kind = "script-rejected", message = require("kiwi.app.control_schema").clean_text(reason, 1024) })
     self.script_failure = source
     io.stderr:write("Kiwi script rejected: ", tostring(reason), "\n")
   elseif loaded then
@@ -249,15 +251,48 @@ function Manager:configure_notch(configuration)
     configuration.notch_after, require("kiwi.app.notch").look(configuration))
 end
 
+-- The commands that finished, for the palette and Command Stats.
+function Manager:configure_command_log(configuration)
+  self.command_log = self.command_log or require("kiwi.session.command_log").new()
+  self.command_log:configure(configuration.command_history, configuration.command_history_days)
+end
+
+function Manager:show_command_stats(source)
+  if not self.window_api.stats_show or not self.command_log then return nil, "command stats are unavailable" end
+  self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+  self.command_stats = self.command_stats or require("kiwi.app.command_stats").new(self, self.window_api, self.clock)
+  return self.command_stats:show(source)
+end
+
 function Manager:configure_settings(configuration, path)
   if not self.window_api.settings_show then return end
   self.settings_window = self.settings_window or require("kiwi.app.settings").new(self, self.window_api)
   self.settings_window:configure(configuration, path, self.options.config)
 end
 
-function Manager:show_settings()
+-- Tells the API and the script which settings changed. Every window applies them; the first one tells.
+function Manager:configure_events(configuration)
+  local known, Keys, Config = self.known_settings, require("kiwi.config_keys"), require("kiwi.config")
+  if not self.control then self.known_settings = nil; return end
+  self.known_settings = {}
+  local names = {}
+  for _, key in ipairs(Keys.list) do
+    local value = key.many and configuration[Keys.many_fields[key.name]] or Keys.text(configuration, key.name, Config.lists) or false
+    if type(value) == "table" then value = require("kiwi.json").encode(Keys.plain(value)) end
+    self.known_settings[key.name] = value
+    if known and known[key.name] ~= value then names[#names + 1] = key.name end
+  end
+  for index = 0, 255 do
+    local name = "palette-" .. index
+    self.known_settings[name] = configuration.palette[index] or false
+    if known and known[name] ~= self.known_settings[name] then names[#names + 1] = name end
+  end
+  if #names > 0 then self.control:record_event({ kind = "settings-changed", names = require("kiwi.json").array(names) }) end
+end
+
+function Manager:show_settings(page)
   if not self.settings_window then return nil, "the Settings window is unavailable" end
-  return self.settings_window:show()
+  return self.settings_window:show(page)
 end
 
 -- Bring back the window used last, or any.
@@ -272,9 +307,16 @@ function Manager:show_windows()
   return true
 end
 
-function Manager:settings_rejected(reason) if self.settings_window then self.settings_window:rejected(reason) end end
+function Manager:settings_rejected(reason)
+  if self.control and self.rejection ~= reason then -- each window tries
+    self.control:record_event({ kind = "settings-rejected", message = require("kiwi.app.control_schema").clean_text(tostring(reason):gsub("^.-configuration line", "line"), 1024) })
+  end
+  self.rejection = reason
+  if self.settings_window then self.settings_window:rejected(reason) end
+end
 
 function Manager:reload_configuration()
+  self.rejection = nil
   for _, controller in ipairs(self.controllers) do
     if controller.adapter and controller.adapter.reload_configuration then controller.adapter.reload_configuration() end
   end
@@ -306,8 +348,10 @@ function Manager:configure_agents(configuration)
   self.agents.keep_awake, self.track_changes = configuration.keep_awake_while_working, configuration.agent_changes
 end
 
--- The notes sidebar and the compare window.
+-- The notes sidebar, the compare window and the browser preview.
 function Manager:configure_text(configuration)
+  self.preview_configuration = configuration
+  if self.browser then self.browser:configure(configuration) end
   local api = self.window_api
   if not api.notes_place then return end
   if not self.notes then
@@ -320,10 +364,6 @@ function Manager:configure_text(configuration)
 end
 
 -- The browser preview. Nothing of it is loaded before the first page opens.
-function Manager:configure_preview(configuration)
-  self.preview_configuration = configuration
-  if self.browser then self.browser:configure(configuration) end
-end
 function Manager:preview()
   if not self.browser then
     self.browser = require("kiwi.app.browser").new(self, { load = function() return require("kiwi.platform.browser").live() end,
@@ -741,12 +781,13 @@ function Manager:_wait_for_controllers()
     local child_timeout = self.child_shutdown:poll()
     timeout = math.min(timeout, child_timeout)
   end
-  if self.control and self.control.transport then timeout = self.control.transport:timeout(timeout) end
+  if self.control then timeout = self.control:timeout(timeout) end
   if self.scripting then timeout = self.scripting:timeout(timeout) end
   if self.quick then timeout = self.quick:timeout(timeout) end
   if self.overview then timeout = self.overview:timeout(timeout) end
   if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
   if self.notch then timeout = self.notch:timeout(timeout) end
+  if self.command_stats then timeout = self.command_stats:timeout(timeout) end
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   if self.inbox then timeout = self.inbox:timeout(timeout) end
@@ -841,6 +882,7 @@ local function run(self)
     if self.menu_bar then self.menu_bar:pump() end
     if self.notch then self.notch:pump() end
     if self.settings_window then self.settings_window:pump() end
+    if self.command_stats then self.command_stats:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end

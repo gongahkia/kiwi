@@ -110,7 +110,8 @@ function Loader.native(context, registry)
       local cache_key = cache and ("shader:" .. definition.id .. ":" .. source_fingerprint(source))
       local cached = cache_key and cache:find(cache_key)
       if cached ~= nil then return { handle = cached, diagnostics = "", release = function() end } end
-      local module = context.native.surface.kiwi_shader_from_wgsl(context.device, source)
+      local create = definition.language == "glsl" and "kiwi_shader_from_glsl" or "kiwi_shader_from_wgsl"
+      local module = context.native.surface[create](context.device, source)
       if module == nil then
         local native_error = ffi.string(context.native.surface.kiwi_surface_last_error())
         context.native.surface.kiwi_surface_clear_error()

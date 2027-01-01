@@ -26,9 +26,11 @@ local function choice(key, title, detail, options, more)
   item.options = options
   return item
 end
+local function reacts(name, title, detail) return switch("mascot-reacts", title, detail, { part = name, needs = "mascot", kinds = require("kiwi.app.mascot").kinds }) end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
 local function notch(name, part, title, detail) return switch("notch-" .. name, title, detail, { part = part, needs = "notch-panel" }) end
 local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
+local function found(name, title, detail) return switch("palette-show", title, detail, { part = name }) end
 
 local themes = {}
 for _, name in ipairs(Config.theme_names()) do
@@ -36,6 +38,12 @@ for _, name in ipairs(Config.theme_names()) do
 end
 local theme_choices = { { "system", "Follow macOS" } }
 for _, theme in ipairs(themes) do theme_choices[#theme_choices + 1] = theme end
+local function with(first, title) local options = { { first, title } }; for _, theme in ipairs(themes) do options[#options + 1] = theme end; return options end
+local hours, places = {}, { { "auto", "From the time zone" } }
+for half = 0, 47 do local text = ("%02d:%02d"):format(math.floor(half / 2), half % 2 * 30); hours[half + 1] = { text, text } end
+for city in ("Amsterdam Athens Auckland Bangkok Berlin Buenos_Aires Cairo Chicago Denver Dubai Hong_Kong Istanbul Jakarta Johannesburg Kolkata Lagos London Los_Angeles Madrid Manila Mexico_City Nairobi New_York Oslo Paris Rome Sao_Paulo Seoul Shanghai Singapore Stockholm Sydney Tokyo Toronto Vancouver"):gmatch("%S+") do
+  places[#places + 1] = { (city:gsub("_", " ")), (city:gsub("_", " ")) }
+end
 local policies = { { "never", "Never" }, { "unfocused", "When Kiwi is in the background" }, { "always", "Always" } }
 local mib = 1024 * 1024
 
@@ -48,7 +56,7 @@ Settings.pages = {
       switch("restore-command-blocks", "Restore commands", "Bring back finished commands with it."),
     } },
     { title = "Shell and scripting", items = {
-      choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end.", { { "auto", "Automatic" }, { "none", "Off" } }),
+      choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end. New tabs and panes only.", { { "auto", "Automatic" }, { "none", "Off" } }),
       switch("macos-applescript", "AppleScript and Shortcuts", "Let other apps control Kiwi."),
     } },
   } },
@@ -60,6 +68,18 @@ Settings.pages = {
       choice("window-theme", "Title bar and sheets", nil, { { "auto", "Match the theme" }, { "system", "Follow macOS" }, { "light", "Light" }, { "dark", "Dark" } }),
       number("background-opacity", "Background opacity", nil, 0, 1, 0.05, { percent = true }),
       number("minimum-contrast", "Minimum contrast", "Makes faint text readable. 1 changes nothing.", 1, 21, 0.5),
+    } },
+    { title = "Ambient mode", items = {
+      switch("ambient-mode", "Shift with the time of day", "Colors drift between a day and a night theme. Used in place of the theme above."),
+      choice("ambient-schedule", "Follow", nil, { { "sun", "Sunrise and sunset" }, { "times", "Fixed times" }, { "macos", "Light and dark mode of macOS" } }, { needs = "ambient-mode" }),
+      choice("ambient-place", "Place", "For the sun. Worked out on this Mac, without asking for your location.", places, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-at", "Day at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-night-at", "Night at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-theme", "By day", nil, with("auto", "As in light mode"), { needs = "ambient-mode" }),
+      choice("ambient-night-theme", "By night", nil, with("auto", "As in dark mode"), { needs = "ambient-mode" }),
+      choice("ambient-dawn-theme", "At dawn", nil, with("none", "None"), { needs = "ambient-mode" }),
+      choice("ambient-dusk-theme", "At dusk", nil, with("none", "None"), { needs = "ambient-mode" }),
+      number("ambient-transition", "Drift for", "Following macOS it takes 5 minutes at most.", 0, 240, 10, { unit = "min", zero = "At once", needs = "ambient-mode" }),
     } },
     { title = "Text", items = {
       row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
@@ -85,6 +105,12 @@ Settings.pages = {
       switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
       number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
     } },
+    { title = "Watching", items = {
+      number("watch-interval", "Run a watched command every", "For new ones. Press + and - in the pane to change one.", 1, 60, 1, { unit = "s", top = 86400 }),
+      choice("watch-highlight", "Mark what changed", nil, { { "last", "Since the last run" }, { "start", "Since the first run" }, { "off", "Never" } }),
+      switch("watch-chart", "Chart numbers", "A number that changes, over time."),
+      switch("watch-pause-hidden", "Pause when hidden", "Watched commands and followed files wait until you look at their pane."),
+    } },
     { title = "History", items = {
       number("scrollback-limit", "Lines kept", "In each pane.", 0, 200000, 5000, { top = 1000000, zero = "None" }),
       number("rewind-memory", "Rewind memory", "In each pane, for going back in time.", 0, 64, 4, { unit = "MB", zero = "Off", scale = mib, top = 1024 }),
@@ -96,6 +122,19 @@ Settings.pages = {
       switch("peek", "Peek", "Look into a file, folder, image or link without opening it."),
       switch("widgets", "Widgets", "Buttons, charts and tables that programs draw."),
       switch("overview-pinch", "Pinch for the overview", "Pinch on the trackpad to see every pane."),
+    } },
+  } },
+  { id = "commands", title = "Palette & History", icon = "magnifyingglass", color = "green", groups = {
+    { title = "Command palette", items = {
+      number("palette-recent-commands", "Recent commands", "Choosing one types it at the prompt and doesn't run it.", 0, 20, 1, { zero = "None", top = 50 }),
+      found("tabs", "Open tabs"),
+      found("projects", "Saved projects"),
+      found("settings", "Settings pages"),
+    } },
+    { title = "Command history", items = {
+      choice("command-history", "Keep finished commands", "For recent commands and Command Stats. Commands typed after a space, or that look like they hold a password or key, are left out.",
+        { { "session", "Until Kiwi quits" }, { "saved", "On this Mac" }, { "off", "Never" } }),
+      number("command-history-days", "Forget after", nil, 0, 365, 30, { unit = "days", zero = "Never", top = 3650 }),
     } },
   } },
   { id = "notch", title = "Notch", icon = "macbook", color = "blue", preview = "notch", groups = {
@@ -130,6 +169,23 @@ Settings.pages = {
     { title = "Where", items = {
       choice("notch-display", "Display", "With more than one.", { { "notch", "The one with a notch" }, { "menu-bar", "The main one" }, { "active", "The one I am using" } }, { needs = "notch-panel" }),
       switch("notch-in-full-screen", "Also over full-screen apps", nil, { needs = "notch-panel" }),
+    } },
+  } },
+  { id = "mascot", title = "Mascot", icon = "bird.fill", color = "green", preview = "mascot", groups = {
+    { items = {
+      switch("mascot", "Keep a kiwi", "A small bird that reacts to what you run. It steps aside for text and takes no clicks or keys."),
+      choice("mascot-place", "Lives in", "In the notch it needs the notch panel.", { { "pane", "A corner of the pane" }, { "title", "The title bar" }, { "notch", "The notch panel" } }, { needs = "mascot" }),
+      choice("mascot-corner", "Corner", "Of the pane.", { { "bottom-right", "Bottom right" }, { "bottom-left", "Bottom left" }, { "top-right", "Top right" }, { "top-left", "Top left" } }, { needs = "mascot" }),
+      number("mascot-size", "Size", "In the title bar and the notch it is as big as fits.", 24, 160, 4, { unit = "px", needs = "mascot" }),
+      choice("mascot-liveliness", "Temper", nil, { { "calm", "Calm" }, { "normal", "Normal" }, { "lively", "Lively" } }, { needs = "mascot" }),
+      number("mascot-sleep", "Falls asleep after", "Without anything new.", 0, 3600, 60, { unit = "s", zero = "Never", top = 86400, needs = "mascot" }),
+    } },
+    { title = "What it reacts to", items = {
+      reacts("running", "Running commands", "Puts on its hard hat and watches."),
+      reacts("results", "How they ended", "A party when one passes, a tear when one fails."),
+      reacts("agents", "Coding agents", "When one works, asks or finishes."),
+      reacts("bells", "Bells"),
+      number("mascot-after", "Ignore commands under", nil, 0, 60, 1, { unit = "s", zero = "None", top = 86400, needs = "mascot" }),
     } },
   } },
   { id = "bar", title = "Menu Bar", icon = "menubar.rectangle", color = "teal", preview = "menu-bar", groups = {
@@ -184,7 +240,10 @@ Settings.pages = {
       switch("clipboard-toast", "\"Copied\" message"),
     } },
     { title = "Pasting", items = {
-      switch("clipboard-paste-protection", "Ask before risky pastes", "When pasted text could run at once."),
+      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "When risky" }, { "careful", "Careful" } }),
+      switch("clipboard-paste-suggest", "Suggest the cleaner text", "When something in it is hidden, choose the text without it. You still decide.", { needs = "clipboard-paste-protection" }),
+      number("clipboard-paste-large", "Ask about text over", nil, 0, 16, 1, { unit = "MB", zero = "Off", needs = "clipboard-paste-protection" }),
+      switch("clipboard-paste-strip-prompts", "Leave out copied prompt signs", "Pastes `$ make` at a prompt as make."),
     } },
     { title = "Programs", items = {
       switch("osc52-write", "Programs may change the clipboard"),
@@ -297,6 +356,10 @@ function Settings.value(item, configuration)
     return value
   end
   if item.kind == "number" then return value / (item.scale or 1) end
+  if item.free then -- the file can say more than the list
+    for _, option in ipairs(item.options) do if option[1] == value then return value end end
+    return nil, value
+  end
   return tostring(value)
 end
 
@@ -304,7 +367,7 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(Config.lists[item.key]) do
+    for _, name in ipairs(item.kinds or Config.lists[item.key]) do
       local on = configuration[(item.key:gsub("-", "_"))][name]
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end
@@ -478,7 +541,7 @@ function Settings:listing(problem)
   end
   local palette = {}
   for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
-  return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+  return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others), page = self.page,
     notch = require("kiwi.app.notch").look(configuration),
     menu_bar = require("kiwi.app.menu_bar").look(configuration),
     theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
@@ -487,20 +550,23 @@ end
 
 function Settings:send(front, problem) self.api.settings_show(Json.encode(self:listing(problem)), front) end
 
-function Settings:show()
+function Settings:show(page)
   if not self.configuration then return nil, "settings are not loaded" end
   self.open = true
+  self.page = page
   self:send(true)
+  self.page = nil
   return true
 end
 
--- Write one line, or take it out for nil. Never leaves a file that Kiwi would reject.
-function Settings:write(item, value)
+-- Write one line, or take it out for nil; `add` puts a line beside the others. Never leaves a file that Kiwi would reject.
+function Settings:write(item, value, add)
   local path, text, reason = self:file(), self:read()
   if not text then return nil, reason end
   local ok, problem = parsed(text, path)
   if not ok then return nil, "the settings file has a mistake. " .. tostring(problem):gsub("^.-configuration line", "Line") end
-  local edited = Settings.edit(text, item.key, value)
+  local edited = add and (text == "" or text:sub(-1) == "\n") and text .. item.key .. " = " .. value .. "\n" or add and text .. "\n" .. item.key .. " = " .. value .. "\n"
+    or Settings.edit(text, item.key, value)
   for _, key in ipairs(value and item.drops or {}) do edited = Settings.edit(edited, key, nil) end
   if edited == text then return true end
   if #edited > Config.maximum_bytes then return nil, "the settings file is full" end

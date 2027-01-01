@@ -1,5 +1,5 @@
 #!/usr/bin/env luajit
--- Draw the pane overview with sample panes, and peek with sample files, into PNG files, light and dark,
+-- Draw the pane overview with sample panes, peek with sample files, and the mascot, into PNG files, light and dark,
 -- without opening a window.
 -- usage: script/native-preview DIRECTORY (after make native)
 local ffi, root = require("ffi"), arg[0]:match("^(.*)/script/[^/]+$") or "."
@@ -13,6 +13,7 @@ ffi.cdef([[
   void kiwi_overview_screen(int32_t, const uint32_t*, int32_t, int32_t, double, double, uint32_t, int32_t, int32_t, uint32_t);
   int32_t kiwi_overview_picture(const char*, double, double, int32_t, const char*, double);
   int32_t kiwi_peek_picture(const uint8_t*, size_t, const char*, int32_t);
+  int32_t kiwi_mascot_picture(const char*, double);
 ]])
 local lib = ffi.load(root .. "/.build/native/libkiwi_surface.dylib")
 local bit = require("bit")
@@ -102,4 +103,10 @@ for name, request in pairs({
     assert(lib.kiwi_peek_picture(text, #text, path, dark) == 1, path)
     print(path)
   end
+end
+
+for name, side in pairs({ ["mascot-large"] = 140, mascot = 48 }) do
+  local path = out .. "/" .. name .. ".png"
+  assert(lib.kiwi_mascot_picture(path, side) == 1, path)
+  print(path)
 end

@@ -1,8 +1,8 @@
 local Assert = require("tests.assert")
 local Browser = require("kiwi.app.browser")
-local BrowserControl = require("kiwi.app.browser_control")
 local Config = require("kiwi.config")
 local ContextMenu = require("kiwi.app.context_menu")
+local Schema = require("kiwi.app.control_schema")
 local Json = require("kiwi.json")
 local Terminal = require("kiwi.session.terminal")
 
@@ -93,15 +93,29 @@ return {
     os.execute("rm -r '" .. w.folder .. "'")
   end,
   browser_answers_scripts_later = function()
-    local w = world(); local control = { manager = w.manager, waiting = 0, maximum_waiting = 2, clock = function() return 5 end }
-    local request, client = { version = 1, action = "browser-text", window_id = 1 }, {}
-    Assert.equal(select(3, BrowserControl.respond(control, request, client)), "no preview is open in this window")
-    Assert.truthy(BrowserControl.handle(control, { action = "browser-open", window_id = 1, url = "3000" }))
-    local ours, answer, reason, wake = BrowserControl.respond(control, request, client); same({ ours, answer == nil, reason == nil, wake, control.waiting }, { true, true, true, 15, 1 })
-    w.choices[1] = "answer " .. w.asked[1] .. '\n{"text":"hi\\u001b"}'; w.browser:pump()
-    ours, answer = BrowserControl.respond(control, request, client); Assert.equal(answer.truncated, false); Assert.equal(answer.text:find("\27"), nil); Assert.equal(control.waiting, 0)
-    Assert.truthy(select(3, BrowserControl.respond(control, { version = 1, action = "browser-run", window_id = 1, script = "1" }, {})):find("browser%-scripts"))
-    Assert.equal((BrowserControl.respond(control, { version = 1, action = "ping" }, {})), false)
+    local w = world()
+    local control = { manager = w.manager }
+    local function poll(name, fields, memory) local request = { window_id = 1 }; for key, value in pairs(fields or {}) do request[key] = value end; return Schema.by_name[name].poll(control, request, memory or {}) end
+    Assert.equal(select(2, poll("browser-text")), "no preview is open in this window")
+    same(poll("browser-open", { url = "3000" }), { window_id = 1 })
+    local memory = {}; Assert.equal(poll("browser-text", nil, memory), "wait")
+    w.choices[1] = "answer " .. w.asked[1] .. '\n{"text":"hi\\u001b[2J"}'; w.browser:pump()
+    same(poll("browser-text", nil, memory), { window_id = 1, text = "hi[2J", truncated = false }) -- nothing that steers a terminal
+    memory = {}; Assert.equal(poll("browser-open", { url = "3000", wait = 5 }, memory), "wait"); w.choices[1] = "loaded 1"; w.browser:pump()
+    same(poll("browser-open", nil, memory), { window_id = 1, failed = false }); Assert.equal(w.events[#w.events].url, nil) -- events tell no addresses
+    poll("browser-text"); collectgarbage(); collectgarbage(); Assert.equal(next(w.browser.jobs), nil) -- nobody waits for it
+    Assert.equal(select(3, poll("browser-run", { script = "1" })), "unavailable"); Assert.equal(select(3, poll("browser-screenshot", { path = "/tmp/x.txt" })), "invalid-request")
+  end,
+  browser_pages_are_read_only_with_the_content_permission = function()
+    local function needs(name) return table.concat({ Schema.needs(Schema.by_name[name], {}) }, " ") end
+    for name, wanted in pairs({ ["browser-open"] = "control", ["browser-state"] = "content", ["browser-text"] = "content", ["browser-errors"] = "content", ["browser-screenshot"] = "content control",
+      ["browser-run"] = "input content", ["browser-reload"] = "control", ["browser-close"] = "control" }) do Assert.equal(needs(name), wanted) end
+  end,
+  browser_gets_its_settings_from_the_application = function()
+    local Manager = require("kiwi.app.window_manager")
+    local manager = setmetatable({ window_api = {} }, Manager)
+    manager:configure_text(Config.parse("browser-width = 700", "test")); Assert.equal(manager:preview().width, 700)
+    manager:configure_text(Config.parse("browser-width = 500", "test")); Assert.equal(manager:preview().width, 500) -- and again at a reload
   end,
   browser_settings_are_checked = function()
     for _, line in ipairs({ "browser-width = 100", "browser-links = some", "browser-page-width = watch", "browser-scripts = maybe" }) do falsy((pcall(Config.parse, line, "test"))) end

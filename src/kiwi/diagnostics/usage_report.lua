@@ -49,6 +49,7 @@ function Report.sequence_name(family, detail)
 end
 
 function Report.enable() session.enabled = true end
+function Report.configure(wanted) session.enabled = wanted or os.getenv("KIWI_DIAGNOSTICS") == "1" end -- the setting; it can be turned off again
 function Report.enabled() return session.enabled end
 
 function Report.from_environment(getenv)

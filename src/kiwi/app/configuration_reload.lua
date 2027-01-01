@@ -27,10 +27,6 @@ end
 
 function Reload.prepare(options)
   local current, candidate = options.current, options.candidate
-  if current.ambiguous_width ~= candidate.ambiguous_width or current.scrollback_limit ~= candidate.scrollback_limit
-    or current.scrollback_memory ~= candidate.scrollback_memory then
-    return nil, "ambiguous-width, scrollback-limit and scrollback-memory require a new terminal session"
-  end
   local self = setmetatable({ entries = {}, previous_font = options.font, font = options.font }, Reload)
   local ok, message = pcall(function()
     self.owns_font = options.force_font == true or current.font_size ~= candidate.font_size
@@ -63,6 +59,7 @@ function Reload.prepare(options)
       local transaction = StateTransaction.new(original, { columns = entry.columns, rows = entry.rows })
       entry.transaction = transaction
       local state = transaction.state
+      state:configure_history(candidate.scrollback_limit, candidate.scrollback_memory, candidate.ambiguous_width)
       state:set_cell_metrics(self.font.cell_width, self.font.cell_height)
       state:configure_palette(Config.profile_colors(candidate, session.profile))
       state:configure_appearance(Config.cursor_style(candidate), candidate.minimum_contrast)

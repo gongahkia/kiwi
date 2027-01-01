@@ -183,6 +183,10 @@ notch-width = 420
 notch-buttons = new-window, quick-terminal, overview
 notch-display = notch
 notch-in-full-screen = true
+palette-show = tabs, projects, settings
+palette-recent-commands = 8
+command-history = session
+command-history-days = 90
 inbox = false
 notes-sidebar = false
 notes-scope = project
@@ -210,6 +214,7 @@ keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
+watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
 minimum-contrast = 1
@@ -244,16 +249,29 @@ rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
-actions, the command map and timer, `rewind-memory`, and the `scrollbar` policy reload in the same session.
+actions, history limits and everything else in the file reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
 resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
 follow activation. Staging temporarily
 duplicates retained state and resources, so large histories can increase reload
 time and peak memory.
-`ambiguous-width`, `scrollback-limit` and `scrollback-memory`
-remain startup-only, because changing either would require semantic grid reflow
-or history retention changes; Kiwi reports that limitation instead of partially
-applying the file.
+Every setting applies to open windows, with these limits:
+
+- `shell-integration` applies to new tabs and panes: a running shell has already
+  loaded it, or not.
+- A lower `scrollback-limit` or `scrollback-memory` drops the oldest lines at
+  once. A higher one keeps more from then on.
+- `ambiguous-width` counts for text written afterwards. Lines already shown keep
+  their columns.
+- After `live-config-reload = false`, a later save is seen only with Reload
+  Configuration.
+- An environment variable or a command-line option still wins over the file.
+
+A setting in a file that cannot be used is reported with its line, and with the
+file when an `import` brought it in. The [Lua script](#lua-hooks) reloads with the
+file, or when it is saved itself: its handlers and actions are replaced as a
+whole, never added twice, and a script with a mistake leaves the earlier one
+running.
 
 `font-family-bold`, `font-family-italic` and `font-family-bold-italic` use another
 monospace family for that style. Without one, or if it is not installed, Kiwi
@@ -389,6 +407,43 @@ Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
 [project](#project-spaces) brings its pins back, and they wait for a change or `r`.
 Saved layouts and templates reopen that pane as a shell in the same folder.
 
+**Watch Command**, beside Pin Command, runs the finished command again every
+few seconds instead. Each run replaces the one before in the same place, with
+the words that changed in reverse video. When a number in the output changes, a
+chart above it shows its last 120 values.
+
+| Key in the watch | What it does |
+| --- | --- |
+| `r` | Run now; stops a run in progress first |
+| `p` | Pause, or go on |
+| `+` `-` | Run less or more often |
+| `n` | Chart the next number that has changed |
+| `c` | Hide or show the chart |
+| `y` | Agree to repeat a command that can change or delete things |
+| `q` | Close |
+
+One run ends before the next begins, and a command slower than the interval gets
+a second of rest in between. Lines are cut to the pane's width, and output
+beyond its height is counted. Full-screen programs such as `top` update
+themselves, so give those a pane of their own.
+
+**Follow File…** in the command palette shows a file's last 200 lines and then
+each new one, such as a log. It takes the path you have selected, or asks for a
+file. It goes on when the file is replaced, emptied, or removed and made again,
+and says so. If more than 4 MB arrive at once it skips to the newest lines. Below
+them it shows how many lines came in every 2 seconds. `p` pauses and `q` closes.
+The file is only read, and codes in it that would move the cursor are left out.
+
+Both start only when you ask. In a saved [project](#project-spaces) they come
+back paused until you press `p`.
+
+```
+watch-interval = 2          # seconds between runs, for new ones
+watch-highlight = last      # changes since the last run, since the start, or off
+watch-chart = true
+watch-pause-hidden = false  # true stops them while their pane is not in view
+```
+
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.
 A copy or paste that fails says why either way. Kiwi applies the
@@ -426,23 +481,52 @@ session), `Ctrl+Shift+D` and `Ctrl+Shift+Alt+D` (fresh-shell counterparts,
 with the latter choosing an existing window),
 `Ctrl+Shift+W` (close pane), `Ctrl+Shift+Alt+T` (undo close),
 `Ctrl+Shift+Enter` (split right), and `Ctrl+Shift+J` (split down).
-`Ctrl+Shift+P` opens the command palette.
+`Ctrl+Shift+P` opens the [command palette](#command-palette).
 
 ### Paste protection
 
-Pasted text can run commands before you have read it. Kiwi asks first, and
-shows the first lines, when you paste:
+Pasted text can run commands before you have read it, or hold something you
+cannot see. Kiwi asks first when you paste:
 
 - text with a line break into a program that does not mark pasted text
   (bracketed paste), where each line could run at once. Current versions of
-  zsh, Bash and fish mark it at their prompts, so they do not ask;
-- text that contains the sequence that ends a marked paste, which could make
-  the rest run.
+  zsh, Bash and fish mark it at their prompts, so they do not ask. The Bash
+  that comes with macOS does not;
+- a hidden code that ends a marked paste, which could make the rest run;
+- control characters, hidden text, or characters that turn the reading
+  direction;
+- at a shell prompt, invisible characters, or a word that mixes Latin letters
+  with Cyrillic or Greek ones that look the same;
+- more than 1 MB.
 
-**Paste** sends the text and **Cancel** sends nothing. Output waits while the
-question is open. Set `clipboard-paste-protection = false` to paste without
-asking. Text pasted into Find, programs that read the clipboard themselves
-(mode 5522) and `kiwi ctl ... send-text` never ask.
+The sheet says what it found and shows the text with those parts marked.
+**Paste:** offers other ways, each with a preview of what would be sent:
+
+| Choice | What it does |
+| --- | --- |
+| As it is | Nothing is changed |
+| Without hidden characters | Leaves out everything you cannot see |
+| Only the commands | For text copied with its `$ ` prompts: leaves those and the output out |
+| As one line | Joins commands with `&&`. Not offered when they cannot be joined simply, such as loops |
+| Without the last Return | Puts one command at the prompt without running it |
+| One command at a time | Puts the first at the prompt; each Return runs one and brings the next. Control-C ends it. Needs shell integration |
+| As quoted text | One quoted argument for the command you are typing |
+
+**Cancel** or Escape sends nothing, and Return does not press **Paste**. Output
+waits while the question is open. Kiwi knows only these tricks: no question does
+not mean that a text is harmless.
+
+```
+clipboard-paste-protection = true      # or false, or careful
+clipboard-paste-large = 1              # MB; 0 never asks about size
+clipboard-paste-suggest = true         # choose the text without hidden characters first
+clipboard-paste-strip-prompts = false  # at a prompt, leave out copied `$ ` without asking
+```
+
+`careful` also asks about `sudo`, commands that can delete files, downloads that
+go straight into a shell, and no-break spaces. Text pasted into Find, programs
+that read the clipboard themselves (mode 5522) and `kiwi ctl ... send-text`
+never ask.
 
 ### Undo close
 
@@ -576,11 +660,8 @@ can use `action:enter-mode:NAME` and `action:exit-mode` too.
 
 Kiwi exposes these actions through its `File`
 and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
-Down, Commands, and Settings), and a searchable AppKit palette. Press Enter or click a result to run it. Press
-Escape to dismiss the dialog, or click outside when the search is empty or
-has no matches. The palette shows current keyboard shortcuts and matches
-title and description text case-insensitively. It accepts up to 120
-total entries after configuration. Add an entry with
+Down, Commands, and Settings), and a searchable [command palette](#command-palette). It accepts up to 120
+actions after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
 inside a field require a quoted value using `\"` and `\\`; title/description
@@ -633,7 +714,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `focus-direction PANE left\|right\|up\|down` | Focus the nearest pane that way from PANE. Prints the focused `pane_id` and whether focus `moved` |
 | `swap-pane PANE left\|right\|up\|down` | Focus a pane and swap it with the nearest pane that way. Dividers stay where they are. Prints `swapped: false` when no pane lies that way or the tab is zoomed |
 | `resize-pane PANE left\|right\|up\|down [CELLS]` | Focus a pane and move its nearest divider that way by CELLS (default 2, at most 1000). Prints `resized: false` when there is no divider that way or the tab is zoomed |
-| `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
+| `send-text PANE [TEXT] [--no-paste]` | Type up to 24,576 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
 | `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
@@ -644,12 +725,8 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
 | `close-window WINDOW` | Close a window using the normal close lifecycle, including any confirmation |
 | `undo-close WINDOW` | Bring back the pane or tab most recently closed in the window by a key, menu or tab button ([Undo close](#undo-close)) |
-| `browser-open WINDOW ADDRESS [SECONDS]` | Open a page or an absolute path in the window's [preview](#browser-preview); with seconds, wait until it has loaded |
-| `browser-state WINDOW` | What the preview shows, its HTTP status and how many errors it has |
-| `browser-text WINDOW`, `browser-errors WINDOW` | The page's text, and what it wrote to its console as errors and warnings |
-| `browser-screenshot WINDOW FILE.png` | A picture of the visible part of the page |
-| `browser-run WINDOW SCRIPT` | Run JavaScript in the page. Off unless `browser-scripts = true` |
-| `browser-reload WINDOW`, `browser-close WINDOW` | Load the page again; close the preview |
+| `help [ACTION]` | List every action with its arguments, or explain one |
+| `mcp [--read-only]` | Offer the actions to a coding agent as [MCP tools](#coding-agents-and-mcp) |
 | `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
 | `api describe NAME` | Describe one action or event |
 | `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |
@@ -909,13 +986,83 @@ your user account the same access to pane input and output that you have;
 only start `--control` when you want that. If a crash leaves a socket behind, remove it after
 checking that the named instance has exited.
 
+### Everything Kiwi does, from a script
+
+The table above holds the window and pane actions. The rest of Kiwi is there too,
+and [the reference](CONTROL_API.md) lists every action, parameter, event and error.
+
+| To | Use |
+| --- | --- |
+| Read and change settings | `settings-list`, `settings-get`, `settings-set`, `settings-reset`, `themes`, `reload` |
+| Press any key's action, including your own `lua:` ones | `actions`, `run-action` |
+| Read commands and what they printed | `commands`, `command-output`, `command-history`, `command-stats` |
+| Compare, fold, search, look back | `compare-runs`, `compare-texts`, `fold`, `search`, `rewind` |
+| See and answer what waits for you | `inbox`, `answer`, `settle`, `menu-bar`, `notch` |
+| Show or hide parts of Kiwi | `show overview\|notch\|menu-bar\|quick-terminal\|inbox\|notes\|settings` |
+| Notes, pins, projects, notifications, widgets | `notes-read`, `notes-add`, `pins`, `pin`, `pin-control`, `projects`, `open-project`, `notify`, `widgets` |
+| Wait | `wait PANE prompt\|command\|text\|exit` |
+
+```sh
+kiwi ctl dev settings-set theme nord                       # every open window changes at once
+kiwi ctl dev settings-set keybind 'ctrl+shift+y = new-tab' --add
+kiwi ctl dev wait 4 command --timeout 60                   # exits 1 when the time is over
+kiwi ctl dev wait 4 text --text 'Listening on'
+kiwi ctl dev search 'error:'
+kiwi ctl dev run-action 1 fold-all
+```
+
+`settings-set` writes the configuration file, keeping its comments, and refuses a value
+Kiwi would not accept. Events report `settings-changed` with the names, and
+`settings-rejected` with the line when a file edited by hand is wrong.
+
+To catch a command that may end at once, take the cursor first:
+`kiwi ctl dev events`, then send the command, then `wait PANE command --after CURSOR`.
+[`examples/automation`](../examples/automation) holds scripts to start from: run a command and
+get its output and exit status, a notification when anything fails, a warning in the title
+in production folders, and a key that runs the tests in a pane beside yours.
+
+An error ends with a code that stays the same between versions, such as
+`[not-found]` or `[denied]`. The command exits with 1 for `timeout` and with 2 for the others.
+
+### What a script may do
+
+The socket exists only with `--control`, and only your user account can use it. Every
+action has one of five permissions: `state` (windows, titles, settings), `content`
+(screens, history, notes), `control` (arrange and show things), `input` (type, answer,
+start commands) and `settings`. `--control-access` limits them:
+
+```sh
+kiwi --control dev --control-access read-only              # state and content
+kiwi --control dev --control-access state,control
+```
+
+Without the permission, a request is refused before anything happens. Setting `script`,
+`import` or `profile` also needs `input`, because those can start commands. `settings`
+can switch off protections such as paste protection, so give it with the same care.
+Quitting Kiwi and turning secure keyboard entry on or off are not offered. Nothing reads
+the clipboard. Programs in a pane gain nothing through escape sequences.
+
+### Coding agents and MCP
+
+`kiwi ctl NAME mcp` speaks the Model Context Protocol on standard input and output, with
+one tool for each action. For an agent that only looks:
+
+```sh
+claude mcp add kiwi -- kiwi ctl dev mcp --read-only
+```
+
+`--access LIST` takes the same permissions as `--control-access`. This limits the tools
+of that agent only. An agent that can run shell commands can also run `kiwi ctl`, so
+limit Kiwi itself with `--control-access` when that matters.
+
 ### Lua hooks
 
 `script = hooks.lua` in the configuration loads a Lua file into the running
 Kiwi. A relative path is resolved beside the configuration file. Editing the
 script reloads it with the configuration; a script that fails to load is
 reported in the configuration status and the previous one keeps running.
-`script = ""` turns hooks off. Hooks do not need `--control`: they receive
+`script = ""` turns hooks off. A reload replaces everything the script added, so nothing
+runs twice, and panes and their programs carry on. Hooks do not need `--control`: they receive
 the same events and call the same actions without opening a socket.
 
 ```lua
@@ -936,6 +1083,10 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | --- | --- |
 | `kiwi.on(KIND, fn)` | Call `fn(event)` for each event of that kind, or of every kind with `"*"`. The event is a copy with the fields listed above plus `kind` and `sequence` |
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
+| `kiwi.action(NAME, { run = fn, title =, description =, key =, menu =, palette = })` | The same, with its own palette entry, key and, with `menu = true`, a line in the right-click menu. `palette = false` keeps it out of the palette |
+| `kiwi.bind(KEY, ACTION)` | Give a key to any action. A `keybind` in the configuration wins |
+| `kiwi.every(SECONDS, fn)` | Call `fn` every so often, from once a second to once a day. At most 16 |
+| `kiwi.status(TEXT, { name =, pane_id = })` | Put up to 80 bytes before the window's title, always or while that pane is active. `nil` takes it away. At most 8, told apart by `name` |
 | `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
 | `kiwi.quote(text)` | `text` quoted as one shell word |
 | `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
@@ -948,7 +1099,7 @@ restricted environment: `string`, `table`, `math`, `bit` and `os.time`,
 `os.clock`, `os.date` and `os.difftime`, without files, processes, module
 loading, `load`, `debug` or the FFI. Library tables are read-only. Each
 callback has 50 ms and at most 256 calls into Kiwi, and loading the script
-has 250 ms; `pcall` cannot catch the budget error. A handler or action that
+has 250 ms; `pcall` cannot catch the budget error. A handler, timer or action that
 fails five times in a row is disabled until the script reloads. Kiwi queues
 at most 1,024 events for hooks and reports any it had to drop. An `events`
 call cannot wait inside a hook; use `kiwi.on`.
@@ -988,6 +1139,32 @@ Set `theme = system` to select `theme-dark` (default `kiwi`) or `theme-light`
 forces that selection; `appearance = system` follows the system
 when it reports a change. Explicit `foreground`, `background`, and
 `palette-N` values remain in effect across a system-appearance change.
+
+### Ambient mode
+
+With `ambient-mode = true` the colors drift between a day and a night theme as the
+day goes by. It is off by default, and takes the place of `theme`, `theme = system`
+and `theme-file` while it is on.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ambient-schedule` | `sun` | `sun` follows sunrise and sunset, `times` two fixed times, `macos` the light and dark mode of macOS |
+| `ambient-place` | `auto` | Where the sun is looked up: `auto` (the main city of the Mac's time zone), a time zone city such as `Berlin`, or a latitude and longitude such as `52.5, 13.4` |
+| `ambient-day-at`, `ambient-night-at` | `07:00`, `19:00` | For `times`, and for `sun` if the place cannot be found |
+| `ambient-day-theme`, `ambient-night-theme` | `auto` | A built-in theme, or `auto` for `theme-light` and `theme-dark` |
+| `ambient-dawn-theme`, `ambient-dusk-theme` | `none` | A built-in theme to pass through on the way |
+| `ambient-transition` | `60` | Minutes the drift takes, around the turning point; `0` changes at once. With `macos` it starts when macOS changes and takes at most 5 |
+
+- Sunrise and sunset are worked out on the Mac. Kiwi asks for no location and uses no
+  network. Where the sun stays up or down all day, the colors stay with it.
+- Text keeps the contrast its two themes give it, up to 4.5:1. Between a light and a
+  dark theme the text has to change sides once: it goes from dark to light, or back, at the
+  point where both read equally well. The background does not jump.
+- `foreground`, `background` and `palette-N` lines stay as written, profiles with their
+  own theme keep it, and so do colors that a program has set.
+- Programs that ask for colors get those of the moment. Programs that follow light
+  and dark mode hear of it once, when the background crosses over.
+- Custom shaders run over the drifting picture and are not rebuilt.
 
 `theme-file = /absolute/path/to/theme.conf` is an alternative to `theme` in
 the same configuration layer. It loads only local, absolute, NUL-free files of
@@ -1637,6 +1814,67 @@ kiwi.view("todo", {
   `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
   per command and 256 KiB of output.
 
+## Command palette
+
+Command+Shift+P on macOS opens it. Type a few letters of what you want, in order: `nt` finds
+New Tab, `gst` finds `git status`, `split r` finds Split Right. Capitals and accents don't
+matter. Starts of words and letters in a row count most, and the letters that matched are
+marked. Words are also looked up in the grey text beside the title, so `contrast` finds the
+Appearance page. Return or a click chooses; the line at the bottom says what that does.
+
+Before you type, it lists your recent commands, then open tabs, actions with their shortcuts,
+saved projects and the pages of Settings.
+
+- **Recent commands** are typed at the prompt for you to check, and never run. They are
+  searched as far back as the history goes. They are left out when the shell is not at its
+  prompt, as while a program runs, and when it has no bracketed paste. A sign marks one that
+  failed the last time. One with several lines is shown on one.
+- `palette-recent-commands` (default 8, at most 50) is how many show before you type;
+  `0` leaves commands out altogether.
+- `palette-show` lists what else to offer besides actions: `tabs`, `projects` and
+  `settings`, or `none`.
+
+### Command history
+
+Kiwi notes each command that finishes, for recent commands and [Command Stats](#command-stats):
+the command, its folder, when it ran, how long it took and its exit status. Never its output.
+
+| `command-history` | |
+| --- | --- |
+| `session` (default) | In memory. Gone when Kiwi quits. |
+| `saved` | Also in `~/Library/Application Support/io.github.gongahkia.kiwi/command-history`, which only you can read. It stays on this Mac. |
+| `off` | Nothing is noted, and recent commands and Command Stats stay empty. |
+
+A saved history holds at most about 10,000 commands from the last `command-history-days`
+(default 90, `0` for no limit). **Clear History…** in Command Stats empties it and deletes the
+file. Changing the setting does not: the file stays until you clear it. Turning `saved` on
+keeps what this launch has already noted.
+
+Commands typed after a space are never noted. Neither are ones that look as if they hold a
+secret, such as `--token abc`, `PASSWORD=abc`, a password in an address, or a known kind of
+key. This is a guess from the text: it also leaves out some harmless commands, and it cannot
+know every secret. Put a space in front of a command you want to keep out.
+
+The shell has to report the command: zsh, fish and Nushell do so with Kiwi's
+[shell integration](#configuration), Bash does not. A shell on another computer counts too
+when it has the integration.
+
+## Command stats
+
+**Window > Command Stats**, or `Command Stats` in the palette (`show-command-stats`), shows
+what you run most, what is slow, what fails and where the time goes: today, in the last 7 or
+30 days, or in all. Choose a folder to count only what ran there and below it, and
+**Programs** to count `git status` and `git diff` together.
+
+- *Usually takes* is the middle value: half the runs took less.
+- Editors, pagers and other full-screen programs count as commands but not as time.
+- A command stopped with Control-C counts neither as failed nor as passed.
+- Red in a bar is the part that failed. Point at it for the numbers.
+- A double click or Return types the command at the prompt of the window you came from.
+
+It covers what the [command history](#command-history) holds, so by default only since Kiwi
+started. **Keep on This Mac** sets `command-history = saved`.
+
 ## Pane overview
 
 Pinch two fingers together on the trackpad, press Shift+Command+\ or choose
@@ -1879,6 +2117,36 @@ Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
 
+## Mascot
+
+With `mascot = true` a small kiwi lives in the window and reacts to what you run. It is
+off by default; its page in the Settings window shows what it does.
+
+| It | When |
+| --- | --- |
+| puts on a hard hat and watches | a command, or a coding agent, works |
+| jumps, with confetti | one that took a while succeeds, or an agent finishes |
+| sheds a tear | one fails |
+| looks up with an exclamation mark | an agent asks for you, or a program rings the bell |
+| sends a heart | you click it |
+| sleeps | nothing new happened for a while |
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mascot-place` | `pane` | `pane`, `title` (the title bar) or `notch` (beside the notch; needs `notch-panel = true`) |
+| `mascot-corner` | `bottom-right` | Or `bottom-left`, `top-right`, `top-left`, of the active pane |
+| `mascot-size` | `48` | 24 to 160 pixels; in the title bar and the notch as big as fits |
+| `mascot-liveliness` | `normal` | `calm` only blinks, `lively` is rarely still |
+| `mascot-reacts` | `running, results, agents, bells` | What it notices, or `none` |
+| `mascot-after` | `3` | Seconds a command must take to be noticed |
+| `mascot-sleep` | `300` | Seconds until it falls asleep; `0` for never |
+
+In a pane it stands only on empty space: it steps aside when text or the cursor comes near,
+while you scroll back or search, and in full-screen programs. It never takes the keyboard, and a
+click on it also reaches the terminal. With Reduce Motion in macOS it changes its pose
+without moving. Commands need shell integration, which is on by default. The quick terminal has
+no mascot.
+
 ## Settings window
 
 **Command+,** (**Kiwi > Settings…**, `show-settings`) opens a page for each area, with a
@@ -2042,7 +2310,7 @@ Settings > Preview has all of it. `browser-links` decides whether a plain Comman
 Scripts and coding agents can use the preview through the [control socket](#local-workspace-automation):
 
 ```sh
-kiwi ctl NAME browser-open 1 3000 10      # wait up to 10 s
+kiwi ctl NAME browser-open 1 3000 --wait 10   # wait up to 10 s
 kiwi ctl NAME browser-errors 1
 kiwi ctl NAME browser-screenshot 1 /tmp/page.png
 ```
@@ -2346,27 +2614,105 @@ Native GPU readback is available with `make appearance-smoke`.
 
 ## Custom shaders
 
-The WGPU renderer supports one custom WGSL postprocessing file per window:
+A custom shader changes the finished picture of a window. Kiwi runs GLSL files
+written for Ghostty or Shadertoy as they are, and its own WGSL interface:
 
 ```ini
-background-opacity = 0.85
-custom-shader = "effects/scanlines.wgsl"
+custom-shader = "effects/crt.glsl"
 custom-shader-animation = false
 ```
 
-Relative shader paths resolve against the configuration file containing the
-setting. Absolute paths also work; `~` and environment variables are not expanded.
-The shader file and configuration are watched when `live-config-reload = true`.
-Reload Configuration also rereads the shader. An invalid or missing shader
-during reload preserves the previous effect and the entire live configuration;
-the window title reports the error. Invalid startup configuration reports an
-error and exits. Remove the setting, or use `custom-shader = ""`, to disable it.
+Repeat `custom-shader` to run up to eight shaders in order, each on the result of
+the one before; GLSL and WGSL can be mixed. The first such line in a file replaces
+what an imported or earlier file chose, and `custom-shader = ""` turns shaders off.
+
+Relative paths start at the configuration file containing the setting. Absolute
+paths also work; `~` and environment variables are not expanded. Each file can be
+up to 64 KiB. With `live-config-reload = true` a saved shader is applied at once.
+If it is missing or wrong, the previous effect and the whole live configuration
+stay, and the window title names the file, your own line number and the problem.
+At startup, such an error is printed and Kiwi exits.
+
+Effects cover everything Kiwi draws in the window, but not the title bar, menus or
+the command palette. Without animation they redraw when the terminal does. Set
+`custom-shader-animation = true` for anything that moves, including cursor trails:
+Kiwi then redraws 30 times a second, pauses while minimized and slows down while
+covered.
 
 The Appearance page of the [Settings window](#settings-window) has both settings. It says
 in plain words why a shader does not work, and puts the old line back in the file, so
 Kiwi still starts.
 
-Define this WGSL function (this example leaves the image unchanged):
+### Try one first
+
+```sh
+kiwi shader-check effects/*.glsl
+kiwi shader-check --time 2 --picture sample.png effects/crt.glsl
+kiwi shader-check --chain aurora.glsl bloom.glsl
+```
+
+This opens no window. It reports errors and the GPU time per frame, and can save a
+picture of a sample terminal. `--size WxH` and `--opacity N` set the sample up.
+
+### Examples
+
+These are in [`examples/shaders`](../examples/shaders). The cost is GPU time per
+frame on an M3 MacBook Air, at 1280x800 and at 3456x2160 pixels.
+
+| File | What it does | Animation | Cost |
+| --- | --- | --- | --- |
+| `crt.glsl` | Curved glass, scanlines, phosphor stripes | No | 0.4 / 1.8 ms |
+| `bloom.glsl` | Bright text glows | No | 1.9 / 11.4 ms |
+| `chromatic.glsl` | Colors separate towards the edges | No | 0.1 / 0.9 ms |
+| `film-grain.glsl` | Fine grain and a slight vignette | To move | 0.3 / 0.9 ms |
+| `cursor-trail.glsl` | The cursor stretches to where it goes | Needed | 0.2 / 0.8 ms |
+| `cursor-glow.glsl` | Light around the cursor, off in the background | To swell | 0.2 / 0.5 ms |
+| `aurora.glsl` | Slow northern lights behind the text | To move | 0.5 / 7.9 ms |
+| `afterglow.glsl` | What disappears fades out in green; Kiwi only | Needed | 0.3 / 0.5 ms |
+| `vignette.wgsl` | Darker corners | No | 0.1 / 0.2 ms |
+| `paper.wgsl` | Ink on warm paper, for light themes | No | 0.3 / 3.2 ms |
+| `scanlines.wgsl` | Plain scanlines | No | 0.2 / 0.6 ms |
+| `grayscale.wgsl` | No color | No | 0.1 / 0.2 ms |
+
+### GLSL
+
+A file ending in `.glsl`, or any file but `.wgsl` that defines `mainImage`, is GLSL:
+
+```glsl
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+}
+```
+
+As in Ghostty, `iChannel0` is the terminal, `fragCoord` starts at the top left with
+y growing downwards, and colors are sRGB numbers with premultiplied alpha. In an
+opaque window the alpha you return is ignored.
+
+| Name | Meaning |
+| --- | --- |
+| `iResolution`, `iChannelResolution[0]` | Window size in pixels |
+| `iTime`, `iTimeDelta`, `iFrame` | Seconds since the shader loaded, seconds since the last frame, frame number |
+| `iDate` | Year, month from 0, day, seconds since midnight (Ghostty leaves this empty) |
+| `iCurrentCursor`, `iPreviousCursor` | `xy` is the cursor's left and lower edge, `zw` its size |
+| `iCurrentCursorColor`, `iPreviousCursorColor` | Its color |
+| `iCurrentCursorStyle`, `iPreviousCursorStyle` | `CURSORSTYLE_BLOCK`, `_BLOCK_HOLLOW`, `_BAR`, `_UNDERLINE` or `_LOCK` |
+| `iCursorVisible`, `iTimeCursorChange` | Whether it is shown, and the `iTime` of its last change |
+| `iFocus`, `iTimeFocus` | Whether the window has the keyboard, and the `iTime` it got it |
+| `iPalette[256]`, `iBackgroundColor`, `iForegroundColor`, `iCursorColor`, `iCursorText`, `iSelectionBackgroundColor`, `iSelectionForegroundColor` | The focused pane's colors |
+| `kiwiPreviousFrame` | This shader's own last picture: `texture(kiwiPreviousFrame, uv)`. Kiwi only |
+
+What doesn't work:
+
+- `iChannel1` to `iChannel3`, `#include` and your own uniforms. Kiwi says so.
+- `iMouse` is always 0, as in Ghostty: dragging selects text.
+- `&&` and `||` always run both sides, which matters only if the right side changes
+  something.
+- Passing one part of a vector, such as `p.x`, to an `inout` parameter. Copy it to a
+  variable first.
+- Two-dimensional arrays inside functions.
+- A variable declared in a loop without a value keeps the last round's value.
+
+### WGSL
 
 ```wgsl
 fn kiwi_effect(color: vec4<f32>, uv: vec2<f32>, time: f32,
@@ -2375,28 +2721,24 @@ fn kiwi_effect(color: vec4<f32>, uv: vec2<f32>, time: f32,
 }
 ```
 
-`color` is the fully composited terminal pixel, including splits, cursor, images
-and overlays. RGB is linear on the preferred sRGB surface, with straight alpha.
-`uv` runs from the top-left `(0, 0)` to the bottom-right `(1, 1)`; `resolution`
-is the window's physical pixel size. `time` is seconds from the host clock.
-`kiwi_sample(uv)` samples another point in the same frame, clamped to its edges.
-Return straight RGBA in `[0, 1]`; preserving `color.a` preserves transparency.
-Kiwi handles the final surface alpha conversion. Effects do not cover native
-window decorations, menus or the command palette.
+`color` is the pixel in linear RGB with straight alpha. `uv` runs from the top-left
+`(0, 0)` to the bottom-right `(1, 1)`, `resolution` is the window size in pixels and
+`time` is in seconds. `kiwi_sample(uv)` reads another point of the picture and
+`kiwi_previous(uv)` this shader's last one. Return straight RGBA in `[0, 1]`;
+keeping `color.a` keeps transparency.
 
-[Scanlines](../examples/shaders/scanlines.wgsl) and
-[grayscale](../examples/shaders/grayscale.wgsl) are working examples. These use
-Kiwi's WGSL interface; Ghostty/Shadertoy GLSL files require porting. Shader chains,
-previous-frame feedback, external textures and blur behind the window are not
-implemented. Files are limited to 64 KiB and are explicitly selected by the user.
+### Safety and cost
 
-Static effects redraw with terminal activity. Set `custom-shader-animation = true`
-for time-based effects; this schedules redraws at 30 Hz, pauses presentation when
-minimized or synchronized output is active, and backs off on occluded surfaces.
-An effect costs one window-sized RGBA texture and one additional GPU pass.
-The default opaque configuration without a shader allocates neither.
+A shader is somebody else's program, so pick files you trust. Kiwi first compiles
+and draws each new one in a separate process for up to ten seconds, so a file that
+crashes or stalls the compiler is only an error. A shader that is merely very slow
+can still make the whole screen stutter.
 
-`make shader-smoke` checks effects on opaque surfaces.
-`make appearance-smoke` additionally checks transparency. Both exercise resize
-and invalid shader recovery. `make configuration-reload-smoke` checks file watching and transactional
-rollback through a live terminal process. The macOS CI workflow runs both types of checks.
+Each shader adds one window-sized texture and one GPU pass. Reading the previous
+frame adds two textures and a copy, and GLSL in a transparent window one more pass.
+The separate check takes about 50 ms at startup, or half a second the first time.
+Without a shader none of this exists.
+
+`make test-shaders` compares pixels without a window. `make shader-smoke`,
+`make appearance-smoke` and `make configuration-reload-smoke` check effects,
+resizing, recovery and file watching in real windows; macOS CI runs them.

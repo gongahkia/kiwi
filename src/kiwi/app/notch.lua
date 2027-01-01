@@ -86,7 +86,7 @@ function Notch:describe(session, state, now, looked_at)
     return item
   end
   if session.pin then
-    if not show.pins then return nil end
+    if not show.pins or session.pin.file then return nil end -- a followed file neither passes nor fails
     local last = Status.last(regions)
     local failed = last and Status.outcome(last) == "failed"
     local item = { kind = failed and "pin_failed" or last and "pin_passed" or "pin_waiting", pin = true, working = region ~= nil,
