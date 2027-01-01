@@ -1101,7 +1101,7 @@ def exercise_agents(kiwi, root, work):
     assert "first.txt" in shown[2] and "+2 -0" in shown[2] and "tracked.txt" in shown[3] and "+1 -0" in shown[3], shown
     assert not any("mine.txt" in line for line in shown), "a file from before the prompt is listed"
     kiwi.shot(1, "60-changed-files")
-    kiwi.send(1, "appkit-key 125 0 down")
+    kiwi.send(1, "appkit-key 125 0 \uf701")
     kiwi.send(1, "appkit-key 36 0 return")
     screen(lambda t: "+added by the agent" in t, "the change to one file")
     kiwi.shot(1, "61-changed-file")
