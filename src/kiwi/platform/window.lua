@@ -87,7 +87,17 @@ void kiwi_rewind_hide(void* window, int32_t animated);
 void kiwi_cocoa_output_bar_hide(void* window);
 int kiwi_cocoa_output_bar_input_smoke(void* window, const char* verb, const char* value);
 int kiwi_cocoa_notification_prepare(void);
-int kiwi_cocoa_notify(void* window, const char* title, const char* body);
+int kiwi_cocoa_notify(void* window, const char* title, const char* body, long long token, int permission);
+const char* kiwi_cocoa_notification_take_answer(void);
+void kiwi_cocoa_notification_answer_smoke(long long token, const char* text);
+void kiwi_changes_start(int id, const char* directory, const char* base);
+const char* kiwi_changes_take(void);
+void kiwi_changes_finish(void);
+void kiwi_keep_awake(int on);
+int kiwi_timeline_show(const char* json, int front);
+void kiwi_timeline_close(void);
+const char* kiwi_timeline_take(void);
+const char* kiwi_timeline_test(const char* request);
 void kiwi_cocoa_notification_remove_bridge(void* window);
 int kiwi_cocoa_notification_take_click(void* window);
 int kiwi_cocoa_notification_click_smoke(void* window);
@@ -911,14 +921,15 @@ function Window:cocoa_notification_click_smoke()
   return native.kiwi_cocoa_notification_click_smoke(self.handle) ~= 0
 end
 
-function Window:cocoa_notify(title, body)
+-- `question`, if any, is `{ token = NUMBER, kind = "permission" }` and adds buttons to answer it.
+function Window:cocoa_notify(title, body, question)
   assert(type(title) == "string" and #title > 0 and #title <= 128
     and not title:find("\0", 1, true) and not title:find("\r", 1, true) and not title:find("\n", 1, true),
     "Cocoa notification title must be bounded NUL-free single-line text")
   assert(type(body) == "string" and #body <= 1024
     and not body:find("\0", 1, true) and not body:find("\r", 1, true) and not body:find("\n", 1, true),
     "Cocoa notification body must be bounded NUL-free single-line text")
-  if native.kiwi_cocoa_notify(self.handle, title, body) ~= 0 then return true end
+  if native.kiwi_cocoa_notify(self.handle, title, body, question and question.token or 0, question and question.kind == "permission" and 1 or 0) ~= 0 then return true end
   return false, ffi.string(native.kiwi_surface_last_error())
 end
 
@@ -1494,6 +1505,16 @@ local function text(value) if value ~= nil then return ffi.string(value) end end
 function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~= 0, "the menu bar item rejected its listing") end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
 function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
+function Window.notification_take_answer() return text(native.kiwi_cocoa_notification_take_answer()) end
+function Window.notification_answer_smoke(token, answer) native.kiwi_cocoa_notification_answer_smoke(token, answer) end
+function Window.changes_start(id, directory, base) native.kiwi_changes_start(id, directory, base) end
+function Window.changes_take() return text(native.kiwi_changes_take()) end
+function Window.changes_finish() native.kiwi_changes_finish() end
+function Window.keep_awake(on) native.kiwi_keep_awake(on and 1 or 0) end
+function Window.timeline_show(listing, front) assert(native.kiwi_timeline_show(listing, front and 1 or 0) ~= 0, "the timeline rejected its listing") end
+function Window.timeline_close() native.kiwi_timeline_close() end
+function Window.timeline_take() return text(native.kiwi_timeline_take()) end
+function Window.timeline_test(request) return text(native.kiwi_timeline_test(request)) end
 function Window.menu_bar_checked(shown) native.kiwi_cocoa_menu_bar_checked(shown and 1 or 0) end
 
 function Window.project_begin(window, request) return native.kiwi_project_begin(glfw.lib.glfwGetCocoaWindow(window.handle), request) ~= 0 end

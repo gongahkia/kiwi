@@ -7,6 +7,7 @@ import AppKit
 private struct Pane: Decodable {
   var id: Int, group: String, kind: String, title: String
   var note: String?, place: String?, elapsed: Double?, ago: Double?, progress: Int?, seen: Bool?
+  var token: Int?, options: [String]? // a question that can be answered from here
 }
 private struct Listing: Decodable { var icon: String, summary: String, items: [Pane] }
 
@@ -147,8 +148,27 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
     let detail = [pane.note.map { shortened($0, 60) }, pane.place.map(pathTail)].compactMap { $0 }.joined(separator: " · ")
     if #available(macOS 14.4, *) { item.subtitle = detail } else if !detail.isEmpty { item.title += " — " + shortened(detail, 48) }
     item.setAccessibilityHelp("Shows this pane")
+    if let token = pane.token { item.submenu = answers(pane, token) }
     ticking.append((item, pane))
     return item
+  }
+
+  /// The choices the program shows, a line of text, or the pane itself.
+  private func answers(_ pane: Pane, _ token: Int) -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    for (index, option) in (pane.options ?? []).enumerated() {
+      let item = command("\(index + 1). " + shortened(option, 60), "", "answer \(token) \(index + 1)")
+      item.toolTip = option
+      menu.addItem(item)
+    }
+    if (pane.options ?? []).isEmpty {
+      let item = command("Reply…", "arrowshape.turn.up.left", "reply \(token)")
+      item.toolTip = (pane.title) + "\n" + (pane.note ?? "Needs you")
+      menu.addItem(item)
+    } else { menu.addItem(.separator()) }
+    menu.addItem(command("Show Pane", "macwindow", String(pane.id)))
+    return menu
   }
 
   /// The time sits in the badge at the right edge, so counting moves nothing else.
@@ -167,6 +187,14 @@ private func pathTail(_ path: String) -> String { // keeps the end, which tells 
 
   @objc func choose(_ sender: NSMenuItem) {
     chosen = sender.representedObject as? String
+    if let choice = chosen, choice.hasPrefix("reply ") {
+      chosen = nil
+      let token = choice.dropFirst(6), about = (sender.toolTip ?? "").split(separator: "\n", maxSplits: 1).map(String.init)
+      kiwiReplyPanel.ask(about.first ?? "Program", about.count > 1 ? about[1] : "") { text in
+        if let text { kiwiMenuBar.chosen = "answer \(token) \(text)"; glfwPostEmptyEvent() }
+      }
+      return
+    }
     if chosen == "new-window" { NSApp.activate(ignoringOtherApps: true) } // or it opens behind the app in front
     glfwPostEmptyEvent()
   }
@@ -207,12 +235,15 @@ public func kiwi_menu_bar_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     let menu = NSMenu()
     bar.fill(menu)
     if text.hasPrefix("choose ") {
-      guard let row = menu.items.first(where: { $0.title.hasPrefix(text.dropFirst(7)) && $0.action != nil }) else { return nil }
+      let rows = menu.items.flatMap { [$0] + ($0.submenu?.items ?? []) }
+      guard let row = rows.first(where: { $0.title.hasPrefix(text.dropFirst(7)) && $0.action != nil }) else { return nil }
       bar.choose(row)
     }
+    if text.hasPrefix("type "), kiwiReplyPanel.panel != nil { kiwiReplyPanel.field.stringValue = String(text.dropFirst(5)); kiwiReplyPanel.submit() }
     answer = ([bar.listing.icon, "\(button.frame.width)", button.toolTip ?? ""] + menu.items.map { item in
       var line = item.title
       if #available(macOS 14.4, *) { line += "|" + (item.subtitle ?? "") + "|" + (item.badge?.stringValue ?? "") }
+      for answer in item.submenu?.items ?? [] where !answer.isSeparatorItem { line += "|" + answer.title }
       return line
     }).joined(separator: "\n")
     if bar.timer == nil { bar.ticking = [] }

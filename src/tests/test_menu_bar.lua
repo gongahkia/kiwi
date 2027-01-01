@@ -109,6 +109,28 @@ return {
     Assert.equal(w.step(1).icon, "failed") -- the next failure is news again
   end,
 
+  menu_bar_offers_the_choices_a_program_shows = function()
+    local w = world(3)
+    local asked, answers = {}, {}
+    w.manager.agents = { question = function(_, session) asked[#asked + 1] = session; if session ~= w.panes[2].session then return 7, "permission" end end }
+    w.manager.answer = function(_, token, text) answers[#answers + 1] = token .. ":" .. text; return true end
+    for id = 1, 2 do w.start(id, "agent"); w.feed(id, "\27]7501;state=blocked:kind=permission:app=claude\27\\") end
+    w.start(3, "agent"); w.feed(3, "\27]7501;state=done:app=claude\27\\")
+    local item = w.step(3).items[1]
+    Assert.equal(item.token, 7); Assert.equal(item.options, nil)
+    w.feed(1, "\r\n ❯ 1. Yes\r\n   2. No") -- it draws the question after it reports it
+    local listing = w.step(1)
+    Assert.equal(table.concat(listing.items[1].options, "|"), "Yes|No")
+    Assert.equal(listing.items[2].token, nil); Assert.equal(listing.items[3].token, nil)
+    Assert.equal(#asked, 4) -- never for finished work
+    w.choice = "answer 7 2"; w.bar:pump()
+    w.choice = "answer 7 use port 80: yes"; w.bar:pump()
+    Assert.equal(table.concat(answers, ","), "7:2,7:use port 80: yes"); Assert.equal(#w.log, 0)
+    w.bar:configure(true, false) -- choices can hold paths and commands
+    item = w.step(1).items[1]
+    Assert.equal(item.token, 7); Assert.equal(item.options, nil)
+  end,
+
   menu_bar_never_sends_command_text_when_told_not_to = function()
     local w = world(3, false)
     w.start(1, "deploy --token s3cret")

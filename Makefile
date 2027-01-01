@@ -59,7 +59,10 @@ daily-use-soak: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: menu-bar-check projects-check
+.PHONY: menu-bar-check projects-check agents-check
+agents-check: native terminfo
+	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/agents/screenshots)" ./script/desktop-workflow-smoke --agents-only --report .build/agents/report.json
+
 menu-bar-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/menu-bar/screenshots)" ./script/desktop-workflow-smoke --menu-bar-only --report .build/menu-bar/report.json
 
@@ -258,6 +261,10 @@ test-core:
 test-compiled-code:
 	$(LUAJIT) src/kiwi/test_compiled_code.lua
 
+.PHONY: test-agent-changes
+test-agent-changes: native
+	LUAJIT="$(LUAJIT)" ./script/test-agent-changes
+
 test-fuzz:
 	$(LUAJIT) src/kiwi/test_fuzz.lua
 
@@ -390,7 +397,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-agent-changes test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

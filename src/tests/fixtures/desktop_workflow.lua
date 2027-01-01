@@ -215,9 +215,18 @@ local function forget_closed()
 end
 
 local responder_class, dock_badge, native_text
+
+-- Each agent's state and the number that lets an answer reach it, by its name.
+local function agent_state(manager)
+  local result = { awake = manager.agents and manager.agents.is_awake or false }
+  for _, track in ipairs(manager.agents and manager.agents.tracks or {}) do
+    if track.app then result[track.app] = { phase = track.phase, token = track.token, root = track.baseline and track.baseline.root } end
+  end
+  return result
+end
 local function status(manager)
   forget_closed()
-  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text }
+  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text, agents = agent_state(self) }
   local quick = manager.quick
   if quick then
     local live = quick.window and quick.window.handle and quick:controller()
@@ -642,6 +651,10 @@ local function dispatch(line)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
   elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
+  elseif verb == "timeline" then native_text = Window.timeline_test(value) or ""
+  elseif verb == "notification-answer" then
+    local token, answer = value:match("^(%d+) (.*)$")
+    Window.notification_answer_smoke(tonumber(token), answer)
   elseif verb == "project-sheet" then native_text = Window.project_test(value) or ""
   elseif verb == "resize" then
     local width, height = value:match("^(%d+) (%d+)$")

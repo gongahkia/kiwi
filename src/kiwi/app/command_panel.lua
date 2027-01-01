@@ -497,7 +497,7 @@ function Panel:layout_view(lines, columns, rows, policy, modifier, enter)
   lines[1] = ("%s  %d/%d  ·  %s"):format(model.title, math.min(self.index, #model.rows), #model.rows, model.label)
   local legend, parts = {}, { "Esc  Close" }
   for _, key in ipairs(model:keys(self.index)) do
-    if key.key ~= "i" and key.key ~= "y" then
+    if model.view.own_keys or key.key ~= "i" and key.key ~= "y" then
       legend[#legend + 1] = (key.key == "enter" and enter or key.key) .. " " .. key.title .. ((key.confirm or model.unsure and not key.action) and "…" or "")
     end
   end
@@ -509,7 +509,7 @@ function Panel:layout_view(lines, columns, rows, policy, modifier, enter)
   local data, row = model:data(self.index), model.rows[self.index]
   local highlight
   if data and data.item then
-    parts[2] = "y Copy   i Insert   " .. data.item
+    parts[2] = (model.view.own_keys and "" or "y Copy   i Insert   ") .. data.item
     if #row.parts > 1 then table.insert(parts, 2, ("←→ %d/%d"):format(row.part, #row.parts)) end
     local first, last = row.text:find(data.item, 1, true)
     if first then

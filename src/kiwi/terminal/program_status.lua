@@ -219,7 +219,7 @@ end
 -- The one record to show for this terminal: highest priority, then the most
 -- recently updated. `attention_only` is for indicators: it skips idle
 -- records and done or error records the user has already seen.
-function Status:summary(attention_only)
+function Status:top(attention_only)
   local best
   for _, record in pairs(self.records) do
     local quiet = record.state == "idle" or (record.seen and (record.state == "done" or record.state == "error"))
@@ -230,6 +230,11 @@ function Status:summary(attention_only)
       end
     end
   end
+  return best
+end
+
+function Status:summary(attention_only)
+  local best = self:top(attention_only)
   return best and view(self, best) or nil
 end
 

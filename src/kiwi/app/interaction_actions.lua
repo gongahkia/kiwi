@@ -143,6 +143,18 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 98, action = "pin-command", kind = "command", title = "Pin Command",
   description = "Keep a finished command's output in a small pane and run it again when files change.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 99, action = "show-waiting-pane", kind = "application", title = "Show Pane Waiting for You",
+  description = "Go to the pane that has waited longest for your answer, or else to a failed or finished one.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 100, action = "show-agent-changes", kind = "application", title = "Files Changed by Agent",
+  description = "List the files that changed since this pane's agent was last given a prompt.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 101, action = "show-agent-timeline", kind = "application", title = "Agent Timeline",
+  description = "Show how long each agent worked and how long it waited for you.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

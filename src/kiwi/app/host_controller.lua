@@ -229,6 +229,7 @@ function Controller.run(window, host, options)
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
+  if options.application.configure_agents then options.application:configure_agents(configuration) end
   local started_at = window:time()
   if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
     window:set_size(options.geometry.width, options.geometry.height) -- styling the window added its title bar to the height
@@ -1355,7 +1356,7 @@ function Controller.run(window, host, options)
       if action == "query" then
         view:set_output_query(query)
       elseif action == "close" then
-        panel.close()
+        panel.dismiss()
       elseif action == "escape" then
         view:begin_output_search()
         view:key(glfw.key_escape, 0, glfw, clipboard)
@@ -1595,6 +1596,12 @@ function Controller.run(window, host, options)
         value, reason = state:command_blocks()
         if value == nil then return nil, reason end
       else return nil, "unknown panel action" end
+      panel.show(kind, value, details)
+      return true
+    end
+
+    function panel.show(kind, value, details)
+      local Panel = require("kiwi.app.command_panel")
       if panel.view and (panel.view.native_rows or panel.view.native) then panel.close() end
       find.hide_native()
       panel.view, panel.owner, panel.prompt = Panel.new(kind, value, details), active_session, state.command_regions.open
@@ -1605,7 +1612,36 @@ function Controller.run(window, host, options)
         panel.view.native_count = 0
       end
       state.ime_preedit = nil
+    end
+
+    -- Closes what the user has finished reading, back to the list it came from if any.
+    function panel.dismiss()
+      local back, owner = panel.view.back, panel.owner
+      panel.close()
+      if back and owner == active_session then
+        panel.show(back.kind, back.view_model)
+        panel.view.index, panel.view.offset = back.index, back.offset
+      end
+    end
+
+    function panel.show_changes()
+      local agents, session = options.application.agents, active_session
+      if not agents then return nil, "agents are not tracked" end
+      agents:update()
+      options.application.changes:list(agents.by_session[session], agents.tracks, function(model, reason)
+        if session ~= active_session or window:should_close() then return end -- the user went on
+        panel.leave_rewind(false)
+        panel.show("view", model or require("kiwi.app.command_view").list({ name = "agent-changes", title = "Changed Files", keys = {} }, {}, reason .. "."))
+        renderer:invalidate("terminal")
+      end)
       return true
+    end
+
+    -- What a notification about new program status needs to take an answer.
+    function panel.question(effect, session)
+      if effect.kind ~= "program_status_changed" or configuration.notify_on_program_status == "never" or not options.application.agents then return nil end
+      local token, kind = options.application.agents:question(session)
+      return token and { token = token, kind = kind } or nil
     end
 
     local update_automation_action_handler
@@ -1765,6 +1801,12 @@ function Controller.run(window, host, options)
 
     function panel.act(key)
       local view = panel.view
+      local part = view.view_model:data(view.index)
+      if key == "enter" and part and part.patch then
+        panel.show("output", require("kiwi.app.agent_changes").patch(part))
+        panel.view.back = view
+        return
+      end
       local bytes, reason, follow, pin = require("kiwi.app.command_view").perform(view.view_model, key, view.index, { state = state, prompt = panel.prompt,
         foreground = pty:is_foreground(), clipboard = clipboard, hyperlink = hyperlink, scripting = options.application.scripting })
       if pin then panel.close(); panel.commands:pin(state.command_regions.by_id[pin]); return end
@@ -2047,6 +2089,9 @@ function Controller.run(window, host, options)
       perform_application_action = function(action)
         if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
         if action == "show-overview" then return options.application:pane_overview():toggle(options.controller_id) end
+        if action == "show-waiting-pane" and options.application.agents then return options.application.agents:show_waiting() end
+        if action == "show-agent-changes" then return panel.show_changes() end
+        if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
@@ -2595,7 +2640,7 @@ function Controller.run(window, host, options)
             return { handled = true, suppress_text = true }
           end
           local result, region_id = panel.view:key(key, modifiers, glfw, clipboard)
-          if result == "close" then panel.close()
+          if result == "close" then panel.dismiss()
           elseif result == "open-block" and action == glfw.press then
             local opened, reason = panel.open("page-command-output", region_id)
             if not opened then panel.view.status, panel.view.dirty = reason, true end
@@ -3043,6 +3088,7 @@ function Controller.run(window, host, options)
               options.application:configure_overview(configuration)
             end
             if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
+            if options.application.configure_agents then options.application:configure_agents(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
@@ -3253,6 +3299,7 @@ function Controller.run(window, host, options)
             local consumed, status, first_report = configuration.host_effects:consume(effect, {
               focused = window_focused and session == active_session or session.pin ~= nil and effect.kind == "shell_marker",
               news = effect.kind == "program_status_changed" and Terminal.state(session.terminal).program_status:take_news() or nil,
+              question = panel.question(effect, session),
               now = now,
               source = session,
             })

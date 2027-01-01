@@ -1013,6 +1013,126 @@ def exercise_menu_bar(kiwi, config):
     describe(lambda t: t != "", "the item is back")
 
 
+def exercise_agents(kiwi, root, work):
+    """Two stand-in agents: the key to the waiting pane, answers from outside, changed files, the timeline and sleep."""
+    repo = work / "project"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("before\n")
+    for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "t"]):
+        subprocess.run(["git", "-C", str(repo), *command], check=True)
+    (repo / "mine.txt").write_text("written before the prompt\n")
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
+
+    def agent(name, test, description, seconds=8):
+        return wait_for(lambda: (lambda state: state if state and test(state) else None)(kiwi.send(0, "status") and kiwi.last_reply["agents"].get(name)), description, seconds)
+
+    def sleepless():
+        lines = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True).stdout.splitlines()
+        return sum(f"pid {kiwi.process.pid}(" in line and "PreventUserIdleSystemSleep" in line for line in lines)
+
+    kiwi.send(1, "action new-tab")
+    kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
+    kiwi.send(2, "action new-tab")
+    kiwi.until(3, lambda v: v["bracketed"] == [True] and v.get("selected"), "third tab ready")
+    kiwi.send(1, f"shell cd '{repo}'; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/one.log' one")
+    kiwi.send(2, f"shell cd '{repo}'; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/two.log' two")
+    for name in ("one", "two"):
+        agent(name, lambda a: a["phase"] == "idle", f"{name} is idle")
+    log = lambda name: (work / f"{name}.log").read_text().splitlines()
+    assert sleepless() == 0, "the Mac is kept awake with nothing working"
+    kiwi.send(1, "text p")
+    agent("one", lambda a: a["phase"] == "working" and a.get("root"), "a snapshot was taken at the prompt")
+    wait_for(lambda: sleepless() == 1, "the Mac is kept awake")
+    kiwi.send(1, "text .")
+    first = agent("one", lambda a: a["phase"] == "blocked", "one waits for permission")["token"]
+    wait_for(lambda: sleepless() == 0, "the Mac may sleep while the agent waits")
+    time.sleep(1.1)
+    kiwi.send(2, "text t")
+    agent("two", lambda a: a["phase"] == "blocked", "two has a question")
+
+    # Command-J goes to the one that has waited longest, then to the next.
+    kiwi.send(3, f"appkit-key 38 {1 << 20} j")
+    kiwi.until(1, lambda v: v.get("selected"), "Command-J selected the longest wait")
+    kiwi.send(1, f"appkit-key 38 {1 << 20} j")
+    kiwi.until(2, lambda v: v.get("selected"), "Command-J again selected the other")
+
+    # The choices on the screen are in the menu bar item, and choosing one answers it.
+    def describe(test, description):
+        return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(2, "menu-bar describe") and kiwi.last_reply["native_text"]), description)
+    listing = describe(lambda t: "|1. Yes|2. Yes, and always allow make|3. No|Show Pane" in t and "|Reply…|Show Pane" in t, "choices in the menu bar item")
+    print("menu bar item:", *listing.split("\n"), sep="\n  ", flush=True)
+    kiwi.send(2, "menu-bar choose 1. Yes")
+    agent("one", lambda a: a["phase"] == "done", "the answer reached the agent")
+    assert log("one") == ["working", "'1'"], log("one")
+    kiwi.until(2, lambda v: v.get("selected"), "answering left the other tab selected")
+
+    # The same answer again, from an old notification, sends nothing and shows the pane.
+    kiwi.send(2, f"notification-answer {first} yes")
+    kiwi.until(1, lambda v: v.get("selected"), "a late answer shows the pane")
+    assert log("one") == ["working", "'1'"], log("one")
+
+    # Free text through the reply panel.
+    kiwi.send(1, "menu-bar choose Reply…")
+    kiwi.shot(1, "63-reply-panel")
+    capture("63-reply-panel-screen")
+    time.sleep(0.4)
+    kiwi.send(1, "menu-bar type 8080")
+    wait_for(lambda: len(log("two")) == 1, "the typed answer reached the agent")
+    assert log("two") == [repr("\x1b[200~8080\x1b[201~\r")], log("two")
+
+    # A notification's No button, which the program lists third.
+    kiwi.send(2, "text p")
+    agent("two", lambda a: a["phase"] == "working", "two works")
+    kiwi.send(2, "text .")
+    token = agent("two", lambda a: a["phase"] == "blocked", "two waits for permission")["token"]
+    describe(lambda t: "|3. No|" in t, "the question is drawn")
+    kiwi.send(1, f"notification-answer {token} no")
+    wait_for(lambda: log("two")[-1] == "'3'", "No pressed 3")
+
+    # Files changed since the first prompt: not the one written before it.
+    kiwi.send(1, "action show-agent-changes")
+    screen = lambda test, description: kiwi.until(1, lambda v: test("\n".join(v["previews"][0])), description)["previews"][0]
+    shown = screen(lambda t: t.startswith("Changed Files  1/2"), "the list of changed files")
+    print("changed files:", *(line.rstrip() for line in shown if line.strip()), sep="\n  ", flush=True)
+    assert "first.txt" in shown[2] and "+2 -0" in shown[2] and "tracked.txt" in shown[3] and "+1 -0" in shown[3], shown
+    assert not any("mine.txt" in line for line in shown), "a file from before the prompt is listed"
+    kiwi.shot(1, "60-changed-files")
+    kiwi.send(1, "appkit-key 125 0 down")
+    kiwi.send(1, "appkit-key 36 0 return")
+    screen(lambda t: "+added by the agent" in t, "the change to one file")
+    kiwi.shot(1, "61-changed-file")
+    kiwi.send(1, "appkit-key 53 0 escape")
+    screen(lambda t: t.startswith("Changed Files  2/2"), "Escape went back to the list")
+    kiwi.send(1, "appkit-key 53 0 escape")
+    screen(lambda t: "Changed Files" not in t, "Escape closed the list")
+
+    # The timeline, with what both did, and a click on a row.
+    kiwi.send(3, "action show-agent-timeline")
+    def timeline(test, description):
+        return wait_for(lambda: (lambda t: t.split("\n") if test(t) else None)(kiwi.send(1, "timeline describe") and kiwi.last_reply["native_text"]), description)
+    rows = timeline(lambda t: t.startswith("open\nOne|"), "the timeline is open")
+    print("timeline:", *rows, sep="\n  ", flush=True)
+    assert "working blocked" in rows[1] and "blocked" in rows[2], rows
+    directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+    if directory:
+        kiwi.send(1, f"timeline picture {Path(directory).resolve()}/64-timeline.png")
+    kiwi.send(1, "timeline choose 2")
+    kiwi.until(2, lambda v: v.get("selected"), "a row of the timeline shows its pane")
+    for window in (1, 2):
+        kiwi.send(window, "text q")
+    wait_for(lambda: kiwi.send(0, "status") and not kiwi.last_reply["agents"]["awake"], "nothing keeps the Mac awake")
+    assert sleepless() == 0
+
+
+def run_agents(root, work, report):
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
+    with Kiwi(root, work, report.parent, "agents") as kiwi:
+        exercise_agents(kiwi, root, work)
+        kiwi.quit()
+
+
 def run_menu_bar(root, work, report):
     config = work / "kiwi.conf"
     config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
@@ -2425,6 +2545,10 @@ finally:
             run_overview_and_peek(root, work, report)
             report.write_text(json.dumps({"status": "passed", "pane_overview": "passed", "peek": "passed"}) + "\n")
             return
+        if args.agents_only:
+            run_agents(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "agents": "passed"}) + "\n")
+            return
         if args.menu_bar_only or args.projects_only:
             (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
             report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
@@ -2504,6 +2628,7 @@ def main():
     modes.add_argument("--command-map-only", action="store_true", help="run the command map and command timer workflow")
     modes.add_argument("--overview-peek-only", action="store_true", help="run the pane overview and peek in both appearances; leave the mouse alone meanwhile")
     modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
+    modes.add_argument("--agents-only", action="store_true", help="run two stand-in agents: answers, changed files, timeline and sleep")
     modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
     modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--rewind-only", action="store_true", help="run the rewind timeline workflow")

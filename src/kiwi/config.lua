@@ -50,6 +50,8 @@ Config.edit_template = [[# Kiwi configuration
 # quick-terminal-animation-duration = 0
 # menu-bar-item = false
 # menu-bar-commands = true
+# agent-changes = true
+# keep-awake-while-working = true
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -325,6 +327,8 @@ local function defaults()
     quick_terminal_animation_duration = 0,
     menu_bar_item = false,
     menu_bar_commands = true,
+    agent_changes = true,
+    keep_awake_while_working = true,
     bell = "system",
     osc9_progress = "off",
     notify_on_command_finish = "never",
@@ -644,6 +648,10 @@ local function apply_value(config, key, raw, line)
     config.quick_terminal_animation_duration = value
   elseif key == "menu-bar-item" then
     config.menu_bar_item = parse_boolean(raw, line)
+  elseif key == "agent-changes" then
+    config.agent_changes = parse_boolean(raw, line)
+  elseif key == "keep-awake-while-working" then
+    config.keep_awake_while_working = parse_boolean(raw, line)
   elseif key == "menu-bar-commands" then
     config.menu_bar_commands = parse_boolean(raw, line)
   elseif key == "dock-badge" then

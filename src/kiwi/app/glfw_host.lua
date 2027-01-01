@@ -108,8 +108,8 @@ function Host.take_notification_click(window)
   return window:cocoa_take_notification_click()
 end
 
-function Host.notify(window, title, body)
-  return window:cocoa_notify(title, body)
+function Host.notify(window, title, body, question)
+  return window:cocoa_notify(title, body, question)
 end
 
 function Host.set_progress(window, progress, state)

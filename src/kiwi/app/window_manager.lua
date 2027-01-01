@@ -234,6 +234,40 @@ function Manager:configure_menu_bar(configuration)
   self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
 end
 
+-- What programs that report their work did, for the features in kiwi.app.agents.
+function Manager:configure_agents(configuration)
+  local api = self.window_api
+  if not api.changes_start then return end
+  if not self.agents then
+    self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+    self.changes = require("kiwi.app.agent_changes").new(api)
+    self.agents = require("kiwi.app.agents").new(self, { clock = self.clock, awake = api.keep_awake,
+      prompted = function(track)
+        if self.track_changes then self.changes:prompted(track, require("kiwi.process.local_directory").path(track.directory)) end
+      end })
+    self.timeline = require("kiwi.app.agent_timeline").new(self.agents, api)
+  end
+  self.agents.keep_awake, self.track_changes = configuration.keep_awake_while_working, configuration.agent_changes
+end
+
+-- An answer from a notification or the menu bar item.
+function Manager:answer(token, text)
+  local sent, reason = self.agents:answer(token, text)
+  if not sent then io.stderr:write("Kiwi sent no answer: ", tostring(reason), "\n") end
+  return sent, reason
+end
+
+function Manager:pump_agents()
+  while true do
+    local answer = self.window_api.notification_take_answer()
+    if not answer then break end
+    local token, text = answer:match("^(%d+) (.*)$")
+    self:answer(tonumber(token), text)
+  end
+  self.changes:pump()
+  self.timeline:pump()
+end
+
 function Manager:toggle_menu_bar()
   self.menu_bar:toggle()
   return true
@@ -629,6 +663,7 @@ function Manager:_wait_for_controllers()
   if self.overview then timeout = self.overview:timeout(timeout) end
   if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
+  if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -718,9 +753,11 @@ local function run(self)
     if self.overview then self.overview:pump() end
     if self.menu_bar then self.menu_bar:pump() end
     if self.project_spaces then self.project_spaces:pump() end
+    if self.agents then self:pump_agents() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
+    if self.agents then self.agents:update(); self.timeline:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end
@@ -737,6 +774,7 @@ function Manager:run()
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
   if self.menu_bar then self.menu_bar:remove() end
+  if self.agents then self.window_api.keep_awake(false); self.window_api.changes_finish() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end
     if self.window_api.hold then self.window_api.hold(false) end

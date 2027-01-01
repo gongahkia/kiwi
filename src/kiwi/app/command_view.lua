@@ -141,6 +141,8 @@ local function display(text)
   return text
 end
 
+CommandView.display = display
+
 -- Fields that built commands rely on being what they say.
 local shapes = { line = "^%d+$", pid = "^%d+$", port = "^%d+$", hash = "^%x+$" }
 
@@ -205,7 +207,7 @@ end
 function Model:keys(index)
   local data, result, taken = self:data(index), {}, {}
   if not data then return result end
-  for _, keys in ipairs({ self.view.keys, Items.keys }) do
+  for _, keys in ipairs({ self.view.keys, not self.view.own_keys and Items.keys or nil }) do
     for _, key in ipairs(keys) do
       if not taken[key.key] and usable(key, data) then taken[key.key] = key; result[#result + 1] = key end
     end
@@ -430,6 +432,12 @@ function CommandView.open(state, region_id, options)
     model.view = { name = model.view.name, title = model.view.title, after = model.view.after, keys = keys }
   end
   return model
+end
+
+-- A model over rows that Kiwi made itself, with only the keys in `view`.
+function CommandView.list(view, rows, status, label)
+  view.own_keys = true
+  return setmetatable({ view = view, title = view.title, rows = rows, status = status, label = label or "", info = { args = {} } }, Model)
 end
 
 -- Bytes that put `text` at the prompt, as one bracketed paste.

@@ -5,6 +5,8 @@
 -- Swift side counts the seconds itself, and only while its menu is open.
 local Activity = require("kiwi.app.activity")
 local Json = require("kiwi.json")
+local PaneText = require("kiwi.app.pane_text")
+local Reply = require("kiwi.app.agent_reply")
 local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
@@ -104,6 +106,12 @@ function MenuBar:collect(now)
           local directory = state.shell.current_directory
           item.place = directory and directory.path and WindowTitle.fallback(directory.path, home) or nil
           item.id = #items + 1
+          if item.group == "waiting" and item.kind ~= "done" and self.manager.agents then
+            item.token = self.manager.agents:question(session)
+            local screen = item.token and self.commands and PaneText.read(state, nil, nil, Reply.maximum_screen_bytes)
+            item.options = screen and Reply.options(screen.text) or nil
+            for index, option in ipairs(item.options or {}) do item.options[index] = shorten(option, MenuBar.maximum_bytes) end
+          end
           item.title, item.note = shorten(item.title, MenuBar.maximum_bytes), item.note and shorten(item.note, MenuBar.maximum_bytes)
           items[item.id], sessions[item.id] = item, session
         end
@@ -135,7 +143,7 @@ function MenuBar:update()
   local parts = {}
   for index, item in ipairs(items) do
     parts[index] = table.concat({ item.group, item.kind, item.title, item.note or "", item.place or "", item.progress or "",
-      tostring(item.seen), item.region or "", tostring(sessions[index]) }, "\0")
+      tostring(item.seen), item.region or "", item.token or "", table.concat(item.options or {}, "\2"), tostring(sessions[index]) }, "\0")
   end
   local signature = table.concat(parts, "\1")
   if self.present and signature == self.signature then return end
@@ -170,6 +178,9 @@ function MenuBar:pump()
   local done, reason = true, nil
   if choice == "new-window" then done, reason = self.manager:request_window(nil, { kind = "standalone" })
   elseif choice == "quick-terminal" then done, reason = self.manager:toggle_quick_terminal()
+  elseif choice:match("^answer %d+ ") then
+    local token, text = choice:match("^answer (%d+) (.*)$")
+    self.manager:answer(tonumber(token), text) -- it reports and shows the pane itself
   else
     local session = self.sessions[tonumber(choice)]
     if session then done, reason = self:reveal(session) end

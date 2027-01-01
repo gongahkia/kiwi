@@ -501,7 +501,8 @@ function Actions.new(configured, keymap, platform)
       "cmd+minus=decrease-font-size", "cmd+kp-subtract=decrease-font-size", "cmd+0=reset-font-size", "cmd+comma=open-configuration", "cmd+shift+comma=reload-config",
       "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
       "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
-      "cmd+shift+alt+b=browse-command-blocks", "cmd+shift+backslash=show-overview", "cmd+shift+r=rewind",
+      "cmd+shift+alt+b=browse-command-blocks", "cmd+shift+backslash=show-overview", "cmd+j=show-waiting-pane",
+      "cmd+shift+j=show-agent-timeline", "cmd+shift+alt+j=show-agent-changes", "cmd+shift+r=rewind",
       "cmd+shift+l=toggle-fold", "cmd+shift+alt+l=fold-all",
     }) do apply(specification, "macOS default") end
     for index = 1, 9 do apply("cmd+" .. index .. "=goto-tab-" .. index, "macOS default") end

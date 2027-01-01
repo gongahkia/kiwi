@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The background Git snapshots against real repositories, without a window.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-agent-changes.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+repo="$work/it's a \"repo\""
+mkdir -p "$repo/deep/er"
+commit() { git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q -m t; }
+git -C "$repo" init -q
+( cd "$repo"; printf 'one\ntwo\n' >tracked; seq 50 >moved; echo bye >gone; echo '*.log' >.gitignore; git add -A )
+commit "$repo"
+mkdir "$work/empty"; git -C "$work/empty" init -q
+LUA_PATH='src/?.lua;src/?/init.lua;;' "${LUAJIT:-luajit}" src/kiwi/test_agent_changes.lua "$repo" "$work"

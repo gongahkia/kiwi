@@ -110,7 +110,8 @@ function Effects:consume_shell_marker(effect, context)
   return true, status, first_report, diagnostic
 end
 
--- `context.news` is the program status record that newly needs the user, if any.
+-- `context.news` is the program status record that newly needs the user, if any, and
+-- `context.question` the `{ token, kind }` for answering it from the notification.
 function Effects:consume_program_status(context)
   local news = context.news
   if not news then return true, "quiet", false end
@@ -124,7 +125,7 @@ function Effects:consume_program_status(context)
   if policy == "never" then return true, "disabled", false end
   if policy == "unfocused" and not unfocused then return true, "focused", false end
   local _, status = submit(self.host.notify, self.window, "Kiwi terminal",
-    require("kiwi.app.activity").alert_text(news, Effects.maximum_notification_bytes))
+    require("kiwi.app.activity").alert_text(news, Effects.maximum_notification_bytes), context.question)
   local diagnostic, first_report = self:record("program-status", status)
   return true, status, first_report, diagnostic
 end

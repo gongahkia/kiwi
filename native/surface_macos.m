@@ -126,6 +126,9 @@ static KiwiCocoaAutomationRegistration *kiwi_cocoa_active_automation_registratio
 static NSMutableDictionary *kiwi_cocoa_notification_registrations;
 /* Windows whose notification was clicked and not yet taken by Lua. */
 static NSMutableSet *kiwi_cocoa_notification_clicks;
+/* "TOKEN TEXT": answers given in a notification and not yet taken by Lua. */
+static NSMutableArray<NSString *> *kiwi_cocoa_notification_answers;
+static NSString *kiwi_cocoa_notification_answer;
 static NSMutableDictionary *kiwi_cocoa_progress_registrations;
 static NSMutableDictionary *kiwi_cocoa_command_palette_registrations;
 static NSString *const KIWI_COCOA_TABBING_IDENTIFIER = @"io.github.gongahkia.kiwi";
@@ -314,6 +317,47 @@ static BOOL kiwi_cocoa_notification_activate(NSString *identifier) {
   return YES;
 }
 
+/* Keep an answer for Lua, which decides whether the question is still open. */
+static void kiwi_cocoa_notification_answered(id token, NSString *text) {
+  if (![token isKindOfClass:NSNumber.class] || ![text isKindOfClass:NSString.class] || text.length > 1000) return;
+  NSString *answer = [NSString stringWithFormat:@"%lld %@", [token longLongValue], text];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (kiwi_cocoa_notification_answers == nil) kiwi_cocoa_notification_answers = [[NSMutableArray alloc] init];
+    [kiwi_cocoa_notification_answers addObject:answer];
+    glfwPostEmptyEvent();
+  });
+}
+
+/* The next "TOKEN TEXT", valid until the next call, or NULL. */
+const char *kiwi_cocoa_notification_take_answer(void) {
+  if (kiwi_cocoa_notification_answers.count == 0) return NULL;
+  @autoreleasepool {
+    [kiwi_cocoa_notification_answer release];
+    kiwi_cocoa_notification_answer = [kiwi_cocoa_notification_answers.firstObject retain];
+    [kiwi_cocoa_notification_answers removeObjectAtIndex:0];
+  }
+  return kiwi_cocoa_notification_answer.UTF8String;
+}
+
+/* Act as if `text` had been given in a notification for `token`. Used by the live check. */
+void kiwi_cocoa_notification_answer_smoke(long long token, const char *text) {
+  @autoreleasepool { kiwi_cocoa_notification_answered(@(token), [NSString stringWithUTF8String:text]); }
+}
+
+/* Buttons for a question. The Mac must be unlocked to use them, or anyone walking past could
+   approve what a program asks. */
+static void kiwi_cocoa_notification_categories(void) {
+  const UNNotificationActionOptions unlocked = UNNotificationActionOptionAuthenticationRequired;
+  UNNotificationAction *yes = [UNNotificationAction actionWithIdentifier:@"yes" title:@"Yes" options:unlocked];
+  UNNotificationAction *no = [UNNotificationAction actionWithIdentifier:@"no" title:@"No" options:unlocked];
+  UNNotificationAction *reply = [UNTextInputNotificationAction actionWithIdentifier:@"reply" title:@"Reply…" options:unlocked
+      textInputButtonTitle:@"Send" textInputPlaceholder:@"Your answer"];
+  NSSet *categories = [NSSet setWithObjects:
+      [UNNotificationCategory categoryWithIdentifier:@"kiwi.permission" actions:@[ yes, no, reply ] intentIdentifiers:@[] options:0],
+      [UNNotificationCategory categoryWithIdentifier:@"kiwi.reply" actions:@[ reply ] intentIdentifiers:@[] options:0], nil];
+  [[UNUserNotificationCenter currentNotificationCenter] setNotificationCategories:categories];
+}
+
 @interface KiwiCocoaNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
 @end
 
@@ -323,10 +367,15 @@ static BOOL kiwi_cocoa_notification_activate(NSString *identifier) {
              withCompletionHandler:(void (^)(void))completionHandler {
   (void)center;
   NSString *identifier = response.notification.request.identifier;
-  if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
+  NSString *action = response.actionIdentifier;
+  if ([action isEqualToString:UNNotificationDefaultActionIdentifier]) {
     dispatch_async(dispatch_get_main_queue(), ^{
       kiwi_cocoa_notification_activate(identifier);
     });
+  } else {
+    NSString *text = [response isKindOfClass:UNTextInputNotificationResponse.class]
+        ? ((UNTextInputNotificationResponse *)response).userText : action;
+    kiwi_cocoa_notification_answered(response.notification.request.content.userInfo[@"token"], text);
   }
   completionHandler();
 }
@@ -359,6 +408,7 @@ int kiwi_cocoa_notification_prepare(void) {
     if (kiwi_cocoa_notification_delegate == nil) {
       kiwi_cocoa_notification_delegate = [[KiwiCocoaNotificationDelegate alloc] init];
       [UNUserNotificationCenter currentNotificationCenter].delegate = kiwi_cocoa_notification_delegate;
+      kiwi_cocoa_notification_categories();
     }
     kiwi_cocoa_request_notification_permission();
     return 1;
@@ -384,7 +434,8 @@ int kiwi_cocoa_notification_click_smoke(GLFWwindow *window) {
   }
 }
 
-int kiwi_cocoa_notify(GLFWwindow *window, const char *title, const char *body) {
+/* `token` is the question an answer belongs to, or 0. `permission` adds Yes and No. */
+int kiwi_cocoa_notify(GLFWwindow *window, const char *title, const char *body, long long token, int permission) {
   @autoreleasepool {
     if (![NSThread isMainThread] || kiwi_cocoa_native_window(window) == nil ||
         !kiwi_cocoa_valid_notification_text(title, 128, NO) ||
@@ -408,6 +459,10 @@ int kiwi_cocoa_notify(GLFWwindow *window, const char *title, const char *body) {
     UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
     content.title = title_value;
     content.body = body_value;
+    if (token > 0) {
+      content.userInfo = @{ @"token" : @(token) };
+      content.categoryIdentifier = permission ? @"kiwi.permission" : @"kiwi.reply";
+    }
     UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier
         content:content trigger:nil];
     [[UNUserNotificationCenter currentNotificationCenter]
@@ -1782,6 +1837,10 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Pane Overview", KIWI_ACTION_SHOW_OVERVIEW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
+  [window_menu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Show Pane Waiting for You", KIWI_ACTION_SHOW_WAITING_PANE)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Files Changed by Agent", KIWI_ACTION_SHOW_AGENT_CHANGES)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Agent Timeline", KIWI_ACTION_SHOW_AGENT_TIMELINE)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_standard_item(@"Bring All to Front", @selector(arrangeInFront:), @"", 0)];
 
