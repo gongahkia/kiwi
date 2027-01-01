@@ -29,7 +29,7 @@ set("control", [[add-output-to-notes add-to-notes browse-command-blocks clear-sc
 set("input", "paste insert-from-notes pin-command watch-command")
 
 -- Settings through which a file could run programs or Lua: changing these needs `input` as well.
-Features.running_settings = { script = true, import = true, profile = true }
+Features.running_settings = { script = true, import = true, profile = true, ["macos-applescript-access"] = true } -- these can start commands, or let others do so
 
 local maximum_text = 128 * 1024
 
@@ -150,7 +150,8 @@ function Features.add(Schema, kit)
     local item
     require("kiwi.app.settings").each(function(entry) if entry.key == name and not entry.part then item = entry end end)
     local done, reason = view:write({ key = name, drops = item and item.drops, kind = item and item.kind }, value, add)
-    if not done then return nil, tostring(reason), "invalid-request" end
+    reason = tostring(reason)
+    if not done then return nil, reason:find(name, 1, true) and reason or name .. " " .. reason, "invalid-request" end
     return { name = name, value = value }
   end
   -- A change from outside is answered once it applies, which every window does in its own time.
@@ -178,7 +179,7 @@ function Features.add(Schema, kit)
   action("settings-set", "settings", "Change a setting in the configuration file, as the Settings window does. To put it back, set what settings-get gave as `line`, or use settings-reset when it gave none.",
     { setting_name, text("value", 2048, "The value as it stands after the = in the file.", { required = true, no_control = true }),
       field("add", { type = "boolean", description = "Add a line instead of changing the last one, for settings such as keybind that take many." }) },
-    "`name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import` or `profile` also needs the `input` permission.",
+    "`name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import`, `profile` or `macos-applescript-access` also needs the `input` permission.",
     set, applied(set))
   action("settings-reset", "settings", "Take a setting out of the configuration file, so that its default counts again.", { setting_name },
     "`name` and `applied`. All lines go for a setting that takes many.", reset, applied(reset))

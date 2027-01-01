@@ -454,7 +454,7 @@ function Control:respond(packet, client)
   if request == nil then decoded, request = pcall(Json.decode, packet, true) end
   decoded = decoded and type(request) == "table"
   local valid = decoded and Schema.validate(request)
-  local denied = valid and self:denied(valid, request)
+  local denied = valid and self:denied(valid, request, client.access)
   if denied then return Json.encode({ version = Control.version, error = denied, code = "denied" }) end
   if valid and valid.poll then return self:hold(valid, request, client) end
   if decoded and request.action == "events" and request.wait and request.wait > 0
@@ -492,9 +492,10 @@ function Control:respond(packet, client)
   return encode_reply(self, response)
 end
 
-function Control:denied(action, request)
+-- `access` is narrower or wider than the socket's for who does not come through it, such as AppleScript.
+function Control:denied(action, request, access)
   for _, permission in pairs({ Schema.needs(action, request) }) do
-    if not self.access[permission] then return action.name .. " needs the " .. permission .. " permission, and this Kiwi was started without it" end
+    if not (access or self.access)[permission] then return action.name .. " needs the " .. permission .. " permission, and this Kiwi was started without it" end
   end
 end
 

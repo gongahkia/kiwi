@@ -149,6 +149,7 @@ Config.edit_template = [[# Kiwi configuration
 # osc52-write = false
 # shell-integration = auto
 # macos-applescript = true
+# macos-applescript-access = state, control
 # macos-option-as-alt = false
 # macos-auto-secure-input = true
 # notify-on-program-status = never
@@ -471,7 +472,7 @@ local function defaults()
     notify_on_command_finish = "never",
     notify_on_command_finish_after = 5,
     shell_integration = "auto",
-    macos_applescript = true,
+    macos_applescript = true, macos_applescript_access = "state,control",
   }
 end
 
@@ -1047,6 +1048,11 @@ local function apply_value(config, key, raw, line)
     config.shell_integration = mode
   elseif key == "macos-applescript" then
     config.macos_applescript = parse_boolean(raw, line)
+  elseif key == "macos-applescript-access" then
+    local access = parse_string(raw, line):gsub("%s", "")
+    local granted, reason = require("kiwi.app.control_schema").access(access)
+    if not granted then error("configuration line " .. line .. " macos-applescript-access: " .. reason) end
+    config.macos_applescript_access = access
   else
     local palette_index = key:match("^palette%-(%d+)$")
     if palette_index == nil then error("configuration line " .. line .. " has an unknown key: " .. key) end

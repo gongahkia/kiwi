@@ -202,6 +202,7 @@ compare-font-size = 12
 agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
+macos-applescript-access = state, control
 macos-auto-secure-input = true
 clipboard-paste-protection = true
 watch-interval = 2
@@ -670,18 +671,11 @@ controller. It does not
 prove interactive filtering, keyboard navigation, or general product-chrome
 behavior.
 
-The macOS `Kiwi.app` bundle additionally exposes a deliberately small
-AppleScript command set: `new terminal window`, `new terminal tab`, `next
-terminal tab`, `close terminal pane`, `split terminal right`, `split terminal
-down`, `reload Kiwi configuration`, and `open Kiwi configuration`. It routes
-each request through the same product-action dispatcher as the menus, palette,
-and local key map. Set `macos-applescript = false` to unregister that bridge on
-configuration reload; its default is `true`. The feature does not expose
-terminal input, arbitrary actions, session inspection, or a general
-window/tab/terminal object model. macOS must authorize the external client
-that sends an automation request. `make cocoa-automation-smoke` validates the
-bundle definition and its bounded in-process dispatch, but does not request or
-qualify that permission.
+`Kiwi.app` can also be scripted with AppleScript and from the Shortcuts app: windows, tabs, panes
+and settings are objects, and commands run something and return its output.
+[AppleScript and Shortcuts](MACOS.md#applescript-and-shortcuts) has examples. By default scripts may
+only look at and arrange windows; `macos-applescript-access = full` allows everything, and
+`macos-applescript = false` nothing.
 
 ### Local workspace automation
 

@@ -19,16 +19,16 @@ PS1=$'%% %{\e]133;B\a%}'
 
 
 class Kiwi:
-    def __init__(self, access="full"):
-        self.access = access
+    def __init__(self, access="full", lua=LUA, settings=""):
+        self.access, self.lua, self.settings = access, lua, settings
 
     def __enter__(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="kiwi-api-")
         self.directory = Path(os.path.realpath(self.temporary.name))
         self.name = "api-" + uuid.uuid4().hex[:16]
         (self.directory / ".zshrc").write_text(ZSHRC)
-        (self.directory / "config").write_text("notes-folder = %s\n# mine\nfont-size = 13\n" % self.directory)
-        self.child = subprocess.Popen([LUA, "src/tests/fixtures/headless_kiwi.lua"], stdout=subprocess.PIPE, text=True,
+        (self.directory / "config").write_text("notes-folder = %s\n# mine\nfont-size = 13\n%s" % (self.directory, self.settings))
+        self.child = subprocess.Popen([self.lua, "src/tests/fixtures/headless_kiwi.lua"], stdout=subprocess.PIPE, text=True,
                                       env=dict(os.environ, KIWI_TEST_DIR=str(self.directory), KIWI_TEST_CONTROL=self.name, KIWI_TEST_ACCESS=self.access))
         assert self.child.stdout.readline().strip() == "ready"
         return self

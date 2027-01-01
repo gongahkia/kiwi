@@ -20,6 +20,7 @@ local suites = {
   "tests.test_config",
   "tests.test_config_keys",
   "tests.test_control_features",
+  "tests.test_apple_script",
   "tests.test_configuration_reload",
   "tests.test_configuration_watch",
   "tests.test_reload_bench",

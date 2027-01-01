@@ -199,10 +199,11 @@ test-control-events: native
 	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_events_transport.py
 
 .PHONY: test-control-api
-# Every control action, MCP, permissions, Lua hooks and examples/automation, with real shells and no window.
+# Every control action, MCP, permissions, Lua hooks, AppleScript and examples/automation, with real shells and no window.
 test-control-api: native terminfo
 	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_api_transport.py
 	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/control_abuse_transport.py
+	LUAJIT="$(LUAJIT)" python3 src/tests/fixtures/apple_script_transport.py
 
 test-cocoa-pane-gesture:
 	@mkdir -p .build

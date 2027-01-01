@@ -1,6 +1,8 @@
 #!/bin/sh
-# Writes docs/CONTROL_API.md from the control schema.
+# Writes docs/CONTROL_API.md and the AppleScript dictionary from the control schema.
 set -eu
 cd "$(dirname "$0")/.."
 LUA_PATH='src/?.lua;src/?/init.lua;;' "${LUAJIT:-luajit}" -e 'io.write(require("kiwi.app.control_docs")())' > docs/CONTROL_API.md.new
 mv docs/CONTROL_API.md.new docs/CONTROL_API.md
+LUA_PATH='src/?.lua;src/?/init.lua;;' "${LUAJIT:-luajit}" -e 'io.write(require("kiwi.app.apple_script").dictionary())' > packaging/macos/Kiwi.sdef.new
+mv packaging/macos/Kiwi.sdef.new packaging/macos/Kiwi.sdef

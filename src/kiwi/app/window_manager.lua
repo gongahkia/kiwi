@@ -183,6 +183,32 @@ function Manager:configure_script(path, source)
   return loaded, reason
 end
 
+-- AppleScript and Shortcuts, which ask through the same control layer. See kiwi.app.apple_script.
+function Manager:configure_apple_script(configuration)
+  local access = configuration.macos_applescript and configuration.macos_applescript_access or nil
+  if access == self.apple_script_access then return end
+  self.apple_script_access = access
+  if not access then
+    self.window_api.apple_script_listen("") -- tells those that wait
+    if self.apple_script then self.apple_script:stop() end
+    return
+  end
+  local AppleScript = require("kiwi.app.apple_script")
+  if self.apple_script then self.apple_script:configure(access) else
+    self.apple_script = AppleScript.new({ access = access, clock = self.clock, version = require("kiwi.build").info().version, take = self.window_api.apple_script_take, reply = self.window_api.apple_script_reply,
+      control = function()
+        self.control = self.control or require("kiwi.app.workspace_control").new(self, nil)
+        return self.control
+      end,
+      front = function() return self.last_used and self.last_used.id end,
+      frontmost = function()
+        for _, controller in ipairs(self.controllers) do if controller.adapter and controller.adapter.looked_at and controller.adapter.looked_at() then return true end end
+        return false
+      end })
+  end
+  self.window_api.apple_script_listen(AppleScript.events())
+end
+
 function Manager:run_script_action(name, context)
   if not self.scripting then return false end
   return self.scripting:queue_action(name, context)
@@ -902,6 +928,7 @@ local function run(self)
     if self.notes then self.notes:pump(); self.compare:pump() end
     if self.scripting then self:pump_script_menu() end
     if self.control then self.control:drain() end
+    if self.apple_script then self.apple_script:pump() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     if self.agents then self.agents:update(); self.timeline:update() end
@@ -927,6 +954,7 @@ function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
+  if self.apple_script then self.window_api.apple_script_listen(""); self.apple_script:stop() end
   if self.menu_bar then self.menu_bar:remove() end
   if self.notch then self.notch:remove() end
   if self.notes then self.window_api.notes_finish() end

@@ -227,6 +227,7 @@ function Controller.run(window, host, options)
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
   if host.set_appearance then host.set_appearance(window, Config.window_appearance(configuration)) end
   if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
+  if options.application.configure_apple_script then options.application:configure_apple_script(configuration) end
   if options.application.configure_script then
     options.application:configure_script(configuration.script, configuration.script_source)
   end
@@ -3208,6 +3209,7 @@ function Controller.run(window, host, options)
             io.stderr:write("Kiwi configuration reload rejected: ", tostring(applied_ok and reason or applied), "\n")
           else
             configuration_status:set_error(nil)
+            if options.application.configure_apple_script then options.application:configure_apple_script(configuration) end
             if options.application.configure_script then
               local scripted, script_reason = options.application:configure_script(configuration.script, configuration.script_source)
               if not scripted then configuration_status:set_error("script: " .. tostring(script_reason)) end

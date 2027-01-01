@@ -180,6 +180,9 @@ Deferred unless asked: a native Windows build, and Linux.
   title, `notify`, and `show` for each part of Kiwi.
 - [x] Menus of their own for scripts, `run-command` and `send-keys`, and a control socket that survives
   broken and abandoned requests. Tried with Claude Code and Codex. [Notes](evidence/2027-01-02-agents-and-control.md)
+- [x] AppleScript objects and commands from the control API. [Notes](evidence/2027-01-02-agents-and-control.md#applescript)
+- [ ] Script Kiwi from another app, such as Script Editor or Shortcuts, in a real window: macOS's question
+  and its answer have not been seen.
 - [ ] A setting for `--control NAME`, so that a Kiwi opened from the Dock can listen. Off by default; the
   owner decides, because every program of the same user could then use it.
 - [ ] Command views: match on the exact command line. Zsh can send it with the

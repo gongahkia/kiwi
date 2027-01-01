@@ -49,7 +49,7 @@ now("mascot", "true", "mascot-place", "notch", "mascot-corner", "top-right", "ma
 now("notes-sidebar", "true", "notes-scope", "shared", "notes-folder", "/tmp/kiwi-notes", "notes-width", "400", "notes-font", "system",
   "notes-font-size", "15", "notes-spelling", "false", "compare-view", "inline", "compare-whitespace", "ends", "compare-words", "false",
   "compare-context", "9", "compare-font-size", "15")
-now("macos-applescript", "false", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
+now("macos-applescript", "false", "macos-applescript-access", "read-only", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
   "diagnostics-report", "true", "script", "@script")
 many("keybind", "ctrl+shift+f9 = new-tab", "command-palette-entry", 'title:"Again", action:reload-config', "hint-regex", "copy | KIWI-[0-9]+",
   "profile", '{"name":"again"}', "session-ssh-host", "build-machine", "custom-shader", "@shader")

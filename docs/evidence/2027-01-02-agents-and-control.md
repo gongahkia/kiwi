@@ -44,7 +44,25 @@ After these runs `query` learned to look for several words (`error|fail`), becau
 
 Each permission was given alone to a Kiwi and every action tried: only its own were allowed.
 
+## AppleScript
+
+`src/tests/fixtures/apple_script_transport.py`, also in `make test-control-api`, compiles real
+AppleScript against the dictionary and runs it against real shells. Kiwi and the script are in one hidden
+app, because macOS asks for no permission there. `tests.test_apple_script` adds every kind of reference
+and 4,000 random broken events.
+
+- The first version ignored `macos-applescript-access` and allowed whatever the socket allowed. The
+  permission test found it before it was committed.
+- **Shortcuts:** no App Intents. `appintentsmetadataprocessor` comes only with the full Xcode, while Kiwi
+  builds with the command line tools, and trying them would have meant registering a test app with the
+  system. "Run AppleScript" and "Run Shell Script" are the way in.
+
 ## Not checked
+
+- No other app has sent Kiwi an Apple event, so macOS's permission question was not seen. That a program
+  inside Kiwi is not asked is an assumption.
+- The eight older AppleScript commands: their code did not change and their words still compile, but
+  `make cocoa-automation-smoke` opens a window and was not run.
 
 - No window was opened. AppKit and the window controller are stand-ins, as in
   [the earlier note](2027-01-01-programmable.md).

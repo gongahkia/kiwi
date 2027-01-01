@@ -678,7 +678,7 @@ Change a setting in the configuration file, as the Settings window does. To put 
 - `value` (string, required): The value as it stands after the = in the file.
 - `add` (boolean): Add a line instead of changing the last one, for settings such as keybind that take many.
 
-Returns `name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import` or `profile` also needs the `input` permission.
+Returns `name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import`, `profile` or `macos-applescript-access` also needs the `input` permission.
 
 ```sh
 kiwi ctl NAME settings-set NAME VALUE [--add | --no-add]

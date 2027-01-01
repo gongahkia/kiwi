@@ -223,6 +223,10 @@ void kiwi_mascot_notch(int liveliness);
 const char* kiwi_mascot_test(void* window, int click);
 int kiwi_mascot_picture(const char* path, double side);
 const char* kiwi_menu_bar_take(void);
+void kiwi_apple_script_listen(const char* events);
+const char* kiwi_apple_script_take(void);
+void kiwi_apple_script_reply(const char* json);
+const char* kiwi_apple_script_test(const char* source);
 int kiwi_script_menu_set(const char* json);
 const char* kiwi_script_menu_take(void);
 const char* kiwi_script_menu_test(const char* request);
@@ -1649,6 +1653,10 @@ function Window.menu_shortcuts() return Window.menu_keys end
 function Window.script_menu_set(menus) assert(native.kiwi_script_menu_set(menus) ~= 0, "the main menu rejected the script's menus") end
 function Window.script_menu_take() return text(native.kiwi_script_menu_take()) end
 function Window.script_menu_test(request) return text(native.kiwi_script_menu_test(request)) end
+function Window.apple_script_listen(events) native.kiwi_apple_script_listen(events) end
+function Window.apple_script_take() return text(native.kiwi_apple_script_take()) end
+function Window.apple_script_reply(answer) native.kiwi_apple_script_reply(answer) end
+function Window.apple_script_test(source) return text(native.kiwi_apple_script_test(source)) end
 function Window.notification_take_answer() return text(native.kiwi_cocoa_notification_take_answer()) end
 function Window.notification_answer_smoke(token, answer) native.kiwi_cocoa_notification_answer_smoke(token, answer) end
 function Window.changes_start(id, directory, base) native.kiwi_changes_start(id, directory, base) end

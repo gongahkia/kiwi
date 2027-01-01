@@ -95,6 +95,7 @@ public func kiwi_script_menu_take() -> UnsafePointer<CChar>? {
 public func kiwi_script_menu_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<CChar>? {
   let text = String(cString: request)
   if text == "stand-in" {
+    NSApplication.shared.finishLaunching() // as GLFW does before Kiwi goes on
     guard NSApplication.shared.mainMenu == nil else { return nil }
     let bar = NSMenu()
     for title in ["Kiwi", "File", "Window"] {
