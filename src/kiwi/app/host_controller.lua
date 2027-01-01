@@ -230,7 +230,7 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_features(configuration, configuration_path) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
@@ -2104,7 +2104,7 @@ function Controller.run(window, host, options)
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
-        if action == "show-features" then return options.application:show_features() end
+        if action == "show-settings" then return options.application:show_settings() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
         if not host.toggle_secure_input then return nil, "secure input is unavailable" end
@@ -3086,6 +3086,7 @@ function Controller.run(window, host, options)
           local applied_ok, applied, reason = pcall(apply_configuration, reloaded_or_error, path)
           if not applied_ok or not applied then
             configuration_status:set_error(applied_ok and reason or applied)
+            if options.application.settings_rejected then options.application:settings_rejected(applied_ok and reason or applied) end
             require("kiwi.diagnostics.log").event("config", "reload-rejected", { stage = "apply" })
             io.stderr:write("Kiwi configuration reload rejected: ", tostring(applied_ok and reason or applied), "\n")
           else
@@ -3099,7 +3100,7 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_features(configuration, configuration_path) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")

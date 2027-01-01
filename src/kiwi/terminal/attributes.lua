@@ -265,5 +265,6 @@ end
 
 Attributes.Palette = Palette
 Attributes.default_palette = Palette.new()
+Attributes.indexed = indexed_color
 
 return Attributes

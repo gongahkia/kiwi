@@ -907,7 +907,7 @@ static uint32_t kiwi_cocoa_toolbar_action(NSString *identifier) {
   if ([identifier isEqualToString:KIWI_COCOA_TOOLBAR_SPLIT_RIGHT]) return KIWI_COCOA_MENU_SPLIT_RIGHT;
   if ([identifier isEqualToString:KIWI_COCOA_TOOLBAR_SPLIT_DOWN]) return KIWI_COCOA_MENU_SPLIT_DOWN;
   if ([identifier isEqualToString:KIWI_COCOA_TOOLBAR_COMMAND_PALETTE]) return KIWI_COCOA_MENU_COMMAND_PALETTE;
-  if ([identifier isEqualToString:KIWI_COCOA_TOOLBAR_SETTINGS]) return KIWI_COCOA_MENU_OPEN_CONFIGURATION;
+  if ([identifier isEqualToString:KIWI_COCOA_TOOLBAR_SETTINGS]) return KIWI_ACTION_SHOW_SETTINGS;
   return 0;
 }
 
@@ -917,7 +917,7 @@ static NSString *kiwi_cocoa_toolbar_label(uint32_t action) {
     case KIWI_COCOA_MENU_SPLIT_RIGHT: return @"Split Right";
     case KIWI_COCOA_MENU_SPLIT_DOWN: return @"Split Down";
     case KIWI_COCOA_MENU_COMMAND_PALETTE: return @"Commands";
-    case KIWI_COCOA_MENU_OPEN_CONFIGURATION: return @"Settings";
+    case KIWI_ACTION_SHOW_SETTINGS: return @"Settings";
     default: return nil;
   }
 }
@@ -928,7 +928,7 @@ static NSString *kiwi_cocoa_toolbar_symbol(uint32_t action) {
     case KIWI_COCOA_MENU_SPLIT_RIGHT: return @"square.split.2x1";
     case KIWI_COCOA_MENU_SPLIT_DOWN: return @"square.split.1x2";
     case KIWI_COCOA_MENU_COMMAND_PALETTE: return @"command";
-    case KIWI_COCOA_MENU_OPEN_CONFIGURATION: return @"gearshape";
+    case KIWI_ACTION_SHOW_SETTINGS: return @"gearshape";
     default: return nil;
   }
 }
@@ -1752,7 +1752,8 @@ static void kiwi_cocoa_install_main_menu(void) {
   NSMenu *application_menu = kiwi_cocoa_add_menu(menu, @"Kiwi");
   [application_menu addItem:kiwi_cocoa_standard_item(@"About Kiwi", @selector(orderFrontStandardAboutPanel:), @"", 0)];
   [application_menu addItem:[NSMenuItem separatorItem]];
-  [application_menu addItem:kiwi_cocoa_menu_item(@"Settings…", KIWI_COCOA_MENU_OPEN_CONFIGURATION)];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Settings…", KIWI_ACTION_SHOW_SETTINGS)];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Open Settings File", KIWI_COCOA_MENU_OPEN_CONFIGURATION)];
   [application_menu addItem:kiwi_cocoa_menu_item(@"Reload Configuration", KIWI_COCOA_MENU_RELOAD_CONFIGURATION)];
   [application_menu addItem:[NSMenuItem separatorItem]];
   kiwi_secure_input_item = kiwi_cocoa_menu_item(@"Secure Keyboard Entry", KIWI_ACTION_TOGGLE_SECURE_INPUT);
@@ -1760,7 +1761,6 @@ static void kiwi_cocoa_install_main_menu(void) {
   kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
   kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
   [application_menu addItem:kiwi_menu_bar_menu_item];
-  [application_menu addItem:kiwi_cocoa_menu_item(@"Features…", KIWI_ACTION_SHOW_FEATURES)];
   kiwi_notch_menu_item = kiwi_cocoa_menu_item(@"Show in the Notch", KIWI_ACTION_TOGGLE_NOTCH_PANEL);
   kiwi_notch_menu_item.state = kiwi_notch_checked;
   [application_menu addItem:kiwi_notch_menu_item];

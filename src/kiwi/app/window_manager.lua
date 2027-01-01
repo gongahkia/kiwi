@@ -242,16 +242,18 @@ function Manager:configure_notch(configuration)
   self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
 end
 
-function Manager:configure_features(configuration, path)
-  if not self.window_api.features_show then return end
-  self.features = self.features or require("kiwi.app.features").new(self, self.window_api)
-  self.features:configure(configuration, path, self.options.config)
+function Manager:configure_settings(configuration, path)
+  if not self.window_api.settings_show then return end
+  self.settings_window = self.settings_window or require("kiwi.app.settings").new(self, self.window_api)
+  self.settings_window:configure(configuration, path, self.options.config)
 end
 
-function Manager:show_features()
-  if not self.features then return nil, "the Features window is unavailable" end
-  return self.features:show()
+function Manager:show_settings()
+  if not self.settings_window then return nil, "the Settings window is unavailable" end
+  return self.settings_window:show()
 end
+
+function Manager:settings_rejected(reason) if self.settings_window then self.settings_window:rejected(reason) end end
 
 function Manager:reload_configuration()
   for _, controller in ipairs(self.controllers) do
@@ -789,7 +791,7 @@ local function run(self)
     if self.overview then self.overview:pump() end
     if self.menu_bar then self.menu_bar:pump() end
     if self.notch then self.notch:pump() end
-    if self.features then self.features:pump() end
+    if self.settings_window then self.settings_window:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.control then self.control:drain() end
@@ -799,9 +801,9 @@ local function run(self)
     if self.inbox then self.inbox:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.notch then self.notch:update() end
-    if self.options.welcome and self.features then
-      self.options.welcome, self.features.welcome = nil, true
-      self.features:show()
+    if self.options.welcome and self.settings_window then
+      self.options.welcome, self.settings_window.welcome = nil, true
+      self.settings_window:show()
     end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end

@@ -187,7 +187,7 @@ private enum Stage: String { case idle, compact, peek, open }
   var stage = Stage.idle, notch = NSSize.zero, real = true
   var listing = Listing(lead: nil, flash: nil, serial: 0, items: []), receivedAt = 0.0
   var rows: [Row] = [], wing: (NSView, NSTextField, Entry)?
-  var box = NSRect.zero, tracking: NSTrackingArea?
+  var box = NSRect.zero, tracking: NSTrackingArea?, sample = false // a sample in the Settings window reacts to nothing
   var waited: Double { monotonic() - receivedAt }
 
   override init(frame: NSRect) {
@@ -322,15 +322,55 @@ private enum Stage: String { case idle, compact, peek, open }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let tracking { removeTrackingArea(tracking) }
+    if sample { return }
     let area = NSTrackingArea(rect: active, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
     addTrackingArea(area); tracking = area
   }
   override func mouseEntered(with event: NSEvent) { if event.trackingArea === tracking { kiwiNotch.pointer(inside: true) } }
   override func mouseExited(with event: NSEvent) { if event.trackingArea === tracking { kiwiNotch.pointer(inside: false) } }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func hitTest(_ point: NSPoint) -> NSView? { active.contains(convert(point, from: superview)) ? super.hitTest(point) : nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { !sample && active.contains(convert(point, from: superview)) ? super.hitTest(point) : nil }
   override func mouseUp(with event: NSEvent) { kiwiNotch.clicked() }
 }
+
+/// The panel over a piece of desktop, going through what it does, for the Settings window.
+@MainActor private final class NotchSample: NSView {
+  let panel: NotchView, listings: [Listing], order: [Stage] = [.compact, .peek, .compact, .open, .idle]
+  var step = 0, timer: Timer?
+  init(_ size: NSSize) {
+    let build = Entry(id: 1, kind: "running", title: "make release", place: "~/code/kiwi", elapsed: 83, estimate: 130)
+    let done = Entry(id: 1, kind: "done", title: "make release", note: "Took 2:08", place: "~/code/kiwi", ago: 1)
+    listings = [Listing(lead: 1, flash: nil, serial: 0, items: [build]), Listing(lead: 1, flash: 1, serial: 1, items: [done]), Listing(lead: 1, flash: nil, serial: 1, items: [done]),
+                Listing(lead: nil, flash: nil, serial: 1, items: []), Listing(lead: nil, flash: nil, serial: 1, items: [])]
+    panel = NotchView(frame: NSRect(origin: .zero, size: size))
+    super.init(frame: NSRect(origin: .zero, size: size))
+    wantsLayer = true; layer?.cornerRadius = 10; layer?.masksToBounds = true
+    panel.sample = true; panel.notch = NSSize(width: 150, height: 26); panel.autoresizingMask = [.width, .height]
+    addSubview(panel)
+    advance(animated: false)
+    setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel("The notch panel showing a build")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func draw(_ dirty: NSRect) {
+    NSGradient(colors: [.systemTeal, .systemBlue, .systemIndigo])?.draw(in: bounds, angle: -35)
+    NSColor(white: 1, alpha: 0.28).setFill(); NSRect(x: 0, y: bounds.maxY - 26, width: bounds.width, height: 26).fill(using: .sourceOver)
+  }
+  func advance(animated: Bool) {
+    panel.listing = listings[step % order.count]; panel.receivedAt = monotonic()
+    panel.show(order[step % order.count], animated: animated)
+    step += 1
+  }
+  override func viewDidMoveToWindow() { // it moves only while the page is open
+    super.viewDidMoveToWindow()
+    timer?.invalidate(); timer = nil
+    guard window != nil else { return }
+    timer = Timer(timeInterval: 2.4, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { if let self, self.window?.occlusionState.contains(.visible) == true { self.advance(animated: true) } }
+    }
+    RunLoop.main.add(timer!, forMode: .common)
+  }
+}
+@MainActor func kiwiNotchPreview(_ size: NSSize) -> NSView { NotchSample(size) }
 
 private final class NotchPanel: NSPanel {
   override var canBecomeKey: Bool { false } // it never takes the keyboard from the app in front

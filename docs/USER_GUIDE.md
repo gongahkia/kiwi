@@ -107,13 +107,13 @@ override its imports regardless of where the import lines appear. Kiwi
 watches the complete import tree. A missing file, invalid setting, or
 cycle leaves the last accepted configuration active during reload.
 
-The native `Settings…` menu item and `Open Configuration` palette action open the effective configuration as text.
+**Kiwi > Open Settings File** and the `Open Configuration` palette action (Command+Option+,) open the effective configuration as text.
 If no default source was loaded, that explicit action creates only the
 highest-precedence default path (the macOS Application Support path), with a comment-only template. It creates missing
 parents with user-only permissions and creates the file exclusively with
 user-only permissions; it never overwrites an existing file. macOS asks the
-system text editor to open the path. [Features…](#features-window) has switches for the settings that
-turn parts of Kiwi on or off. Launching Kiwi never changes the configuration file.
+system text editor to open the path. The [Settings window](#settings-window)
+changes the same file. Launching Kiwi never does.
 
 ```ini
 # ~/.config/kiwi/config; see the named themes below
@@ -1776,12 +1776,27 @@ Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
 
-## Features window
+## Settings window
 
-**Kiwi > Features…** (`show-features`) has a switch for each part of Kiwi that can be left
-out. A switch changes its own line in the settings file, and adds the line if there is
-none; everything else in the file stays as it is. It is offered once when the app is
-opened for the first time without a settings file.
+**Command+,** (**Kiwi > Settings…**, `show-settings`) opens a page for each area, with a
+search field over all of them. The Appearance page shows the theme, font and cursor as you
+choose them, and the Notch page what the panel does.
+
+The window and the [settings file](#configuration) are two ways to the same lines:
+
+- A change writes its own `key = value` line, or adds one. Comments, order and everything
+  else in the file stay as they are, and so do its permissions or a link to it.
+- The arrow beside a setting that is in the file takes its line out, so the default counts.
+- Saving the file in an editor moves the controls. Point at a setting to see its name
+  in the file; its context menu copies the line.
+- A setting that a launch option or the environment decides says so.
+- Kiwi does not write to a file it cannot read: the window names the line with the mistake.
+
+The **Settings File** page opens the file and lists the lines that have no control, such as
+key bindings, launch profiles, single colors, font features, imports and scripts. Choosing
+a theme or a font takes out `theme-file` or `font-path`, which would decide it instead.
+
+The window opens by itself once, when the app is first opened without a settings file.
 
 ## Inbox and search
 

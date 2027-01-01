@@ -1183,8 +1183,8 @@ def exercise_inbox(kiwi, root, work):
     kiwi.send(2, "text q")
 
 
-def exercise_notch(kiwi, config):
-    """The Features window switches the notch panel on; it shows a slow command, opens when that ends, and leads to the pane."""
+def exercise_settings_and_notch(kiwi, config):
+    """Settings and its file follow each other and switch the notch panel on; that shows a slow command, opens when that ends, and leads to the pane."""
     kiwi.file("ready", "yes")
     kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
     kiwi.send(1, "action new-tab")
@@ -1194,25 +1194,37 @@ def exercise_notch(kiwi, config):
         return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(2, what + " describe") and kiwi.last_reply["native_text"]), description, seconds)
 
     told("notch", lambda t: t == "closed", "no panel by default")
-    kiwi.send(2, "action show-features")
-    told("features", lambda t: t.startswith("open") and "notch-panel off" in t and "notch-show.pins on disabled" in t, "the Features window opened")
-    kiwi.send(2, "features flip notch-panel")
-    told("features", lambda t: "notch-panel on" in t and "notch-show.pins on disabled" not in t, "the switch stayed on")
-    assert config.read_text().endswith("notch-panel = true\n"), config.read_text()
+    kiwi.send(2, "action show-settings")
+    told("settings", lambda t: t.startswith("open General") and "confirm-close = false written" in t, "Settings opened")
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "80-settings.png")], check=False)
+    kiwi.send(2, "settings page appearance")
+    kiwi.send(2, "settings pick theme Nord")
+    told("settings", lambda t: "theme = nord written" in t, "a theme was chosen")
+    assert config.read_text().endswith("theme = nord\n"), config.read_text()
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "81-settings-appearance.png")], check=False)
+    kiwi.send(2, "settings reset theme")
+    told("settings", lambda t: "theme = nord" not in t and "theme = " in t, "the reset took it out")
+    assert "theme = nord" not in config.read_text()
+    config.write_text(config.read_text() + "cursor-style = bar\n")
+    told("settings", lambda t: "cursor-style = bar written" in t, "an edit of the file moved the control")
+    kiwi.send(2, "settings page notch")
+    told("settings", lambda t: "notch-show.pins = true disabled" in t, "the notch page is shown")
+    kiwi.send(2, "settings flip notch-panel")
+    told("settings", lambda t: "notch-panel = true written" in t and "notch-show.pins = true disabled" not in t, "the switch stayed on")
     told("notch", lambda t: t.startswith("idle"), "the panel is there and shows nothing")
-    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "80-features.png")], check=False)
-    kiwi.send(2, "features close")
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "82-settings-notch.png")], check=False)
+    kiwi.send(2, "settings close")
     kiwi.send(1, "shell sleep 14; false")
     print("notch:", *told("notch", lambda t: t.startswith("compact\nbeside: sleep 14; false 0:1"), "a slow command stands beside the notch", 20).split("\n"), sep="\n  ", flush=True)
-    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "81-notch-compact.png")], check=False)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "83-notch-compact.png")], check=False)
     kiwi.send(2, "notch enter")
     told("notch", lambda t: t.startswith("open") and "|running|sleep 14; false|" in t, "the pointer opens it")
     time.sleep(0.6)
-    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "82-notch-open.png")], check=False)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "84-notch-open.png")], check=False)
     kiwi.send(2, "notch leave")
     told("notch", lambda t: t.startswith("compact"), "it closes when the pointer leaves")
     told("notch", lambda t: t.startswith("peek") and "|failed|" in t and "Exit 1 after 14 s" in t, "it opens when the command ends", 20)
-    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "83-notch-ended.png")], check=False)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "85-notch-ended.png")], check=False)
     kiwi.until(2, lambda v: v.get("selected"), "the panel took nothing away from the tab in front")
     kiwi.send(2, "notch press 1")
     kiwi.until(1, lambda v: v.get("selected"), "a click shows the pane")
@@ -1231,7 +1243,7 @@ def run_agents(root, work, report):
         exercise_inbox(kiwi, root, work)
         kiwi.quit()
     with Kiwi(root, work, report.parent, "notch") as kiwi:
-        exercise_notch(kiwi, config)
+        exercise_settings_and_notch(kiwi, config)
         kiwi.quit()
 
 

@@ -1,0 +1,405 @@
+-- The Settings window and the settings file are two ways to the same lines. The file stays the one place
+-- where choices live: a control rewrites its own line there, a reset takes the line out, and the usual
+-- reload applies it. A change in an editor moves the controls. What only the file can say is listed.
+local Actions = require("kiwi.app.actions")
+local Attributes = require("kiwi.terminal.attributes")
+local Config = require("kiwi.config")
+local Filesystem = require("kiwi.platform.filesystem")
+local Json = require("kiwi.json")
+
+local Settings = {}
+Settings.__index = Settings
+
+local function row(kind, key, title, detail, more)
+  local item = { kind = kind, key = key, title = title, detail = detail }
+  for name, value in pairs(more or {}) do item[name] = value end
+  return item
+end
+local function switch(key, title, detail, more) return row("switch", key, title, detail, more) end
+local function number(key, title, detail, minimum, maximum, step, more)
+  local item = row("number", key, title, detail, more)
+  item.minimum, item.maximum, item.step = minimum, maximum, step
+  return item
+end
+local function choice(key, title, detail, options, more)
+  local item = row("choice", key, title, detail, more)
+  item.options = options
+  return item
+end
+local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
+
+local themes = {}
+for _, name in ipairs(Config.theme_names()) do
+  themes[#themes + 1] = { name, (name:gsub("%-", " "):gsub("(%a)(%a*)", function(first, rest) return first:upper() .. rest end)) }
+end
+local theme_choices = { { "system", "Follow macOS" } }
+for _, theme in ipairs(themes) do theme_choices[#theme_choices + 1] = theme end
+local policies = { { "never", "Never" }, { "unfocused", "When Kiwi is in the background" }, { "always", "Always" } }
+local mib = 1024 * 1024
+
+Settings.pages = {
+  { id = "general", title = "General", icon = "gearshape.fill", color = "gray", groups = {
+    { items = {
+      switch("confirm-close", "Ask before closing", "When something still runs."),
+      number("undo-close-seconds", "Undo Close", "How long a closed tab or pane can come back.", 0, 600, 5, { unit = "s", zero = "Off" }),
+      switch("restore-scrollback", "Restore text", "Bring back recent text with a saved window."),
+      switch("restore-command-blocks", "Restore commands", "Bring back finished commands with it."),
+    } },
+    { title = "Shell and scripting", items = {
+      choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end.", { { "auto", "Automatic" }, { "none", "Off" } }),
+      switch("macos-applescript", "AppleScript and Shortcuts", "Let other apps control Kiwi."),
+    } },
+  } },
+  { id = "appearance", title = "Appearance", icon = "paintpalette.fill", color = "purple", preview = "theme", groups = {
+    { title = "Colors", items = {
+      choice("theme", "Theme", nil, theme_choices, { drops = { "theme-file" } }),
+      choice("theme-dark", "In dark mode", nil, themes, { system_theme = true }),
+      choice("theme-light", "In light mode", nil, themes, { system_theme = true }),
+      choice("window-theme", "Title bar and sheets", nil, { { "auto", "Match the theme" }, { "system", "Follow macOS" }, { "light", "Light" }, { "dark", "Dark" } }),
+      number("background-opacity", "Background opacity", nil, 0, 1, 0.05, { percent = true }),
+      number("minimum-contrast", "Minimum contrast", "Makes faint text readable. 1 changes nothing.", 1, 21, 0.5),
+    } },
+    { title = "Text", items = {
+      row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
+      number("font-size", "Size", nil, 8, 48, 1, { unit = "px", top = 256 }),
+      switch("ligatures", "Ligatures", "Draw pairs such as -> as one sign, if the font has them."),
+    } },
+    { title = "Cursor and space", items = {
+      choice("cursor-style", "Cursor", nil, { { "block", "Block" }, { "bar", "Bar" }, { "underline", "Underline" } }),
+      switch("cursor-style-blink", "Blinking cursor"),
+      number("window-padding-x", "Space at the sides", nil, 0, 60, 1, { unit = "px", top = 200 }),
+      number("window-padding-y", "Space above and below", nil, 0, 60, 1, { unit = "px", top = 200 }),
+    } },
+  } },
+  { id = "terminal", title = "Terminal", icon = "terminal.fill", color = "black", groups = {
+    { title = "Commands", items = {
+      switch("command-timer", "Command timer", "How long the command takes, and how long it usually does."),
+      number("command-timer-after", "Show the timer after", nil, 1, 60, 1, { unit = "s", top = 86400, needs = "command-timer" }),
+      switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
+      number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
+    } },
+    { title = "History", items = {
+      number("scrollback-limit", "Lines kept", "In each pane.", 0, 200000, 5000, { top = 1000000, zero = "None" }),
+      number("rewind-memory", "Rewind memory", "In each pane, for going back in time.", 0, 64, 4, { unit = "MB", zero = "Off", scale = mib, top = 1024 }),
+      choice("scrollbar", "Scroll bar", nil, { { "always", "Show" }, { "never", "Hide" } }),
+    } },
+    { title = "Mouse and looks inside", items = {
+      switch("cursor-click-to-move", "Click to move the cursor", "In the command you are typing."),
+      switch("mouse-hide-while-typing", "Hide the pointer while typing"),
+      switch("peek", "Peek", "Look into a file, folder, image or link without opening it."),
+      switch("widgets", "Widgets", "Buttons, charts and tables that programs draw."),
+      switch("overview-pinch", "Pinch for the overview", "Pinch on the trackpad to see every pane."),
+    } },
+  } },
+  { id = "notch", title = "Notch", icon = "macbook", color = "blue", preview = "notch", groups = {
+    { items = {
+      switch("notch-panel", "Show Kiwi in the notch", "Grows out of the notch while something runs. Without a notch it hangs from the top of the screen."),
+      choice("notch-when", "Show", nil, { { "away", "Panes I am not looking at" }, { "always", "Every pane" } }, { needs = "notch-panel" }),
+    } },
+    { title = "What it shows", items = {
+      shown("commands", "Commands that take a while", "A timer, or a ring for progress."),
+      shown("results", "How they ended", "Opens for a moment when a slow command ends."),
+      shown("pins", "Pinned commands", "Opens when one starts to fail, or passes again."),
+      shown("passwords", "Password prompts", "Says which pane asks. You type the password there, never in the panel."),
+      shown("bells", "Bells", "When a program rings in a pane you are not looking at."),
+      shown("agents", "Coding agents", "Questions, with their choices as buttons."),
+    } },
+  } },
+  { id = "bar", title = "Menu Bar & Tabs", icon = "menubar.rectangle", color = "teal", groups = {
+    { title = "Menu bar", items = {
+      switch("menu-bar-item", "Menu bar item", "An icon that says what runs, failed or waits, with a list of it."),
+      switch("menu-bar-commands", "Show commands by name", "In the menu bar item and the notch. Turn it off if commands can hold secrets."),
+    } },
+    { title = "Window", items = {
+      switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
+      switch("activity-indicators", "Marks on tabs", "What works, waits or failed in a tab you are not looking at."),
+      switch("dock-badge", "Number on the Dock icon", "How many panes wait for you."),
+    } },
+  } },
+  { id = "quick", title = "Quick Terminal", icon = "rectangle.topthird.inset.filled", color = "indigo", groups = {
+    { items = {
+      row("shortcut", "quick-terminal-key", "Shortcut", "Works in every app."),
+      choice("quick-terminal-position", "Position", nil, { { "top", "Top" }, { "bottom", "Bottom" }, { "left", "Left" }, { "right", "Right" }, { "center", "Center" } }),
+      number("quick-terminal-size", "Size", "Of the screen.", 10, 100, 5, { unit = "%", attached = true }),
+      number("quick-terminal-animation-duration", "Slide", "Seconds it takes to come and go.", 0, 1, 0.05, { unit = "s", zero = "At once" }),
+      switch("quick-terminal-autohide", "Hide when you click elsewhere"),
+    } },
+  } },
+  { id = "clipboard", title = "Copy & Paste", icon = "doc.on.clipboard.fill", color = "orange", groups = {
+    { title = "Copying", items = {
+      switch("copy-on-select", "Copy on select", "Selecting text copies it."),
+      choice("copy-format", "Copy as", nil, { { "rich", "Text with colors" }, { "plain", "Plain text" } }),
+      switch("clipboard-trim-trailing-spaces", "Leave out spaces at line ends"),
+      switch("copy-animation", "Shine when copying", "A band of light over what was copied."),
+      switch("clipboard-toast", "\"Copied\" message"),
+    } },
+    { title = "Pasting", items = {
+      switch("clipboard-paste-protection", "Ask before risky pastes", "When pasted text could run at once."),
+    } },
+    { title = "Programs", items = {
+      switch("osc52-write", "Programs may change the clipboard"),
+      choice("osc52-read", "Programs may read the clipboard", "Also those on other computers, over SSH.", { { "deny", "Never" }, { "allow", "Allow" } }),
+    } },
+  } },
+  { id = "keyboard", title = "Keyboard", icon = "keyboard.fill", color = "gray", groups = {
+    { items = {
+      choice("macos-option-as-alt", "Option key", "As Alt it works in Emacs and shells, but types no accents.", { { "false", "Types accents" }, { "true", "Acts as Alt" }, { "left", "Left one acts as Alt" }, { "right", "Right one acts as Alt" } }),
+      switch("macos-auto-secure-input", "Protect passwords", "Keeps other apps from reading what you type at a password prompt."),
+    } },
+  } },
+  { id = "notifications", title = "Notifications", icon = "bell.badge.fill", color = "red", groups = {
+    { items = {
+      choice("notify-on-command-finish", "When a command ends", nil, policies),
+      number("notify-on-command-finish-after", "If it took at least", nil, 0, 300, 5, { unit = "s", top = 86400 }),
+      choice("notify-on-program-status", "When a program needs you", "For programs that report it, such as coding agents.", policies),
+      switch("program-status-sound", "With a sound"),
+      choice("osc9-notifications", "Messages from programs", nil, { { "off", "Off" }, { "system", "As notifications" } }),
+      choice("bell", "Bell", nil, { { "system", "Sound and Dock" }, { "attention", "Dock only" }, { "off", "Off" } }),
+    } },
+  } },
+  { id = "agents", title = "Coding Agents", icon = "sparkles", color = "pink", groups = {
+    { items = {
+      switch("agent-changes", "Files an agent changed", "Keeps track of them while it works."),
+      switch("keep-awake-while-working", "Keep the Mac awake", "While an agent works."),
+    } },
+  } },
+  { id = "file", title = "Settings File", icon = "doc.text.fill", color = "gray", file = true, groups = {
+    { items = { switch("live-config-reload", "Apply changes as you save", "When you edit the file yourself.") } },
+  } },
+}
+
+function Settings.name(item) return item.part and item.key .. "." .. item.part or item.key end
+
+function Settings.each(visit)
+  for _, page in ipairs(Settings.pages) do for _, group in ipairs(page.groups) do for _, item in ipairs(group.items) do visit(item, page) end end end
+end
+
+function Settings.find(name)
+  local found
+  Settings.each(function(item) if Settings.name(item) == name then found = item end end)
+  return found
+end
+
+-- What a control shows for this configuration. Nil with a second value: only the file can say it.
+function Settings.value(item, configuration)
+  local value = configuration[(item.key:gsub("-", "_"))]
+  if item.part then return value[item.part] == true end
+  if item.kind == "switch" then return value == true end
+  if item.key == "theme" then
+    if configuration.theme_file then return nil, "From a file" end
+    return configuration.theme_mode == "system" and "system" or value
+  end
+  if item.key == "quick-terminal-size" then
+    if #value == 1 and value[1].unit == "%" then return value[1].value end
+    local parts = {}
+    for index, size in ipairs(value) do parts[index] = size.value .. size.unit end
+    return nil, table.concat(parts, ", ")
+  end
+  if item.kind == "shortcut" then return value and value.text or "" end
+  if item.kind == "font" then
+    if configuration.font_path then return nil, configuration.font_path:match("[^/]*$") end
+    return value
+  end
+  if item.kind == "number" then return value / (item.scale or 1) end
+  return tostring(value)
+end
+
+-- The text after `key =` for what a control was set to, or nil and why not.
+function Settings.text(item, chosen, configuration)
+  if item.part then
+    local names = {}
+    for _, name in ipairs(require("kiwi.app.notch").kinds) do
+      local on = configuration.notch_show[name]
+      if name == item.part then on = chosen == "true" end
+      if on then names[#names + 1] = name end
+    end
+    return #names > 0 and table.concat(names, ", ") or "none"
+  end
+  if item.kind == "switch" then return chosen == "true" and "true" or "false" end
+  if item.kind == "number" then
+    local value = tonumber(chosen)
+    if not value or value ~= value then return nil, "that is not a number" end
+    value = math.max(item.minimum, math.min(item.top or item.maximum, value))
+    return (("%.2f"):format(value):gsub("0+$", ""):gsub("%.$", "")) .. (item.attached and item.unit or "")
+  end
+  if item.kind == "shortcut" then
+    if chosen == "" or chosen == "none" then return "none" end
+    local ok, reason = pcall(Actions.global_key, chosen, "0")
+    if not ok then return nil, (tostring(reason):gsub("^.*configuration line 0 ", "a shortcut ")) end
+    return chosen
+  end
+  if item.kind == "font" then
+    if chosen == "" or chosen:find("%c") then return nil, "that is not a font" end
+    return '"' .. chosen:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+  end
+  for _, option in ipairs(item.options) do if option[1] == chosen then return chosen end end
+  return nil, "unknown choice"
+end
+
+local function lines_of(text)
+  local lines = {}
+  if text ~= "" then for line in (text:sub(-1) == "\n" and text or text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end end
+  return lines
+end
+local function key_of(line) return line:match("^%s*([%w%-]+)%s*=") end
+
+-- The settings text with `key` set, or without it for nil. Of several lines the last counts, so that one
+-- changes; the rest stays as written.
+function Settings.edit(text, key, value)
+  local kept, at = {}, nil
+  for _, line in ipairs(lines_of(text)) do
+    local own = key_of(line) == key
+    if not own or value then kept[#kept + 1] = line end
+    if own then at = #kept end
+  end
+  if value then
+    if at then kept[at] = kept[at]:match("^%s*") .. key .. " = " .. value .. (kept[at]:sub(-1) == "\r" and "\r" or "")
+    else kept[#kept + 1] = key .. " = " .. value end
+  end
+  return #kept > 0 and table.concat(kept, "\n") .. "\n" or ""
+end
+
+function Settings.new(manager, api) return setmetatable({ manager = manager, api = api }, Settings) end
+
+function Settings:configure(configuration, path, explicit)
+  self.configuration, self.path, self.explicit = configuration, path, explicit
+  if self.open then self:send(false) end
+end
+
+-- A reload that was rejected: the old settings still apply.
+function Settings:rejected(reason) if self.open then self:send(false, "Not applied: " .. tostring(reason):gsub("^.-configuration line", "line")) end end
+
+function Settings:file() return Config.edit_path(self.explicit, self.path) end
+
+-- The file's text, "" when there is none, or nil and why it cannot be read.
+function Settings:read()
+  local path = self:file()
+  if not path then return nil, "there is no place for a settings file" end
+  if Filesystem.kind(path) ~= "file" then return "" end
+  local file, reason = io.open(path, "rb")
+  local text = file and (file:read(Config.maximum_bytes + 1) or "")
+  if file then file:close() end
+  if not text then return nil, reason end
+  return text
+end
+
+local function parsed(text, path)
+  return pcall(Config.parse, text, path, nil, { import = function(_, base) return base or Config.parse("", "defaults") end, theme_loader = Config.load_theme })
+end
+
+local function hex(color) return ("#%06x"):format(bit.band(color, 0xffffff)) end
+
+function Settings:listing(problem)
+  local configuration, text, reason = self.configuration, self:read()
+  local written, last, others, seen = {}, {}, {}, {}
+  for _, line in ipairs(lines_of(text or "")) do
+    local key = key_of(line)
+    if key then written[key], last[key] = true, line end
+  end
+  local pages = {}
+  for index, page in ipairs(Settings.pages) do
+    local groups = {}
+    for place, group in ipairs(page.groups) do
+      local items = {}
+      for position, item in ipairs(group.items) do
+        local value, custom = Settings.value(item, configuration)
+        local entry = { name = Settings.name(item), key = item.key, title = item.title, detail = item.detail, kind = item.kind, custom = custom,
+          minimum = item.minimum, maximum = item.maximum, step = item.step, unit = item.unit, zero = item.zero, percent = item.percent, written = written[item.key] == true }
+        if value ~= nil then entry.value = item.kind == "number" and ("%.10g"):format(value) or tostring(value) end
+        if item.options then
+          local options = {}
+          for number_, option in ipairs(item.options) do options[number_] = { value = option[1], title = option[2] } end
+          entry.options = Json.array(options)
+        end
+        entry.enabled = (not item.needs or configuration[(item.needs:gsub("-", "_"))] == true)
+          and (not item.system_theme or configuration.theme_mode == "system")
+        if last[item.key] then -- the file says one thing and Kiwi does another
+          local ok, own = parsed(last[item.key], "file")
+          if ok and Settings.value(item, own) ~= value then entry.overridden = true end
+        end
+        entry.line = last[item.key] and last[item.key]:gsub("^%s+", ""):gsub("%s+$", "") or nil
+        seen[item.key], items[position] = true, entry
+      end
+      groups[place] = { title = group.title, items = Json.array(items) }
+    end
+    pages[index] = { id = page.id, title = page.title, icon = page.icon, color = page.color, preview = page.preview, file = page.file, groups = Json.array(groups) }
+  end
+  for _, line in ipairs(lines_of(text or "")) do
+    local key = key_of(line)
+    if key and not seen[key] then others[#others + 1] = (line:gsub("^%s+", ""):gsub("%s+$", "")) end
+  end
+  local palette = {}
+  for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
+  return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+    theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
+      size = configuration.font_size, opacity = configuration.background_opacity, cursor = configuration.cursor_style } }
+end
+
+function Settings:send(front, problem) self.api.settings_show(Json.encode(self:listing(problem)), front) end
+
+function Settings:show()
+  if not self.configuration then return nil, "settings are not loaded" end
+  self.open = true
+  self:send(true)
+  return true
+end
+
+-- Write one line, or take it out for nil. Never leaves a file that Kiwi would reject.
+function Settings:write(item, value)
+  local path, text, reason = self:file(), self:read()
+  if not text then return nil, reason end
+  local ok, problem = parsed(text, path)
+  if not ok then return nil, "the settings file has a mistake. " .. tostring(problem):gsub("^.-configuration line", "Line") end
+  local edited = Settings.edit(text, item.key, value)
+  for _, key in ipairs(value and item.drops or {}) do edited = Settings.edit(edited, key, nil) end
+  if edited == text then return true end
+  if #edited > Config.maximum_bytes then return nil, "the settings file is full" end
+  ok, problem = parsed(edited, path)
+  if not ok then return nil, (tostring(problem):gsub("^.-configuration line %d+ ", "")) end
+  local written
+  if Filesystem.kind(path) == nil then written, reason = Filesystem.ensure_new_file(path, Config.edit_template .. "\n" .. edited)
+  else written, reason = Filesystem.replace_file(path, edited) end
+  if not written then return nil, reason end
+  self.manager:reload_configuration()
+  return true
+end
+
+function Settings:set(name, chosen)
+  local item = Settings.find(name)
+  if not item then return nil, "unknown setting" end
+  local value, reason = Settings.text(item, chosen, self.configuration)
+  if not value then return nil, reason end
+  return self:write(item, value)
+end
+
+function Settings:pump()
+  if not self.open then return end
+  local chosen = self.api.settings_take()
+  if not chosen then return end
+  if chosen == "closed" then self.open = false; return end
+  local verb, name, value = chosen:match("^(%S+) ?(%S*) ?(.*)$")
+  local done, reason = nil, "unknown request"
+  if verb == "set" then done, reason = self:set(name, value)
+  elseif verb == "reset" then
+    local item = Settings.find(name)
+    if item then done, reason = self:write(item, nil) end
+  elseif verb == "open" or verb == "reveal" then
+    local path = self:file()
+    done, reason = path ~= nil, "there is no place for a settings file"
+    if done and Filesystem.kind(path) == nil then done, reason = Filesystem.ensure_new_file(path, Config.edit_template) end
+    if done then self.api.settings_open(path, verb == "reveal"); self:send(false) end
+  end
+  if not done then self:send(false, "Not saved: " .. tostring(reason)) end
+end
+
+-- Whether to offer the choice: once, for an app opened from Finder or the Dock by someone with no settings yet.
+function Settings.first_launch(arguments, environment)
+  if #arguments > 0 or environment("__CFBundleIdentifier") ~= "io.github.gongahkia.kiwi" or environment("KIWI_LAYOUT_PATH") then return false end
+  local home = environment("HOME")
+  if not home or home:sub(1, 1) ~= "/" then return false end
+  for _, path in ipairs(Config.default_paths(environment)) do if Filesystem.kind(path) then return false end end
+  local written, state = Filesystem.ensure_new_file(home .. "/Library/Application Support/io.github.gongahkia.kiwi/welcomed", "")
+  return written and state == "created" or false
+end
+
+return Settings

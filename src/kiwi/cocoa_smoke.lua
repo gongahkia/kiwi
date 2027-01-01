@@ -94,7 +94,7 @@ local host_effects = HostEffects.new({
   require_result(shortcuts_set, "Cocoa menu shortcuts could not be applied")
   local new_tab_shortcut = window:cocoa_menu_shortcut("new-tab")
   require_result(new_tab_shortcut and new_tab_shortcut.key == "t" and new_tab_shortcut.modifiers == 8, "Cocoa New Tab menu item does not show Command-T")
-  local settings_shortcut = window:cocoa_menu_shortcut("open-configuration")
+  local settings_shortcut = window:cocoa_menu_shortcut("show-settings")
   require_result(settings_shortcut and settings_shortcut.key == "," and settings_shortcut.modifiers == 8, "Cocoa Settings menu item does not show Command-comma")
   window:set_cocoa_menu_shortcuts({})
   local cleared = window:cocoa_menu_shortcut("new-tab")

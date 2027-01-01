@@ -128,8 +128,8 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
-  id = 105, action = "show-features", kind = "application", title = "Features…",
-  description = "Switch parts of Kiwi on or off.",
+  id = 105, action = "show-settings", kind = "application", title = "Settings…",
+  description = "Change how Kiwi looks and what it does.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
   id = 104, action = "toggle-notch-panel", kind = "application", title = "Show Kiwi in the Notch",

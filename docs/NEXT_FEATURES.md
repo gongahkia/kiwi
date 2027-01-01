@@ -116,7 +116,7 @@ colors and sections; no code was taken) and a search through every pane.
 only for agents: the sidebar lists commands too, and the next features should be useful
 without any.
 
-## Notch panel and Features window, agreed 2027-01-01
+## Notch panel and Settings window, agreed 2027-01-01
 
 The owner wants a polished panel like Alcove's for all of Kiwi, not for agents, with sensible
 defaults and a choice for everything. Each feature was judged by one question: would
@@ -138,8 +138,17 @@ somebody who is in another app want to know this now?
 | Peek, rewind, folds, widgets, find, hints, vi mode, command views | no | Only useful in the pane itself |
 | Themes, fonts, shaders, splits, tmux, layouts, scripting | no | Settings or arrangement, not news |
 
-Built: `src/kiwi/app/notch.lua` and `native/notch.swift`; `src/kiwi/app/features.lua` and
-`native/features.swift`. [Evidence](evidence/2027-01-01-notch-and-features.md).
+Built: `src/kiwi/app/notch.lua` and `native/notch.swift`; `src/kiwi/app/settings.lua` and
+`native/settings.swift`. [Evidence](evidence/2027-01-01-notch-and-settings.md).
+
+The owner asked for settings pages like Alcove's and Klack's that complement the settings
+file. From the names in the two installed apps: both have one page for each area and keep a
+feature's options on its page. Kiwi does the same. The file stays the only store: a control
+is one line in it. A new setting needs an entry in `Settings.pages`, and a test checks that
+the parser reads back what its control writes.
+
+Ideas from Alcove's settings that Kiwi does not have yet: open only on a click, no haptics,
+hide the panel in full screen or from screen recordings, choose the display.
 
 ## Order
 
