@@ -50,9 +50,30 @@ Config.edit_template = [[# Kiwi configuration
 # quick-terminal-animation-duration = 0.2
 # menu-bar-item = false
 # menu-bar-commands = true
+# menu-bar-icon = filled
+# menu-bar-badge = color
+# menu-bar-animation = true
+# menu-bar-states = waiting, failed, running
+# menu-bar-text = none
+# menu-bar-hide-when-idle = false
+# menu-bar-show = waiting, running, failed, show-kiwi, new-window, quick-terminal, overview, about
+# menu-bar-list-length = 8
+# menu-bar-failed-minutes = 10
 # notch-panel = false
 # notch-show = commands, results, pins, passwords
 # notch-when = away
+# notch-after = 10
+# notch-stay = 4
+# notch-beside = mark, time
+# notch-progress = percent
+# notch-open = hover
+# notch-hover-delay = 0.15
+# notch-haptics = true
+# notch-animation = true
+# notch-width = 420
+# notch-buttons = new-window, quick-terminal, overview
+# notch-display = notch
+# notch-in-full-screen = true
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -334,9 +355,30 @@ local function defaults()
     quick_terminal_animation_duration = 0.2,
     menu_bar_item = false,
     menu_bar_commands = true,
+    menu_bar_icon = "filled",
+    menu_bar_badge = "color",
+    menu_bar_animation = true,
+    menu_bar_states = { waiting = true, failed = true, running = true },
+    menu_bar_text = "none",
+    menu_bar_hide_when_idle = false,
+    menu_bar_show = { waiting = true, running = true, failed = true, ["show-kiwi"] = true, ["new-window"] = true, ["quick-terminal"] = true, overview = true, about = true },
+    menu_bar_list_length = 8,
+    menu_bar_failed_minutes = 10,
     notch_panel = false,
     notch_show = { commands = true, results = true, pins = true, passwords = true, bells = false, agents = false },
     notch_when = "away",
+    notch_after = 10,
+    notch_stay = 4,
+    notch_beside = { mark = true, time = true, name = false },
+    notch_progress = "percent",
+    notch_open = "hover",
+    notch_hover_delay = 0.15,
+    notch_haptics = true,
+    notch_animation = true,
+    notch_width = 420,
+    notch_buttons = { ["new-window"] = true, ["quick-terminal"] = true, overview = true, settings = false },
+    notch_display = "notch",
+    notch_in_full_screen = true,
     agent_changes = true,
     inbox = false,
     keep_awake_while_working = true,
@@ -585,7 +627,50 @@ function Config.cursor_style(config)
   return cursor_styles[config.cursor_style] + (config.cursor_style_blink and 0 or 1)
 end
 
+-- Settings that are one of a few words, a list of them, or a number between bounds.
+local words = {
+  ["menu-bar-icon"] = { "filled", "outline" }, ["menu-bar-badge"] = { "color", "plain" }, ["menu-bar-text"] = { "none", "count", "time" },
+  ["notch-when"] = { "away", "always" }, ["notch-open"] = { "hover", "click" }, ["notch-progress"] = { "percent", "time" }, ["notch-display"] = { "notch", "menu-bar", "active" },
+}
+Config.lists = {
+  ["menu-bar-states"] = { "waiting", "failed", "running" },
+  ["menu-bar-show"] = { "waiting", "running", "failed", "show-kiwi", "new-window", "quick-terminal", "overview", "about" },
+  ["notch-show"] = { "commands", "results", "pins", "passwords", "bells", "agents" },
+  ["notch-beside"] = { "mark", "time", "name" },
+  ["notch-buttons"] = { "new-window", "quick-terminal", "overview", "settings" },
+}
+local bounds = { ["menu-bar-list-length"] = { 1, 30 }, ["menu-bar-failed-minutes"] = { 0, 1440 },
+  ["notch-after"] = { 1, 3600 }, ["notch-stay"] = { 0, 60 }, ["notch-width"] = { 360, 600 } }
+
+local function sentence(names, last)
+  return #names < 2 and names[1] or table.concat(names, ", ", 1, #names - 1) .. " " .. last .. " " .. names[#names]
+end
+
+local function apply_choice(config, key, raw, line)
+  local field = key:gsub("-", "_")
+  if words[key] then
+    local value, known = parse_string(raw, line), false
+    for _, word in ipairs(words[key]) do known = known or word == value end
+    if not known then error("configuration line " .. line .. " " .. key .. " must be " .. sentence(words[key], "or")) end
+    config[field] = value
+  elseif Config.lists[key] then
+    local chosen = {}
+    for _, name in ipairs(Config.lists[key]) do chosen[name] = false end
+    for name in (parse_string(raw, line) .. ","):gmatch("%s*([^,]*),") do
+      name = name:gsub("%s+$", "")
+      if name ~= "none" then
+        if chosen[name] == nil then error("configuration line " .. line .. " " .. key .. " lists " .. sentence(Config.lists[key], "and")) end
+        chosen[name] = true
+      end
+    end
+    config[field] = chosen
+  elseif bounds[key] then config[field] = parse_integer(raw, line, bounds[key][1], bounds[key][2])
+  else return false end
+  return true
+end
+
 local function apply_value(config, key, raw, line)
+  if apply_choice(config, key, raw, line) then return end
   if key == "font-family" then
     config.font_family = parse_string(raw, line)
   elseif key == "font-family-bold" or key == "font-family-italic" or key == "font-family-bold-italic" then
@@ -657,22 +742,14 @@ local function apply_value(config, key, raw, line)
     local value = tonumber(parse_string(raw, line))
     if not value or not (value >= 0 and value <= 1) then error("configuration line " .. line .. " quick-terminal-animation-duration must be 0 to 1 second") end
     config.quick_terminal_animation_duration = value
-  elseif key == "menu-bar-item" then
-    config.menu_bar_item = parse_boolean(raw, line)
-  elseif key == "notch-panel" then
-    config.notch_panel = parse_boolean(raw, line)
-  elseif key == "notch-show" then
-    local show = { commands = false, results = false, pins = false, passwords = false, bells = false, agents = false }
-    for name in (parse_string(raw, line) .. ","):gmatch("%s*([^,]*),") do
-      name = name:gsub("%s+$", "")
-      if name == "none" then name = nil elseif show[name] == nil then error("configuration line " .. line .. " notch-show lists commands, results, pins, passwords, bells and agents") end
-      if name then show[name] = true end
-    end
-    config.notch_show = show
-  elseif key == "notch-when" then
-    local value = parse_string(raw, line)
-    if value ~= "away" and value ~= "always" then error("configuration line " .. line .. " notch-when must be away or always") end
-    config.notch_when = value
+  elseif key == "menu-bar-item" or key == "menu-bar-animation" or key == "menu-bar-hide-when-idle" then
+    config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif key == "notch-panel" or key == "notch-haptics" or key == "notch-animation" or key == "notch-in-full-screen" then
+    config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif key == "notch-hover-delay" then
+    local value = tonumber(parse_string(raw, line))
+    if not value or not (value >= 0 and value <= 2) then error("configuration line " .. line .. " notch-hover-delay must be 0 to 2 seconds") end
+    config.notch_hover_delay = value
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "agent-changes" then

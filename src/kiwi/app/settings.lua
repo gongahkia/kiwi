@@ -27,6 +27,8 @@ local function choice(key, title, detail, options, more)
   return item
 end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
+local function notch(name, part, title, detail) return switch("notch-" .. name, title, detail, { part = part, needs = "notch-panel" }) end
+local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
 
 local themes = {}
 for _, name in ipairs(Config.theme_names()) do
@@ -70,6 +72,10 @@ Settings.pages = {
       number("window-padding-x", "Space at the sides", nil, 0, 60, 1, { unit = "px", top = 200 }),
       number("window-padding-y", "Space above and below", nil, 0, 60, 1, { unit = "px", top = 200 }),
     } },
+    { title = "Effect over the whole window", items = {
+      row("file", "custom-shader", "Shader", "A WGSL file with a kiwi_effect function, such as scan lines."),
+      switch("custom-shader-animation", "Keep it moving", "For shaders that use time. Draws all the time, which takes more power.", { needs = "custom-shader" }),
+    } },
   } },
   { id = "terminal", title = "Terminal", icon = "terminal.fill", color = "black", groups = {
     { title = "Commands", items = {
@@ -96,6 +102,8 @@ Settings.pages = {
     { items = {
       switch("notch-panel", "Show Kiwi in the notch", "Grows out of the notch while something runs. Without a notch it hangs from the top of the screen."),
       choice("notch-when", "Show", nil, { { "away", "Panes I am not looking at" }, { "always", "Every pane" } }, { needs = "notch-panel" }),
+      number("notch-after", "For commands that take at least", "One that reports progress shows at once.", 1, 120, 1, { unit = "s", top = 3600, needs = "notch-panel" }),
+      number("notch-stay", "Open by itself for", "When something ends or needs you.", 0, 30, 1, { unit = "s", top = 60, zero = "Never", needs = "notch-panel" }),
     } },
     { title = "What it shows", items = {
       shown("commands", "Commands that take a while", "A timer, or a ring for progress."),
@@ -105,13 +113,52 @@ Settings.pages = {
       shown("bells", "Bells", "When a program rings in a pane you are not looking at."),
       shown("agents", "Coding agents", "Questions, with their choices as buttons."),
     } },
-  } },
-  { id = "bar", title = "Menu Bar & Tabs", icon = "menubar.rectangle", color = "teal", groups = {
-    { title = "Menu bar", items = {
-      switch("menu-bar-item", "Menu bar item", "An icon that says what runs, failed or waits, with a list of it."),
-      switch("menu-bar-commands", "Show commands by name", "In the menu bar item and the notch. Turn it off if commands can hold secrets."),
+    { title = "Beside the notch", items = {
+      notch("beside", "mark", "Icon or progress ring"), notch("beside", "time", "Time or progress"), notch("beside", "name", "Name of the command", "Takes room from the menu bar."),
+      choice("notch-progress", "With known progress, show", nil, { { "percent", "The percentage" }, { "time", "The time so far" } }, { needs = "notch-panel" }),
     } },
-    { title = "Window", items = {
+    { title = "Opening it", items = {
+      choice("notch-open", "Opens when I", nil, { { "hover", "Point at it" }, { "click", "Click it" } }, { needs = "notch-panel" }),
+      number("notch-hover-delay", "After pointing for", nil, 0, 1, 0.05, { unit = "s", top = 2, zero = "At once", needs = { "notch-panel", "notch-open=hover" } }),
+      switch("notch-haptics", "Tap on the trackpad as it opens", nil, { needs = "notch-panel" }),
+      switch("notch-animation", "Animate it", nil, { needs = "notch-panel" }),
+      number("notch-width", "Width when open", nil, 360, 600, 20, { needs = "notch-panel" }),
+    } },
+    { title = "Buttons when it is open", items = {
+      notch("buttons", "new-window", "New Window"), notch("buttons", "quick-terminal", "Quick Terminal"), notch("buttons", "overview", "Overview"), notch("buttons", "settings", "Settings"),
+    } },
+    { title = "Where", items = {
+      choice("notch-display", "Display", "With more than one.", { { "notch", "The one with a notch" }, { "menu-bar", "The main one" }, { "active", "The one I am using" } }, { needs = "notch-panel" }),
+      switch("notch-in-full-screen", "Also over full-screen apps", nil, { needs = "notch-panel" }),
+    } },
+  } },
+  { id = "bar", title = "Menu Bar", icon = "menubar.rectangle", color = "teal", preview = "menu-bar", groups = {
+    { items = {
+      switch("menu-bar-item", "Show Kiwi in the menu bar", "An icon that says what runs, failed or waits, with a list of it."),
+      switch("menu-bar-hide-when-idle", "Hide it when nothing is going on", nil, { needs = "menu-bar-item" }),
+    } },
+    { title = "Icon", items = {
+      choice("menu-bar-icon", "Style", nil, { { "filled", "Filled" }, { "outline", "Outline" } }, { needs = "menu-bar-item" }),
+      choice("menu-bar-badge", "Badge", "When something failed or needs you.", { { "color", "In color" }, { "plain", "Like the icon" } }, { needs = "menu-bar-item" }),
+      choice("menu-bar-text", "Beside the icon", nil, { { "none", "Nothing" }, { "count", "How many" }, { "time", "Time or progress of a command" } }, { needs = "menu-bar-item" }),
+      switch("menu-bar-animation", "Moving dots", "While a command runs, for up to an hour.", { needs = "menu-bar-item" }),
+    } },
+    { title = "The icon changes when something", items = {
+      bar("states", "waiting", "Needs you"), bar("states", "failed", "Failed"), bar("states", "running", "Runs"),
+    } },
+    { title = "Lists in its menu", items = {
+      bar("show", "waiting", "Waiting for you"), bar("show", "running", "Running"), bar("show", "failed", "Recently failed"),
+      number("menu-bar-list-length", "Entries in each list", nil, 1, 30, 1, { needs = "menu-bar-item" }),
+      number("menu-bar-failed-minutes", "Keep failures you have seen", nil, 0, 120, 5, { unit = "min", top = 1440, zero = "Not at all", needs = "menu-bar-item" }),
+      switch("menu-bar-commands", "Show commands by name", "Here and in the notch. Turn it off if commands can hold secrets."),
+    } },
+    { title = "Buttons in its menu", items = {
+      bar("show", "show-kiwi", "Show Kiwi"), bar("show", "new-window", "New Window"), bar("show", "quick-terminal", "Quick Terminal"),
+      bar("show", "overview", "Pane Overview"), bar("show", "about", "About Kiwi", "Settings and Quit are always there."),
+    } },
+  } },
+  { id = "window", title = "Windows & Tabs", icon = "macwindow", color = "teal", groups = {
+    { items = {
       choice("drag-to-merge", "Join windows by dragging", "Drop a window on another to add it as a tab, or near a side to split.",
         { { "shift", "While holding Shift" }, { "pause", "After a short pause" }, { "never", "Never" } }),
       switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
@@ -183,6 +230,16 @@ function Settings.find(name)
   return found
 end
 
+-- Whether what a control needs is so: `needs` is a setting that must be on, "setting=value", or a list of these.
+function Settings.met(item, configuration)
+  for _, need in ipairs(type(item.needs) == "table" and item.needs or { item.needs }) do
+    local key, wanted = need:match("^([^=]+)=?(.*)$")
+    local value = configuration[(key:gsub("-", "_"))]
+    if wanted ~= "" and value ~= wanted or not value then return false end
+  end
+  return true
+end
+
 -- What a control shows for this configuration. Nil with a second value: only the file can say it.
 function Settings.value(item, configuration)
   local value = configuration[(item.key:gsub("-", "_"))]
@@ -199,6 +256,7 @@ function Settings.value(item, configuration)
     return nil, table.concat(parts, ", ")
   end
   if item.kind == "shortcut" then return value and value.text or "" end
+  if item.kind == "file" then return value or "none" end
   if item.kind == "font" then
     if configuration.font_path then return nil, configuration.font_path:match("[^/]*$") end
     return value
@@ -211,8 +269,8 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(require("kiwi.app.notch").kinds) do
-      local on = configuration.notch_show[name]
+    for _, name in ipairs(Config.lists[item.key]) do
+      local on = configuration[(item.key:gsub("-", "_"))][name]
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end
     end
@@ -231,8 +289,9 @@ function Settings.text(item, chosen, configuration)
     if not ok then return nil, (tostring(reason):gsub("^.*configuration line 0 ", "a shortcut ")) end
     return chosen
   end
-  if item.kind == "font" then
-    if chosen == "" or chosen:find("%c") then return nil, "that is not a font" end
+  if item.kind == "file" and chosen == "none" then return '""' end -- also when an import sets one
+  if item.kind == "font" or item.kind == "file" then
+    if chosen == "" or chosen:find("%c") then return nil, "that is not a " .. item.kind end
     return '"' .. chosen:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
   end
   for _, option in ipairs(item.options) do if option[1] == chosen then return chosen end end
@@ -262,15 +321,64 @@ function Settings.edit(text, key, value)
   return #kept > 0 and table.concat(kept, "\n") .. "\n" or ""
 end
 
+-- What the last line for `key` says after the =, or nil.
+function Settings.line(text, key)
+  local said
+  for _, line in ipairs(lines_of(text)) do if key_of(line) == key then said = line:match("=%s*(.-)%s*$") end end
+  return said
+end
+
 function Settings.new(manager, api) return setmetatable({ manager = manager, api = api }, Settings) end
 
 function Settings:configure(configuration, path, explicit)
   self.configuration, self.path, self.explicit = configuration, path, explicit
-  if self.open then self:send(false) end
+  self.trial = nil
+  if self.open then self:send(false, self.notice) end
 end
 
--- A reload that was rejected: the old settings still apply.
-function Settings:rejected(reason) if self.open then self:send(false, "Not applied: " .. tostring(reason):gsub("^.-configuration line", "line")) end end
+-- What is wrong with a shader, without the words of the graphics library; nil if it is about something else.
+function Settings.shader_problem(reason, path)
+  local name = "“" .. tostring(path):match("[^/]*$") .. "”"
+  reason = tostring(reason)
+  if reason:find("could not open custom shader", 1, true) then return name .. " cannot be opened: " .. reason:match("([^:]*)$"):gsub("^%s+", "") end
+  if reason:find("custom shader must contain", 1, true) then return name .. " is empty, is not text, or has more than " .. Config.maximum_shader_bytes / 1024 .. " KB" end
+  if not reason:find("surface-effect", 1, true) then return nil end
+  local what, line = reason:match("error: ([^\n]+)"), tonumber(reason:match("┌─ [^\n]-:(%d+):%d+"))
+  local file, before = io.open(require("kiwi.paths").lua_root() .. "/kiwi/renderer/postprocess.wgsl", "rb"), 1
+  if file then local _, lines = file:read("*a"):gsub("\n", ""); before = lines + 1; file:close() end -- Kiwi's own part stands before it
+  if reason:find("declared return type", 1, true) then what = "it returns something else than it says it does" end
+  line = line and line > before and line - before
+  what = what and what:gsub("^Function %[%d+%] ", ""):gsub("[`']", "")
+  return name .. " has a mistake" .. (line and " in or after line " .. line or "") .. (what and ": " .. what or "")
+end
+
+-- Whether a file can be a shader at all. Compiling it is left to the reload.
+local function check_shader(path)
+  local file, reason = io.open(path, "rb")
+  if not file then return nil, Settings.shader_problem("could not open custom shader: " .. tostring(reason), path) end
+  local source = file:read(Config.maximum_shader_bytes + 1)
+  file:close()
+  if not source or #source == 0 or #source > Config.maximum_shader_bytes or source:find("%z") then return nil, Settings.shader_problem("custom shader must contain", path) end
+  if not source:find("fn%s+kiwi_effect%s*%(") then return nil, "“" .. path:match("[^/]*$") .. "” has no kiwi_effect function. Shaders made for other apps need changes first; the User Guide shows how one looks" end
+  return true
+end
+
+-- A reload that was rejected: the old settings still apply. A shader just chosen here leaves the file again,
+-- because Kiwi does not start with one that does not work.
+function Settings:rejected(reason)
+  local trial = self.trial
+  self.trial = nil
+  local text = trial and self:read()
+  if text and trial.line == Settings.line(text, trial.key) then
+    local restored = Filesystem.replace_file(self:file(), Settings.edit(text, trial.key, trial.before))
+    self.notice = "Not used: " .. (Settings.shader_problem(reason, trial.path) or tostring(reason)) .. (restored and "" or ". Choose None, or Kiwi will not start")
+  else
+    local path = tostring(reason):match("could not open custom shader (.-): ") or self.configuration and self.configuration.custom_shader
+    self.notice = nil
+    reason = path and Settings.shader_problem(reason, path) or tostring(reason):gsub("^.-configuration line", "line")
+  end
+  if self.open then self:send(false, self.notice or "Not applied: " .. reason) end
+end
 
 function Settings:file() return Config.edit_path(self.explicit, self.path) end
 
@@ -314,11 +422,13 @@ function Settings:listing(problem)
           for number_, option in ipairs(item.options) do options[number_] = { value = option[1], title = option[2] } end
           entry.options = Json.array(options)
         end
-        entry.enabled = (not item.needs or configuration[(item.needs:gsub("-", "_"))] == true)
+        entry.enabled = Settings.met(item, configuration)
           and (not item.system_theme or configuration.theme_mode == "system")
         if last[item.key] then -- the file says one thing and Kiwi does another
           local ok, own = parsed(last[item.key], "file")
-          if ok and Settings.value(item, own) ~= value then entry.overridden = true end
+          local said = ok and Settings.value(item, own)
+          if ok and item.kind == "file" then said, value = said:match("[^/]*$"), value:match("[^/]*$") end -- the line may say where it is from the file's folder
+          if ok and said ~= value then entry.overridden = true end
         end
         entry.line = last[item.key] and last[item.key]:gsub("^%s+", ""):gsub("%s+$", "") or nil
         seen[item.key], items[position] = true, entry
@@ -334,6 +444,8 @@ function Settings:listing(problem)
   local palette = {}
   for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
   return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+    notch = require("kiwi.app.notch").look(configuration),
+    menu_bar = require("kiwi.app.menu_bar").look(configuration),
     theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
       size = configuration.font_size, opacity = configuration.background_opacity, cursor = configuration.cursor_style } }
 end
@@ -363,6 +475,7 @@ function Settings:write(item, value)
   if Filesystem.kind(path) == nil then written, reason = Filesystem.ensure_new_file(path, Config.edit_template .. "\n" .. edited)
   else written, reason = Filesystem.replace_file(path, edited) end
   if not written then return nil, reason end
+  self.trial = item.kind == "file" and value and value ~= '""' and { key = item.key, line = value, before = Settings.line(text, item.key), path = (value:sub(2, -2):gsub("\\(.)", "%1")) } or nil
   self.manager:reload_configuration()
   return true
 end
@@ -371,6 +484,7 @@ function Settings:set(name, chosen)
   local item = Settings.find(name)
   if not item then return nil, "unknown setting" end
   local value, reason = Settings.text(item, chosen, self.configuration)
+  if value and item.kind == "file" and chosen ~= "none" then local fine; fine, reason = check_shader(chosen); if not fine then return nil, reason end end
   if not value then return nil, reason end
   return self:write(item, value)
 end
@@ -379,6 +493,7 @@ function Settings:pump()
   if not self.open then return end
   local chosen = self.api.settings_take()
   if not chosen then return end
+  self.notice = nil
   if chosen == "closed" then self.open = false; return end
   local verb, name, value = chosen:match("^(%S+) ?(%S*) ?(.*)$")
   local done, reason = nil, "unknown request"

@@ -49,6 +49,74 @@ return {
     Assert.truthy(not pcall(Config.parse, "menu-bar-item = maybe", "test"))
   end,
 
+  menu_bar_settings_say_how_it_looks = function()
+    local look = MenuBar.look(Config.parse("", "test"))
+    Assert.equal(look.icon, "filled"); Assert.equal(look.badge, "color"); Assert.equal(look.text, "none"); Assert.equal(look.moves, true)
+    Assert.equal(look.length, 8); Assert.equal(look.failedFor, 600); Assert.equal(look.hides, false)
+    Assert.equal(table.concat(look.show, " "), "waiting running failed show-kiwi new-window quick-terminal overview about")
+    look = MenuBar.look(Config.parse("menu-bar-icon = outline\nmenu-bar-show = failed , new-window\nmenu-bar-failed-minutes = 0\nmenu-bar-list-length = 2", "test"))
+    Assert.equal(look.icon, "outline"); Assert.equal(table.concat(look.show, " "), "failed new-window"); Assert.equal(look.failedFor, 0); Assert.equal(look.length, 2)
+    Assert.equal(#MenuBar.look(Config.parse("menu-bar-show = none", "test")).show, 0)
+    for text, reason in pairs({ ["menu-bar-icon = round"] = "menu%-bar%-icon must be filled or outline", ["menu-bar-text = all"] = "must be none, count or time",
+      ["menu-bar-states = idle"] = "menu%-bar%-states lists waiting, failed and running", ["menu-bar-list-length = 0"] = "out%-of%-range" }) do
+      local ok, message = pcall(Config.parse, text, "test")
+      Assert.truthy(not ok and tostring(message):find(reason), tostring(message))
+    end
+  end,
+
+  menu_bar_icon_shows_only_the_states_asked_for = function()
+    local w = world(2)
+    w.start(1, "false"); w.finish(1, 1); w.start(2, "make")
+    local sent = w.step(3)
+    Assert.equal(sent.icon, "failed"); Assert.equal(sent.count, 1); Assert.equal(sent.idle, false)
+    w.bar:configure(true, true, nil, { waiting = true, failed = false, running = true })
+    Assert.equal(w.step(1).icon, "running")
+    w.bar:configure(true, true, nil, { waiting = true, failed = false, running = false })
+    sent = w.step(1)
+    Assert.equal(sent.icon, "idle"); Assert.equal(sent.idle, false, "something still goes on"); Assert.truthy(sent.summary:find("1 failed", 1, true))
+    w = world(1)
+    Assert.equal(w.step(1).idle, true)
+  end,
+
+  menu_bar_menu_follows_its_settings = function()
+    local Window = require("kiwi.platform.window")
+    local items = {}
+    for index = 1, 3 do items[index] = { id = index, group = "running", kind = "running", title = "job " .. index, elapsed = 60 * index } end
+    items[4] = { id = 4, group = "failed", kind = "failed", title = "lint", note = "Exit 1", ago = 300, seen = true }
+    local function menu(settings)
+      return Window.menu_bar_test("menu " .. Json.encode({ icon = "running", summary = "", count = 3, idle = false, look = MenuBar.look(Config.parse(settings, "test")), items = Json.array(items) }))
+    end
+    local text = menu("")
+    Assert.equal((text:match("About.*"):gsub("|", "")), "About Kiwi\nSettings…\nQuit Kiwi")
+    for _, title in ipairs({ "job 3", "lint", "Show Kiwi", "New Window", "Quick Terminal", "Pane Overview" }) do Assert.truthy(text:find("\n" .. title, 1, true), title) end
+    Assert.equal(text:sub(1, 1), "\n")
+    text = menu("menu-bar-text = time\nmenu-bar-list-length = 2\nmenu-bar-failed-minutes = 4\nmenu-bar-show = running, failed")
+    Assert.equal(text:match("^[^\n]*"), "3:00")
+    Assert.truthy(text:find("1 more", 1, true)); Assert.truthy(not text:find("lint", 1, true)); Assert.truthy(not text:find("New Window", 1, true))
+    Assert.truthy(text:find("Settings…", 1, true) and text:find("Quit Kiwi", 1, true), "these always stay")
+    Assert.equal(menu("menu-bar-text = count"):match("^[^\n]*"), "3")
+    Assert.equal((menu("menu-bar-show = none"):gsub("|", "")), "\nSettings…\nQuit Kiwi")
+  end,
+
+  menu_bar_buttons_do_what_they_say = function()
+    local w = world(1)
+    local function did(name) return function() w.log[#w.log + 1] = name; return true end end
+    w.manager.show_windows, w.manager.show_settings, w.manager.quit = did("show"), did("settings"), did("quit")
+    w.manager.pane_overview = function() return { toggle = did("overview") } end
+    w.step(1)
+    for _, choice in ipairs({ "show-kiwi", "settings", "overview", "quit" }) do w.choice = choice; w.bar:pump() end
+    Assert.equal(table.concat(w.log, " "), "show settings overview quit")
+  end,
+
+  menu_bar_show_kiwi_brings_back_the_window_used_last = function()
+    local Manager = require("kiwi.app.window_manager")
+    local log, manager = {}, setmetatable({ controllers = {} }, { __index = Manager })
+    for id = 1, 3 do manager.controllers[id] = { options = { quick_terminal = id == 3 }, adapter = { bring_forward = function() log[#log + 1] = id end } } end
+    manager.last_used = manager.controllers[2]; manager:show_windows()
+    manager.last_used = manager.controllers[3]; manager:show_windows()
+    Assert.equal(table.concat(log, " "), "2 1", "never the quick terminal")
+  end,
+
   menu_bar_groups_what_waits_runs_and_failed = function()
     local w = world(5)
     w.feed(1, "\27]7;file:///work/app\7"); w.start(1, "make all")

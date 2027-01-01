@@ -159,9 +159,30 @@ quick-terminal-autohide = true
 quick-terminal-animation-duration = 0.2
 menu-bar-item = false
 menu-bar-commands = true
+menu-bar-icon = filled
+menu-bar-badge = color
+menu-bar-animation = true
+menu-bar-states = waiting, failed, running
+menu-bar-text = none
+menu-bar-hide-when-idle = false
+menu-bar-show = waiting, running, failed, show-kiwi, new-window, quick-terminal, overview, about
+menu-bar-list-length = 8
+menu-bar-failed-minutes = 10
 notch-panel = false
 notch-show = commands, results, pins, passwords
 notch-when = away
+notch-after = 10
+notch-stay = 4
+notch-beside = mark, time
+notch-progress = percent
+notch-open = hover
+notch-hover-delay = 0.15
+notch-haptics = true
+notch-animation = true
+notch-width = 420
+notch-buttons = new-window, quick-terminal, overview
+notch-display = notch
+notch-in-full-screen = true
 inbox = false
 agent-changes = true
 keep-awake-while-working = true
@@ -1745,10 +1766,10 @@ that names the setting.
 menu-bar-item = true
 ```
 
-This puts Kiwi in the menu bar, where its icon shows the most pressing thing in
-any window: an exclamation mark when something waits for you, a cross for a
-failure you have not looked at, a dot while something runs. **Kiwi > Show in
-Menu Bar** and the `toggle-menu-bar-item` action show or hide it until you quit
+This puts Kiwi in the menu bar. Its icon is a solid terminal that shows the most pressing
+thing in any window: an orange badge when something waits for you, a red one for a failure
+you have not looked at, and moving dots or a filling bar while something runs. **Kiwi >
+Show in Menu Bar** and the `toggle-menu-bar-item` action show or hide it until you quit
 or change the setting.
 
 Its menu lists panes in three groups. Choose one to go to that pane.
@@ -1761,7 +1782,21 @@ Its menu lists panes in three groups. Choose one to go to that pane.
   looked at leave after ten minutes. Stopping a command with Control-C is not a
   failure.
 
-New Window and Quick Terminal are at the end.
+Below them are Show Kiwi, which brings back the window you used last, New Window, Quick
+Terminal, Pane Overview, About Kiwi, Settings and Quit Kiwi. Quit asks first when a
+command still runs, as it does in the app menu.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `menu-bar-hide-when-idle` | `false` | Take the item away while nothing waits, runs or failed unseen |
+| `menu-bar-icon` | `filled` | `filled` or `outline` |
+| `menu-bar-badge` | `color` | `color`, or `plain` for the color of the icon |
+| `menu-bar-text` | `none` | Beside the icon: `none`, `count`, or `time` for the progress or time of the command that has run longest, up to an hour |
+| `menu-bar-animation` | `true` | Move the dots. Reduce Motion stops them too |
+| `menu-bar-states` | all | What changes the icon: `waiting`, `failed`, `running`, or `none` |
+| `menu-bar-show` | all | What the menu has: `waiting`, `running`, `failed`, `show-kiwi`, `new-window`, `quick-terminal`, `overview`, `about`, or `none`. Settings and Quit always stay |
+| `menu-bar-list-length` | `8` | Entries in each list, 1 to 30 |
+| `menu-bar-failed-minutes` | `10` | How long a failure you have looked at stays; 0 to 1440 |
 
 Commands can contain secrets. They appear only in the opened menu, shortened,
 and never in the icon's tooltip. `menu-bar-commands = false` keeps them and the
@@ -1795,6 +1830,24 @@ and `agents`, or `none`. Bells and coding agents are off unless you add them. `n
 = always` also shows the pane you are looking at. A command that has run for an hour, such
 as a server, stays in the list but no longer stands beside the notch.
 
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `notch-after` | `10` | Seconds a command must take to be shown, 1 to 3600. One that reports progress shows at once |
+| `notch-stay` | `4` | Seconds it stays open by itself, up to 60; `0` never opens it. With buttons to answer, at least 12 |
+| `notch-beside` | `mark, time` | Beside the notch: `mark` (icon or ring), `time`, `name` (of the command), or `none` |
+| `notch-progress` | `percent` | With known progress, show the `percent` or the `time` so far |
+| `notch-open` | `hover` | Open when you point at it (`hover`) or only on a `click` |
+| `notch-hover-delay` | `0.15` | Seconds of pointing before it opens, 0 to 2 |
+| `notch-haptics` | `true` | A tap on the trackpad as it opens |
+| `notch-animation` | `true` | Move between sizes. Reduce Motion stops it too |
+| `notch-width` | `420` | Width when open, 360 to 600 points |
+| `notch-buttons` | `new-window, quick-terminal, overview` | Buttons when open, also `settings`, or `none` |
+| `notch-display` | `notch` | `notch` for the display with one, or else the main display; `menu-bar` for the main display; `active` for the one you are using |
+| `notch-in-full-screen` | `true` | Also show it over full-screen apps |
+
+There is no setting to hide the panel from screen recordings: macOS no longer lets an app
+promise that.
+
 Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
@@ -1803,7 +1856,8 @@ Command text is visible in the opened panel, also on a shared screen.
 
 **Command+,** (**Kiwi > Settings…**, `show-settings`) opens a page for each area, with a
 search field over all of them. The Appearance page shows the theme, font and cursor as you
-choose them, and the Notch page what the panel does.
+choose them, the Notch page what the panel does, and the Menu Bar page the icon in each
+of its states.
 
 The window and the [settings file](#configuration) are two ways to the same lines:
 
@@ -2161,6 +2215,10 @@ Reload Configuration also rereads the shader. An invalid or missing shader
 during reload preserves the previous effect and the entire live configuration;
 the window title reports the error. Invalid startup configuration reports an
 error and exits. Remove the setting, or use `custom-shader = ""`, to disable it.
+
+The Appearance page of the [Settings window](#settings-window) has both settings. It says
+in plain words why a shader does not work, and puts the old line back in the file, so
+Kiwi still starts.
 
 Define this WGSL function (this example leaves the image unchanged):
 

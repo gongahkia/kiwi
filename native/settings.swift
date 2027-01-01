@@ -1,6 +1,7 @@
 // The Settings window: a page for each area, with a control for each line of the settings file that has one.
 // Lua keeps the list and writes the file (src/kiwi/app/settings.lua); this file shows it and reports changes.
 import AppKit
+import UniformTypeIdentifiers
 
 @_silgen_name("glfwPostEmptyEvent") private func glfwPostEmptyEvent()
 
@@ -13,7 +14,7 @@ private struct Item: Decodable {
 private struct Section: Decodable { var title: String?, items: [Item] }
 private struct Page: Decodable { var id: String, title: String, icon: String, color: String, preview: String?, file: Bool?, groups: [Section] }
 private struct Theme: Decodable { var foreground: String, background: String, palette: [String], font: String, size: Double, opacity: Double, cursor: String }
-private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme }
+private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme, menu_bar: MenuBarLook, notch: NotchLook }
 
 private func color(_ hex: String) -> NSColor {
   let value = Int(hex.dropFirst(), radix: 16) ?? 0
@@ -123,7 +124,7 @@ private final class Recorder: NSButton {
     switch item.kind {
     case "switch":
       let made = NSSwitch(); made.controlSize = .small; made.target = self; made.action = #selector(flipped(_:)); control = made
-    case "choice", "font":
+    case "choice", "font", "file":
       let made = NSPopUpButton(frame: .zero, pullsDown: false); made.target = self; made.action = #selector(picked(_:)); control = made
     case "shortcut":
       let made = Recorder(title: "", target: nil, action: nil); made.bezelStyle = .rounded
@@ -160,7 +161,7 @@ private final class Recorder: NSButton {
     switch control {
     case let made as NSSwitch: let state: NSControl.StateValue = next.value == "true" ? .on : .off; if made.state != state { made.state = state }
     case let made as NSPopUpButton:
-      var options = next.options ?? monospacedFamilies.map { Option(value: $0, title: $0) }
+      var options = item.kind == "file" ? files(next.value) : next.options ?? monospacedFamilies.map { Option(value: $0, title: $0) }
       if let value = next.value, !options.contains(where: { $0.value == value }) { options.insert(Option(value: value, title: value), at: 0) }
       if let custom = next.custom { options.insert(Option(value: "", title: custom), at: 0) }
       if made.itemArray.map({ $0.representedObject as? String }) != options.map({ $0.value }) {
@@ -182,7 +183,25 @@ private final class Recorder: NSButton {
   var dragging: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseDragged].contains($0.type) } ?? false }
   func send(_ value: String) { kiwiSettings.choose("set \(item.name) \(value)") }
   @objc func flipped(_ sender: NSSwitch) { send(sender.state == .on ? "true" : "false") }
-  @objc func picked(_ sender: NSPopUpButton) { if let value = sender.selectedItem?.representedObject as? String, !value.isEmpty { send(value) } }
+  func files(_ value: String?) -> [Option] {
+    let own = value == nil || value == "none" ? [] : [Option(value: value!, title: (value! as NSString).lastPathComponent)]
+    return [Option(value: "none", title: "None")] + own + [Option(value: "choose", title: "Choose…")]
+  }
+  private func chooseFile() {
+    let chooser = NSOpenPanel()
+    chooser.canChooseDirectories = false; chooser.canChooseFiles = true
+    if let type = UTType(filenameExtension: "wgsl") { chooser.allowedContentTypes = [type] }
+    if let value = item.value, value != "none" { chooser.directoryURL = URL(fileURLWithPath: value).deletingLastPathComponent() }
+    chooser.prompt = "Use"; chooser.message = "Choose a shader written in WGSL."
+    guard let window else { return }
+    chooser.beginSheetModal(for: window) { [weak self] response in
+      MainActor.assumeIsolated { if response == .OK, let path = chooser.url?.path { self?.send(path) } }
+    }
+  }
+  @objc func picked(_ sender: NSPopUpButton) {
+    if item.kind == "file" && sender.selectedItem?.representedObject as? String == "choose" { update(item); return chooseFile() }
+    if let value = sender.selectedItem?.representedObject as? String, !value.isEmpty { send(value) }
+  }
   @objc func slid(_ sender: NSSlider) {
     let step = item.step ?? 1, value = min(sender.maxValue, max(sender.minValue, (sender.doubleValue / step).rounded() * step))
     label?.stringValue = number(value)
@@ -295,7 +314,7 @@ private final class ThemePreview: NSView {
 @MainActor private final class PageView: NSView {
   override var isFlipped: Bool { true }
   static let width: CGFloat = 560
-  var rows: [Row] = [], theme: ThemePreview?, shape = ""
+  var rows: [Row] = [], theme: ThemePreview?, bar: MenuBarSample?, notch: NSView?, shape = ""
 
   /// Build the page again only if its rows changed, so that no control jumps while it is used.
   func show(_ pages: [Page], _ listing: Listing, searching: Bool) {
@@ -304,13 +323,13 @@ private final class ThemePreview: NSView {
     let items = pages.flatMap(\.groups).flatMap(\.items)
     let before = rows.map { $0.high(Self.width - 40) }
     for (row, item) in zip(rows, items) { row.update(item) }
-    theme?.theme = listing.theme
+    theme?.theme = listing.theme; bar?.look = listing.menu_bar; kiwiNotchPreview(notch, listing.notch)
     if before != rows.map({ $0.high(Self.width - 40) }) { build(pages, listing, searching) } // a note came or went
   }
 
   private func build(_ pages: [Page], _ listing: Listing, _ searching: Bool) {
     subviews.forEach { $0.removeFromSuperview() }
-    rows = []; theme = nil
+    rows = []; theme = nil; bar = nil; notch = nil
     let inner = Self.width - 40
     var y: CGFloat = 12
     func place(_ view: NSView, _ tall: CGFloat, _ x: CGFloat = 20, _ wide: CGFloat? = nil) { view.frame = NSRect(x: x, y: y, width: wide ?? inner, height: tall); addSubview(view); y += tall }
@@ -321,7 +340,8 @@ private final class ThemePreview: NSView {
     }
     for page in pages {
       if page.preview == "theme" && !searching { let made = ThemePreview(); made.theme = listing.theme; theme = made; place(made, 130); y += 20 }
-      if page.preview == "notch" && !searching { place(kiwiNotchPreview(NSSize(width: inner, height: 120)), 120); y += 20 }
+      if page.preview == "menu-bar" && !searching { let made = MenuBarSample(frame: .zero); made.look = listing.menu_bar; bar = made; place(made, 76); y += 20 }
+      if page.preview == "notch" && !searching { let made = kiwiNotchPreview(NSSize(width: inner, height: 120)); notch = made; kiwiNotchPreview(made, listing.notch); place(made, 120); y += 20 }
       for group in page.groups where !group.items.isEmpty {
         if let title = searching ? page.title : group.title { heading(title) }
         let card = Card()
@@ -501,7 +521,9 @@ public func kiwi_settings_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     window.appearance = NSAppearance(named: parts[2] == "dark" ? .darkAqua : .aqua)
     it.page = parts[1]; it.search.stringValue = ""
     if parts[1].hasPrefix("?") { it.search.stringValue = String(parts[1].dropFirst()) }
-    it.refresh(); content.layoutSubtreeIfNeeded(); it.table.layoutSubtreeIfNeeded()
+    it.refresh()
+    window.setFrameAutosaveName(""); window.setContentSize(NSSize(width: 211 + PageView.width, height: min(1600, max(600, it.view.frame.height + 60)))) // all of the page
+    content.layoutSubtreeIfNeeded(); it.table.layoutSubtreeIfNeeded()
     guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { break }
     window.appearance?.performAsCurrentDrawingAppearance {
       NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)

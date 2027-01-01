@@ -44,6 +44,41 @@ return {
     end
   end,
 
+  notch_settings_say_how_it_looks_and_opens = function()
+    local look = Notch.look(Config.parse("", "test"))
+    Assert.equal(table.concat(look.beside, " "), "mark time"); Assert.equal(table.concat(look.buttons, " "), "new-window quick-terminal overview")
+    Assert.equal(look.open, "hover"); Assert.equal(look.delay, 0.15); Assert.equal(look.stay, 4); Assert.equal(look.width, 420)
+    Assert.equal(look.haptics, true); Assert.equal(look.moves, true); Assert.equal(look.display, "notch"); Assert.equal(look.fullScreen, true)
+    look = Notch.look(Config.parse("notch-beside = none\nnotch-buttons = settings\nnotch-open = click\nnotch-hover-delay = 0.5\nnotch-in-full-screen = false", "test"))
+    Assert.equal(#look.beside, 0); Assert.equal(table.concat(look.buttons, " "), "settings"); Assert.equal(look.open, "click"); Assert.equal(look.delay, 0.5); Assert.equal(look.fullScreen, false)
+    for text, reason in pairs({ ["notch-open = never"] = "must be hover or click", ["notch-hover-delay = 3"] = "0 to 2 seconds", ["notch-hover-delay = nan"] = "0 to 2 seconds",
+      ["notch-width = 900"] = "out%-of%-range", ["notch-after = 0"] = "out%-of%-range", ["notch-beside = all"] = "lists mark, time and name" }) do
+      local ok, message = pcall(Config.parse, text, "test")
+      Assert.truthy(not ok and tostring(message):find(reason), tostring(message))
+    end
+  end,
+
+  notch_waits_as_long_as_asked_and_sends_a_changed_look = function()
+    local w = world(1)
+    w.notch:configure(true, w.notch.show, false, true, 30, { width = 420 })
+    w.start(1, "make")
+    Assert.equal(#w.step(20).items, 0)
+    Assert.equal(#w.step(10).items, 1)
+    w.notch:configure(true, w.notch.show, false, true, 30, { width = 500 })
+    Assert.equal(w.step(1).look.width, 500)
+    w = world(1)
+    w.notch:configure(true, w.notch.show, false, true, 2)
+    w.start(1, "make"); w.step(3); w.finish(1, 1)
+    Assert.equal(w.step(1).items[1].kind, "failed", "a short one counts too")
+  end,
+
+  notch_settings_button_opens_settings = function()
+    local w = world(1)
+    w.manager.show_settings = function() w.log[#w.log + 1] = "settings"; return true end
+    w.step(1); w.choice = "settings"; w.notch:pump()
+    Assert.equal(w.log[#w.log], "settings")
+  end,
+
   notch_and_menu_bar_item_stay_with_a_start_folder_but_not_for_one_command = function()
     local Manager = require("kiwi.app.window_manager")
     local config = Config.parse("notch-panel = true\nmenu-bar-item = true", "test")

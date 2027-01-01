@@ -238,14 +238,15 @@ end
 function Manager:configure_menu_bar(configuration)
   self.menu_bar = self.menu_bar or require("kiwi.app.menu_bar").new(self, self.window_api)
   local wanted = configuration.menu_bar_item and not (self.options.command or self.options.record)
-  self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
+  self.menu_bar:configure(wanted == true, configuration.menu_bar_commands, require("kiwi.app.menu_bar").look(configuration), configuration.menu_bar_states)
 end
 
 function Manager:configure_notch(configuration)
   if not self.window_api.notch_set then return end
   self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api)
   local wanted = configuration.notch_panel and not (self.options.command or self.options.record)
-  self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
+  self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands,
+    configuration.notch_after, require("kiwi.app.notch").look(configuration))
 end
 
 function Manager:configure_settings(configuration, path)
@@ -257,6 +258,18 @@ end
 function Manager:show_settings()
   if not self.settings_window then return nil, "the Settings window is unavailable" end
   return self.settings_window:show()
+end
+
+-- Bring back the window used last, or any.
+function Manager:show_windows()
+  local chosen
+  for _, controller in ipairs(self.controllers) do
+    if controller.adapter and controller.adapter.bring_forward and not controller.options.quick_terminal
+      and (not chosen or controller == self.last_used) then chosen = controller end
+  end
+  if not chosen then return self:request_window(nil, { kind = "standalone" }) end
+  chosen.adapter.bring_forward()
+  return true
 end
 
 function Manager:settings_rejected(reason) if self.settings_window then self.settings_window:rejected(reason) end end

@@ -147,8 +147,26 @@ feature's options on its page. Kiwi does the same. The file stays the only store
 is one line in it. A new setting needs an entry in `Settings.pages`, and a test checks that
 the parser reads back what its control writes.
 
-Ideas from Alcove's settings that Kiwi does not have yet: open only on a click, no haptics,
-hide the panel in full screen or from screen recordings, choose the display.
+Opening on a click, haptics, full screen and the display can now be set, as in Alcove. Hiding
+from screen recordings was left out, because macOS no longer lets an app promise it.
+
+## Everything can be set up, agreed 2027-01-01
+
+**The owner wants every feature to be fully configurable, and easy to configure in Settings.**
+For each new or changed feature:
+
+- What a user could reasonably want otherwise is a setting, not a number in the code: when it
+  appears, how long it stays, what it shows, where, how it looks and moves, and whether it is on.
+- Each setting has a key in the file and a control in `Settings.pages`, applies without a
+  restart, and has a default that suits most people.
+- Pages stay easy to scan: common settings first, in groups, and rows that depend on a switch
+  follow it. Where a choice can be seen, a preview shows it.
+- Limits that protect Kiwi, and what should simply follow macOS, are not settings.
+- A setting that cannot keep its promise is left out, and the docs say why.
+
+The menu bar item, notch panel and shaders follow this.
+[The inventory](evidence/2027-01-01-configurable-features.md) lists what the other features
+still lack, with proposed settings. None of those are built yet.
 
 ## Live review and next batch, agreed 2027-01-01
 

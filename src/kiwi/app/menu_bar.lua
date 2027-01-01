@@ -4,6 +4,7 @@
 -- AppKit gets a new list only when something changed, never for time passing: the
 -- Swift side counts the seconds itself, and only while its menu is open.
 local Activity = require("kiwi.app.activity")
+local Config = require("kiwi.config")
 local Json = require("kiwi.json")
 local PaneText = require("kiwi.app.pane_text")
 local Reply = require("kiwi.app.agent_reply")
@@ -33,9 +34,17 @@ function MenuBar:shown()
   return self.wanted == true
 end
 
-function MenuBar:configure(wanted, commands)
+-- How the item looks and what its menu holds, for AppKit and for the sample in the Settings window.
+function MenuBar.look(configuration)
+  local show = {}
+  for _, name in ipairs(Config.lists["menu-bar-show"]) do if configuration.menu_bar_show[name] then show[#show + 1] = name end end
+  return { icon = configuration.menu_bar_icon, badge = configuration.menu_bar_badge, moves = configuration.menu_bar_animation, text = configuration.menu_bar_text,
+    hides = configuration.menu_bar_hide_when_idle, length = configuration.menu_bar_list_length, failedFor = configuration.menu_bar_failed_minutes * 60, show = Json.array(show) }
+end
+
+function MenuBar:configure(wanted, commands, look, states)
   if wanted ~= self.wanted then self.override = nil end -- a changed setting ends an earlier toggle
-  self.wanted, self.commands = wanted, commands
+  self.wanted, self.commands, self.appearance, self.states = wanted, commands, look, states
   self:sync()
 end
 
@@ -95,6 +104,7 @@ function MenuBar:collect(now)
       for id in pairs(workspace.panes) do ids[#ids + 1] = id end
       table.sort(ids)
       local looked_at = adapter.looked_at()
+      if looked_at and not (controller.options or {}).quick_terminal then self.manager.last_used = controller end
       for _, id in ipairs(ids) do
         local session = workspace.panes[id].session
         local state = Terminal.state(session.terminal)
@@ -122,16 +132,18 @@ function MenuBar:collect(now)
   return items, sessions, wait
 end
 
--- What the icon shows: what needs the user first, then failures not yet seen.
-function MenuBar.summary(items)
+-- What the icon shows: what needs the user first, then failures not yet seen; of these only `states`, if given.
+-- Also the words for it, how many there are of what it shows, and whether nothing is going on at all.
+function MenuBar.summary(items, states)
   local counts = { waiting = 0, failed = 0, running = 0 }
   for _, item in ipairs(items) do if not item.seen then counts[item.group] = counts[item.group] + 1 end end
   local parts = {}
   for _, group in ipairs({ "waiting", "failed", "running" }) do
     if counts[group] > 0 then parts[#parts + 1] = counts[group] .. " " .. group end
   end
-  local icon = counts.waiting > 0 and "waiting" or counts.failed > 0 and "failed" or counts.running > 0 and "running" or "idle"
-  return icon, #parts > 0 and table.concat(parts, ", ") or "nothing running"
+  local icon = "idle"
+  for _, group in ipairs({ "running", "failed", "waiting" }) do if counts[group] > 0 and (not states or states[group]) then icon = group end end
+  return icon, #parts > 0 and table.concat(parts, ", ") or "nothing running", counts[icon] or 0, #parts == 0
 end
 
 function MenuBar:update()
@@ -148,9 +160,9 @@ function MenuBar:update()
   end
   local signature = table.concat(parts, "\1")
   if self.present and signature == self.signature then return end
-  local icon, summary = MenuBar.summary(items)
+  local icon, summary, count, idle = MenuBar.summary(items, self.states)
   self.present, self.signature, self.sessions = true, signature, sessions
-  self.api.menu_bar_set(Json.encode({ icon = icon, summary = summary, items = Json.array(items) }))
+  self.api.menu_bar_set(Json.encode({ icon = icon, summary = summary, count = count, idle = idle, look = self.appearance, items = Json.array(items) }))
 end
 
 function MenuBar:timeout(timeout)
@@ -179,6 +191,10 @@ function MenuBar:pump()
   local done, reason = true, nil
   if choice == "new-window" then done, reason = self.manager:request_window(nil, { kind = "standalone" })
   elseif choice == "quick-terminal" then done, reason = self.manager:toggle_quick_terminal()
+  elseif choice == "overview" then done, reason = self.manager:pane_overview():toggle()
+  elseif choice == "show-kiwi" then done, reason = self.manager:show_windows()
+  elseif choice == "settings" then done, reason = self.manager:show_settings()
+  elseif choice == "quit" then self.manager:quit() -- asks first when something still runs
   elseif choice:match("^answer %d+ ") then
     local token, text = choice:match("^answer (%d+) (.*)$")
     self.manager:answer(tonumber(token), text) -- it reports and shows the pane itself

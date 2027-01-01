@@ -20,8 +20,8 @@ return {
       local name = Settings.name(item)
       Assert.equal(seen[name], nil); seen[name] = true
       Assert.equal(Settings.find(name), item)
-      if item.needs then Assert.truthy(Settings.find(item.needs), name .. " needs an unknown setting") end
-      local tries = item.kind == "switch" and { "true", "false", "true" } or item.kind == "shortcut" and { "ctrl+grave", "cmd+alt+k", "" } or item.kind == "font" and { "Menlo", 'Odd "Name"' }
+      for _, need in ipairs(type(item.needs) == "table" and item.needs or { item.needs }) do Assert.truthy(Settings.find(need:match("^[^=]+")), name .. " needs an unknown setting") end
+      local tries = item.kind == "switch" and { "true", "false", "true" } or item.kind == "shortcut" and { "ctrl+grave", "cmd+alt+k", "" } or item.kind == "font" and { "Menlo", 'Odd "Name"' } or item.kind == "file" and { '/a b/odd "x".wgsl', "none" }
         or item.kind == "number" and { item.minimum, item.maximum, math.min(item.maximum, item.minimum + item.step) } or {}
       if item.options then for index, option in ipairs(item.options) do tries[index] = option[1] end end
       Assert.truthy(#tries > 0, name)
@@ -125,6 +125,42 @@ return {
       choice = "closed"; settings:pump()
       settings:configure(Config.load(folder .. "/config"), folder .. "/config")
       Assert.equal(#sent, 2, "a closed window is not filled")
+    end)
+  end,
+
+  settings_do_not_keep_a_shader_that_does_not_work = function()
+    with_folder(function(folder)
+      local path, sent, choice, failure = folder .. "/config", {}, nil, nil
+      local good = "fn kiwi_effect(color: vec4<f32>, uv: vec2<f32>, time: f32, resolution: vec2<f32>) -> vec4<f32> { return color; }"
+      write(folder .. "/good.wgsl", good); write(folder .. "/bad.wgsl", "// one\n" .. good:gsub("return color", "return colour")); write(folder .. "/toy.wgsl", "void mainImage() {}"); write(folder .. "/empty.wgsl", "")
+      write(path, "# mine\ncustom-shader = good.wgsl\n")
+      local settings
+      settings = Settings.new({ reload_configuration = function() -- the host loads the file, then compiles the shader
+        local ok, loaded = pcall(Config.load, path)
+        if not ok then settings:rejected(loaded) elseif failure and loaded.custom_shader and loaded.custom_shader:find("bad", 1, true) then settings:rejected(failure) else settings:configure(loaded, path) end
+      end }, { settings_show = function(text) sent[#sent + 1] = Json.decode(text) end, settings_take = function() local now = choice; choice = nil; return now end })
+      settings:configure(Config.load(path), path); settings:show()
+      local function item(name) for _, page in ipairs(sent[#sent].pages) do for _, group in ipairs(page.groups) do for _, found in ipairs(group.items) do if found.name == name then return found end end end end end
+      local function ask(request) choice = request; settings:pump(); return sent[#sent].problem end
+      Assert.equal(item("custom-shader").value:match("[^/]*$"), "good.wgsl"); Assert.equal(item("custom-shader").overridden, nil, "a path from the file's folder is the same file")
+      Assert.equal(item("custom-shader-animation").enabled, true)
+      -- what wgpu says about line 2 of the file, behind the 25 lines that Kiwi puts before it
+      failure = "shader module surface-effect for pass surface-effect from postprocess.wgsl compilation failed: wgpu error 2: Validation Error\n\nShader '' parsing error: no definition in scope for identifier: `colour`\n   ┌─ wgsl:27:10\n"
+      Assert.equal(ask("set custom-shader " .. folder .. "/bad.wgsl"), "Not used: “bad.wgsl” has a mistake in or after line 2: no definition in scope for identifier: colour")
+      Assert.equal(read(path), "# mine\ncustom-shader = good.wgsl\n", "the old line is back")
+      settings:configure(Config.load(path), path) -- the watched file changed back
+      Assert.truthy(sent[#sent].problem:find("Not used", 1, true), "the reason stays to be read")
+      Assert.truthy(ask("set custom-shader " .. folder .. "/toy.wgsl"):find("no kiwi_effect function", 1, true))
+      Assert.truthy(ask("set custom-shader " .. folder .. "/empty.wgsl"):find("is empty", 1, true))
+      Assert.truthy(ask("set custom-shader " .. folder .. "/gone.wgsl"):find("“gone.wgsl” cannot be opened: No such file", 1, true), sent[#sent].problem)
+      Assert.equal(read(path), "# mine\ncustom-shader = good.wgsl\n")
+      ask("set custom-shader none")
+      Assert.equal(read(path), '# mine\ncustom-shader = ""\n'); Assert.equal(item("custom-shader").value, "none"); Assert.equal(item("custom-shader-animation").enabled, false)
+      ask("set custom-shader " .. folder .. "/good.wgsl")
+      Assert.equal(item("custom-shader").value, folder .. "/good.wgsl"); Assert.equal(sent[#sent].problem, nil)
+      failure = nil; os.remove(folder .. "/good.wgsl"); settings.manager:reload_configuration()
+      Assert.equal(sent[#sent].problem, "Not applied: “good.wgsl” cannot be opened: No such file or directory")
+      Assert.truthy(read(path):find("good.wgsl", 1, true), "only what was just chosen is taken back")
     end)
   end,
 
