@@ -18,8 +18,9 @@ function Activity.status(state)
   return state.program_status:summary()
 end
 
-local symbols = { blocked = "⚠", error = "✕", done = "✓" }
-local progress_symbols = { [2] = "✕", [3] = "⋯", [4] = "‖" }
+local symbols = { blocked = "⚠", error = "✕", done = "✓", paused = "‖" }
+local progress_kinds = { [2] = "error", [4] = "paused" }
+local blocked_text = { permission = "needs your permission", question = "has a question", auth = "needs you to sign in" }
 
 -- The fields of a program-status-changed event: the pane's summary record,
 -- or state "none" once nothing is left. The record's kind is `blocked_kind`
@@ -31,10 +32,11 @@ function Activity.event_fields(state)
     app = summary.app, title = summary.title, message = summary.message, seen = summary.seen }
 end
 
--- A short prefix for a tab or window title, from the panes' terminal states:
--- what needs the user first, then failures, running work and unseen results,
--- then OSC 9;4 progress. Empty when nothing is worth showing.
-function Activity.badge(states)
+-- What a tab's panes are doing, from their terminal states: what needs the user
+-- first, then failures, running work and unseen results, then OSC 9;4 progress.
+-- Returns a kind (`blocked`, `error`, `working`, `done` or `paused`) with its
+-- progress and, for OSC 7501, the record behind it; nil when nothing is worth showing.
+function Activity.mark(states)
   local best, best_progress
   for _, state in ipairs(states) do
     local summary = state.program_status:summary(true)
@@ -42,19 +44,34 @@ function Activity.badge(states)
     local report = state.progress_report
     if report and (not best_progress or report.state == 2) then best_progress = report end
   end
-  if best then
-    if best.state == "working" then return (best.progress and best.progress .. "%" or "⋯") .. " " end
-    local symbol = symbols[best.state]
-    if best.progress then symbol = symbol .. " " .. best.progress .. "%" end
-    return symbol .. " "
-  end
-  if best_progress then
-    local symbol = progress_symbols[best_progress.state]
-    local value = best_progress.progress and best_progress.progress .. "%"
-    if symbol and value then return symbol .. " " .. value .. " " end
-    return (symbol or value or "⋯") .. " "
-  end
-  return ""
+  if best then return best.state, best.progress, best end
+  if best_progress then return progress_kinds[best_progress.state] or "working", best_progress.progress end
+end
+
+-- The same as a short prefix for a title. `marked` leaves out what the tab itself shows.
+function Activity.badge(states, marked)
+  local kind, progress = Activity.mark(states)
+  if not kind or marked then return "" end
+  if progress then return (symbols[kind] and symbols[kind] .. " " or "") .. progress .. "% " end
+  return (symbols[kind] or "⋯") .. " "
+end
+
+local mark_text = { blocked = "needs you", error = "failed", working = "is working", done = "finished", paused = "is paused" }
+
+-- One line for the pointer resting on a tab's mark and for VoiceOver.
+function Activity.mark_text(kind, progress, record, since)
+  local text = (record and record.app and Activity.app_name(record.app) or "A program") .. " "
+    .. (kind == "blocked" and record and blocked_text[record.kind] or mark_text[kind])
+  if progress then text = text .. ", " .. progress .. "%" end
+  if since then text = text .. ", since " .. since end
+  local detail = record and (record.message ~= "" and record.message or record.title)
+  if detail and detail ~= "" then text = text .. "\n" .. detail end
+  return text
+end
+
+-- `claude-code` as `Claude Code`.
+function Activity.app_name(app)
+  return (app:gsub("[-_]+", " "):gsub("^%l", string.upper):gsub(" %l", string.upper))
 end
 
 -- How many of these terminals wait for the user: blocked, or with a failure or
@@ -67,8 +84,6 @@ function Activity.attention(states)
   end
   return count
 end
-
-local blocked_text = { permission = "needs your permission", question = "has a question", auth = "needs you to sign in" }
 
 -- One line describing a program status record, for a notification.
 function Activity.alert_text(record, maximum)

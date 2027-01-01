@@ -24,6 +24,18 @@ return {
     Assert.equal(Activity.badge({ pane("\27]7501;state=working\7"), pane("\27]7501;state=error\7") }), "✕ ")
   end,
 
+  a_tab_mark_says_who_is_working_and_replaces_the_title_symbol = function()
+    local agent = pane("\27]7501;state=working:app=claude-code\7")
+    local kind, progress, record = Activity.mark({ pane(), agent })
+    Assert.equal(kind, "working"); Assert.equal(progress, nil)
+    Assert.equal(Activity.mark_text(kind, progress, record, "09:12"), "Claude Code is working, since 09:12")
+    Assert.equal(Activity.badge({ agent }, true), "")
+    kind, progress, record = Activity.mark({ agent, pane("\27]7501;state=blocked:kind=permission:app=claude-code\7") })
+    Assert.equal(Activity.mark_text(kind, progress, record), "Claude Code needs your permission")
+    Assert.equal(Activity.mark({ pane("\27]9;4;4;5\7") }), "paused")
+    Assert.equal(Activity.mark_text(Activity.mark({ pane("\27]9;4;1;30\7") })), "A program is working, 30%")
+    Assert.equal(Activity.mark({ pane() }), nil)
+  end,
   badges_fall_back_to_osc_9_4_progress = function()
     Assert.equal(Activity.badge({ pane("\27]9;4;1;30\7") }), "30% ")
     Assert.equal(Activity.badge({ pane("\27]9;4;3\7") }), "⋯ ")

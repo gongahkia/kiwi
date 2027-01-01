@@ -702,20 +702,22 @@ most 64, and a terminal reset clears them.
 
 ### Program status and progress
 
-Programs can report what they are doing, and Kiwi shows it in front of each
-tab's title (on macOS, where each tab is a window, in the window title):
+Programs can report what they are doing, and Kiwi marks their tab with it. Claude
+Code does this by itself, so a turning ring shows which tabs are thinking. Rest
+the pointer on a tab to see which program it is, and since when.
 
-| Shown | Meaning |
-| --- | --- |
-| `⚠` | Blocked: the program needs you (a permission, a question or a sign-in) |
-| `✕` | Failed |
-| `42%` or `⋯` | Working, with or without a percentage |
-| `✓` | Done, and you have not looked at it yet |
-| `‖` | Progress paused |
+| On a tab | In the title, with one tab | Meaning |
+| --- | --- | --- |
+| Turning ring | `⋯` | Working. The ring stays still when macOS reduces motion |
+| Ring that fills | `42%` | Working, with a percentage |
+| Orange `!` | `⚠` | Blocked: the program needs you (a permission, a question or a sign-in) |
+| Green tick | `✓` | Done, and you have not looked at it yet |
+| Red cross | `✕` | Failed |
+| Gray pause | `‖` | Progress paused |
 
 A tab shows its most urgent pane, in that order. A `✓` or `✕` from a program
 status report clears once the pane has been in front of you in a focused
-window. Set `activity-indicators = false` to keep titles plain; reports still
+window. Set `activity-indicators = false` to remove the marks; reports still
 reach `list`, `program-status` and the events above.
 
 Program status reports (OSC 7501, below) can also reach you outside the window:

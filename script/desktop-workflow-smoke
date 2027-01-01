@@ -1803,26 +1803,32 @@ def exercise_marks_modes_and_undo(kiwi):
     pane = kiwi.ctl("list", window)["windows"][0]["tabs"][0]["panes"][0]["id"]
 
     # Work marks while a program runs; the next prompt clears working and blocked.
-    for name, sequence, mark in (("working", "7501;state=working:progress=40:app=probe", "40% "),
-                                 ("blocked", "7501;state=blocked:kind=question:app=probe", "\u26a0 "),
-                                 ("progress", "9;4;1;65", "65% "), ("progress-error", "9;4;2;65", "\u2715 65% ")):
+    # The tab carries them, so its title stays plain.
+    def tab(test, description):
+        return kiwi.until(window, lambda v: test(v.get("tab_status") or ""), description)
+    still = subprocess.run(["defaults", "read", "com.apple.universalaccess", "reduceMotion"], capture_output=True, text=True).stdout.strip() == "1"
+    for name, sequence, mark in (("working", "7501;state=working:app=claude-code", "working -1" + ("" if still else " turning") + "|Claude Code is working, since "),
+                                 ("percent", "7501;state=working:progress=40:app=probe", "working 40|Probe is working, 40%"),
+                                 ("blocked", "7501;state=blocked:kind=question:app=probe", "blocked -1|Probe has a question"),
+                                 ("progress", "9;4;1;65", "working 65|A program is working, 65%"), ("progress-error", "9;4;2;65", "error 65|A program failed, 65%")):
         kiwi.send(window, f"shell printf '\\033]{sequence}\\007'; read -k1 -s; printf '\\033]9;4;0\\007'")
-        title(window, lambda t: t.startswith(mark), f"{name} title mark")
+        shown = tab(lambda t: t.startswith(mark), f"{name} tab mark")
+        assert shown["title"][:1] not in "\u22ef\u26a0\u2715" and "%" not in shown["title"], shown["title"]
         kiwi.shot(window, f"08-mark-{name}")
         kiwi.send(window, "enter")
-        title(window, lambda t: not t.startswith(mark), f"{name} title mark cleared")
+        tab(lambda t: t == "", f"{name} tab mark cleared")
 
     # A result finished in a background tab is marked until the tab is seen.
     # It alerts once and counts on the Dock icon. The marks above were in view, so they did not.
     assert not kiwi.send(0, "status")[str(window)].get("alerts"), "work in the focused pane sent an alert"
     kiwi.send(window, "shell sleep 1.5; printf '\\033]7501;state=done:app=probe\\007'")
     kiwi.ctl("focus-tab", 1, 1)
-    title(window, lambda t: t.startswith("\u2713 "), "unseen result mark on a background tab")
+    tab(lambda t: t == "done -1|Probe finished", "unseen result mark on a background tab")
     kiwi.until(window, lambda v: v["alerts"] == ["bell true false", "probe finished"] and v["dock_badge"] == "1",
                "a background result alerted once")
     kiwi.shot(1, "09-background-tab-mark")
     kiwi.ctl("focus", pane)
-    title(window, lambda t: not t.startswith("\u2713 "), "result mark cleared once seen")
+    tab(lambda t: t == "", "result mark cleared once seen")
     kiwi.until(window, lambda v: v["dock_badge"] == "", "Dock badge cleared once seen")
 
     # A key mode: a real chord enters it, its keys act and are not typed, Escape leaves it.

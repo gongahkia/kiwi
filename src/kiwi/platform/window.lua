@@ -40,6 +40,8 @@ void kiwi_cocoa_window_set_subtitle(void* window, const char* text);
 int kiwi_cocoa_window_covered(void* window);
 int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
+int kiwi_tab_status_set(void *window, const char *kind, int progress, const char *text);
+const char *kiwi_tab_status_test(void *window);
 int kiwi_cocoa_secure_input(int wanted, int checked);
 int kiwi_cocoa_secure_input_holding(void);
 unsigned char IsSecureEventInputEnabled(void);
@@ -952,6 +954,17 @@ end
 
 function Window:set_title(title)
   glfw.lib.glfwSetWindowTitle(self.handle, title)
+end
+
+-- Marks the window's tab with what its programs do, or takes the mark off without a kind.
+-- Returns whether a tab bar is there to show it.
+function Window:set_tab_status(kind, progress, text)
+  return native.kiwi_tab_status_set(glfw.lib.glfwGetCocoaWindow(self.handle), kind or "", progress or -1, text or "") ~= 0
+end
+
+function Window:tab_status()
+  local text = native.kiwi_tab_status_test(glfw.lib.glfwGetCocoaWindow(self.handle))
+  return text ~= nil and ffi.string(text) or ""
 end
 
 -- Text beside the title that is not part of the tab's name.

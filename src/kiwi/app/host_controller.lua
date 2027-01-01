@@ -1896,6 +1896,18 @@ function Controller.run(window, host, options)
       return update.commit
     end
 
+    -- Marks the tab, and says whether the mark can be seen.
+    function panel.mark_tab(states)
+      if not window.set_tab_status then return false end
+      local Activity = require("kiwi.app.activity")
+      local kind, progress, record = Activity.mark(states)
+      if kind ~= panel.tab_kind then panel.tab_since = kind and os.date("%H:%M") end
+      local text = kind and Activity.mark_text(kind, progress, record, (kind == "working" or kind == "blocked") and panel.tab_since) or ""
+      if kind or panel.tab_kind then panel.tab_marked = window:set_tab_status(kind, progress, text) end
+      panel.tab_kind = kind
+      return kind ~= nil and panel.tab_marked
+    end
+
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
@@ -1910,9 +1922,11 @@ function Controller.run(window, host, options)
         host.set_attention(window, configuration.dock_badge and require("kiwi.app.activity").attention(states) or 0)
       end
       if configuration.activity_indicators then
-        -- Each AppKit tab is a window, so the window title
-        -- carries what this window's panes report.
-        title = require("kiwi.app.activity").badge(states) .. title
+        -- Each AppKit tab is a window. Its tab carries what this window's panes
+        -- report; without a tab bar the title does.
+        title = require("kiwi.app.activity").badge(states, panel.mark_tab(states)) .. title
+      elseif panel.tab_kind then
+        panel.mark_tab({})
       end
       if host.set_secure_input then
         panel.reading_secret = configuration.macos_auto_secure_input and window_focused
