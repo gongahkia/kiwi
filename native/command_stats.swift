@@ -47,14 +47,16 @@ private final class StatsTile: NSView {
   }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+  override func accessibilityChildren() -> [Any]? { [] }
   override func layout() {
     super.layout()
     name.frame = NSRect(x: 12, y: 9, width: bounds.width - 24, height: 14); value.frame = NSRect(x: 12, y: 24, width: bounds.width - 24, height: 28)
     note.frame = NSRect(x: 12, y: 53, width: bounds.width - 24, height: 14)
   }
   override func draw(_ dirty: NSRect) {
-    NSColor.labelColor.withAlphaComponent(0.05).setFill()
+    NSColor.labelColor.wash(0.05).setFill()
     NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    if KiwiDisplay.contrast { kiwiHairline.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8).stroke() }
   }
 }
 
@@ -97,6 +99,7 @@ private final class StatsChart: NSView {
         shape.addClip()
         NSColor.controlAccentColor.setFill(); whole.fill()
         NSColor.systemRed.setFill(); NSRect(x: x, y: floor - failed, width: width, height: failed).fill()
+        if KiwiDisplay.shapes && failed > 0 { kiwiHatch(NSBezierPath(rect: NSRect(x: x, y: floor - failed, width: width, height: failed))) }
         NSGraphicsContext.restoreGraphicsState()
         if CGFloat(bar.count) == most { // the scale
           let words = "\(bar.count)" as NSString, size = words.size(withAttributes: small)
@@ -142,9 +145,9 @@ private let statsColumns: [(id: String, title: String, width: CGFloat)] = [("nam
     for (control, items, name) in [(period, statsPeriods.map(\.1), "Period"), (sort, statsSorts.map(\.1), "Order"), (by, ["Commands", "Programs"], "Group by")] {
       control.segmentCount = items.count
       for (index, item) in items.enumerated() { control.setLabel(item, forSegment: index) }
-      control.trackingMode = .selectOne; control.target = self; control.action = #selector(chosen); control.setAccessibilityLabel(name); control.sizeToFit()
+      control.trackingMode = .selectOne; control.target = self; control.action = #selector(chosen); kiwiName(control, name); control.sizeToFit()
     }
-    folders.target = self; folders.action = #selector(chosen); folders.setAccessibilityLabel("Folder"); (folders.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingMiddle
+    folders.target = self; folders.action = #selector(chosen); kiwiName(folders, "Folder"); (folders.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingMiddle
     for column in statsColumns {
       let made = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
       made.title = column.title; made.width = column.width; made.minWidth = column.id == "name" ? 160 : column.width
@@ -154,7 +157,7 @@ private let statsColumns: [(id: String, title: String, width: CGFloat)] = [("nam
     }
     table.style = .inset; table.rowHeight = 26; table.usesAlternatingRowBackgroundColors = false; table.backgroundColor = .clear; table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
     table.dataSource = self; table.delegate = self; table.target = self; table.doubleAction = #selector(typeRow); table.allowsColumnReordering = false
-    table.setAccessibilityLabel("Commands")
+    table.setAccessibilityLabel("Commands"); table.setAccessibilityHelp("Return puts the command at the prompt")
     scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.drawsBackground = false
     empty.alignment = .center; empty.maximumNumberOfLines = 3; empty.lineBreakMode = .byWordWrapping
     for button in [keep, clear] { button.target = self; button.bezelStyle = .rounded; button.controlSize = .small; button.font = .systemFont(ofSize: 11) }
@@ -267,17 +270,8 @@ private let statsColumns: [(id: String, title: String, width: CGFloat)] = [("nam
       + listing.rows.map { line in statsColumns.map { value(line, $0.id) }.joined(separator: "|") }).joined(separator: "\n")
   }
   func picture(_ name: String, _ path: String) {
-    guard let window else { return }
-    window.appearance = NSAppearance(named: name == "dark" ? .darkAqua : .aqua)
-    canvas.layoutSubtreeIfNeeded(); table.layoutSubtreeIfNeeded()
-    guard let image = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return }
-    window.effectiveAppearance.performAsCurrentDrawingAppearance {
-      NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-      NSColor.windowBackgroundColor.setFill(); canvas.bounds.fill()
-      NSGraphicsContext.restoreGraphicsState()
-    }
-    canvas.cacheDisplay(in: canvas.bounds, to: image)
-    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    guard window != nil else { return }
+    _ = drawOffscreen(canvas, look: name, to: path) { canvas.layoutSubtreeIfNeeded(); table.layoutSubtreeIfNeeded() }
   }
   /// For the checks: a click on a control by its title, or a row by its number.
   func press(_ title: String) {

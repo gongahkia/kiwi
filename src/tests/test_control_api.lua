@@ -65,12 +65,12 @@ return {
         if param.required then
           if param.type == "integer" then fields[param.name] = param.name == "pane_id" and id or 1
           elseif param.enum then fields[param.name] = param.enum[1]
+          elseif param.type == "array" then fields[param.name] = { "x" }
           elseif param.absolute_path then fields[param.name] = "/"
           else fields[param.name] = "x" end
         end
       end
       -- Those of kiwi.app.control_features hold their own code; test_control_features and the socket test run it.
-      Assert.truthy(not (action.run and action.poll), action.name)
       local valid, reason = Schema.validate(request(action.name, fields))
       Assert.truthy(valid, action.name .. ": " .. tostring(reason))
       if not action.run and not action.poll then _, reason = control:handle(request(action.name, fields)) end

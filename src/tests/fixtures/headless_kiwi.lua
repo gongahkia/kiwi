@@ -21,6 +21,11 @@ local function read(name) local file = io.open(name, "rb"); local text = file an
 local api = setmetatable({ clock = clock, notes_text = function(file) return read(file) end, notes_add = function(file, text)
   local out = io.open(file, "ab"); if not out then return false end; out:write(text, "\n"); out:close(); return true end }, { __index = function() return none end })
 api.quick_screen = nil
+local Window = require("kiwi.platform.window") -- the script's menus are the real ones, in a stand-in menu bar
+for _, name in ipairs({ "script_menu_set", "script_menu_take", "apple_script_listen", "apple_script_take", "apple_script_reply" }) do api[name] = Window[name] end
+local menu_keys
+api.menu_shortcuts = function() return menu_keys end
+assert(Window.script_menu_test("stand-in"))
 
 local manager = Manager.new(none, { config = path }, { window_api = api, clock = clock })
 local transport = assert(require("kiwi.platform.control_socket").listen(os.getenv("KIWI_TEST_CONTROL")))
@@ -70,6 +75,7 @@ local function window(id)
         return { pid = tonumber(session.pty.pid), title = session.control_title or state.title, cwd = Pty.local_working_directory(state.shell.current_directory) } end,
       perform = function(action, request) return dispatcher:perform_window_action(action, request) end,
       pane_layout = function(action) return require("kiwi.app.interaction_actions").workspace(action, workspace, 80, 20) end,
+      focus_tab = function(tab) return workspace:focus_tab(tab) end, close_tab = function(tab) return workspace:close_tab(tab) end,
       rename = function(pane, title) workspace.panes[pane].session.control_title = title end,
       send_text = function(pane, text, paste) local session = workspace.panes[pane].session
         local bytes = require("kiwi.app.pane_text").input(Terminal.state(session.terminal), text, paste)
@@ -85,6 +91,7 @@ local function window(id)
   manager.controllers[#manager.controllers + 1] = controller
 end
 
+local menu_generation
 local function configure()
   local ok, loaded = pcall(Config.load, path, none, { appearance = "dark" })
   if not ok then return manager:settings_rejected(loaded) end
@@ -93,6 +100,7 @@ local function configure()
   manager:configure_command_log(loaded)
   manager:configure_menu_bar(loaded); manager:configure_notch(loaded)
   manager:configure_agents(loaded); manager:configure_text(loaded); manager.notes:register(1, manager.controllers[1].window)
+  manager:configure_apple_script(loaded)
   manager:configure_script(loaded.script, loaded.script_source)
   manager:configure_events(loaded)
 end
@@ -116,18 +124,43 @@ local function read_panes(controller)
   end
 end
 
+local answers = { menu = Window.script_menu_test, access = function(wanted) manager.control.access = assert(require("kiwi.app.control_schema").access(wanted)) end }
+
 Filesystem.ensure_new_file(path, "")
 window(1)
 io.stdout:write("ready\n"); io.stdout:flush()
 while not Filesystem.kind(directory .. "/quit") do
   if reload then reload = false; configure() end
   manager.control:drain()
+  if manager.apple_script then manager.apple_script:pump() end
   for _, controller in ipairs(manager.controllers) do read_panes(controller) end
   manager.agents:update()
   manager.control:flush()
-  if manager.scripting then manager.scripting:run() end
+  if manager.scripting then
+    manager:pump_script_menu()
+    manager.scripting:run()
+    if menu_generation ~= manager.scripting.generation then
+      menu_generation = manager.scripting.generation
+      menu_keys = require("kiwi.app.actions").new(manager.scripting:keys(configuration.keybindings), require("kiwi.ffi.glfw").constants, "OSX"):menu_shortcuts()
+    end
+    manager:show_script_menu()
+  end
+  for name, answer in pairs(answers) do -- what a test asks in a file
+    local file = directory .. "/" .. name .. "-"
+    local asked = read(file .. "request")
+    if asked then
+      os.remove(file .. "request")
+      write(name .. "-answer.part", answer(asked) or "none")
+      os.rename(file .. "answer.part", file .. "answer")
+    end
+  end
+  local source = read(directory .. "/apple-request") -- AppleScript, which this very process runs and answers
+  if source then os.remove(directory .. "/apple-request") end
+  local said = Window.apple_script_test(source)
+  if said then write("apple-answer.part", said); os.rename(directory .. "/apple-answer.part", directory .. "/apple-answer") end
   ffi.C.usleep(2000)
 end
+if manager.apple_script then Window.apple_script_listen(""); manager.apple_script:stop() end
 assert(manager.control.waiting == 0 and manager.control.looking == 0, "waiting clients leaked")
 if manager.scripting then write("titles", manager.scripting:title("window")) end
 transport:close()

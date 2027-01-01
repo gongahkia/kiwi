@@ -2,9 +2,10 @@
 -- another between frames, the one in front first, and nothing that is found is kept longer
 -- than the search.
 local HistoryText = require("kiwi.terminal.history_text")
+local Tuning = require("kiwi.tuning")
 local Terminal = require("kiwi.session.terminal")
 
-local SearchAll = { maximum_shown = 20, maximum_counted = 9999, maximum_query = 200, before = 24, after = 120, budget = 0.006 }
+local SearchAll = { maximum_counted = 9999, maximum_query = 200, before = 24, after = 120, budget = 0.006 }
 SearchAll.__index = SearchAll
 
 -- `options`: panes() lists { session = …, adapter = …, id = … }, clock()
@@ -66,7 +67,7 @@ function SearchAll:scan(state)
     end
     for index = #spots, 1, -1 do
       total = total + 1
-      if #found < SearchAll.maximum_shown then
+      if #found < Tuning.search_all_length then
         local row = row_of(offsets, count, spots[index] - 1)
         local line, match, size = excerpt(joined, spots[index], spots[index] + #needle - 1)
         local entry = state:document(scope):row(first + row)

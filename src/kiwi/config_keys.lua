@@ -51,7 +51,10 @@ now("notes-sidebar", "true", "notes-scope", "shared", "notes-folder", "/tmp/kiwi
   "compare-context", "9", "compare-font-size", "15")
 now("browser", "false", "browser-place", "window", "browser-width", "600", "browser-page-width", "phone", "browser-links", "all", "browser-live-reload", "false", "browser-from-shell", "false",
   "browser-stream-network", "true", "browser-keep-data", "false", "browser-popups", "false", "browser-in-projects", "false", "browser-inspector", "false", "browser-scripts", "true")
-now("macos-applescript", "false", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
+now("cursor-blink-interval", "0.8", "mouse-scroll-multiplier", "2.5", "word-separators", "words", "peek-delay", "0.6", "peek-show", "images",
+  "pin-delay", "1.5", "key-sequence-timeout", "2.5", "undo-close-count", "3", "rewind-pause", "0", "command-map-show", "failed", "search-all-length", "40",
+  "inbox-after", "30", "inbox-width", "320", "inbox-show", "waiting", "menu-bar-after", "5", "keep-awake-quiet-minutes", "20")
+now("macos-applescript", "false", "macos-applescript-access", "read-only", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
   "diagnostics-report", "true", "script", "@script")
 many("keybind", "ctrl+shift+f9 = new-tab", "command-palette-entry", 'title:"Again", action:reload-config', "hint-regex", "copy | KIWI-[0-9]+",
   "profile", '{"name":"again"}', "session-ssh-host", "build-machine", "custom-shader", "@shader")

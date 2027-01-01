@@ -159,30 +159,52 @@ Kiwi on macOS follows these AppKit conventions:
 The [native audit](evidence/2026-12-09-macos-native-audit.md) lists the macOS
 conventions that are still missing.
 
-## Bounded AppleScript actions
+## AppleScript and Shortcuts
 
-`Kiwi.app` is a real application process: `native/macos_app_host.c` loads the
-LuaJIT application in the executable LaunchServices starts, rather than
-forking a second terminal process. The bundle includes `Kiwi.sdef` and
-registers raw handlers with `NSAppleEventManager`. This makes a narrow
-AppleScript surface usable without exposing terminal contents or a general
-control plane.
+`Kiwi.app` is a real application process: `native/macos_app_host.c` loads the LuaJIT
+application in the executable LaunchServices starts, rather than forking a second
+terminal process. Script Editor shows its dictionary with File > Open Dictionary.
 
-The commands are `new terminal window`, `new terminal tab`, `next terminal
-tab`, `close terminal pane`, `split terminal right`, `split terminal down`,
-`reload Kiwi configuration`, and `open Kiwi configuration`. Each is an
-accepted/rejected request to the existing product-action dispatcher; it is not
-a promise that a later asynchronous configuration reload will succeed. No
-command can inject text, execute a shell command, name an arbitrary action, or
-inspect a terminal/session object. Kiwi therefore does not yet claim Ghostty's
-hierarchical scripting model.
+```applescript
+tell application "Kiwi"
+	set here to split current pane toward right side in folder "/tmp"
+	set name of here to "Tests"
+	set ran to run command "make test" waiting 60 in here
+	if exit_status of ran is not 0 then notify "Tests failed" for here
+	get working folder of every pane of window 1
+	set value of setting "font-size" to 15
+end tell
+```
 
-`macos-applescript = true` is the default configuration. Set it to `false` and
-reload configuration to remove the bridge from the live app. External clients
-must still be allowed to automate Kiwi by macOS; `make cocoa-automation-smoke`
-does not initiate that user-consent flow. It validates the staged bundle's
-scripting definition and invokes a bounded `New Tab` event in the live bundle
-process.
+- **Objects:** windows hold tabs, tabs hold panes, and there are settings. Window 1 is the one
+  used last. References by number, `id`, name, range and `whose` work. A pane tells its
+  name, folder, process, last command, exit status, screen text and whether it is busy.
+- **Commands:** `run command`, `send text`, `press keys`, `wait until`, `get output`, `search panes`,
+  `open window`, `open tab`, `split`, `focus`, `close`, `notify`, `read notes`, `add note` and
+  `run action`. They are the [control API's](CONTROL_API.md) actions under other names.
+- **Everything else:** `control "ACTION" with data {...}` does any action of the control API, for
+  example `control "settings-list" with data {query:"cursor"}`. Put bars around a word that
+  is also in the dictionary: `|settings| of result`.
+- **The eight commands from before** (`new terminal tab`, `split terminal right` and the others)
+  work as they did, on the active window, and need no permission of Kiwi's.
+
+`macos-applescript-access` says what scripts may do, with the
+[permissions](USER_GUIDE.md#local-workspace-automation) of the control API. The default, `state, control`, lets them see
+and arrange windows but not read text, type or change settings; a refused command says so.
+`full` allows everything. macOS also asks you once for each app that wants to script Kiwi, but
+probably not for a program that runs inside Kiwi, which is why the default is narrow.
+`macos-applescript = false` turns all of it off. Both apply on reload.
+
+In the Shortcuts app use the action "Run AppleScript", or "Run Shell Script" with `kiwi ctl`.
+Kiwi has no actions of its own there. Those need App Intents, whose description only the full
+Xcode can extract at build time, and nothing here has shown that macOS accepts them from
+an app that is signed only for this Mac.
+[`run-tests.applescript`](../examples/automation/run-tests.applescript) is a script to start from.
+
+An event is suspended and answered from Kiwi's main loop, so a long `run command` holds up
+neither Kiwi nor other scripts (`native/apple_script.swift`, `src/kiwi/app/apple_script.lua`). The
+dictionary is written by `script/control-api-docs`. `make cocoa-automation-smoke` invokes one of the
+eight older commands in the live bundle process and does not start the consent flow.
 `make release-check` additionally launches an extracted release `Kiwi.app`
 through LaunchServices after checking archive reproducibility. It
 does not read or replace the user's general clipboard, so it is not a test of

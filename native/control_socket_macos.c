@@ -1,4 +1,5 @@
 #define _DARWIN_C_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -59,7 +60,7 @@ int kiwi_darwin_control_open(const char *name, int server, char *path, size_t si
     int bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
     if (bound < 0 && errno == EADDRINUSE && abandoned(&address) && unlink(path) == 0) bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
     if (bound == 0) {
-      if (listen(fd, 16) == 0) return fd;
+      if (listen(fd, 128) == 0) return fd;
       unlink(path);
     }
   } else if (connect(fd, (struct sockaddr *)&address, address.sun_len) == 0 && same_user(fd)) {
@@ -67,6 +68,36 @@ int kiwi_darwin_control_open(const char *name, int server, char *path, size_t si
   }
   close(fd);
   return -1;
+}
+
+/* Whether the other side has closed. End-of-stream does not tell: clients close their sending half after the request. */
+int kiwi_darwin_control_gone(int fd) {
+  struct sockaddr_un address;
+  socklen_t size = sizeof(address);
+  return getpeername(fd, (struct sockaddr *)&address, &size) != 0;
+}
+
+/* The names in this user's folder, one per line. Nobody may answer there any more. Returns how many fit. */
+int kiwi_darwin_control_names(char *names, size_t size) {
+  char directory[64];
+  snprintf(directory, sizeof(directory), "/tmp/kiwi-control-%lu", (unsigned long)geteuid());
+  struct stat information;
+  if (lstat(directory, &information) != 0 || !S_ISDIR(information.st_mode) || information.st_uid != geteuid()) return 0;
+  DIR *opened = opendir(directory);
+  if (!opened) return 0;
+  int count = 0;
+  size_t used = 0;
+  for (struct dirent *entry; (entry = readdir(opened)) != NULL;) {
+    size_t length = strlen(entry->d_name);
+    if (length < 6 || strcmp(entry->d_name + length - 5, ".sock") != 0 || used + length - 4 >= size) continue;
+    memcpy(names + used, entry->d_name, length - 5);
+    used += length - 5;
+    names[used++] = '\n';
+    ++count;
+  }
+  closedir(opened);
+  names[used] = 0;
+  return count;
 }
 
 int kiwi_darwin_control_accept(int listener) {

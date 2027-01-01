@@ -243,7 +243,7 @@ end
 
 -- Letters and the space bar arrive as text on macOS.
 function Rewind:text(text)
-  if text == " " then self:toggle_play() elseif text and #text > 0 then self:hint() end
+  if text == " " then self:toggle_play() elseif text == "s" or text == "S" then self:next_speed() elseif text and #text > 0 then self:hint() end
 end
 
 -- Move along with playback and new output, rebuild the screen at most once, and refresh the timeline.

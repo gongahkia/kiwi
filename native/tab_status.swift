@@ -8,7 +8,7 @@ private let symbols: [String: (name: String, color: NSColor)] = [
   "done": ("checkmark.circle.fill", .systemGreen), "paused": ("pause.circle.fill", .secondaryLabelColor),
 ]
 
-@MainActor final class TabStatus: NSView {
+@MainActor final class TabStatus: NSView, KiwiRestyled {
   private(set) var kind = "", progress = -1
   private let track = CAShapeLayer(), ring = CAShapeLayer(), picture = NSImageView()
   static let side: CGFloat = 16
@@ -47,6 +47,7 @@ private let symbols: [String: (name: String, color: NSColor)] = [
     paint()
     turn()
   }
+  func kiwiRestyle() { paint(); turn() }
   private func paint() {
     let symbol = symbols[kind]
     (track.isHidden, ring.isHidden, picture.isHidden) = (symbol != nil, symbol != nil, symbol == nil)
@@ -57,7 +58,7 @@ private let symbols: [String: (name: String, color: NSColor)] = [
     CATransaction.begin()
     CATransaction.setDisableActions(progress < 0)
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      track.strokeColor = NSColor.labelColor.withAlphaComponent(0.15).cgColor
+      track.strokeColor = NSColor.labelColor.wash(0.15).cgColor
       ring.strokeColor = NSColor.controlAccentColor.cgColor
     }
     ring.strokeEnd = progress < 0 ? 0.7 : max(0.03, CGFloat(min(progress, 100)) / 100)
@@ -65,7 +66,7 @@ private let symbols: [String: (name: String, color: NSColor)] = [
   }
   private func turn() {
     ring.removeAnimation(forKey: "turn")
-    guard kind == "working", progress < 0, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    guard kind == "working", progress < 0, window != nil, !KiwiDisplay.still else { return }
     let animation = CABasicAnimation(keyPath: "transform.rotation.z")
     (animation.fromValue, animation.toValue, animation.duration) = (0, -CGFloat.pi * 2, 1.1)
     animation.repeatCount = .infinity

@@ -3,7 +3,7 @@ SelectionPointer.__index = SelectionPointer
 
 local bit = require("bit")
 
-local double_click_seconds = 0.4
+local double_click_seconds = 0.4 -- unless the event says what macOS is set to
 local click_distance = 4
 local scroll_seconds = 0.04
 local maximum_scroll_rows = 10
@@ -60,7 +60,7 @@ function SelectionPointer:next_click(event)
     return 1
   end
   local count = 1
-  if previous and event.time >= previous.time and event.time - previous.time <= double_click_seconds
+  if previous and event.time >= previous.time and event.time - previous.time <= (event.double_click or double_click_seconds)
     and math.abs(event.x - previous.x) <= click_distance
     and math.abs(event.y - previous.y) <= click_distance then
     count = previous.count < 3 and previous.count + 1 or 1

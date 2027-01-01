@@ -30,6 +30,9 @@ local function reacts(name, title, detail) return switch("mascot-reacts", title,
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
 local function notch(name, part, title, detail) return switch("notch-" .. name, title, detail, { part = part, needs = "notch-panel" }) end
 local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
+local function peeks(name, title, detail) return switch("peek-show", title, detail, { part = name, needs = "peek" }) end
+local function inboxes(name, title, detail) return switch("inbox-show", title, detail, { part = name }) end
+local function own(key, title, detail, more) return row("color", key, title, detail, more) end
 local function found(name, title, detail) return switch("palette-show", title, detail, { part = name }) end
 
 local themes = {}
@@ -52,12 +55,14 @@ Settings.pages = {
     { items = {
       switch("confirm-close", "Ask before closing", "When something still runs."),
       number("undo-close-seconds", "Undo Close", "How long a closed tab or pane can come back.", 0, 600, 5, { unit = "s", zero = "Off" }),
+      number("undo-close-count", "Closed ones kept", "In each window.", 1, 32, 1),
       switch("restore-scrollback", "Restore text", "Bring back recent text with a saved window."),
       switch("restore-command-blocks", "Restore commands", "Bring back finished commands with it."),
     } },
     { title = "Shell and scripting", items = {
       choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end. New tabs and panes only.", { { "auto", "Automatic" }, { "none", "Off" } }),
       switch("macos-applescript", "AppleScript and Shortcuts", "Let other apps control Kiwi."),
+      choice("macos-applescript-access", "They may", "Everything includes typing, reading your text and changing settings.", { { "state,control", "Open and arrange windows" }, { "read-only", "Only look, and read text" }, { "full", "Do everything" } }, { needs = "macos-applescript", free = true }),
     } },
   } },
   { id = "appearance", title = "Appearance", icon = "paintpalette.fill", color = "purple", preview = "theme", groups = {
@@ -68,6 +73,27 @@ Settings.pages = {
       choice("window-theme", "Title bar and sheets", nil, { { "auto", "Match the theme" }, { "system", "Follow macOS" }, { "light", "Light" }, { "dark", "Dark" } }),
       number("background-opacity", "Background opacity", nil, 0, 1, 0.05, { percent = true }),
       number("minimum-contrast", "Minimum contrast", "Makes faint text readable. 1 changes nothing.", 1, 21, 0.5),
+    } },
+    { title = "Text", items = {
+      row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
+      number("font-size", "Size", nil, 8, 48, 1, { unit = "px", top = 256 }),
+      switch("ligatures", "Ligatures", "Draw pairs such as -> as one sign, if the font has them."),
+      switch("contextual-alternates", "Shapes that fit their neighbors", "Contextual alternates, if the font has them."),
+      row("font", "font-family-bold", "Bold text", nil, { zero = "Same font" }),
+      row("font", "font-family-italic", "Slanted text", nil, { zero = "Same font" }),
+      row("font", "font-family-bold-italic", "Bold slanted text", nil, { zero = "Same font" }),
+      row("text", "font-features", "Font features", "Such as ss01, -zero or cv02=3.", { zero = "None" }),
+    } },
+    { title = "Cursor and space", items = {
+      choice("cursor-style", "Cursor", nil, { { "block", "Block" }, { "bar", "Bar" }, { "underline", "Underline" } }),
+      switch("cursor-style-blink", "Blinking cursor", "It stays still if macOS is set to prefer that."),
+      number("cursor-blink-interval", "Blink every", nil, 0.1, 2, 0.1, { unit = "s", needs = "cursor-style-blink" }),
+      number("window-padding-x", "Space at the sides", nil, 0, 60, 1, { unit = "px", top = 200 }),
+      number("window-padding-y", "Space above and below", nil, 0, 60, 1, { unit = "px", top = 200 }),
+    } },
+    { title = "Colors of your own", items = {
+      own("foreground", "Text", "These stay when you choose another theme."), own("background", "Background"),
+      own("selection-color", "Selection", nil, { usual = "#5e81ac" }), own("search-color", "Found text", nil, { usual = "#ebcb8b" }), own("hyperlink-color", "Links", nil, { usual = "#88c0d0" }),
     } },
     { title = "Ambient mode", items = {
       switch("ambient-mode", "Shift with the time of day", "Colors drift between a day and a night theme. Used in place of the theme above."),
@@ -81,17 +107,6 @@ Settings.pages = {
       choice("ambient-dusk-theme", "At dusk", nil, with("none", "None"), { needs = "ambient-mode" }),
       number("ambient-transition", "Drift for", "Following macOS it takes 5 minutes at most.", 0, 240, 10, { unit = "min", zero = "At once", needs = "ambient-mode" }),
     } },
-    { title = "Text", items = {
-      row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
-      number("font-size", "Size", nil, 8, 48, 1, { unit = "px", top = 256 }),
-      switch("ligatures", "Ligatures", "Draw pairs such as -> as one sign, if the font has them."),
-    } },
-    { title = "Cursor and space", items = {
-      choice("cursor-style", "Cursor", nil, { { "block", "Block" }, { "bar", "Bar" }, { "underline", "Underline" } }),
-      switch("cursor-style-blink", "Blinking cursor"),
-      number("window-padding-x", "Space at the sides", nil, 0, 60, 1, { unit = "px", top = 200 }),
-      number("window-padding-y", "Space above and below", nil, 0, 60, 1, { unit = "px", top = 200 }),
-    } },
     { title = "Effect over the whole window", items = {
       row("file", "custom-shader", "Shader", "A WGSL file with a kiwi_effect function, such as scan lines."),
       switch("custom-shader-animation", "Keep it moving", "For shaders that use time. Draws all the time, which takes more power.", { needs = "custom-shader" }),
@@ -103,25 +118,43 @@ Settings.pages = {
       number("command-timer-after", "Show the timer after", nil, 1, 60, 1, { unit = "s", top = 86400, needs = "command-timer" }),
       switch("progress-bar", "Progress bar", "A line along the top of a pane while its program reports progress."),
       switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
+      choice("command-map-show", "Show on the map", nil, { { "all", "Every command" }, { "failed", "Only those that failed" } }, { needs = "command-map" }),
+      switch("command-regions", "Lines between commands", "Where a prompt, a command and its output begin."),
+      own("command-region-color", "Color of these lines", nil, { usual = "#88c0d0", needs = "command-regions" }),
       number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
+      switch("widgets", "Widgets", "Buttons, charts and tables that programs draw."),
     } },
     { title = "Watching", items = {
       number("watch-interval", "Run a watched command every", "For new ones. Press + and - in the pane to change one.", 1, 60, 1, { unit = "s", top = 86400 }),
       choice("watch-highlight", "Mark what changed", nil, { { "last", "Since the last run" }, { "start", "Since the first run" }, { "off", "Never" } }),
       switch("watch-chart", "Chart numbers", "A number that changes, over time."),
       switch("watch-pause-hidden", "Pause when hidden", "Watched commands and followed files wait until you look at their pane."),
+      number("pin-delay", "Run a pinned command again after", "Once its files stop changing.", 0.1, 10, 0.1, { unit = "s" }),
     } },
     { title = "History", items = {
       number("scrollback-limit", "Lines kept", "In each pane.", 0, 200000, 5000, { top = 1000000, zero = "None" }),
+      number("scrollback-memory", "Memory for them", "In each pane. The oldest lines go when it is full.", 10, 500, 10, { unit = "MB", scale = mib, top = 4096 }),
       number("rewind-memory", "Rewind memory", "In each pane, for going back in time.", 0, 64, 4, { unit = "MB", zero = "Off", scale = mib, top = 1024 }),
+      number("rewind-pause", "Shorten pauses in Rewind to", "For what is recorded from now on.", 0, 60, 1, { unit = "s", zero = "Not at all", top = 3600 }),
       choice("scrollbar", "Scroll bar", nil, { { "always", "Show" }, { "never", "Hide" } }),
     } },
-    { title = "Mouse and looks inside", items = {
+    { title = "Text", items = {
+      choice("ambiguous-width", "Signs such as ○ and ※", "Two cells suit Chinese, Japanese and Korean text.", { { "1", "One cell" }, { "2", "Two cells" } }),
+    } },
+  } },
+  { id = "mouse", title = "Mouse & Peek", icon = "computermouse.fill", color = "gray", groups = {
+    { title = "Mouse and trackpad", items = {
+      number("mouse-scroll-multiplier", "Scrolling speed", "1 is as fast as macOS scrolls.", 0.1, 5, 0.1, { unit = "×", top = 10 }),
+      choice("word-separators", "A double click selects", "In the file you can list the characters that end a word.", { { "paths", "Whole paths and links" }, { "words", "Single words" } }, { free = true }),
       switch("cursor-click-to-move", "Click to move the cursor", "In the command you are typing."),
       switch("mouse-hide-while-typing", "Hide the pointer while typing"),
-      switch("peek", "Peek", "Look into a file, folder, image or link without opening it."),
-      switch("widgets", "Widgets", "Buttons, charts and tables that programs draw."),
+      choice("mouse-shift-capture", "Shift with the mouse", "In programs that use the mouse, such as editors.", { { "false", "Selects, unless the program asks" }, { "true", "Goes to the program, unless it declines" }, { "always", "Always goes to the program" }, { "never", "Always selects" } }),
       switch("overview-pinch", "Pinch for the overview", "Pinch on the trackpad to see every pane."),
+    } },
+    { title = "Peek", items = {
+      switch("peek", "Peek", "Hold Command and point at a name to look inside without opening it."),
+      number("peek-delay", "After pointing for", nil, 0, 2, 0.05, { unit = "s", zero = "At once", needs = "peek" }),
+      peeks("files", "Files and folders"), peeks("images", "Images"), peeks("colors", "Colors"), peeks("commits", "Git commits"),
     } },
   } },
   { id = "commands", title = "Palette & History", icon = "magnifyingglass", color = "green", groups = {
@@ -131,6 +164,7 @@ Settings.pages = {
       found("projects", "Saved projects"),
       found("settings", "Settings pages"),
     } },
+    { title = "Search in all tabs", items = { number("search-all-length", "Matches for each pane", "The latest ones.", 5, 100, 5) } },
     { title = "Command history", items = {
       choice("command-history", "Keep finished commands", "For recent commands and Command Stats. Commands typed after a space, or that look like they hold a password or key, are left out.",
         { { "session", "Until Kiwi quits" }, { "saved", "On this Mac" }, { "off", "Never" } }),
@@ -192,6 +226,7 @@ Settings.pages = {
     { items = {
       switch("menu-bar-item", "Show Kiwi in the menu bar", "An icon that says what runs, failed or waits, with a list of it."),
       switch("menu-bar-hide-when-idle", "Hide it when nothing is going on", nil, { needs = "menu-bar-item" }),
+      number("menu-bar-after", "For commands that take at least", "In the inbox too.", 1, 60, 1, { unit = "s", top = 3600 }),
     } },
     { title = "Icon", items = {
       choice("menu-bar-icon", "Style", nil, { { "filled", "Filled" }, { "outline", "Outline" } }, { needs = "menu-bar-item" }),
@@ -217,9 +252,14 @@ Settings.pages = {
     { items = {
       choice("drag-to-merge", "Join windows by dragging", "Drop a window on another to add it as a tab, or near a side to split.",
         { { "shift", "While holding Shift" }, { "pause", "After a short pause" }, { "never", "Never" } }),
-      switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
       switch("activity-indicators", "Marks on tabs", "What works, waits or failed in a tab you are not looking at."),
       switch("dock-badge", "Number on the Dock icon", "How many panes wait for you."),
+    } },
+    { title = "Inbox", items = {
+      switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
+      inboxes("waiting", "Needs You"), inboxes("working", "Working"), inboxes("settled", "Settled"),
+      number("inbox-after", "Finished commands that took at least", "Shorter ones only when they fail.", 1, 120, 1, { unit = "s", top = 3600 }),
+      number("inbox-width", "Width", nil, 220, 480, 4, { unit = "pt" }),
     } },
   } },
   { id = "quick", title = "Quick Terminal", icon = "rectangle.topthird.inset.filled", color = "indigo", groups = {
@@ -295,6 +335,7 @@ Settings.pages = {
     { items = {
       choice("macos-option-as-alt", "Option key", "As Alt it works in Emacs and shells, but types no accents.", { { "false", "Types accents" }, { "true", "Acts as Alt" }, { "left", "Left one acts as Alt" }, { "right", "Right one acts as Alt" } }),
       switch("macos-auto-secure-input", "Protect passwords", "Keeps other apps from reading what you type at a password prompt."),
+      number("key-sequence-timeout", "Wait for the next key", "In shortcuts of several keys, such as Control-A then C.", 0.2, 5, 0.2, { unit = "s" }),
     } },
   } },
   { id = "notifications", title = "Notifications", icon = "bell.badge.fill", color = "red", groups = {
@@ -304,6 +345,7 @@ Settings.pages = {
       choice("notify-on-program-status", "When a program needs you", "For programs that report it, such as coding agents.", policies),
       switch("program-status-sound", "With a sound"),
       choice("osc9-notifications", "Messages from programs", nil, { { "off", "Off" }, { "system", "As notifications" } }),
+      choice("osc9-progress", "Progress from programs", nil, { { "off", "Off" }, { "system", "In the title bar" } }),
       choice("bell", "Bell", nil, { { "system", "Sound and Dock" }, { "attention", "Dock only" }, { "off", "Off" } }),
     } },
   } },
@@ -311,6 +353,7 @@ Settings.pages = {
     { items = {
       switch("agent-changes", "Files an agent changed", "Keeps track of them while it works."),
       switch("keep-awake-while-working", "Keep the Mac awake", "While an agent works."),
+      number("keep-awake-quiet-minutes", "Until it has printed nothing for", nil, 1, 120, 1, { unit = "min", needs = "keep-awake-while-working" }),
     } },
   } },
   { id = "file", title = "Settings File", icon = "doc.text.fill", color = "gray", file = true, groups = {
@@ -356,6 +399,13 @@ function Settings.value(item, configuration)
     for index, size in ipairs(value) do parts[index] = size.value .. size.unit end
     return nil, table.concat(parts, ", ")
   end
+  if item.kind == "color" then
+    if type(value) == "number" then return ("#%06x"):format(bit.band(value, 0xffffff)) end
+    if value and #value == 9 then return nil, value end -- with its own opacity, which only the file can say
+    return value and value:lower() or item.usual
+  end
+  if item.kind == "text" then return configuration[item.key:gsub("-", "_") .. "_text"] or "none" end
+  if item.kind == "font" and item.zero then return value or "none" end
   if item.kind == "shortcut" then return value and value.text or "" end
   if item.kind == "file" then return value or "none" end
   if item.kind == "font" then
@@ -395,7 +445,11 @@ function Settings.text(item, chosen, configuration)
     return chosen
   end
   if item.kind == "file" and chosen == "none" then return '""' end -- also when an import sets one
-  if item.kind == "font" or item.kind == "file" then
+  if item.kind == "color" then
+    if not chosen:find("^#%x%x%x%x%x%x$") then return nil, "that is not a color" end
+    return chosen:lower()
+  end
+  if item.kind == "font" or item.kind == "file" or item.kind == "text" then
     if chosen == "" or chosen:find("%c") then return nil, "that is not a " .. item.kind end
     return '"' .. chosen:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
   end
@@ -591,6 +645,7 @@ end
 function Settings:set(name, chosen)
   local item = Settings.find(name)
   if not item then return nil, "unknown setting" end
+  if chosen == "none" and item.zero and item.kind ~= "number" then return self:write(item, nil) end -- what it is without a line
   local value, reason = Settings.text(item, chosen, self.configuration)
   if value and item.kind == "file" and chosen ~= "none" then local fine; fine, reason = check_shader(chosen); if not fine then return nil, reason end end
   if not value then return nil, reason end

@@ -1,7 +1,171 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!-- Written by script/control-api-docs from src/kiwi/app/apple_script.lua. -->
 <dictionary title="Kiwi Automation">
-  <suite name="Kiwi Automation" code="Kiwi" description="Bounded Kiwi window and workspace actions.">
+  <suite name="Kiwi Automation" code="Kiwi" description="Kiwi's windows, tabs, panes and settings, and what can be done with them.">
+    <command name="count" code="corecnte" description="Count windows, tabs, panes or settings.">
+      <direct-parameter type="specifier" description="Where to count."/>
+      <parameter name="each" code="kocl" type="type" optional="yes" description="What to count."/>
+      <result type="integer" description="How many there are."/>
+    </command>
+    <command name="exists" code="coredoex" description="Whether something exists.">
+      <direct-parameter type="any" description="What to look for."/>
+      <result type="boolean" description="Whether it exists."/>
+    </command>
+    <command name="run command" code="KiwiKRun" description="Run a command at a pane's prompt and wait for it. The best way to run something: it returns the output and the exit status. Needs the input and content permissions.">
+      <direct-parameter type="text" description="The command, as you would type it. No Return at the end. May have several lines."/>
+      <parameter name="waiting" code="Ktim" type="real" optional="yes" description="Seconds to wait for its end (default 30). It is not stopped when they pass."/>
+      <parameter name="until" code="Kunt" type="text" optional="yes" description="Return as soon as the new output has this text, with the command still running, as for a server."/>
+      <parameter name="showing at most" code="Kmax" type="integer" optional="yes" description="At most this many bytes of output: its start and its end, with a line between that says how much is missing."/>
+      <parameter name="in" code="Kinp" type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="pane_id, command (its ID), finished, output, lines (how many there are), seconds, and when known exit_status, truncated, and with until the line that matched. When not finished it is still running: use wait with for command and after the returned cursor, or send-keys ctrl+c."/>
+    </command>
+    <command name="send text" code="KiwiKTxt" description="Type text into a pane. To run a command use run-command, for keys send-keys. Needs the input permission.">
+      <direct-parameter type="text" description="UTF-8 text."/>
+      <parameter name="pressing return" code="Kret" type="boolean" optional="yes" description="True to press Return after it."/>
+      <parameter name="in" code="Kinp" type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="pane_id and the number of bytes queued."/>
+    </command>
+    <command name="press keys" code="KiwiKKey" description="Press keys in a pane, such as enter, ctrl+c or up, as its program expects them. Needs the input permission.">
+      <direct-parameter description="Keys in order: enter, tab, escape, space, backspace, delete, up, down, left, right, home, end, page_up, page_down, f1 to f12 or one character, each after ctrl+, alt+ or shift+ if wanted.">
+        <type type="text" list="yes"/>
+        <type type="text"/>
+      </direct-parameter>
+      <parameter name="in" code="Kinp" type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="pane_id and the number of bytes sent."/>
+    </command>
+    <command name="wait until" code="KiwiKWai" description="Wait until something happens in a pane: its shell is at the prompt, a command ends, text appears or the program exits. Needs the content permission.">
+      <direct-parameter type="moment" description="What to wait for."/>
+      <parameter name="showing" code="Kwtx" type="text" optional="yes" description="The text, for text. It also counts when it is there already, or was typed; run-command with until looks at new output only."/>
+      <parameter name="since" code="Kaft" type="integer" optional="yes" description="For command: an event cursor from before you started it, so that a quick command is not missed."/>
+      <parameter name="waiting" code="Ktim" type="real" optional="yes" description="Seconds to wait (default 30)."/>
+      <parameter name="in" code="Kinp" type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="pane_id, and exit_status for command and exit when known, or the line for text. Error code timeout when it did not happen."/>
+    </command>
+    <command name="get output" code="KiwiKOut" description="Read what a finished command printed, all of it, some lines, or the lines with a word. Needs the content permission.">
+      <direct-parameter type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <parameter name="of command" code="Kcmd" type="integer" optional="yes" description="Command ID from commands. Omit for the last one."/>
+      <parameter name="matching" code="Kmat" type="text" optional="yes" description="Only lines with this text, each after its number. Put | between several, as in error|fail. Without capitals it also finds capitals."/>
+      <parameter name="from line" code="Klfr" type="integer" optional="yes" description="From this line of the output; 1 is the first, -20 the 20th from the end."/>
+      <parameter name="to line" code="Klto" type="integer" optional="yes" description="To this line, inclusive. -1 is the last."/>
+      <result type="text" description="output, lines (how many the whole output has), and when they apply label, exit_status, matches and truncated. At most 128 KiB."/>
+    </command>
+    <command name="search panes" code="KiwiKFnd" description="Find text on the screens and in the history of every pane, or of one. Needs the content permission.">
+      <direct-parameter type="text" description="What to find. Without capitals it also finds capitals."/>
+      <parameter name="in" code="Kinp" type="pane" optional="yes" description="Only this pane."/>
+      <result type="any" description="panes: each with pane_id, window_id, total and the newest matches: text (the line), start and length in bytes."/>
+    </command>
+    <command name="open window" code="KiwiKOWd" description="Open a window. Needs the control permission.">
+      <parameter name="in folder" code="Kfol" type="text" optional="yes" description="Absolute working directory for the new shell."/>
+      <parameter name="with profile" code="Kwpr" type="text" optional="yes" description="Name of a configured launch profile."/>
+      <result type="window" description="The new window."/>
+    </command>
+    <command name="open tab" code="KiwiKOTb" description="Open a tab in a window. Needs the control permission.">
+      <parameter name="in" code="Kinw" type="window" optional="yes" description="The window. Without it the one of the tell block, or the current one."/>
+      <parameter name="in folder" code="Kfol" type="text" optional="yes" description="Absolute working directory for the new shell."/>
+      <parameter name="with profile" code="Kwpr" type="text" optional="yes" description="Name of a configured launch profile."/>
+      <result type="pane" description="The new pane."/>
+    </command>
+    <command name="split" code="KiwiKSpl" description="Split a pane, starting a new shell beside or below it. Needs the control permission.">
+      <direct-parameter type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <parameter name="toward" code="Kdir" type="direction" description="Where the new pane goes."/>
+      <parameter name="in folder" code="Kfol" type="text" optional="yes" description="Absolute working directory for the new shell."/>
+      <parameter name="with profile" code="Kwpr" type="text" optional="yes" description="Name of a configured launch profile."/>
+      <result type="pane" description="The new pane."/>
+    </command>
+    <command name="focus" code="KiwiKFoc" description="Show a window, tab or pane and make it the active one. Needs the control permission.">
+      <direct-parameter type="specifier" description="The window, tab or pane."/>
+    </command>
+    <command name="close" code="coreclos" description="Close a window, tab or pane. What runs in it ends. Needs the control permission.">
+      <direct-parameter type="specifier" description="The window, tab or pane."/>
+    </command>
+    <command name="notify" code="KiwiKNot" description="Show a macOS notification. Clicking it brings the pane's window forward. Needs the control permission.">
+      <direct-parameter type="text" description="What it says."/>
+      <parameter name="with title" code="Ktit" type="text" optional="yes" description="Its title (default Kiwi)."/>
+      <parameter name="for" code="Kinp" type="pane" optional="yes" description="The pane. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="pane_id. macOS decides whether it appears."/>
+    </command>
+    <command name="read notes" code="KiwiKNRd" description="Read the notes. Needs the content permission.">
+      <parameter name="from" code="Kscp" type="notes kind" optional="yes" description="The project's notes or the shared ones. Omit for the ones Kiwi shows."/>
+      <parameter name="in" code="Kinw" type="window" optional="yes" description="The window. Without it the one of the tell block, or the current one."/>
+      <result type="text" description="path and text, at most 128 KiB."/>
+    </command>
+    <command name="add note" code="KiwiKNAd" description="Add text at the end of the notes. Needs the control permission.">
+      <direct-parameter type="text" description="The text."/>
+      <parameter name="to" code="Kscp" type="notes kind" optional="yes" description="The project's notes or the shared ones. Omit for the ones Kiwi shows."/>
+      <parameter name="in" code="Kinw" type="window" optional="yes" description="The window. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="path."/>
+    </command>
+    <command name="run action" code="KiwiKAct" description="Run any action that a key can have, on a window's active pane. Needs the control permission.">
+      <direct-parameter type="text" description="An action from actions, such as scroll-to-top, lua:NAME or enter-mode:NAME."/>
+      <parameter name="in" code="Kinw" type="window" optional="yes" description="The window. Without it the one of the tell block, or the current one."/>
+      <result type="record" description="name. Actions marked input need that permission too. A lua: action runs after the reply."/>
+    </command>
+    <command name="control" code="KiwiKCtl" description="Any other action of Kiwi's control API, which docs/CONTROL_API.md lists. It needs the permission named there.">
+      <direct-parameter type="text" description="The action, such as settings-list."/>
+      <parameter name="with data" code="Kdat" type="record" optional="yes" description="Its fields, such as {query:&quot;font&quot;}."/>
+      <result type="any" description="What it returns."/>
+    </command>
+    <enumeration name="moment" code="KeWt">
+      <enumerator name="shell prompt" code="KePr" description="prompt"/>
+      <enumerator name="command end" code="KeCm" description="command"/>
+      <enumerator name="shown text" code="KeTx" description="text"/>
+      <enumerator name="program exit" code="KeEx" description="exit"/>
+    </enumeration>
+    <enumeration name="direction" code="KeDr">
+      <enumerator name="right side" code="KeRt" description="right"/>
+      <enumerator name="bottom side" code="KeDn" description="down"/>
+    </enumeration>
+    <enumeration name="notes kind" code="KeSc">
+      <enumerator name="project notes" code="KePj" description="project"/>
+      <enumerator name="shared notes" code="KeSh" description="shared"/>
+    </enumeration>
+    <class name="application" code="capp" description="Kiwi.">
+      <property name="name" code="pnam" type="text" access="r" description="Kiwi."/>
+      <property name="frontmost" code="pisf" type="boolean" access="r" description="Whether Kiwi is the active app."/>
+      <property name="version" code="vers" type="text" access="r" description="The version of Kiwi."/>
+      <property name="current window" code="KcWn" type="window" access="r" description="The window used last."/>
+      <property name="current pane" code="KcPn" type="pane" access="r" description="The active pane of that window."/>
+      <element type="window" access="r"/>
+      <element type="tab" access="r"/>
+      <element type="pane" access="r"/>
+      <element type="setting" access="r"/>
+    </class>
+    <class name="window" code="cwin" description="A Kiwi window. Window 1 is the one used last.">
+      <property name="id" code="ID  " type="integer" access="r" description="Its number, which stays the same while it exists."/>
+      <property name="name" code="pnam" type="text" access="r" description="The title of its active pane."/>
+      <property name="current tab" code="KcTb" type="tab" access="r" description="The tab that it shows."/>
+      <property name="current pane" code="KcPn" type="pane" access="r" description="The active pane of that tab."/>
+      <element type="tab" access="r"/>
+      <element type="pane" access="r"/>
+    </class>
+    <class name="tab" code="Ktab" description="A tab, with one pane or several.">
+      <property name="id" code="ID  " type="integer" access="r" description="Its number, which stays the same while it exists."/>
+      <property name="name" code="pnam" type="text" access="r" description="The title of its active pane."/>
+      <property name="selected" code="Ksel" type="boolean" access="r" description="Whether its window shows it."/>
+      <property name="zoomed" code="Kzoo" type="boolean" access="r" description="Whether one pane fills it."/>
+      <property name="current pane" code="KcPn" type="pane" access="r" description="Its active pane."/>
+      <element type="pane" access="r"/>
+    </class>
+    <class name="pane" code="Kpan" description="A terminal with its shell.">
+      <property name="id" code="ID  " type="integer" access="r" description="Its number, which stays the same while it exists."/>
+      <property name="name" code="pnam" type="text" description="Its title. Set it to give it one of your own; empty gives the program's back."/>
+      <property name="active" code="Kact" type="boolean" access="r" description="Whether it is the active pane of its tab."/>
+      <property name="working folder" code="Kcwd" type="text" access="r" description="The folder its shell is in."/>
+      <property name="process id" code="Kpid" type="integer" access="r" description="The process number of its shell."/>
+      <property name="profile name" code="Kprf" type="text" access="r" description="The profile it was opened with."/>
+      <property name="screen text" code="Kscr" type="text" access="r" description="What it shows now. Needs the content permission."/>
+      <property name="busy" code="Kbsy" type="boolean" access="r" description="Whether a command runs in it. Needs the content permission."/>
+      <property name="last command" code="Klcm" type="text" access="r" description="The command that ran last or runs now. Needs the content permission."/>
+      <property name="last exit status" code="Klex" type="integer" access="r" description="How the last command ended, 0 for success. Needs the content permission."/>
+    </class>
+    <class name="setting" code="Kset" description="A setting of Kiwi, named as in its configuration file.">
+      <property name="name" code="pnam" type="text" access="r" description="Its name, such as font-size."/>
+      <property name="value" code="valL" type="text" description="What it is now. Setting it writes your configuration file and needs the settings permission."/>
+      <property name="default value" code="Kdef" type="text" access="r" description="What it is without a line in the file."/>
+    </class>
+  </suite>
+  <suite name="Kiwi Actions" code="KiwA" description="Simple commands for the active window, from before Kiwi had objects.">
     <command name="new terminal window" code="KiwiNWdw" description="Open a new Kiwi terminal window.">
       <result type="boolean" description="Whether Kiwi accepted the action."/>
     </command>

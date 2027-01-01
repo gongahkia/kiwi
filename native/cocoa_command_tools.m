@@ -5,6 +5,8 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
+extern void kiwi_say_soon(const char *topic, const char *text);  // native/display.swift
+
 typedef void (*KiwiCocoaToolsAction)(uint32_t action, uint32_t row, uint32_t column, const char *value, size_t bytes);
 
 enum { EDIT = 1, BLOCKS, RESULTS, TEMPLATE };
@@ -30,6 +32,7 @@ enum { MAX_DRAFT_BYTES = 8192, MAX_ROWS = 4096, MAX_COLUMNS = 16 };
 @property(nonatomic, assign) BOOL partial;
 - (void)refreshRowsKeepingSelection:(BOOL)keep;
 - (void)emit:(NSUInteger)action;
+- (void)say:(NSString *)text;
 - (BOOL)routeKey:(NSEvent *)event;
 - (void)press:(NSButton *)sender;
 @end
@@ -321,6 +324,12 @@ static void build_template(KiwiCocoaTools *tools, const char *preview, const cha
   return NO;
 }
 
+- (void)say:(NSString *)text {
+  self.status.stringValue = text;
+  self.status.cell.accessibilityElement = text.length > 0;
+  kiwi_say_soon("tools", text.UTF8String);
+}
+
 - (void)press:(NSButton *)sender {
   [self emit:(NSUInteger)sender.tag];
 }
@@ -343,7 +352,7 @@ static void build_template(KiwiCocoaTools *tools, const char *preview, const cha
     if (editor.hasMarkedText) return;
     value = editor.string ?: self.destination.stringValue;
     if ([value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096) {
-      self.status.stringValue = @"File path is too long";
+      [self say:@"File path is too long"];
       return;
     }
   }
@@ -357,7 +366,7 @@ static void build_template(KiwiCocoaTools *tools, const char *preview, const cha
   size_t removed = [[view.string substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
   size_t added = [replacement lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
   if (current - removed + added > MAX_DRAFT_BYTES) {
-    self.status.stringValue = @"Draft is limited to 8 KiB";
+    [self say:@"Draft is limited to 8 KiB"];
     return NO;
   }
   return YES;
@@ -365,7 +374,7 @@ static void build_template(KiwiCocoaTools *tools, const char *preview, const cha
 
 - (void)textDidChange:(NSNotification *)notification {
   (void)notification;
-  self.status.stringValue = @"";
+  [self say:@""];
 }
 
 - (BOOL)routeKey:(NSEvent *)event {
@@ -420,6 +429,26 @@ static void build_template(KiwiCocoaTools *tools, const char *preview, const cha
 }
 @end
 
+static KiwiCocoaTools *make_tools(int kind, const char *const *columns, size_t count, KiwiCocoaToolsAction callback) {
+  BOOL compose = kind == EDIT;
+  KiwiCocoaTools *tools = [[[KiwiCocoaTools alloc] initWithContentRect:NSMakeRect(0, 0, compose ? 540 : 660, compose ? 330 : 400)
+    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
+    backing:NSBackingStoreBuffered defer:NO] autorelease];
+  tools.releasedWhenClosed = NO;
+  tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table", @"Save Workspace Template"][kind - EDIT];
+  tools.minSize = NSMakeSize(440, 230);
+  tools.delegate = tools;
+  tools.kind = kind;
+  tools.callback = callback;
+  tools.status = [NSTextField labelWithString:@""];
+  tools.status.cell.accessibilityElement = NO;  // until it says something
+  tools.status.textColor = NSColor.secondaryLabelColor;
+  if (compose) build_composer(tools);
+  else if (kind == TEMPLATE) build_template(tools, columns[0], columns[1]);
+  else build_table(tools, columns, count);
+  return tools;
+}
+
 int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *columns, size_t count, KiwiCocoaToolsAction callback) {
   if (kind < EDIT || kind > TEMPLATE || callback == NULL) return 0;
   if ((kind == EDIT && count != 0) || (kind != EDIT && (columns == NULL || count == 0 || count > MAX_COLUMNS))) return 0;
@@ -427,24 +456,9 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
   @autoreleasepool {
     NSWindow *owner = owner_window(window);
     if (owner == nil || tools_for(owner) != nil) return 0;
-    BOOL compose = kind == EDIT;
-    KiwiCocoaTools *tools = [[[KiwiCocoaTools alloc] initWithContentRect:NSMakeRect(0, 0, compose ? 540 : 660, compose ? 330 : 400)
-      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
-      backing:NSBackingStoreBuffered defer:NO] autorelease];
-    if (tools == nil) return 0;
-    tools.releasedWhenClosed = NO;
+    KiwiCocoaTools *tools = make_tools(kind, columns, count, callback);
     tools.appearance = owner.effectiveAppearance; // the window's theme can differ from the system's
-    tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table", @"Save Workspace Template"][kind - EDIT];
-    tools.minSize = NSMakeSize(440, 230);
-    tools.delegate = tools;
-    tools.kind = kind;
-    tools.callback = callback;
-    tools.status = [NSTextField labelWithString:@""];
-    tools.status.textColor = NSColor.secondaryLabelColor;
     objc_setAssociatedObject(owner, &tools_key, tools, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (compose) build_composer(tools);
-    else if (kind == TEMPLATE) build_template(tools, columns[0], columns[1]);
-    else build_table(tools, columns, count);
 
     NSRect screen = owner.screen.visibleFrame;
     NSRect frame = tools.frame;
@@ -455,6 +469,20 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
     [owner addChildWindow:tools ordered:NSWindowAbove];
     [tools makeKeyAndOrderFront:nil];
     return 1;
+  }
+}
+
+// The content of a panel for the checks, which never show it. The panel stays around.
+NSView *kiwi_cocoa_tools_sample(int kind) {
+  @autoreleasepool {
+    const char *columns[] = { kind == TEMPLATE ? "2 panes\n  make watch" : "Command", kind == TEMPLATE ? "/tmp/work.json" : "Exit", "Output" };
+    KiwiCocoaTools *tools = [make_tools(kind, columns, kind == EDIT ? 0 : kind == TEMPLATE ? 2 : 3, NULL) retain];
+    if (tools.table != nil) {
+      [tools.rows addObjectsFromArray:@[@[@"make test", @"2", @"1 test failed"], @[@"git status --short --branch", @"0", @"## main"]]];
+      [tools refreshRowsKeepingSelection:NO];
+    }
+    if (kind == EDIT) tools.draft.string = @"for file in *.lua; do\n  luac -p \"$file\"\ndone";
+    return tools.contentView;
   }
 }
 
@@ -496,7 +524,7 @@ void kiwi_cocoa_tools_close(GLFWwindow *window) {
 void kiwi_cocoa_tools_status(GLFWwindow *window, const char *status) {
   @autoreleasepool {
     KiwiCocoaTools *tools = tools_for(owner_window(window));
-    tools.status.stringValue = [NSString stringWithUTF8String:status] ?: @"";
+    [tools say:[NSString stringWithUTF8String:status] ?: @""];
   }
 }
 

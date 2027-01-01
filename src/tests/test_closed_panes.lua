@@ -1,4 +1,5 @@
 local Assert = require("tests.assert")
+local Tuning = require("kiwi.tuning")
 local ClosedPanes = require("kiwi.app.closed_panes")
 local Workspace = require("kiwi.session.workspace")
 
@@ -119,21 +120,21 @@ return {
   kept_closes_expire_are_capped_and_undo_newest_first = function()
     local workspace, closes, log, clock = fixture()
     workspace:new_tab(session("base"))
-    for index = 1, ClosedPanes.maximum + 2 do
+    for index = 1, Tuning.undo_close_count + 2 do
       local pane = workspace:split("vertical", session("p" .. index))
       clock.now = index
       assert(closes:close_pane(workspace.panes[pane.id]))
     end
-    Assert.equal(closes:count(), ClosedPanes.maximum)
+    Assert.equal(closes:count(), Tuning.undo_close_count)
     Assert.equal(table.concat(log.destroyed, ","), "p1,p2")
     local pane_id = assert(closes:undo())
-    Assert.equal(workspace.panes[pane_id].session.name, "p" .. (ClosedPanes.maximum + 2))
+    Assert.equal(workspace.panes[pane_id].session.name, "p" .. (Tuning.undo_close_count + 2))
     assert(workspace:close_pane(pane_id))
     clock.now = 13.5
     closes:expire()
     Assert.equal(table.concat(log.destroyed, ","), "p1,p2,p3")
     closes:discard_all()
     Assert.equal(closes:count(), 0)
-    Assert.equal(#log.destroyed, ClosedPanes.maximum + 1)
+    Assert.equal(#log.destroyed, Tuning.undo_close_count + 1)
   end,
 }

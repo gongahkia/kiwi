@@ -773,16 +773,16 @@ function State:hyperlink_at_cursor()
 end
 
 -- Double-click words keep paths, URLs and flags whole; blanks, quotes, brackets and box drawing end them.
-local word_breaks = {}
-for character in ("\t \"'`|:;,()[]{}<>$"):gmatch(".") do word_breaks[character:byte()] = true end
-word_breaks[0xa0], word_breaks[0x3000] = true, true
+-- The setting word-separators can say otherwise.
+local Tuning = require("kiwi.tuning")
 local maximum_word_cells = 8192
 
 local function word_cell(row, column)
   local cell = row.cells[column]
   local codepoint = cell and cell.codepoints and cell.codepoints[1]
   if not codepoint then return false end
-  if codepoint == 0x3a then -- the colon in https://, which a soft wrap can cut
+  local word_breaks = Tuning.breaks
+  if codepoint == 0x3a and word_breaks[0x3a] and word_breaks.links then -- the colon in https://, which a soft wrap can cut
     local first, second = row.cells[column + 1], row.cells[column + 2]
     if not first then return row.wrapped == true end
     return first.glyph == "/" and (second and second.glyph == "/" or not second and row.wrapped == true)

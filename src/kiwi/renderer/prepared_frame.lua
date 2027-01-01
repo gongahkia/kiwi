@@ -4,6 +4,7 @@
 -- upload its LuaJIT buffers directly, but must acknowledge a model update only
 -- after their uploads succeed.
 local ffi = require("ffi")
+local Tuning = require("kiwi.tuning")
 local CommandRegions = require("kiwi.renderer.command_regions")
 local Color = require("kiwi.renderer.color")
 local Hyperlink = require("kiwi.renderer.hyperlink")
@@ -142,7 +143,7 @@ function PreparedFrame.cursor_descriptor(model)
     visible = model.cursor.visible ~= false,
     style = style,
     shape = model.typing_elsewhere and "hollow" or details.shape, -- keys do not go to this pane
-    blink = not model.typing_elsewhere and details.blink and modes.cursor_blink ~= false,
+    blink = not model.typing_elsewhere and not Tuning.steady_cursor and details.blink and modes.cursor_blink ~= false,
     color = color,
   }
 end
@@ -326,6 +327,17 @@ function PreparedFrame:discard_model(plan)
   self.pending_model = nil
 end
 
+-- Whether the cursor is in the dark half of its blinking, and the seconds until that changes. It starts
+-- over where the cursor comes to rest, so that it can always be seen while typing.
+function PreparedFrame:blink(cursor, time)
+  if not cursor.blink or self.blink_column ~= cursor.column or self.blink_row ~= cursor.row then
+    self.blink_column, self.blink_row, self.blink_from = cursor.column, cursor.row, time
+  end
+  local half = Tuning.cursor_blink_interval
+  local phase = math.floor((time - self.blink_from) / half + 1e-3)
+  return cursor.blink and phase % 2 == 1, self.blink_from + (phase + 1) * half - time
+end
+
 function PreparedFrame:prepare_frame(model, time, debug_dirty, debug_boundaries, options)
   options = options or {}
   assert(type(time) == "number", "prepared frame time must be numeric")
@@ -349,7 +361,7 @@ function PreparedFrame:prepare_frame(model, time, debug_dirty, debug_boundaries,
   self.frame[0].show_boundaries = debug_boundaries and 1 or 0
   self.frame[0].cursor_visible = cursor.visible and 1 or 0
   self.frame[0].cursor_shape = cursor_shape_values[cursor.shape]
-  self.frame[0].cursor_blink = cursor.blink and 1 or 0
+  self.frame[0].cursor_blink = self:blink(cursor, time) and 1 or 0
   self.frame[0].cursor_red = cursor.color.red / 255
   self.frame[0].cursor_green = cursor.color.green / 255
   self.frame[0].cursor_blue = cursor.color.blue / 255

@@ -115,6 +115,23 @@ return transport success while leaving text and selection unchanged. The fixture
 records the result and verifies state preservation instead of treating the
 transport return code as proof of editability.
 
+## Panels
+
+The panels Kiwi draws itself (inbox, notes, compare, palette, stats, Settings, sheets, notch,
+timeline, rewind, find bar, overview and Peek) follow a few rules:
+
+- `kiwiName` names a control. AppKit hands a control's cell to VoiceOver, so a label set only on
+  the view can be lost. `kiwiDecoration` marks what sight alone needs.
+- A control that Tab cannot reach says in its help which key to press.
+- `kiwiSay` announces what changed without the user having gone there; `kiwiSaySoon` waits until it
+  stops changing. A list that is one view tells VoiceOver where the keyboard went with `kiwiMoved`.
+- Colors and motion ask `KiwiDisplay` (`native/display.swift`). A view that keeps colors in layers
+  has `kiwiRestyle`, which runs when a setting changes.
+
+`make test-panels` walks the tree of each panel without a window and fails on what breaks the
+rules. It cannot tell whether the words make sense when spoken, nor how VoiceOver moves in a real
+window.
+
 ## M9 smoke evidence
 
 `make accessibility-smoke` runs the deterministic semantic tests and reports the

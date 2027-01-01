@@ -26,6 +26,10 @@ Scripting.maximum_timers = 16
 Scripting.minimum_interval_seconds = 1
 Scripting.maximum_status = 8
 Scripting.maximum_status_bytes = 80
+Scripting.maximum_menus = 8
+Scripting.maximum_menu_items = 128
+Scripting.maximum_menu_depth = 3
+Scripting.maximum_menu_title_bytes = 80
 Scripting.maximum_queued_events = 1024
 Scripting.events_per_run = 256
 Scripting.failures_before_disable = 5
@@ -56,7 +60,7 @@ function Scripting.new(control, options)
     clock = options.clock or os.clock,
     report = options.report or function(message) io.stderr:write("Kiwi script: ", message, "\n") end,
     queue = {}, queue_head = 1, queue_tail = 0, dropped = 0, pending_actions = {},
-    handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, generation = 0,
+    handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, menus = {}, menu_entries = {}, generation = 0, menu_generation = 0, menu_serial = 0,
   }, Scripting)
   control:add_listener(function(event)
     if self.source == nil then return end
@@ -174,6 +178,7 @@ function Scripting:environment(registry)
     if type(name) ~= "string" or #name > Scripting.maximum_action_name_bytes or not name:match(Scripting.action_pattern) then
       error("action names use letters, digits, _ and -, at most 64 bytes")
     end
+    if name:sub(1, 6) == "_menu-" then error("names that start with _menu- are Kiwi's own") end
     if type(callback) ~= "function" then error("kiwi.action needs a function") end
     if registry.actions[name] == nil then
       registry.action_count = registry.action_count + 1
@@ -192,6 +197,7 @@ function Scripting:environment(registry)
     registry.bindings[#registry.bindings + 1], self.generation = parsed, self.generation + 1
   end
   kiwi.bind = self:library(registry.bind)
+  kiwi.menu = self:library(function(title, items) return self:define_menu(registry, title, items) end)
   -- `kiwi.every(seconds, run)` calls a function again and again.
   kiwi.every = self:library(function(seconds, callback)
     if type(seconds) ~= "number" or seconds ~= seconds or seconds < Scripting.minimum_interval_seconds or seconds > 86400 then error("kiwi.every needs 1 to 86400 seconds") end
@@ -270,7 +276,7 @@ function Scripting:environment(registry)
 end
 
 local function new_registry()
-  return { handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, count = 0, action_count = 0 }
+  return { handlers = {}, wildcard = {}, actions = {}, views = {}, bindings = {}, timers = {}, status = {}, menus = {}, menu_entries = {}, count = 0, action_count = 0 }
 end
 
 -- Loads the configured script, or unloads it when `source` is nil. A script
@@ -280,6 +286,7 @@ function Scripting:configure(path, source)
   if source == nil then
     self.path, self.source = nil, nil
     self.handlers, self.wildcard, self.actions, self.views, self.bindings, self.timers, self.status = {}, {}, {}, {}, {}, {}, {}
+    self.menus, self.menu_entries, self.menu_generation = {}, {}, self.menu_generation + 1
     self.generation = self.generation + 1
     self.queue, self.queue_head, self.queue_tail, self.pending_actions = {}, 1, 0, {}
     return true
@@ -298,6 +305,7 @@ function Scripting:configure(path, source)
   self.path, self.source = path, source
   self.handlers, self.wildcard, self.actions, self.views = registry.handlers, registry.wildcard, registry.actions, registry.views
   self.bindings, self.timers, self.status, self.generation = registry.bindings, registry.timers, registry.status, self.generation + 1
+  self.menus, self.menu_entries, self.menu_generation = registry.menus, registry.menu_entries, self.menu_generation + 1
   self.control:record_event({ kind = "script-loaded" })
   -- Events from before the script (re)loaded are not replayed.
   self.queue, self.queue_head, self.queue_tail = {}, 1, 0
@@ -341,6 +349,7 @@ end
 function Scripting:keys(configured)
   local all = {}
   for _, parsed in ipairs(self.bindings) do all[#all + 1] = parsed end
+  for _, menu in ipairs(self.menus) do for _, parsed in ipairs(menu.bindings) do all[#all + 1] = parsed end end
   for _, parsed in ipairs(configured) do all[#all + 1] = parsed end
   return all
 end
@@ -352,10 +361,105 @@ function Scripting:title(title, pane_id)
   return #parts > 0 and table.concat(parts, " · ") .. " — " .. title or title
 end
 
+-- `kiwi.menu(title, items)` puts a menu in the menu bar, replaces the one it made before under that title, or takes it
+-- away for nil. A title Kiwi has already, such as File, gets the items as a section of their own. An item is "separator"
+-- or a table: `title`, then `run` (a function), `action` (any action a key can have) or `items` (a submenu), and if
+-- wanted `key`, `enabled` and `checked`.
+local builtin_menus = { File = true, Edit = true, View = true, Window = true, Help = true }
+local item_fields = { title = true, run = true, action = true, items = true, key = true, enabled = true, checked = true }
+function Scripting:define_menu(registry, title, items)
+  local function check_title(text, what)
+    local maximum = Scripting.maximum_menu_title_bytes
+    if type(text) ~= "string" or text == "" or #text > maximum or text:find("%c") or Schema.clean_text(text, maximum) ~= text then error(what .. " needs a title of one line, at most " .. maximum .. " bytes", 0) end
+  end
+  check_title(title, "a menu")
+  if title == "Kiwi" then error("the Kiwi menu takes no items of a script; use another title", 0) end
+  if items ~= nil and type(items) ~= "table" then error("kiwi.menu needs a list of items, or nil to take the menu away", 0) end
+  local place, others = nil, 0
+  for index, menu in ipairs(registry.menus) do if menu.title == title then place = index else others = others + menu.count end end
+  local menu = { title = title, items = {}, bindings = {}, entries = {}, keys = {}, count = 0, builtin = builtin_menus[title] }
+  local function build(source, target, depth)
+    if depth > Scripting.maximum_menu_depth then error("menus go at most " .. Scripting.maximum_menu_depth .. " levels deep", 0) end
+    for _, item in ipairs(source) do
+      menu.count = menu.count + 1
+      if others + menu.count > Scripting.maximum_menu_items then error("at most " .. Scripting.maximum_menu_items .. " menu items", 0) end
+      if item == "separator" then target[#target + 1] = { separator = true }
+      else
+        if type(item) ~= "table" then error("a menu item is a table or \"separator\"", 0) end
+        check_title(item.title, "a menu item")
+        local label = "menu item " .. item.title
+        for field in pairs(item) do if not item_fields[field] then error(label .. " has no field " .. tostring(field), 0) end end
+        for _, field in ipairs({ "enabled", "checked" }) do if item[field] ~= nil and type(item[field]) ~= "boolean" then error(label .. ": " .. field .. " must be true or false", 0) end end
+        if (item.run and 1 or 0) + (item.action and 1 or 0) + (item.items and 1 or 0) ~= 1 then error(label .. " needs one of run, action or items", 0) end
+        local built = { title = item.title, enabled = item.enabled ~= false, checked = item.checked == true }
+        if item.items then
+          if type(item.items) ~= "table" or item.key ~= nil then error(label .. ": items must be a list, and a submenu has no key", 0) end
+          built.items = {}
+          build(item.items, built.items, depth + 1)
+        else
+          if item.key ~= nil and type(item.key) ~= "string" then error(label .. ": key must be text, such as cmd+shift+d", 0) end
+          if item.run then
+            if type(item.run) ~= "function" then error(label .. ": run must be a function", 0) end
+            -- Named after its key, so that a menu that only changes what it shows leaves the keys of every window alone.
+            local name
+            if item.key then name = "_menu-key-" .. item.key:lower():gsub("[^a-z0-9]+", "-"):sub(1, 50)
+            else self.menu_serial = self.menu_serial + 1; name = "_menu-item-" .. self.menu_serial end
+            menu.entries[name] = { callback = item.run, failures = 0, item = built }
+            built.action = "lua:" .. name
+          else
+            if type(item.action) ~= "string" or not (Actions.known(item.action)) then error(label .. ": unknown action " .. tostring(item.action), 0) end
+            built.action = item.action
+          end
+          if item.key then
+            local ok, parsed = pcall(Actions.parse, item.key .. " = " .. built.action, 0)
+            if not ok or parsed.clear then error(label .. ": " .. (tostring(parsed):gsub("^.*configuration line 0 ", "its key ")), 0) end
+            for _, used in ipairs(menu.keys) do if used == item.key .. "=" .. built.action or item.run and used:match("^(.-)=lua:_menu%-key") == item.key then error(label .. ": another item has the key " .. item.key, 0) end end
+            if built.enabled then menu.keys[#menu.keys + 1], menu.bindings[#menu.bindings + 1] = item.key .. "=" .. built.action, parsed end -- a greyed item's key is free
+          end
+        end
+        target[#target + 1] = built
+      end
+    end
+  end
+  if items then build(items, menu.items, 1) end
+  local before = place and registry.menus[place]
+  if items and not place and #registry.menus >= Scripting.maximum_menus then error("at most " .. Scripting.maximum_menus .. " menus", 0) end
+  for index, other in ipairs(registry.menus) do
+    if index ~= place then for name in pairs(menu.entries) do if other.entries[name] then error("another menu has the key of " .. menu.entries[name].item.title, 0) end end end
+  end
+  for name in pairs(before and before.entries or {}) do registry.menu_entries[name] = nil end
+  for name, entry in pairs(menu.entries) do registry.menu_entries[name] = entry end
+  if not items or #menu.items == 0 then
+    if place then table.remove(registry.menus, place) end
+  else registry.menus[place or #registry.menus + 1] = menu end
+  if table.concat(before and before.keys or {}, "\n") ~= table.concat(menu.keys, "\n") then self.generation = self.generation + 1 end
+  self.menu_generation = self.menu_generation + 1
+end
+
+-- The menus as the main menu shows them, with the keys that count there.
+function Scripting:main_menu(shortcuts)
+  local Json = require("kiwi.json")
+  local function shown(items)
+    local list = Json.array({})
+    for index, item in ipairs(items) do
+      local entry = item.action and self.menu_entries[item.action:sub(5)]
+      local key = item.enabled and shortcuts[item.action]
+      if item.separator then list[index] = {}
+      elseif item.items then list[index] = { title = item.title, checked = item.checked, items = shown(item.items) }
+      else list[index] = { title = item.title, action = item.action, checked = item.checked, enabled = item.enabled and not (entry and entry.disabled), key = key and key.key or nil, modifiers = key and key.modifiers or nil } end
+    end
+    return list
+  end
+  local menus = Json.array({})
+  for index, menu in ipairs(self.menus) do menus[index] = { title = menu.title, items = shown(menu.items) } end
+  return menus
+end
+
 -- Key bindings and palette entries queue actions; they run from the main
 -- loop so a script never runs inside a window's event handling.
 function Scripting:queue_action(name, context)
-  if not self.actions[name] then
+  if name:sub(1, 6) == "_menu-" and not self.menu_entries[name] then return false end -- the menu changed meanwhile
+  if not self.actions[name] and not self.menu_entries[name] then
     self.report("no Lua action named " .. tostring(name))
     return false
   end
@@ -410,8 +514,11 @@ function Scripting:run()
   local actions = self.pending_actions
   self.pending_actions = {}
   for _, request in ipairs(actions) do
-    local entry = self.actions[request.name]
-    if entry then self:invoke(entry, "action " .. request.name, request.context) end
+    local entry = self.actions[request.name] or self.menu_entries[request.name]
+    if entry then
+      self:invoke(entry, entry.item and "menu item " .. entry.item.title or "action " .. request.name, request.context)
+      if entry.disabled then self.menu_generation = self.menu_generation + 1 end
+    end
   end
   for _, timer in ipairs(self.timers) do
     local now = self.control.clock()

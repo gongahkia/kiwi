@@ -206,11 +206,26 @@ void kiwi_cocoa_menu_bar_checked(int checked);
 void kiwi_cocoa_notch_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
+int kiwi_notch_focus(void);
+int kiwi_display(int which);
+double kiwi_double_click_seconds(void);
+void kiwi_never_activate(void);
+void kiwi_display_watch(void);
+void kiwi_say_soon(const char* topic, const char* text);
+const char* kiwi_display_test(const char* settings);
 int kiwi_settings_show(const char* json, int front);
 int kiwi_paste_review(void* window, const char* json);
 char* kiwi_choose_file(void* window, const char* prompt, const char* message, const char* directory);
 void free(void* pointer);
-int kiwi_paste_review_picture(const char* json, int dark, const char* path);
+int kiwi_paste_review_picture(const char* json, const char* look, const char* path);
+int kiwi_project_picture(const char* json, const char* look, const char* path);
+int kiwi_reply_picture(const char* title, const char* question, const char* look, const char* path);
+int kiwi_rewind_picture(double width, const char* look, const char* path);
+void* kiwi_cocoa_bar_sample(const char* name, int width);
+void* kiwi_cocoa_chrome_sample(void);
+void* kiwi_cocoa_tools_sample(int kind);
+int kiwi_panel_draw(void* view, const char* look, const char* path);
+const char* kiwi_panel_audit(void);
 const char* kiwi_settings_take(void);
 void kiwi_settings_reveal(const char* path);
 const char* kiwi_settings_test(const char* request);
@@ -223,6 +238,13 @@ void kiwi_mascot_notch(int liveliness);
 const char* kiwi_mascot_test(void* window, int click);
 int kiwi_mascot_picture(const char* path, double side);
 const char* kiwi_menu_bar_take(void);
+void kiwi_apple_script_listen(const char* events);
+const char* kiwi_apple_script_take(void);
+void kiwi_apple_script_reply(const char* json);
+const char* kiwi_apple_script_test(const char* source);
+int kiwi_script_menu_set(const char* json);
+const char* kiwi_script_menu_take(void);
+const char* kiwi_script_menu_test(const char* request);
 const char* kiwi_menu_bar_test(const char* request);
 int kiwi_project_begin(void* window, const char* json);
 void kiwi_project_cancel(void* window);
@@ -403,7 +425,7 @@ function Window.new(width, height, title, options)
     self.modifiers = modifiers
     if self.on_pointer then
       local x, y = self:cursor_position()
-      self.on_pointer({ kind = "button", button = button, action = action == glfw.constants.press and "press" or action == glfw.constants.release and "release" or "unknown", time = glfw.lib.glfwGetTime(), x = x, y = y, modifiers = modifiers })
+      self.on_pointer({ kind = "button", button = button, action = action == glfw.constants.press and "press" or action == glfw.constants.release and "release" or "unknown", time = glfw.lib.glfwGetTime(), double_click = native_ok and native.kiwi_double_click_seconds() or nil, x = x, y = y, modifiers = modifiers })
     end
   end)
   self.callbacks.scroll = ffi.cast("GLFWscrollfun", function(_, xoffset, yoffset)
@@ -750,9 +772,17 @@ function Window:choose_file(prompt, message, directory)
 end
 
 -- Draws the sheet into a file without showing it.
-function Window.paste_review_picture(question, dark, path)
-  return native.kiwi_paste_review_picture(Window.paste_review_json(question), dark and 1 or 0, path) ~= 0
-end
+-- For the checks: draw a panel that no window shows, "light" or "dark" with "-contrast", into a file, or nowhere for "".
+function Window.paste_review_picture(question, look, path) return native.kiwi_paste_review_picture(Window.paste_review_json(question), look, path) ~= 0 end
+function Window.project_picture(request, look, path) return native.kiwi_project_picture(request, look, path) ~= 0 end
+function Window.reply_picture(title, question, look, path) return native.kiwi_reply_picture(title, question, look, path) ~= 0 end
+function Window.rewind_picture(width, look, path) return native.kiwi_rewind_picture(width, look, path) ~= 0 end
+function Window.bar_sample(name, width) return native.kiwi_cocoa_bar_sample(name, width) end
+function Window.chrome_sample() return native.kiwi_cocoa_chrome_sample() end
+function Window.tools_sample(kind) return native.kiwi_cocoa_tools_sample(kind) end
+function Window.panel_draw(view, look, path) return native.kiwi_panel_draw(view, look, path) ~= 0 end
+-- What VoiceOver would find in the panel drawn last: a line for each problem, then one for each element.
+function Window.panel_audit() return ffi.string(native.kiwi_panel_audit()) end
 
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,
 -- and nil when the platform has no native alert (callers then close as before).
@@ -776,6 +806,7 @@ end
 -- Show the given shortcuts, from Actions:menu_shortcuts(), as menu key equivalents.
 function Window:set_cocoa_menu_shortcuts(shortcuts)
   assert(type(shortcuts) == "table", "Cocoa menu shortcuts must be a table")
+  Window.menu_keys = shortcuts -- the script's menus show them too
   for identifier, name in pairs(cocoa_menu_actions) do
     local shortcut = shortcuts[name]
     native.kiwi_cocoa_menu_set_shortcut(identifier, shortcut and shortcut.key or nil, shortcut and shortcut.modifiers or 0)
@@ -1619,6 +1650,15 @@ local function text(value) if value ~= nil then return ffi.string(value) end end
 function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~= 0, "the menu bar item rejected its listing") end
 -- Show the notch panel with this JSON listing, or remove it for nil.
 function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "the notch panel rejected its listing") end
+function Window.notch_focus() return native.kiwi_notch_focus() ~= 0 end
+-- The Mac's accessibility settings for the display. The checks can pretend others, and read what was said since.
+function Window.reduce_transparency() return native.kiwi_display(1) ~= 0 end
+function Window.never_activate() native.kiwi_never_activate() end -- for test programs
+function Window.steady_cursor() return native.kiwi_display(4) ~= 0 end
+function Window.display_watch() native.kiwi_display_watch() end
+function Window.display_test(settings) return ffi.string(native.kiwi_display_test(settings)) end
+-- To VoiceOver, once this topic's text has stopped changing.
+function Window.say_soon(topic, words) native.kiwi_say_soon(topic, words) end
 function Window.settings_show(listing, front) assert(native.kiwi_settings_show(listing, front and 1 or 0) ~= 0, "the Settings window rejected its listing") end
 function Window.settings_open(path, reveal) if reveal then native.kiwi_settings_reveal(path) else native.kiwi_open_text_file(path) end end
 function Window.palette_fill(entries, heading) return native.kiwi_palette_show(nil, Window.palette_listing(entries, heading), nil, nil) ~= 0 end
@@ -1640,6 +1680,15 @@ function Window.notch_take() return text(native.kiwi_notch_take()) end
 function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
 function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
+-- The Lua script's menus in the main menu: a JSON array, and the action of each item that was chosen.
+function Window.menu_shortcuts() return Window.menu_keys end
+function Window.script_menu_set(menus) assert(native.kiwi_script_menu_set(menus) ~= 0, "the main menu rejected the script's menus") end
+function Window.script_menu_take() return text(native.kiwi_script_menu_take()) end
+function Window.script_menu_test(request) return text(native.kiwi_script_menu_test(request)) end
+function Window.apple_script_listen(events) native.kiwi_apple_script_listen(events) end
+function Window.apple_script_take() return text(native.kiwi_apple_script_take()) end
+function Window.apple_script_reply(answer) native.kiwi_apple_script_reply(answer) end
+function Window.apple_script_test(source) return text(native.kiwi_apple_script_test(source)) end
 function Window.notification_take_answer() return text(native.kiwi_cocoa_notification_take_answer()) end
 function Window.notification_answer_smoke(token, answer) native.kiwi_cocoa_notification_answer_smoke(token, answer) end
 function Window.changes_start(id, directory, base) native.kiwi_changes_start(id, directory, base) end

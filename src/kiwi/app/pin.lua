@@ -1,7 +1,8 @@
 -- A pinned command: what it is, which changes run it again and when. No drawing,
 -- no clock and no processes; pin_runner.lua has those.
+local Tuning = require("kiwi.tuning")
 local Pin = { version = 1, maximum_command_bytes = 1024, maximum_directory_bytes = 2048,
-  settle = 0.3, longest_wait = 2, after_run = 1, maximum_repeats = 3, longest_interval = 86400 }
+  longest_wait = 2, after_run = 1, maximum_repeats = 3, longest_interval = 86400 }
 
 local function text(value, maximum) return type(value) == "string" and #value > 0 and #value <= maximum and not value:find("%z") end
 
@@ -196,7 +197,7 @@ function Schedule:wait(now)
     return self.finished and math.max(0, self.started + self.every - now, self.finished + Pin.after_run - now) or 0
   end
   if not self.latest then return nil end
-  local due = math.min(self.latest + Pin.settle, self.first + Pin.longest_wait)
+  local due = math.min(self.latest + Tuning.pin_delay, self.first + math.max(Pin.longest_wait, Tuning.pin_delay))
   if self.finished then due = math.max(due, self.finished + Pin.after_run) end
   return math.max(0, due - now)
 end

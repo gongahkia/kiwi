@@ -28,6 +28,11 @@ private func age(_ seconds: Double) -> (String, next: Double) {
   if total < 86400 { return ("\(total / 3600)h", Double(3600 - total % 3600) - part) }
   return ("\(total / 86400)d", 3600)
 }
+private func spokenAge(_ seconds: Double) -> String {
+  let format = DateComponentsFormatter()
+  format.unitsStyle = .full; format.maximumUnitCount = 1; format.allowedUnits = [.day, .hour, .minute, .second]
+  return format.string(from: max(0, seconds)) ?? ""
+}
 
 private func text(_ string: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, _ color: NSColor = .labelColor, lines: Int = 1) -> NSTextField {
   let field = lines == 1 ? NSTextField(labelWithString: string) : NSTextField(wrappingLabelWithString: string)
@@ -49,7 +54,8 @@ private final class Dot: NSView {
   override func updateLayer() {
     layer?.cornerRadius = bounds.height / 2
     layer?.backgroundColor = color.cgColor
-    guard breathes, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, layer?.animation(forKey: "breathe") == nil else { return }
+    if !breathes || KiwiDisplay.still { layer?.removeAnimation(forKey: "breathe"); return }
+    guard layer?.animation(forKey: "breathe") == nil else { return }
     let animation = CABasicAnimation(keyPath: "opacity")
     animation.fromValue = 1; animation.toValue = 0.35; animation.duration = 1; animation.autoreverses = true; animation.repeatCount = .infinity
     if #available(macOS 12, *) { animation.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12) }
@@ -72,8 +78,29 @@ private final class Quote: NSView {
   func height(_ width: CGFloat) -> CGFloat { ceil(label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 16, height: 10000)).height) + 12 }
   override func layout() { super.layout(); label.frame = bounds.insetBy(dx: 8, dy: 6) }
   override func draw(_ dirty: NSRect) {
-    NSColor.labelColor.withAlphaComponent(0.06).setFill()
+    NSColor.labelColor.wash(0.06).setFill()
     NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+  }
+}
+
+/// One of the answers to a question, with all of its words: nobody should choose what they cannot read.
+private final class ChoiceButton: NSButton {
+  let words: NSAttributedString
+  init(_ choice: KiwiInbox.Choice, target: AnyObject, action: Selector) {
+    let style = NSMutableParagraphStyle(); style.headIndent = 17; style.tabStops = [NSTextTab(textAlignment: .left, location: 17)]
+    words = NSAttributedString(string: "\(choice.number)\t\(choice.label)", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
+    super.init(frame: .zero)
+    title = "\(choice.number)  \(choice.label)"; tag = choice.number; isBordered = false; refusesFirstResponder = true
+    self.target = target; self.action = action
+    setAccessibilityLabel(choice.label); setAccessibilityHelp("In the list, press \(choice.number)")
+  }
+  required init?(coder: NSCoder) { fatalError("not used") }
+  func height(_ width: CGFloat) -> CGFloat { ceil(words.boundingRect(with: NSSize(width: width - 18, height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading]).height) + 9 }
+  override func draw(_ dirty: NSRect) {
+    NSColor.labelColor.wash(isHighlighted ? 0.2 : 0.1).setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+    NSGraphicsContext.current?.cgContext.setAlpha(isEnabled ? 1 : 0.4)
+    words.draw(with: NSRect(x: 9, y: 4, width: bounds.width - 18, height: bounds.height - 8), options: [.usesLineFragmentOrigin, .usesFontLeading])
   }
 }
 
@@ -81,6 +108,7 @@ private final class Quote: NSView {
 private class Row: NSView {
   var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
   var press: () -> Void = {}, said = ""
+  var focused: Bool { selected && (superview as? List)?.focused == true }
   private(set) var hovered = false
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
@@ -97,15 +125,20 @@ private class Row: NSView {
   }
   override func mouseEntered(with event: NSEvent) { hovered = true; hover(true); needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovered = false; hover(false); needsDisplay = true }
-  var fill: NSColor? { selected ? .selectedContentBackgroundColor.withAlphaComponent(0.22) : hovered ? .labelColor.withAlphaComponent(0.06) : nil }
+  var fill: NSColor? { selected ? .selectedContentBackgroundColor.wash(0.22) : hovered ? .labelColor.wash(0.06) : nil }
   override func draw(_ dirty: NSRect) {
     guard let fill else { return }
     fill.setFill()
     NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+    if selected { kiwiRing(bounds, 6) }
   }
   override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .group }
+  override func accessibilityRole() -> NSAccessibility.Role? { accessibilityChildren()?.isEmpty == false ? .group : .button }
   override func accessibilityLabel() -> String? { said }
+  override func accessibilityHelp() -> String? { "In the list, press Return to show its tab" }
+  override func accessibilityChildren() -> [Any]? { [] }
+  override func isAccessibilitySelected() -> Bool { selected }
+  override func isAccessibilityFocused() -> Bool { selected }
   override func accessibilityPerformPress() -> Bool { press(); return true }
 }
 
@@ -115,8 +148,9 @@ private final class Heading: Row {
   required init?(coder: NSCoder) { fatalError("not used") }
   override var fill: NSColor? { nil }
   override func height(_ width: CGFloat) -> CGFloat { 26 }
-  override func layout() { super.layout(); label.frame = NSRect(x: 8, y: 9, width: bounds.width - 16, height: 15) }
+  override func layout() { super.layout(); label.frame = NSRect(x: 10, y: 9, width: bounds.width - 20, height: 15) }
   override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+  override func accessibilityHelp() -> String? { nil }
   override func mouseUp(with event: NSEvent) {}
 }
 
@@ -127,37 +161,34 @@ private final class Note: Row {
   override var fill: NSColor? { nil }
   override func height(_ width: CGFloat) -> CGFloat { 84 }
   override func layout() { super.layout(); label.frame = NSRect(x: 14, y: 22, width: bounds.width - 28, height: 60) }
+  override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+  override func accessibilityHelp() -> String? { nil }
   override func mouseUp(with event: NSEvent) {}
 }
 
-@MainActor private final class ItemRow: Row, NSTextFieldDelegate {
+@MainActor private final class ItemRow: Row, NSTextFieldDelegate, KiwiRestyled {
   let item: KiwiInbox.Item, card: Bool, slim: Bool
   let title: NSTextField, status: NSTextField, clock = text("", 11, .regular, .secondaryLabelColor), dot: Dot
-  var quote: Quote?, buttons: [NSButton] = [], more: NSButton?, choices: [NSButton] = [], field: NSTextField?, settle: NSButton?
+  var quote: Quote?, buttons: [NSButton] = [], more: NSButton?, choices: [ChoiceButton] = [], field: NSTextField?, settle: NSButton?
 
   init(_ item: KiwiInbox.Item, section: String) {
     self.item = item
     card = section == "needs"
     slim = section == "settled"
     title = text(item.title, slim ? 12 : 13, slim ? .regular : .medium, slim ? .secondaryLabelColor : .labelColor)
-    let color = looks[item.state] ?? .tertiaryLabelColor
+    let color = looks[item.state] ?? .tertiaryLabelColor // the dot keeps it with Increase Contrast, the words do not
     dot = Dot(slim ? color.withAlphaComponent(0.6) : color, breathes: item.state == "working")
-    let place = item.place.map { ($0 as NSString).lastPathComponent }
-    let line = NSMutableAttributedString(string: item.label, attributes: [.foregroundColor: slim ? NSColor.tertiaryLabelColor : color, .font: NSFont.systemFont(ofSize: 11, weight: .medium)])
-    for part in [place, card ? nil : item.note].compactMap({ $0 }) where !part.isEmpty {
-      line.append(NSAttributedString(string: " · " + part, attributes: [.foregroundColor: slim ? NSColor.tertiaryLabelColor : NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 11)]))
-    }
     status = text("", 11)
-    status.attributedStringValue = line
     clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     clock.alignment = .right
     super.init(frame: .zero)
-    said = ([item.title, item.label, place, item.note] as [String?]).compactMap { $0 }.joined(separator: ", ")
-    for view in [title, status, clock, dot] as [NSView] { addSubview(view) }
+    kiwiRestyle()
+    said = ([item.title, item.label, item.place.map { ($0 as NSString).lastPathComponent }, card ? nil : item.note] as [String?]).compactMap { $0 }.joined(separator: ", ")
+    for view in [title, status, clock, dot] as [NSView] { addSubview(view); kiwiDecoration(view) } // the row says it
     toolTip = [item.title, item.place, item.note].compactMap { $0 }.joined(separator: "\n")
     if item.settles == true {
       let button = NSButton(image: NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: "Settle") ?? NSImage(), target: self, action: #selector(settled))
-      button.isBordered = false; button.refusesFirstResponder = true; button.toolTip = "Settle (S)"; button.isHidden = true; button.contentTintColor = .secondaryLabelColor
+      button.isBordered = false; button.refusesFirstResponder = true; button.toolTip = "Settle (S)"; button.setAccessibilityHelp("In the list, press S"); button.isHidden = true; button.contentTintColor = .secondaryLabelColor
       addSubview(button); settle = button
     }
     guard card else { return }
@@ -168,18 +199,17 @@ private final class Note: Row {
         let button = NSButton(title: label, target: self, action: #selector(chosen(_:)))
         button.tag = number; button.bezelStyle = .rounded; button.controlSize = .regular; button.refusesFirstResponder = true
         if label == "Approve" { button.bezelColor = .controlAccentColor }
+        button.setAccessibilityHelp("In the list, press " + label.prefix(1)); button.toolTip = "\(label) (\(label.prefix(1)))"
         addSubview(button); buttons.append(button)
       }
       if item.choices?.isEmpty == false {
         let button = NSButton(image: NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil) ?? NSImage(), target: self, action: #selector(others(_:)))
-        button.bezelStyle = .rounded; button.refusesFirstResponder = true; button.setAccessibilityLabel("More choices")
+        button.bezelStyle = .rounded; button.refusesFirstResponder = true; button.setAccessibilityLabel("More choices"); button.setAccessibilityHelp("In the list, press M"); button.toolTip = "More Choices (M)"
         addSubview(button); more = button
       }
     } else {
       for choice in item.choices ?? [] {
-        let button = NSButton(title: "\(choice.number)  \(choice.label)", target: self, action: #selector(chosen(_:)))
-        button.tag = choice.number; button.bezelStyle = .rounded; button.font = .systemFont(ofSize: 12); button.alignment = .left; button.lineBreakMode = .byTruncatingTail
-        button.refusesFirstResponder = true; button.toolTip = choice.label
+        let button = ChoiceButton(choice, target: self, action: #selector(chosen(_:)))
         addSubview(button); choices.append(button)
       }
       if item.reply == true {
@@ -191,12 +221,20 @@ private final class Note: Row {
     }
   }
   required init?(coder: NSCoder) { fatalError("not used") }
+  func kiwiRestyle() {
+    let color = looks[item.state] ?? .tertiaryLabelColor, place = item.place.map { ($0 as NSString).lastPathComponent }
+    let line = NSMutableAttributedString(string: item.label, attributes: [.foregroundColor: slim || KiwiDisplay.contrast ? kiwiSoft : color, .font: NSFont.systemFont(ofSize: 11, weight: .medium)])
+    for part in [place, card ? nil : item.note].compactMap({ $0 }) where !part.isEmpty {
+      line.append(NSAttributedString(string: " · " + part, attributes: [.foregroundColor: kiwiSoft, .font: NSFont.systemFont(ofSize: 11)]))
+    }
+    status.attributedStringValue = line; clock.textColor = kiwiSoft; if slim { title.textColor = kiwiSoft }
+  }
 
   @objc func settled() { kiwiInbox.report("settle \(item.id)") }
   @objc func chosen(_ sender: NSButton) { choose(sender.tag) }
   func choose(_ number: Int) {
     guard let token = item.token else { return }
-    for button in buttons + choices { button.isEnabled = false }
+    for button in buttons + choices as [NSButton] { button.isEnabled = false }
     more?.isEnabled = false
     kiwiInbox.report("answer \(token) \(number)")
   }
@@ -222,11 +260,11 @@ private final class Note: Row {
   }
   var list: List? { superview as? List }
 
-  override var fill: NSColor? { super.fill ?? (card ? .labelColor.withAlphaComponent(0.035) : nil) }
+  override var fill: NSColor? { super.fill ?? (card ? .labelColor.wash(0.035) : nil) }
   override func draw(_ dirty: NSRect) {
     super.draw(dirty)
-    guard card else { return }
-    NSColor.separatorColor.setStroke()
+    guard card, !selected else { return }
+    kiwiHairline.setStroke()
     NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7).stroke()
   }
   override func hover(_ on: Bool) { settle?.isHidden = !on; clock.isHidden = on && settle != nil }
@@ -242,8 +280,8 @@ private final class Note: Row {
     var height: CGFloat = 46
     if let quote { height += quote.height(width - 20) + 8 }
     if !buttons.isEmpty { height += 32 }
-    height += CGFloat(choices.count) * 28
-    if field != nil { height += 32 }
+    for button in choices { height += button.height(width - 20) + 4 }
+    if field != nil { height += choices.isEmpty ? 32 : 36 }
     return height + 2
   }
   override func layout() {
@@ -261,10 +299,18 @@ private final class Note: Row {
       for (index, button) in buttons.enumerated() { button.frame = NSRect(x: inner.minX + CGFloat(index) * (each + 6), y: y, width: each, height: 24) }
       more?.frame = NSRect(x: inner.maxX - 32, y: y, width: 32, height: 24)
     }
-    for button in choices { button.frame = NSRect(x: inner.minX, y: y, width: inner.width, height: 24); y += 28 }
+    for button in choices { let tall = button.height(inner.width); button.frame = NSRect(x: inner.minX, y: y, width: inner.width, height: tall); y += tall + 4 }
+    if !choices.isEmpty { y += 4 }
     field?.frame = NSRect(x: inner.minX, y: y, width: inner.width, height: 24)
   }
-  override func accessibilityChildren() -> [Any]? { buttons + choices + ([more, field, settle] as [NSView?]).compactMap { $0 } }
+  override func accessibilityChildren() -> [Any]? { [quote?.label].compactMap { $0 } + buttons + choices as [NSView] + ([more, field] as [NSView?]).compactMap { $0 } }
+  override func accessibilityValue() -> Any? {
+    let parts = [item.progress.map { "\(Int($0)) percent" }, item.since.map { spokenAge(kiwiInbox.clock() - $0) }].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: ", ")
+  }
+  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { // "Settle" is only drawn under the pointer
+    item.settles == true ? [NSAccessibilityCustomAction(name: "Settle") { [weak self] in self?.settled(); return true }] : []
+  }
 }
 
 private final class MatchRow: Row {
@@ -282,7 +328,7 @@ private final class MatchRow: Row {
     line.append(NSAttributedString(string: match.after, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: font]))
     line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
     label.attributedStringValue = line
-    addSubview(label)
+    addSubview(label); kiwiDecoration(label)
   }
   required init?(coder: NSCoder) { fatalError("not used") }
   override func height(_ width: CGFloat) -> CGFloat { 24 }
@@ -300,7 +346,7 @@ private final class MatchRow: Row {
   private var stops: [Row] { rows.filter { !($0 is Heading) && !($0 is Note) } }
 
   func takeFocus() { window?.makeFirstResponder(self) }
-  override func becomeFirstResponder() -> Bool { if chosen == nil { chosen = stops.first }; mark(true); return true }
+  override func becomeFirstResponder() -> Bool { if chosen == nil { chosen = stops.first }; mark(true); return true } // VoiceOver reads the chosen row, see accessibilityFocusedUIElement
   override func resignFirstResponder() -> Bool { mark(false); return true }
   func mark(_ on: Bool) { for row in rows { row.selected = on && row === chosen } }
 
@@ -334,6 +380,7 @@ private final class MatchRow: Row {
     if at + step < 0 { sidebar?.focusSearch(); return }
     chosen = stops[min(stops.count - 1, at + step)]
     mark(true)
+    kiwiMoved(to: chosen)
     scrollToVisible(chosen!.frame.insetBy(dx: 0, dy: -20))
   }
   override func keyDown(with event: NSEvent) {
@@ -347,17 +394,24 @@ private final class MatchRow: Row {
     default: break
     }
     guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { super.keyDown(with: event); return }
+    if event.isARepeat { return } // the next question takes this one's place: a held key must not answer that too
     if let item, let number = Int(key), item.item.token != nil,
        ([item.item.approve, item.item.decline].compactMap { $0 } + (item.item.choices ?? []).map(\.number)).contains(number) { item.choose(number) }
     else if key == "a", let item, let number = item.item.approve { item.choose(number) }
     else if key == "d", let item, let number = item.item.decline { item.choose(number) }
+    else if key == "m", let item, let more = item.more, more.isEnabled { item.others(more) }
     else if key == "s", let item, item.item.settles == true { item.settled() }
     else if key == "/" { sidebar?.focusSearch() }
     else { NSSound.beep() }
   }
   override func mouseDown(with event: NSEvent) { takeFocus() }
+  override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }
-  override func accessibilityLabel() -> String? { "Inbox" }
+  override func accessibilityLabel() -> String? { "What programs are doing" }
+  override func accessibilityHelp() -> String? { "Arrow keys choose, Return shows the tab" }
+  override func accessibilityChildren() -> [Any]? { rows }
+  override func accessibilitySelectedChildren() -> [Any]? { focused ? [chosen].compactMap { $0 } : [] }
+  override var accessibilityFocusedUIElement: Any? { focused ? chosen ?? self : nil }
 }
 
 @MainActor final class KiwiInboxView: NSVisualEffectView, NSSearchFieldDelegate {
@@ -375,7 +429,7 @@ private final class MatchRow: Row {
     search.placeholderString = "Search all tabs"
     search.sendsSearchStringImmediately = true
     search.delegate = self
-    search.focusRingType = .none
+    search.setAccessibilityLabel("Search all tabs")
     edge.boxType = .separator
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
@@ -409,6 +463,10 @@ private final class MatchRow: Row {
     if shown != model || found != search {
       shown = model; found = search
       if let search { list.fill(results(search)) } else { list.fill(items(model)) }
+      if let search, !search.pending, self.search.currentEditor() != nil {
+        let total = search.groups.reduce(0) { $0 + $1.total }, tabs = search.groups.count
+        kiwiSaySoon("inbox", total == 0 ? "No matches in any tab" : "\(total) match\(total == 1 ? "" : "es") in \(tabs) tab\(tabs == 1 ? "" : "s")")
+      }
     }
     if self.search.currentEditor() == nil { self.search.stringValue = search?.query ?? "" }
     tick()
@@ -433,7 +491,7 @@ private final class MatchRow: Row {
       let place = group.place.map { ($0 as NSString).lastPathComponent }
       rows.append(Heading([group.title, place].compactMap { $0 }.joined(separator: " · ") + "  \(group.total)"))
       for (at, match) in group.matches.enumerated() { rows.append(MatchRow(match) { kiwiInbox.report("open \(index + 1) \(at + 1)") }) }
-      if group.total > group.matches.count { let more = Heading("\(group.total - group.matches.count) older"); more.label.textColor = .tertiaryLabelColor; rows.append(more) }
+      if group.total > group.matches.count { let more = Heading("\(group.total - group.matches.count) older"); more.label.font = .systemFont(ofSize: 11); rows.append(more) }
     }
     return rows.isEmpty ? [Note(search.pending ? "Searching…" : "No matches in any tab.")] : rows
   }
@@ -491,7 +549,7 @@ private final class MatchRow: Row {
   func describe() -> String {
     list.rows.map { row in
       if let row = row as? ItemRow {
-        let buttons = (row.buttons + row.choices).map(\.title) + (row.more == nil ? [] : ["…"]) + (row.field == nil ? [] : ["Reply…"]) + (row.settle == nil ? [] : ["Settle"])
+        let buttons = (row.buttons + row.choices as [NSButton]).map(\.title) + (row.more == nil ? [] : ["…"]) + (row.field == nil ? [] : ["Reply…"]) + (row.settle == nil ? [] : ["Settle"])
         return "  " + ([row.item.title, row.status.stringValue, row.card ? row.item.note ?? "" : "", buttons.joined(separator: "/")]).joined(separator: "|") + (row.selected ? "|selected" : "")
       }
       return (row is MatchRow ? "  " : "") + row.said + (row.selected ? "|selected" : "")
@@ -596,7 +654,7 @@ public func kiwi_inbox_test(_ pointer: UnsafeMutableRawPointer?, _ request: Unsa
   case "press": view?.row(Int(parts[1]) ?? 0)?.press()
   case "button":
     guard let row = view?.row(Int(parts[1]) ?? 0) as? ItemRow else { break }
-    (row.buttons + row.choices + [row.settle].compactMap { $0 }).first { $0.title == parts[2] || parts[2] == "Settle" && $0 === row.settle }?.performClick(nil)
+    (row.buttons + row.choices as [NSButton] + [row.settle].compactMap { $0 }).first { $0.title == parts[2] || parts[2] == "Settle" && $0 === row.settle }?.performClick(nil)
   case "reply":
     guard let row = view?.row(Int(parts[1]) ?? 0) as? ItemRow, let field = row.field else { break }
     view?.window?.makeFirstResponder(field)
@@ -608,21 +666,8 @@ public func kiwi_inbox_test(_ pointer: UnsafeMutableRawPointer?, _ request: Unsa
   case "picture":
     let rest = String(cString: request).split(separator: " ", maxSplits: 4).map(String.init)
     let size = NSSize(width: Double(rest[1])!, height: Double(rest[2])!)
-    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
-    window.isReleasedWhenClosed = false
-    window.appearance = NSAppearance(named: rest[3] == "dark" ? .darkAqua : .aqua)
     let drawn = KiwiInboxView(frame: NSRect(origin: .zero, size: size))
-    window.contentView = drawn
-    drawn.refresh(force: true); drawn.layoutSubtreeIfNeeded(); drawn.refresh(force: true)
-    guard let image = drawn.bitmapImageRepForCachingDisplay(in: drawn.bounds) else { break }
-    window.appearance?.performAsCurrentDrawingAppearance {
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-      NSColor.windowBackgroundColor.setFill(); drawn.bounds.fill()
-      NSGraphicsContext.restoreGraphicsState()
-    }
-    drawn.cacheDisplay(in: drawn.bounds, to: image)
-    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: rest[4]))
+    answer = drawOffscreen(drawn, look: rest[3], to: rest.count > 4 ? rest[4] : "") { drawn.refresh(force: true); drawn.layoutSubtreeIfNeeded(); drawn.refresh(force: true) } ? "drawn" : "failed"
   default: answer = view?.superview == nil ? "closed" : "open\n" + view!.describe()
   }
   free(kiwiInbox.handedOver)

@@ -183,9 +183,61 @@ function Manager:configure_script(path, source)
   return loaded, reason
 end
 
+-- AppleScript and Shortcuts, which ask through the same control layer. See kiwi.app.apple_script.
+function Manager:configure_apple_script(configuration)
+  local access = configuration.macos_applescript and configuration.macos_applescript_access or nil
+  if access == self.apple_script_access then return end
+  self.apple_script_access = access
+  if not access then
+    self.window_api.apple_script_listen("") -- tells those that wait
+    if self.apple_script then self.apple_script:stop() end
+    return
+  end
+  local AppleScript = require("kiwi.app.apple_script")
+  if self.apple_script then self.apple_script:configure(access) else
+    self.apple_script = AppleScript.new({ access = access, clock = self.clock, version = require("kiwi.build").info().version, take = self.window_api.apple_script_take, reply = self.window_api.apple_script_reply,
+      control = function()
+        self.control = self.control or require("kiwi.app.workspace_control").new(self, nil)
+        return self.control
+      end,
+      front = function() return self.last_used and self.last_used.id end,
+      frontmost = function()
+        for _, controller in ipairs(self.controllers) do if controller.adapter and controller.adapter.looked_at and controller.adapter.looked_at() then return true end end
+        return false
+      end })
+  end
+  self.window_api.apple_script_listen(AppleScript.events())
+end
+
 function Manager:run_script_action(name, context)
   if not self.scripting then return false end
   return self.scripting:queue_action(name, context)
+end
+
+-- The script's menus in the main menu. A choice goes through the window used last, as a key would.
+function Manager:pump_script_menu()
+  local action = self.window_api.script_menu_take()
+  while action do
+    local controller, best = nil, 0
+    for _, candidate in ipairs(self.controllers) do
+      local perform = candidate.adapter and candidate.adapter.control and candidate.adapter.control.run_action
+      local rank = perform and (candidate.adapter.looked_at() and 3 or candidate == self.last_used and 2 or 1) or 0
+      if rank > best then controller, best = candidate, rank end
+    end
+    local name = require("kiwi.app.actions").lua_action(action)
+    if controller then controller.adapter.control.run_action(action)
+    elseif name then self.scripting:queue_action(name, {})
+    elseif action == "new-window" then self:request_window(self.options.config, { kind = "standalone" }) end
+    action = self.window_api.script_menu_take()
+  end
+end
+
+function Manager:show_script_menu()
+  local scripting, keys = self.scripting, self.window_api.menu_shortcuts()
+  if self.script_menu_shown == scripting.menu_generation and self.script_menu_keys == keys then return end
+  if scripting.menu_generation == 0 then return end -- it never had one
+  self.script_menu_shown, self.script_menu_keys = scripting.menu_generation, keys
+  self.window_api.script_menu_set(require("kiwi.json").encode(scripting:main_menu(keys or {})))
 end
 
 local function quick_terminal(self)
@@ -325,6 +377,10 @@ end
 function Manager:toggle_notch()
   if not self.notch then return nil, "the notch panel is unavailable" end
   self.notch:toggle()
+  return true
+end
+function Manager:focus_notch()
+  if not self.notch or not self.notch.present or not self.window_api.notch_focus() then return nil, "the notch panel is off" end
   return true
 end
 
@@ -888,7 +944,9 @@ local function run(self)
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end
     if self.browser then self.browser:pump() end
+    if self.scripting then self:pump_script_menu() end
     if self.control then self.control:drain() end
+    if self.apple_script then self.apple_script:pump() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     if self.agents then self.agents:update(); self.timeline:update() end
@@ -901,7 +959,7 @@ local function run(self)
       self.settings_window:show()
     end
     if self.control then self.control:flush() end
-    if self.scripting then self.scripting:run() end
+    if self.scripting then self.scripting:run(); self:show_script_menu() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
     if pool then window_api.end_turn(pool) end
@@ -914,6 +972,7 @@ function Manager:run()
   local ok, reason = xpcall(run, debug.traceback, self)
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
+  if self.apple_script then self.window_api.apple_script_listen(""); self.apple_script:stop() end
   if self.menu_bar then self.menu_bar:remove() end
   if self.notch then self.notch:remove() end
   if self.notes then self.window_api.notes_finish() end

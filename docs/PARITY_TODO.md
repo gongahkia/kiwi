@@ -17,7 +17,8 @@ The agreed new features, their order and the reasoning are in
    ([notes](evidence/2026-12-30-macos-scroll-bar.md)). Try an input method
    inside a key mode.
 3. **Accessibility.** The external client needs an existing Accessibility
-   grant, and VoiceOver needs a person. Commands are under
+   grant, and VoiceOver needs a person, also for the panels
+   ([what to listen for](evidence/2027-01-02-panels-and-display-settings.md)). Commands are under
    [MacBook verification](#macbook-verification-on-resume).
 4. **Smaller CLI items** from the [Rex audit](evidence/2026-12-16-rex-audit.md):
    distinct exit statuses, shell completion, and sending a named key.
@@ -182,7 +183,13 @@ Deferred unless asked: a native Windows build, and Linux.
   permissions, Lua extensions and MCP. [Notes](evidence/2027-01-01-programmable.md)
 - [ ] See the parts of it that need a window: script lines in the right-click menu, script text in the
   title, `notify`, and `show` for each part of Kiwi.
-- [ ] Give scripts items in the main menu bar; today they get the palette, keys and the right-click menu.
+- [x] Menus of their own for scripts, `run-command` and `send-keys`, and a control socket that survives
+  broken and abandoned requests. Tried with Claude Code and Codex. [Notes](evidence/2027-01-02-agents-and-control.md)
+- [x] AppleScript objects and commands from the control API. [Notes](evidence/2027-01-02-agents-and-control.md#applescript)
+- [ ] Script Kiwi from another app, such as Script Editor or Shortcuts, in a real window: macOS's question
+  and its answer have not been seen.
+- [ ] A setting for `--control NAME`, so that a Kiwi opened from the Dock can listen. Off by default; the
+  owner decides, because every program of the same user could then use it.
 - [ ] Command views: match on the exact command line. Zsh can send it with the
   OSC 133 `C` mark; Kiwi drops it and reads the command from the screen.
 ## Desktop platform coverage

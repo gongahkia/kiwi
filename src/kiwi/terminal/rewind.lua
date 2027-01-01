@@ -2,15 +2,16 @@
 -- the screen before each stretch of it. Any moment is rebuilt by replaying from the
 -- snapshot before it into a State of its own. See docs/evidence/2026-12-31-rewind.md.
 --
--- Long pauses count as `idle_seconds` in "activity" time, which the timeline shows,
+-- Long pauses count as `idle_seconds` (the setting rewind-pause) in "activity" time, which the timeline shows,
 -- so an hour of nothing does not squeeze the rest into a corner.
 local ffi = require("ffi")
+local Tuning = require("kiwi.tuning")
 local Parser = require("kiwi.terminal.parser")
 local Snapshot = require("kiwi.terminal.screen_snapshot")
 local Status = require("kiwi.terminal.command_status")
 
 local Rewind = {
-  default_memory = 8 * 1024 * 1024, idle_seconds = 3, segment_bytes = 64 * 1024, segment_events = 4096, segment_seconds = 600,
+  default_memory = 8 * 1024 * 1024, segment_bytes = 64 * 1024, segment_events = 4096, segment_seconds = 600,
   flood_seconds = 0.1, frame_seconds = 0.05, maximum_marks = 512, label_bytes = 160,
   step_seconds = 0.05, quiet_seconds = 0.02, settle_seconds = 0.25, resize_seconds = 0.25, overhead = 6500, -- Lua tables of one segment
 }
@@ -33,11 +34,14 @@ local function dispose(self, segment)
   segment.data, segment.snapshot, segment.pieces, segment.gone = nil, nil, nil, true
 end
 
+local function idle_seconds() return Tuning.rewind_pause > 0 and Tuning.rewind_pause or math.huge end
+
 function Rewind:clear()
   for index = self.first or 1, self.last or 0 do dispose(self, self.segments[index]) end
   self.segments, self.first, self.last, self.used = {}, 1, 0, 0
   self.marks, self.open_marks, self.settled, self.next_region = {}, {}, 0, 0
   self.activity, self.at, self.revision, self.replay = 0, nil, nil, nil
+  self.idle_seconds = idle_seconds()
   self.flooding, self.pending = nil, nil
 end
 
@@ -50,7 +54,7 @@ local function ready(parser) return parser.mode == "ground" and parser.utf8.rema
 
 local function advance(self, now)
   local at = self.at or now
-  self.activity, self.at = self.activity + math.min(math.max(0, now - at), Rewind.idle_seconds), math.max(at, now)
+  self.activity, self.at = self.activity + math.min(math.max(0, now - at), self.idle_seconds), math.max(at, now)
 end
 
 local function seal(self, segment)
@@ -84,10 +88,11 @@ local function begin(self, state, time, replace)
     self.segments[self.last], self.last = nil, self.last - 1
   else seal(self, previous) end
   advance(self, time)
+  self.idle_seconds = idle_seconds()
   local size, overhead = Snapshot.size(snapshot), Rewind.overhead + (snapshot.widget_bytes or 0)
   self.used = self.used + size + overhead
   self.last = self.last + 1
-  self.segments[self.last] = { number = self.last, time = self.at, activity = self.activity, snapshot = snapshot, count = 0, bytes = 0,
+  self.segments[self.last] = { number = self.last, idle_seconds = self.idle_seconds, time = self.at, activity = self.activity, snapshot = snapshot, count = 0, bytes = 0,
     pieces = {}, times = {}, finishes = {}, activities = {}, size = overhead, images = { count = 0 } }
   self.primary, self.alternate, self.palette, self.pending = state.primary, state.alternate, state.palette_generation, nil
   trim(self)
@@ -100,7 +105,7 @@ end
 -- Record what is on screen now, if it is not already.
 function Rewind:settle(state, parser)
   local now = self.clock()
-  if self.last < self.first or self.pending or changed_outside(self, state) then
+  if self.last < self.first or self.pending or self.idle_seconds ~= idle_seconds() or changed_outside(self, state) then
     -- Mid-sequence there is nothing to replay from; wait for the sequence to end.
     if ready(parser) then begin(self, state, now, true) else self.pending = true end
   elseif self.flooding and now - self.at > Rewind.quiet_seconds and ready(parser) then
@@ -209,7 +214,7 @@ local function events_of(self, segment)
     for index = 1, segment.count do
       local event = segment.events[index - 1]
       local time = segment.time + event.time
-      activity, at = activity + math.min(math.max(0, time - at), Rewind.idle_seconds), time
+      activity, at = activity + math.min(math.max(0, time - at), segment.idle_seconds), time
       cached.times[index], cached.activities[index], cached.finishes[index] = time, activity, event.finish
     end
     self.cached = cached

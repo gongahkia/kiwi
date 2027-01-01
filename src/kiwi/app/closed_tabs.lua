@@ -1,9 +1,9 @@
 -- Undo close for AppKit tabs. Each tab is its own window, so a closed one is
 -- kept by the application: its layout and live shells, without the window. Any
 -- window left in its tab group can bring it back until the deadline.
+local Tuning = require("kiwi.tuning")
 local ClosedTabs = {}
 ClosedTabs.__index = ClosedTabs
-ClosedTabs.maximum = 8
 
 function ClosedTabs.new(manager)
   return setmetatable({ manager = manager, entries = {} }, ClosedTabs)
@@ -51,7 +51,7 @@ function ClosedTabs:keep(id, place, entry)
     end
   end
   self.entries[#self.entries + 1] = entry
-  while #self.entries > ClosedTabs.maximum do self:discard(table.remove(self.entries, 1)) end
+  while #self.entries > Tuning.undo_close_count do self:discard(table.remove(self.entries, 1)) end
 end
 
 local function reachable(self, entry, id)

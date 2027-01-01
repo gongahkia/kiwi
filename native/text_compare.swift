@@ -283,19 +283,22 @@ private struct CompareLine {
   private var anchor = 0
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
+  override func becomeFirstResponder() -> Bool { needsDisplay = true; kiwiCompare.window?.edge.follow(true); return true }
+  override func resignFirstResponder() -> Bool { needsDisplay = true; kiwiCompare.window?.edge.follow(false); return true }
+  private var focused: Bool { window?.firstResponder === self }
   private var inline: Bool { style.view == "inline" }
-  private var gutter: CGFloat { CGFloat(result.digits) * cell.width + 26 }
+  private var gutter: CGFloat { CGFloat(result.digits + 1) * cell.width + 19 }
   private var half: CGFloat { inline ? bounds.width : floor(bounds.width / 2) }
 
   fileprivate func fill(_ old: CompareSide, _ new: CompareSide, _ result: CompareResult, _ style: CompareStyle) {
     self.old = old; self.new = new; self.result = result; self.style = style; opened = []; chosen = nil; current = -1
     font = .monospacedSystemFont(ofSize: style.size, weight: .regular)
     cell = NSSize(width: ("0" as NSString).size(withAttributes: [.font: font]).width, height: ceil(font.ascender - font.descender + font.leading) + 2)
-    marks = [:]
+    marks = [:]; spoken = [:]
     measure(force: true)
   }
   private func rebuild() {
-    marks = [:]
+    marks = [:]; spoken = [:]
     result.layOut(old, new, style, opened)
     measure(force: true)
   }
@@ -368,10 +371,11 @@ private struct CompareLine {
     let row = result.rows[index], top = tops[index], height = tops[index + 1] - top, full = NSRect(x: 0, y: top, width: bounds.width, height: height)
     if row.hidden > 0 {
       NSColor.textBackgroundColor.setFill(); full.fill()
-      NSColor.quaternaryLabelColor.withAlphaComponent(0.06).setFill(); full.insetBy(dx: 0, dy: 2).fill()
+      (chosen?.rows.contains(index) == true ? NSColor.selectedTextBackgroundColor.withAlphaComponent(0.55) : .labelColor.wash(0.05)).setFill(); full.insetBy(dx: 0, dy: 2).fill()
       let words = "⋯ \(row.hidden.formatted()) unchanged lines" as NSString, look: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
       let size = words.size(withAttributes: look)
       words.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: top + (height - size.height) / 2), withAttributes: look)
+      if focused, chosen?.rows == index...index { kiwiRing(full, 3) }
       return
     }
     let changed = changed(index), marks = changed ? words(index) : ([], [])
@@ -382,15 +386,16 @@ private struct CompareLine {
       side(1, row.new, NSRect(x: half + 1, y: top, width: bounds.width - half - 1, height: height), index, changed, marks.1, other: -1)
     }
     if changed && row.block == current { NSColor.controlAccentColor.setFill(); NSRect(x: 0, y: top, width: 3, height: height).fill() }
+    if focused, let chosen, chosen.rows == index...index { kiwiRing(inline ? full : NSRect(x: chosen.side == 0 ? 0 : half + 1, y: top, width: half - 1, height: height), 3) }
   }
   private func side(_ side: Int, _ line: Int, _ area: NSRect, _ index: Int, _ changed: Bool, _ marks: [NSRange], other: Int) {
     let tint = side == 0 ? NSColor.systemRed : NSColor.systemGreen
-    if line < 0 { NSColor.quaternaryLabelColor.withAlphaComponent(0.08).setFill(); area.fill(); return }
-    if changed { tint.withAlphaComponent(0.13).setFill(); area.fill() }
+    if line < 0 { NSColor.labelColor.wash(0.03).setFill(); area.fill(); return }
+    if changed { tint.wash(0.13).setFill(); area.fill() }
     if let chosen, chosen.rows.contains(index), inline || chosen.side == side { NSColor.selectedTextBackgroundColor.withAlphaComponent(0.55).setFill(); area.fill() }
     let small = NSFont.monospacedDigitSystemFont(ofSize: max(8, style.size - 2), weight: .regular)
     func number(_ value: Int, _ right: CGFloat) {
-      let text = String(value + 1) as NSString, look: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.tertiaryLabelColor]
+      let text = String(value + 1) as NSString, look: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.secondaryLabelColor]
       text.draw(at: NSPoint(x: right - text.size(withAttributes: look).width, y: area.minY + 2), withAttributes: look)
     }
     let digits = CGFloat(result.digits) * cell.width
@@ -402,7 +407,7 @@ private struct CompareLine {
     } else { number(line, area.minX + 8 + digits) }
     if changed { ((side == 0 ? "−" : "+") as NSString).draw(at: NSPoint(x: x - cell.width - 4, y: area.minY), withAttributes: [.font: font, .foregroundColor: tint]) }
     let shown = CompareLine((side == 0 ? old : new).lines[line], columns), text = NSMutableAttributedString(string: shown.text as String, attributes: [.font: font, .foregroundColor: NSColor.labelColor, .ligature: 0])
-    for mark in marks { text.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.36), range: shown.drawn(mark)) }
+    for mark in marks { text.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.36), range: shown.drawn(mark)); if KiwiDisplay.shapes || KiwiDisplay.contrast { text.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: shown.drawn(mark)) } }
     for (at, start) in shown.cuts.enumerated() {
       let end = at + 1 < shown.cuts.count ? shown.cuts[at + 1] : shown.text.length
       if tops[index] + CGFloat(at + 1) * cell.height < visibleRect.minY { continue } // one line can be longer than the window
@@ -445,7 +450,27 @@ private struct CompareLine {
     return menu
   }
   func choose(_ side: Int, _ first: Int, _ last: Int) { chosen = (side, first...last) }
-  func open(_ block: Int) { opened.insert(block); chosen = nil; rebuild() }
+  func open(_ block: Int) {
+    let here = chosen, lines = result.blocks[block].old.count
+    opened.insert(block); rebuild()
+    chosen = here.map { ($0.side, $0.rows.lowerBound...$0.rows.lowerBound) } // the first of the lines that came out
+    if focused { kiwiSay("\(lines) lines unfolded") }
+  }
+  /// The keyboard goes to another row, or takes in rows up to it.
+  private func move(_ step: Int, extending: Bool) {
+    guard !result.rows.isEmpty else { return }
+    let last = result.rows.count - 1, side = chosen?.side ?? 1, here: Int
+    if let chosen { here = extending && chosen.rows.lowerBound < anchor ? chosen.rows.lowerBound : extending ? chosen.rows.upperBound : step < 0 ? chosen.rows.lowerBound : chosen.rows.upperBound }
+    else { here = (current >= 0 ? rowOf(block: current) : row(at: visibleRect.minY + 1)) - step }
+    let next = min(last, max(0, here + step))
+    if !extending || chosen == nil { anchor = next }
+    chosen = (side, min(anchor, next)...max(anchor, next))
+    if changed(next) { current = result.rows[next].block; kiwiCompare.window?.count() }
+    kiwiCompare.window?.edge.follow(false)
+    scrollToVisible(NSRect(x: 0, y: tops[next], width: 1, height: tops[next + 1] - tops[next]).insetBy(dx: 0, dy: -cell.height))
+    needsDisplay = true
+    kiwiMoved(to: spokenRow(next))
+  }
   @objc func copyChosen() { if let text = chosenText { kiwiCompare.copy(text) } else if current >= 0 { copyNew() } else { NSSound.beep() } }
   @objc private func copyOld() { kiwiCompare.copy(change(0)) }
   @objc private func copyNew() { kiwiCompare.copy(change(1)) }
@@ -485,6 +510,9 @@ private struct CompareLine {
     case "n", "j", "]": kiwiCompare.window?.next()
     case "p", "k", "[": kiwiCompare.window?.previous()
     case "\u{1b}": window?.performClose(nil)
+    case "\r", "\u{3}", " ":
+      guard let chosen, chosen.rows.count == 1, result.rows[chosen.rows.lowerBound].hidden > 0 else { return NSSound.beep() }
+      open(result.rows[chosen.rows.lowerBound].block)
     default: interpretKeyEvents([event])
     }
   }
@@ -492,8 +520,16 @@ private struct CompareLine {
     let page = visibleRect.height - cell.height, here = visibleRect.minY
     func go(_ y: CGFloat) { scroll(NSPoint(x: 0, y: max(0, min(y, bounds.height - visibleRect.height)))) }
     switch selector {
-    case #selector(moveDown(_:)): go(here + 3 * cell.height)
-    case #selector(moveUp(_:)): go(here - 3 * cell.height)
+    case #selector(moveDown(_:)): move(1, extending: false)
+    case #selector(moveUp(_:)): move(-1, extending: false)
+    case #selector(moveDownAndModifySelection(_:)): move(1, extending: true)
+    case #selector(moveUpAndModifySelection(_:)): move(-1, extending: true)
+    case #selector(moveLeft(_:)), #selector(moveRight(_:)):
+      guard !inline, let now = chosen else { return }
+      chosen = (selector == #selector(moveLeft(_:)) ? 0 : 1, now.rows); spoken = [:]; needsDisplay = true
+      kiwiMoved(to: spokenRow(now.rows.upperBound))
+    case #selector(insertTab(_:)): window?.selectNextKeyView(nil)
+    case #selector(insertBacktab(_:)): window?.selectPreviousKeyView(nil)
     case #selector(scrollPageDown(_:)), #selector(pageDown(_:)): go(here + page)
     case #selector(scrollPageUp(_:)), #selector(pageUp(_:)): go(here - page)
     case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): go(0)
@@ -502,9 +538,43 @@ private struct CompareLine {
     }
   }
   override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+  override func accessibilityRole() -> NSAccessibility.Role? { .list }
   override func accessibilityLabel() -> String? { "Comparison" }
-  override func accessibilityValue() -> Any? { describe(400) }
+  override func accessibilityHelp() -> String? { "N and P go to the next and the previous change, arrow keys to a line. Return unfolds." }
+  /// Every line, or those around what is in view when there are very many.
+  override func accessibilityChildren() -> [Any]? {
+    guard !result.rows.isEmpty else { return [] }
+    let middle = row(at: visibleRect.midY), from = result.rows.count <= 2000 ? 0 : max(0, middle - 500)
+    return (from..<min(result.rows.count, from + 2000)).map(spokenRow)
+  }
+  override func accessibilitySelectedChildren() -> [Any]? { chosen.map { $0.rows.prefix(2000).map(spokenRow) } ?? [] }
+  override var accessibilityFocusedUIElement: Any? { chosen.map { spokenRow($0.rows.upperBound) } ?? self }
+  private var spoken: [Int: KiwiSpokenRow] = [:]
+  private func spokenRow(_ index: Int) -> KiwiSpokenRow {
+    if let made = spoken[index] { return made }
+    let fold = result.rows[index].hidden > 0
+    let made = KiwiSpokenRow(self, fold ? .button : .staticText, say(index), fold ? "Press Return to unfold them" : nil) { [weak self] in
+      guard let self, index + 1 < self.tops.count else { return .zero }
+      return NSRect(x: 0, y: self.tops[index], width: self.bounds.width, height: self.tops[index + 1] - self.tops[index])
+    }
+    made.chosen = { [weak self] in self?.chosen?.rows.contains(index) == true }
+    if fold { let block = result.rows[index].block; made.press = { [weak self] in self?.open(block) } }
+    spoken[index] = made
+    return made
+  }
+  fileprivate func say(_ index: Int) -> String {
+    let row = result.rows[index]
+    func line(_ side: CompareSide, _ at: Int) -> String { side.lines[at].trimmingCharacters(in: .whitespaces).isEmpty ? "blank" : String(side.lines[at].prefix(1000)) }
+    if row.hidden > 0 { return "\(row.hidden) unchanged lines, folded" }
+    if !changed(index) { return "Line \(row.new + 1): \(line(new, row.new))" }
+    return [row.old >= 0 ? "Removed line \(row.old + 1): \(line(old, row.old))" : nil, row.new >= 0 ? "Added line \(row.new + 1): \(line(new, row.new))" : nil].compactMap { $0 }.joined(separator: ". ")
+  }
+  /// The change that N or P went to, without reading pages of it.
+  fileprivate var changeSaid: String {
+    guard current >= 0 else { return "" }
+    let first = rowOf(block: current), rows = (first..<min(first + 6, result.rows.count)).filter { result.rows[$0].block == current }
+    return rows.map(say).joined(separator: ". ")
+  }
   func describe(_ most: Int) -> String {
     result.rows.prefix(most).enumerated().map { index, row in
       if row.hidden > 0 { return "\(row.hidden) unchanged lines" }
@@ -543,6 +613,8 @@ private final class CompareHead: NSView {
       source.addItem(withTitle: title); source.lastItem?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
     }
     copy.isHidden = text.empty
+    let side = side == 0 ? "Left text" : "Right text"
+    kiwiName(source, text.empty ? side + ", none chosen" : "\(side), \(text.title)", "Opens a menu of texts to compare. A file can be dropped here too") // a pull-down button does not say what it shows
   }
   override func layout() {
     super.layout()
@@ -573,14 +645,14 @@ private final class CompareHead: NSView {
   private let layoutPicker = NSSegmentedControl(labels: ["Side by Side", "Inline"], trackingMode: .selectOne, target: nil, action: nil), spaces = NSPopUpButton(), status = NSTextField(labelWithString: "")
   private let back = NSButton(), forward = NSButton(), swap = NSButton(), spinner = NSProgressIndicator(), notice = NSTextField(labelWithString: ""), scroll = NSScrollView(), rule = NSBox(), line = NSBox()
   private let heads = [CompareHead(0), CompareHead(1)]
-  let text = CompareText()
+  let text = CompareText(), edge = KiwiFocusEdge()
   override var isFlipped: Bool { true }
   static let whitespace = [("exact", "Compare Spaces"), ("ends", "Ignore Spaces at Line Ends"), ("ignore", "Ignore All Spaces")]
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    layoutPicker.target = self; layoutPicker.action = #selector(layoutPicked); layoutPicker.setAccessibilityLabel("Layout")
-    spaces.addItems(withTitles: Self.whitespace.map(\.1)); spaces.target = self; spaces.action = #selector(spacesPicked); spaces.setAccessibilityLabel("Spaces")
+    layoutPicker.target = self; layoutPicker.action = #selector(layoutPicked); kiwiName(layoutPicker, "Layout")
+    spaces.addItems(withTitles: Self.whitespace.map(\.1)); spaces.target = self; spaces.action = #selector(spacesPicked); kiwiName(spaces, "Spaces")
     for (button, symbol, label, action) in [(back, "chevron.up", "Previous Change (⇧⌘G)", #selector(previous)), (forward, "chevron.down", "Next Change (⌘G)", #selector(next)), (swap, "arrow.left.arrow.right", "Swap Sides", #selector(swapSides))] {
       button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label); button.toolTip = label; button.setAccessibilityLabel(label)
       button.target = self; button.action = action; button.bezelStyle = .texturedRounded
@@ -591,7 +663,7 @@ private final class CompareHead: NSView {
     spinner.style = .spinning; spinner.controlSize = .small; spinner.isDisplayedWhenStopped = false
     rule.boxType = .separator; line.boxType = .separator
     scroll.hasVerticalScroller = true; scroll.documentView = text; scroll.drawsBackground = true; scroll.backgroundColor = .textBackgroundColor
-    for part in [layoutPicker, spaces, status, back, forward, swap, spinner, scroll, notice, rule, line] + heads as [NSView] { addSubview(part) }
+    for part in [layoutPicker, spaces, status, back, forward, swap, spinner, scroll, notice, rule, line] + heads + [edge] as [NSView] { addSubview(part) }
   }
   required init?(coder: NSCoder) { nil }
 
@@ -607,7 +679,7 @@ private final class CompareHead: NSView {
     line.frame = NSRect(x: 0, y: 40, width: width, height: 1); rule.frame = NSRect(x: 0, y: 69, width: width, height: 1)
     heads[0].frame = NSRect(x: 0, y: 41, width: half - 12, height: 28); heads[1].frame = NSRect(x: half + 12, y: 41, width: width - half - 12, height: 28)
     swap.frame = NSRect(x: half - 12, y: 44, width: 24, height: 22)
-    scroll.frame = NSRect(x: 0, y: 70, width: width, height: max(0, bounds.height - 70))
+    scroll.frame = NSRect(x: 0, y: 70, width: width, height: max(0, bounds.height - 70)); edge.frame = scroll.frame
     let high = ceil(notice.sizeThatFits(NSSize(width: width - 80, height: 200)).height)
     notice.frame = NSRect(x: 40, y: 70 + (bounds.height - 70 - high) / 2, width: width - 80, height: high)
     text.measure()
@@ -622,18 +694,21 @@ private final class CompareHead: NSView {
     notice.stringValue = kiwiCompare.problem ?? (missing ? sides[0].empty == sides[1].empty ? "Choose two texts above, or select something in a terminal and use Compare From Here." : "Choose the \(sides[0].empty ? "first" : "second") text above, or select something in a terminal and use Compare With This." : busy ? "" : result.changes.isEmpty ? (sides[0].text == sides[1].text ? "The two texts are the same." : "Only spaces or line ends differ.") : "")
     text.isHidden = missing || result.changes.isEmpty || kiwiCompare.problem != nil
     back.isEnabled = !text.isHidden; forward.isEnabled = !text.isHidden
-    if !busy { count() }
+    notice.isHidden = notice.stringValue.isEmpty
+    if !busy { count(); if window?.isVisible == true { kiwiSaySoon("compare", summary.replacingOccurrences(of: "−", with: "removed ").replacingOccurrences(of: "+", with: "added "), after: 0.3) } }
     needsLayout = true
   }
   func count() {
     let result = text.result
+    status.isHidden = text.isHidden
     guard !text.isHidden else { status.stringValue = ""; return }
     let at = result.changes.firstIndex(of: text.current).map { "\($0 + 1) of " } ?? "", changes = result.changes.count
     status.stringValue = "\(at)\(changes.formatted()) \(changes == 1 ? "change" : "changes")  ·  −\(result.removed.formatted())  +\(result.added.formatted())"
   }
   var summary: String { [notice.stringValue, status.stringValue].filter { !$0.isEmpty }.joined(separator: "\n") }
-  @objc func next() { guard !text.isHidden else { return }; text.step(1); count() }
-  @objc func previous() { guard !text.isHidden else { return }; text.step(-1); count() }
+  @objc func next() { guard !text.isHidden else { return }; text.step(1); said() }
+  @objc func previous() { guard !text.isHidden else { return }; text.step(-1); said() }
+  private func said() { count(); if let at = text.result.changes.firstIndex(of: text.current) { kiwiSay("Change \(at + 1) of \(text.result.changes.count). \(text.changeSaid)", urgent: true) } }
   @objc private func swapSides() { kiwiCompare.sides.swapAt(0, 1); kiwiCompare.problems.swapAt(0, 1); kiwiCompare.compare() }
   @objc private func layoutPicked() { kiwiCompare.style.view = layoutPicker.selectedSegment == 1 ? "inline" : "side"; kiwiCompare.compare() }
   @objc private func spacesPicked() { kiwiCompare.style.whitespace = Self.whitespace[spaces.indexOfSelectedItem].0; kiwiCompare.compare() }
@@ -785,7 +860,7 @@ public func kiwi_compare_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<
   case "picture":
     guard let view else { break }
     view.setFrameSize(NSSize(width: Double(parts[1])!, height: Double(parts[2])!))
-    answer = drawOffscreen(view, dark: parts[3] == "dark", to: parts[4]) { view.layoutSubtreeIfNeeded(); view.text.measure(force: true) } ? "drawn" : "failed"
+    answer = drawOffscreen(view, look: parts[3], to: parts[4]) { view.layoutSubtreeIfNeeded(); view.text.measure(force: true) } ? "drawn" : "failed"
   default: break
   }
   return it.hand(answer)

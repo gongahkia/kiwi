@@ -5,9 +5,10 @@
 -- The window manager calls `update` after its windows ran. It looks at every pane, so work
 -- that starts and ends within one turn is not seen; nothing here depends on that.
 local Reply = require("kiwi.app.agent_reply")
+local Tuning = require("kiwi.tuning")
 local Terminal = require("kiwi.session.terminal")
 
-local Agents = { maximum_tracks = 64, maximum_spans = 400, quiet_after = 600 }
+local Agents = { maximum_tracks = 64, maximum_spans = 400 }
 Agents.__index = Agents
 
 local ranks = { blocked = 1, error = 2, done = 3 } -- what waits for the user, most pressing first
@@ -94,7 +95,7 @@ function Agents:update()
     if phase == "working" then
       local heard = (session.pty and session.pty.bytes_read or 0) .. ":" .. record.updated
       if heard ~= track.heard then track.heard, track.heard_at = heard, now end
-      local left = track.heard_at + Agents.quiet_after - now
+      local left = track.heard_at + Tuning.keep_awake_quiet_minutes * 60 - now
       if left > 0 then working = math.max(working or 0, left) end
     else track.heard = nil end
   end)

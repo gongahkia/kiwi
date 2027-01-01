@@ -142,6 +142,8 @@ local function pane_text(client, action, arguments)
     local argument = arguments[index]
     if action == "send-text" and argument == "--no-paste" then
       options.paste = false
+    elseif action == "send-text" and argument == "--enter" then
+      options.enter = true
     elseif action == "get-text" and (argument == "--start-line" or argument == "--end-line") then
       local value = arguments[index + 1]
       if not value or not value:match("^%-?%d+$") then return nil, argument .. " needs an integer" end
@@ -172,7 +174,7 @@ function Cli.usage(spec)
   local parts = {}
   for _, param in ipairs(spec.params) do
     local value = param.enum and table.concat(param.enum, "|") or param.name:upper()
-    if param.required then parts[#parts + 1] = value end
+    if param.required then parts[#parts + 1] = param.type == "array" and value:gsub("S$", "") .. "..." or value end
   end
   for _, param in ipairs(spec.params) do
     if not param.required then
@@ -229,7 +231,7 @@ function Cli.params(spec, arguments, first)
       if not places[place] then return nil, "usage: " .. Cli.usage(spec) end
       local ok, reason = put(places[place], word)
       if not ok then return nil, reason end
-      place = place + 1
+      if places[place].type ~= "array" then place = place + 1 end -- a list takes the rest
     end
     index = index + 1
   end
@@ -240,11 +242,104 @@ function Cli.params(spec, arguments, first)
   return params
 end
 
+local function counted(count, word) return count .. " " .. word .. (count == 1 and "" or "s") end
+
+-- The Kiwis that answer: each has `name`, and `windows` unless it does not allow reading them.
+function Cli.running(names, connect)
+  local found = {}
+  for _, name in ipairs(names or require("kiwi.platform.control_socket").names()) do
+    local result, reason, code = (connect or Client.connect)(name):request("list", {}, 1)
+    if result or code == "denied" then found[#found + 1] = { name = name, windows = result and result.windows } end
+  end
+  return found
+end
+
+-- What `kiwi ctl` prints: who answers, and where to start.
+function Cli.welcome(running)
+  local lines, name = { "Work a running Kiwi from scripts, Lua and coding agents.", "" }, running[1] and running[1].name or "dev"
+  if #running == 0 then
+    lines[#lines + 1] = "No Kiwi is listening. Start one with a name of your choice:"
+    lines[#lines + 1] = "  kiwi --control dev"
+    lines[#lines + 1] = "A Kiwi started without --control does not listen."
+  else
+    lines[#lines + 1] = "Listening now:"
+    for _, item in ipairs(running) do
+      local panes = 0
+      for _, window in ipairs(item.windows or {}) do for _, tab in ipairs(window.tabs) do panes = panes + #tab.panes end end
+      lines[#lines + 1] = ("  %-16s "):format(item.name) .. (item.windows and counted(#item.windows, "window") .. ", " .. counted(panes, "pane") or "its panes may not be listed")
+    end
+  end
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "Try:"
+  for _, line in ipairs({ { "", "show its windows and panes" }, { " run-command 1 'make test'", "run something in pane 1 and get its output" }, { " settings-set theme nord", "change a setting at once" },
+    { " subscribe", "print what happens as it happens" }, { " help", "every action; help ACTION explains one" }, { " mcp", "serve a coding agent" } }) do
+    lines[#lines + 1] = ("  %-44s %s"):format("kiwi ctl " .. name .. line[1], line[2])
+  end
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- What `kiwi ctl NAME` prints. Titles and folders come from programs, so control bytes are dropped.
+function Cli.tree(windows, home)
+  local lines = {}
+  local function plain(text) return (Schema.clean_text(text or "", 200):gsub("%c", " ")) end
+  for _, window in ipairs(windows) do
+    lines[#lines + 1] = "Window " .. window.id
+    for _, tab in ipairs(window.tabs) do
+      lines[#lines + 1] = "  Tab " .. tab.id .. (tab.active and " (shown)" or "") .. (tab.zoomed and " (zoomed)" or "")
+      for _, pane in ipairs(tab.panes) do
+        local folder = plain(pane.cwd)
+        if home and folder:sub(1, #home + 1) == home .. "/" or folder == home then folder = "~" .. folder:sub(#home + 1) end
+        lines[#lines + 1] = ("   %s pane %-4d %s"):format(pane.active and tab.active and "*" or " ", pane.id, pane.title and pane.title ~= "" and plain(pane.title) .. "  " .. folder or folder):gsub("%s+$", "")
+      end
+    end
+  end
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- Actions that a mistyped name may have meant, at most three.
+function Cli.near(word)
+  local found = {}
+  local function distance(a, b)
+    local row = {}
+    for index = 0, #b do row[index] = index end
+    for i = 1, #a do
+      local before; before, row[0] = row[0], i
+      for j = 1, #b do before, row[j] = row[j], math.min(row[j] + 1, row[j - 1] + 1, before + (a:byte(i) == b:byte(j) and 0 or 1)) end
+    end
+    return row[#b]
+  end
+  if #word > 40 then return found end
+  for _, spec in ipairs(Schema.actions) do
+    local score = #word > 2 and ("-" .. spec.name .. "-"):find("-" .. word .. "-", 1, true) and 0 or distance(word, spec.name)
+    if score <= math.max(1, math.floor(#word / 4)) then found[#found + 1] = { spec.name, score } end
+  end
+  table.sort(found, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end; return a[1] < b[1] end)
+  for index, item in ipairs(found) do found[index] = index <= 3 and item[1] or nil end
+  return found
+end
+
+local run
 function Cli.run(arguments)
+  local ok, reason, code = run(arguments)
+  if not ok and tostring(reason):find("could not connect to the named Kiwi instance", 1, true) then
+    local names = {}
+    for _, item in ipairs(Cli.running()) do names[#names + 1] = item.name end
+    reason = "no Kiwi is listening as " .. arguments[2] .. "; " .. (#names > 0 and "these are: " .. table.concat(names, ", ") or "start one with kiwi --control " .. arguments[2])
+  end
+  return ok, reason, code
+end
+
+function run(arguments)
   local name, action = arguments[2], arguments[3]
   if name == "help" and #arguments <= 3 then return help(action) end
-  if not name or not action then return nil, "usage: kiwi ctl NAME ACTION [ARGUMENTS]" end
+  if not name then io.stdout:write(Cli.welcome(Cli.running())); return true end
   local client = Client.connect(name)
+  if not action then
+    local result, reason, code = client:list()
+    if not result then return nil, reason, code end
+    io.stdout:write(Cli.tree(result.windows, os.getenv("HOME")), "\nkiwi ctl ", name, " help lists what you can do. kiwi ctl ", name, " list prints this as JSON.\n")
+    return true
+  end
   if action == "lua" then
     if not arguments[4] then return nil, "usage: kiwi ctl NAME lua FILE [ARGUMENTS]" end
     local script, reason = loadfile(arguments[4])
@@ -262,7 +357,10 @@ function Cli.run(arguments)
   local command = commands[action]
   if not command then
     local spec = Schema.by_name[action]
-    if not spec then return nil, "unknown action; see kiwi ctl help", "unknown-action" end
+    if not spec then
+      local near = Cli.near(action)
+      return nil, "unknown action: " .. action .. (#near > 0 and "; did you mean " .. table.concat(near, " or ") .. "?" or "; see kiwi ctl help"), "unknown-action"
+    end
     local params, problem = Cli.params(spec, arguments, 4)
     if not params then return nil, problem, "invalid-request" end
     local result, reason, code = client:call(action, params)

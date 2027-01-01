@@ -167,7 +167,7 @@ private let slideKey = "kiwi-quick-slide"
 }
 
 @MainActor private func animates(_ duration: Double) -> Bool {
-  duration > 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  duration > 0 && !KiwiDisplay.still
 }
 
 /// Order the window in and give it the keyboard. Edge: 0 center, 1 top, 2 bottom, 3 left, 4 right.

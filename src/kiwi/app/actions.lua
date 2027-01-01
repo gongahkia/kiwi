@@ -1,4 +1,5 @@
 local bit = require("bit")
+local Tuning = require("kiwi.tuning")
 local Utf8 = require("kiwi.terminal.utf8")
 
 local Interaction = require("kiwi.app.interaction_actions")
@@ -8,7 +9,6 @@ local Actions = {}
 Actions.maximum_bindings = 64
 Actions.maximum_binding_bytes = 128
 Actions.maximum_sequence_steps = 3
-Actions.sequence_timeout_seconds = 1
 Actions.maximum_palette_entries = 120
 Actions.maximum_palette_directives = 128
 Actions.maximum_palette_entry_bytes = 512
@@ -574,7 +574,7 @@ function Actions:lookup_in(root, binding, now)
         return action
       end
       self.sequence_node = node
-      self.sequence_deadline = now and now + Actions.sequence_timeout_seconds or nil
+      self.sequence_deadline = now and now + Tuning.key_sequence_timeout or nil
       return nil, "pending"
     end
     self:reset_sequence()
@@ -583,7 +583,7 @@ function Actions:lookup_in(root, binding, now)
   if node == nil then return nil end
   if node.action ~= nil then return node.action end
   self.sequence_node = node
-  self.sequence_deadline = now and now + Actions.sequence_timeout_seconds or nil
+  self.sequence_deadline = now and now + Tuning.key_sequence_timeout or nil
   return nil, "pending"
 end
 
@@ -602,6 +602,9 @@ function Actions:bindings_view()
   table.sort(values, function(left, right) return left.binding < right.binding end)
   return values
 end
+
+-- Whether a key, a palette entry or a menu item can have this action.
+function Actions.known(action) return known_actions[action] == true or parameterized(action) end
 
 function Actions.names()
   local names = {}

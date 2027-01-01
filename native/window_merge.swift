@@ -53,7 +53,7 @@ struct SpringRect {
   static var plain: Bool? // for the pictures: false draws the look before macOS 26, true the one without transparency
 
   init(radius: CGFloat, strong: Bool, content: NSView?) {
-    let solid = Self.plain ?? NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    let solid = Self.plain ?? KiwiDisplay.solid
     #if compiler(>=6.2)
     if #available(macOS 26.0, *), !solid, Self.plain == nil {
       let glass = NSGlassEffectView()
@@ -146,7 +146,7 @@ struct SpringRect {
   /// Returns whether everything is where it should be. Without a zone the glass goes back into the drop.
   @discardableResult func step(_ zone: CGRect?, _ point: CGPoint, _ seconds: CGFloat, settling: Bool = false) -> Bool {
     let near = around(point), goal = zone.map { settling ? $0 : $0.insetBy(dx: 8, dy: 8) } ?? near
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { place = SpringRect(goal); held = SpringRect(near) } else {
+    if KiwiDisplay.still { place = SpringRect(goal); held = SpringRect(near) } else {
       place.step(to: goal, seconds, response: settling ? 0.3 : 0.34, damping: settling ? 0.58 : 0.78)
       held.step(to: near, seconds, response: 0.18, damping: 0.86)
     }
@@ -307,7 +307,7 @@ struct SpringRect {
   }
 
   private func announce(_ text: String, _ window: NSWindow) {
-    NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    kiwiSay(text)
   }
 
   private func drop() { panel?.orderOut(nil); panel = nil; view = nil; target = nil }
@@ -356,7 +356,7 @@ struct SpringRect {
     ending()
     stop()
     guard let panel else { return }
-    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, hand == nil {
+    if !KiwiDisplay.still, hand == nil {
       panel.orderFront(nil)
       NSAnimationContext.runAnimationGroup({ $0.duration = 0.22; panel.animator().alphaValue = 0 }, completionHandler: { MainActor.assumeIsolated { panel.orderOut(nil) } })
     } else { panel.orderOut(nil) }
