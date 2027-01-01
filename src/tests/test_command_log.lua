@@ -134,4 +134,27 @@ return {
     local entry = log:list()[1]
     Assert.equal(entry.seconds, 4); Assert.equal(entry.status, 2); Assert.equal(entry.directory, "/work here")
   end,
+
+  command_log_keeps_a_file_it_cannot_read_and_remakes_a_deleted_folder = function()
+    with_folder(function(folder)
+      local path = folder .. "/state/history"
+      local function saved() local log = Log.new({ path = path, now = function() return 100 end }); log:configure("saved", 0); return log end
+      local log, stderr = saved(), io.stderr
+      add(log, "first")
+      os.execute("/bin/rm -rf '" .. folder .. "/state'")
+      add(log, "second")
+      Assert.equal(names(saved():list()), "second")
+      os.execute("/bin/chmod 000 '" .. path .. "'")
+      io.stderr = { write = function() end }
+      local blind = saved()
+      local ok, reason = pcall(function()
+        add(blind, "third")
+        Assert.equal(names(blind:list()), "third"); Assert.equal(blind.problem, "the command history cannot be read")
+      end)
+      io.stderr = stderr
+      os.execute("/bin/chmod 600 '" .. path .. "'")
+      assert(ok, reason)
+      Assert.equal(names(saved():list()), "second")
+    end)
+  end,
 }
