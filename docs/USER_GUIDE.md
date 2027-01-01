@@ -973,6 +973,32 @@ forces that selection; `appearance = system` follows the system
 when it reports a change. Explicit `foreground`, `background`, and
 `palette-N` values remain in effect across a system-appearance change.
 
+### Ambient mode
+
+With `ambient-mode = true` the colors drift between a day and a night theme as the
+day goes by. It is off by default, and takes the place of `theme`, `theme = system`
+and `theme-file` while it is on.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ambient-schedule` | `sun` | `sun` follows sunrise and sunset, `times` two fixed times, `macos` the light and dark mode of macOS |
+| `ambient-place` | `auto` | Where the sun is looked up: `auto` (the main city of the Mac's time zone), a time zone city such as `Berlin`, or a latitude and longitude such as `52.5, 13.4` |
+| `ambient-day-at`, `ambient-night-at` | `07:00`, `19:00` | For `times`, and for `sun` if the place cannot be found |
+| `ambient-day-theme`, `ambient-night-theme` | `auto` | A built-in theme, or `auto` for `theme-light` and `theme-dark` |
+| `ambient-dawn-theme`, `ambient-dusk-theme` | `none` | A built-in theme to pass through on the way |
+| `ambient-transition` | `60` | Minutes the drift takes, around the turning point; `0` changes at once. With `macos` it starts when macOS changes and takes at most 5 |
+
+- Sunrise and sunset are worked out on the Mac. Kiwi asks for no location and uses no
+  network. Where the sun stays up or down all day, the colors stay with it.
+- Text keeps the contrast its two themes give it, up to 4.5:1. Between a light and a
+  dark theme the text has to change sides once: it goes from dark to light, or back, at the
+  point where both read equally well. The background does not jump.
+- `foreground`, `background` and `palette-N` lines stay as written, profiles with their
+  own theme keep it, and so do colors that a program has set.
+- Programs that ask for colors get those of the moment. Programs that follow light
+  and dark mode hear of it once, when the background crosses over.
+- Custom shaders run over the drifting picture and are not rebuilt.
+
 `theme-file = /absolute/path/to/theme.conf` is an alternative to `theme` in
 the same configuration layer. It loads only local, absolute, NUL-free files of
 at most 32 KiB and 256 lines.
@@ -1862,6 +1888,36 @@ promise that.
 Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
+
+## Mascot
+
+With `mascot = true` a small kiwi lives in the window and reacts to what you run. It is
+off by default; its page in the Settings window shows what it does.
+
+| It | When |
+| --- | --- |
+| puts on a hard hat and watches | a command, or a coding agent, works |
+| jumps, with confetti | one that took a while succeeds, or an agent finishes |
+| sheds a tear | one fails |
+| looks up with an exclamation mark | an agent asks for you, or a program rings the bell |
+| sends a heart | you click it |
+| sleeps | nothing new happened for a while |
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mascot-place` | `pane` | `pane`, `title` (the title bar) or `notch` (beside the notch; needs `notch-panel = true`) |
+| `mascot-corner` | `bottom-right` | Or `bottom-left`, `top-right`, `top-left`, of the active pane |
+| `mascot-size` | `48` | 24 to 160 pixels; in the title bar and the notch as big as fits |
+| `mascot-liveliness` | `normal` | `calm` only blinks, `lively` is rarely still |
+| `mascot-reacts` | `running, results, agents, bells` | What it notices, or `none` |
+| `mascot-after` | `3` | Seconds a command must take to be noticed |
+| `mascot-sleep` | `300` | Seconds until it falls asleep; `0` for never |
+
+In a pane it stands only on empty space: it steps aside when text or the cursor comes near,
+while you scroll back or search, and in full-screen programs. It never takes the keyboard, and a
+click on it also reaches the terminal. With Reduce Motion in macOS it changes its pose
+without moving. Commands need shell integration, which is on by default. The quick terminal has
+no mascot.
 
 ## Settings window
 

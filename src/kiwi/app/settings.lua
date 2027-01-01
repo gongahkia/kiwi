@@ -26,6 +26,7 @@ local function choice(key, title, detail, options, more)
   item.options = options
   return item
 end
+local function reacts(name, title, detail) return switch("mascot-reacts", title, detail, { part = name, needs = "mascot", kinds = require("kiwi.app.mascot").kinds }) end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
 local function notch(name, part, title, detail) return switch("notch-" .. name, title, detail, { part = part, needs = "notch-panel" }) end
 local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
@@ -36,6 +37,12 @@ for _, name in ipairs(Config.theme_names()) do
 end
 local theme_choices = { { "system", "Follow macOS" } }
 for _, theme in ipairs(themes) do theme_choices[#theme_choices + 1] = theme end
+local function with(first, title) local options = { { first, title } }; for _, theme in ipairs(themes) do options[#options + 1] = theme end; return options end
+local hours, places = {}, { { "auto", "From the time zone" } }
+for half = 0, 47 do local text = ("%02d:%02d"):format(math.floor(half / 2), half % 2 * 30); hours[half + 1] = { text, text } end
+for city in ("Amsterdam Athens Auckland Bangkok Berlin Buenos_Aires Cairo Chicago Denver Dubai Hong_Kong Istanbul Jakarta Johannesburg Kolkata Lagos London Los_Angeles Madrid Manila Mexico_City Nairobi New_York Oslo Paris Rome Sao_Paulo Seoul Shanghai Singapore Stockholm Sydney Tokyo Toronto Vancouver"):gmatch("%S+") do
+  places[#places + 1] = { (city:gsub("_", " ")), (city:gsub("_", " ")) }
+end
 local policies = { { "never", "Never" }, { "unfocused", "When Kiwi is in the background" }, { "always", "Always" } }
 local mib = 1024 * 1024
 
@@ -60,6 +67,18 @@ Settings.pages = {
       choice("window-theme", "Title bar and sheets", nil, { { "auto", "Match the theme" }, { "system", "Follow macOS" }, { "light", "Light" }, { "dark", "Dark" } }),
       number("background-opacity", "Background opacity", nil, 0, 1, 0.05, { percent = true }),
       number("minimum-contrast", "Minimum contrast", "Makes faint text readable. 1 changes nothing.", 1, 21, 0.5),
+    } },
+    { title = "Ambient mode", items = {
+      switch("ambient-mode", "Shift with the time of day", "Colors drift between a day and a night theme. Used in place of the theme above."),
+      choice("ambient-schedule", "Follow", nil, { { "sun", "Sunrise and sunset" }, { "times", "Fixed times" }, { "macos", "Light and dark mode of macOS" } }, { needs = "ambient-mode" }),
+      choice("ambient-place", "Place", "For the sun. Worked out on this Mac, without asking for your location.", places, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-at", "Day at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-night-at", "Night at", "With fixed times.", hours, { needs = "ambient-mode", free = true }),
+      choice("ambient-day-theme", "By day", nil, with("auto", "As in light mode"), { needs = "ambient-mode" }),
+      choice("ambient-night-theme", "By night", nil, with("auto", "As in dark mode"), { needs = "ambient-mode" }),
+      choice("ambient-dawn-theme", "At dawn", nil, with("none", "None"), { needs = "ambient-mode" }),
+      choice("ambient-dusk-theme", "At dusk", nil, with("none", "None"), { needs = "ambient-mode" }),
+      number("ambient-transition", "Drift for", "Following macOS it takes 5 minutes at most.", 0, 240, 10, { unit = "min", zero = "At once", needs = "ambient-mode" }),
     } },
     { title = "Text", items = {
       row("font", "font-family", "Font", nil, { drops = { "font-path" } }),
@@ -130,6 +149,23 @@ Settings.pages = {
     { title = "Where", items = {
       choice("notch-display", "Display", "With more than one.", { { "notch", "The one with a notch" }, { "menu-bar", "The main one" }, { "active", "The one I am using" } }, { needs = "notch-panel" }),
       switch("notch-in-full-screen", "Also over full-screen apps", nil, { needs = "notch-panel" }),
+    } },
+  } },
+  { id = "mascot", title = "Mascot", icon = "bird.fill", color = "green", preview = "mascot", groups = {
+    { items = {
+      switch("mascot", "Keep a kiwi", "A small bird that reacts to what you run. It steps aside for text and takes no clicks or keys."),
+      choice("mascot-place", "Lives in", "In the notch it needs the notch panel.", { { "pane", "A corner of the pane" }, { "title", "The title bar" }, { "notch", "The notch panel" } }, { needs = "mascot" }),
+      choice("mascot-corner", "Corner", "Of the pane.", { { "bottom-right", "Bottom right" }, { "bottom-left", "Bottom left" }, { "top-right", "Top right" }, { "top-left", "Top left" } }, { needs = "mascot" }),
+      number("mascot-size", "Size", "In the title bar and the notch it is as big as fits.", 24, 160, 4, { unit = "px", needs = "mascot" }),
+      choice("mascot-liveliness", "Temper", nil, { { "calm", "Calm" }, { "normal", "Normal" }, { "lively", "Lively" } }, { needs = "mascot" }),
+      number("mascot-sleep", "Falls asleep after", "Without anything new.", 0, 3600, 60, { unit = "s", zero = "Never", top = 86400, needs = "mascot" }),
+    } },
+    { title = "What it reacts to", items = {
+      reacts("running", "Running commands", "Puts on its hard hat and watches."),
+      reacts("results", "How they ended", "A party when one passes, a tear when one fails."),
+      reacts("agents", "Coding agents", "When one works, asks or finishes."),
+      reacts("bells", "Bells"),
+      number("mascot-after", "Ignore commands under", nil, 0, 60, 1, { unit = "s", zero = "None", top = 86400, needs = "mascot" }),
     } },
   } },
   { id = "bar", title = "Menu Bar", icon = "menubar.rectangle", color = "teal", preview = "menu-bar", groups = {
@@ -279,6 +315,10 @@ function Settings.value(item, configuration)
     return value
   end
   if item.kind == "number" then return value / (item.scale or 1) end
+  if item.free then -- the file can say more than the list
+    for _, option in ipairs(item.options) do if option[1] == value then return value end end
+    return nil, value
+  end
   return tostring(value)
 end
 
@@ -286,7 +326,7 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(Config.lists[item.key]) do
+    for _, name in ipairs(item.kinds or Config.lists[item.key]) do
       local on = configuration[(item.key:gsub("-", "_"))][name]
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end

@@ -208,11 +208,13 @@ function Controller.run(window, host, options)
   local configuration_source = { dependencies = {} }
   function configuration_source.load()
     configuration_source.dependencies = {}
-    return Config.load(options.config, nil, {
+    local candidate, path = Config.load(options.config, nil, {
       appearance = system_appearance,
       command_line_overrides = options.configuration_overrides,
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
+    if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    return candidate, path
   end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
@@ -230,7 +232,7 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
@@ -959,6 +961,7 @@ function Controller.run(window, host, options)
     local transferred_away
     options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
     panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
+    panel.mascot = window.mascot_place and not options.quick_terminal and require("kiwi.app.mascot").new(window) or nil
     panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
@@ -1731,6 +1734,22 @@ function Controller.run(window, host, options)
       end
       if update_automation_action_handler then update_automation_action_handler() end
       return true
+    end
+
+    -- Ambient mode: take the next small step of the colors, straight into the panes, when it is due.
+    function panel.step_ambient(appearance)
+      if not configuration.ambient_mode then panel.ambient_due = nil; return end
+      local today = os.time() -- not the monotonic clock, which stands still while the Mac sleeps
+      if configuration == panel.ambient_configuration and today < panel.ambient_due and today > panel.ambient_due - 600 and appearance == panel.ambient_appearance then return end
+      local changed, wait = require("kiwi.app.ambient").apply(configuration, today, appearance)
+      panel.ambient_due, panel.ambient_appearance = today + math.ceil(wait), appearance
+      if configuration ~= panel.ambient_configuration then panel.ambient_configuration, panel.ambient_dark = configuration, nil
+      elseif not changed then return end
+      for _, pane in pairs(workspace.panes) do
+        if not (pane.session.profile and pane.session.profile.theme) then Terminal.state(pane.session.terminal):drift_palette(configuration) end
+      end
+      local dark = Config.window_appearance(configuration)
+      if host.set_appearance and dark ~= panel.ambient_dark then host.set_appearance(window, dark); panel.ambient_dark = dark end
     end
 
     local function recreate_gpu()
@@ -3052,8 +3071,9 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait, panel.rewound and panel.rewound:wait() or math.huge)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
-      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now),
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now), math.max(0, (panel.mascot and panel.mascot.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
+      if panel.ambient_due then requested_wait = math.min(requested_wait, math.max(0.05, panel.ambient_due - os.time())) end
       -- A program can start or stop hiding input just after its output, and nothing reports it.
       if panel.reading_secret then requested_wait = math.min(requested_wait, 0.25)
       elseif panel.secret_check_at then requested_wait = math.min(requested_wait, math.max(0, panel.secret_check_at - now)) end
@@ -3106,10 +3126,12 @@ function Controller.run(window, host, options)
         end
       end
       local observed_appearance = host.system_appearance and host.system_appearance(window) or nil
-      if configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
+      if configuration.ambient_mode then system_appearance = observed_appearance or system_appearance
+      elseif configuration.theme_mode == "system" and observed_appearance ~= nil and observed_appearance ~= system_appearance then
         system_appearance = observed_appearance
         configuration_reload_requested = true
       end
+      panel.step_ambient(system_appearance)
       if configuration_reload_requested then
         configuration_reload_requested = false
         configuration_status:acknowledge()
@@ -3137,7 +3159,7 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             if options.application.configure_text then options.application:configure_text(configuration) end
             configured_font_size = configuration.font_size
@@ -3464,6 +3486,11 @@ function Controller.run(window, host, options)
       panel.peek.enabled = configuration.peek
       if configuration.peek then panel.peek:watch(workspace.panes, now) end
       panel.peek:step(now)
+      if panel.mascot and (configuration.mascot or panel.mascot.place) then
+        local spot = pane_layouts[workspace:active_pane().id]
+        panel.mascot:step({ panes = workspace.panes, state = Terminal.state(active_session.terminal), viewport = spot and spot.viewport, font = font, configuration = configuration, now = now,
+          blocked = panel.view ~= nil or panel.rewound ~= nil or state.hints.active or state.search.editing or not window_visible })
+      end
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then

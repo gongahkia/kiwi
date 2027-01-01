@@ -40,6 +40,9 @@ The agreed new features, their order and the reasoning are in
    `./script/desktop-workflow-smoke --merge-only` first, then drag by hand. See
    the [polish note](evidence/2027-01-01-native-polish.md) for what is open.
 
+   Also unseen: ambient mode drifting, and the mascot in a pane, the title bar and the
+   notch ([note](evidence/2027-01-01-ambient-and-mascot.md)).
+
 10. **Search in very long history.** The fixed work limit stops a literal search
    after about 45,000 lines of 180 characters, and complex regexes sooner. See
    the [compact history note](evidence/2026-12-31-compact-history.md).

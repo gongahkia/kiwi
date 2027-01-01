@@ -248,9 +248,10 @@ private enum Stage: String { case idle, compact, peek, open }
       let other = max(34, ceil(words.intrinsicContentSize.width) + 20), side = max(other, name == nil ? 0 : named + (marked ? 42 : 20))
       let right = real ? side : timed ? other : 0
       box = NSRect(x: middle - (notch.width + side + right) / 2, y: top - notch.height, width: notch.width + side + right, height: notch.height)
-      let mark: NSView
-      if !marked { mark = NSView() } else if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
+      let mark: NSView, bird = marked ? kiwiNotchMascot(lead.kind, side: min(28, box.height - 2)) : nil
+      if !marked { mark = NSView() } else if let bird { mark = bird } else if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
       mark.frame = NSRect(x: box.minX + (real && name == nil ? (side - 16) / 2 : 12), y: box.midY - 8, width: 16, height: 16)
+      if let bird { mark.frame = NSRect(x: mark.frame.midX - bird.frame.width / 2, y: box.midY - bird.frame.height / 2, width: bird.frame.width, height: bird.frame.height) }
       words.alignment = name == nil ? .center : .right
       words.frame = NSRect(x: box.maxX - right, y: box.midY - 8, width: max(0, right - (name == nil ? 0 : 12)), height: 16)
       name?.frame = NSRect(x: box.minX + (marked ? 34 : 12), y: box.midY - 8, width: named, height: 16)
