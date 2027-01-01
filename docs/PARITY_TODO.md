@@ -174,6 +174,11 @@ Deferred unless asked: a native Windows build, and Linux.
   command's output, with keys to act on them, built-in lists for git and common
   tools, and `kiwi.view` in hooks. The step in `make cocoa-input-e2e` has not
   been run yet. [Notes](evidence/2026-12-31-command-views.md)
+- [x] Every setting applies live and every feature is reachable from scripts, with
+  permissions, Lua extensions and MCP. [Notes](evidence/2027-01-01-programmable.md)
+- [ ] See the parts of it that need a window: script lines in the right-click menu, script text in the
+  title, `notify`, and `show` for each part of Kiwi.
+- [ ] Give scripts items in the main menu bar; today they get the palette, keys and the right-click menu.
 - [ ] Command views: match on the exact command line. Zsh can send it with the
   OSC 133 `C` mark; Kiwi drops it and reads the command from the screen.
 ## Desktop platform coverage

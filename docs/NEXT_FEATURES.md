@@ -116,6 +116,21 @@ colors and sections; no code was taken) and a search through every pane.
 only for agents: the sidebar lists commands too, and the next features should be useful
 without any.
 
+## Programmable Kiwi, agreed 2027-01-01
+
+The owner's goal from the start: settings that change live, and an API that reaches
+everything, for people, coding agents and uses nobody has thought of yet. Built;
+[evidence](evidence/2027-01-01-programmable.md).
+
+- **Settings:** each one has a line in `src/kiwi/config_keys.lua`; the parser refuses a name
+  that has none, and a test changes every one in a running configuration.
+- **Actions and events:** one entry in `src/kiwi/app/control_schema.lua` or `control_features.lua`
+  gives the CLI, Lua, MCP, checks and [reference](CONTROL_API.md). A new product action needs
+  a permission there, or a reason not to be offered; a test fails otherwise.
+- **After adding one:** run `script/control-api-docs`.
+- **Still to add here:** the browser preview's own actions. Shaders are
+  settings, so they need only their line in `config_keys.lua`.
+
 ## Notch panel and Settings window, agreed 2027-01-01
 
 The owner wants a polished panel like Alcove's for all of Kiwi, not for agents, with sensible

@@ -704,7 +704,7 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `focus-direction PANE left\|right\|up\|down` | Focus the nearest pane that way from PANE. Prints the focused `pane_id` and whether focus `moved` |
 | `swap-pane PANE left\|right\|up\|down` | Focus a pane and swap it with the nearest pane that way. Dividers stay where they are. Prints `swapped: false` when no pane lies that way or the tab is zoomed |
 | `resize-pane PANE left\|right\|up\|down [CELLS]` | Focus a pane and move its nearest divider that way by CELLS (default 2, at most 1000). Prints `resized: false` when there is no divider that way or the tab is zoomed |
-| `send-text PANE [TEXT] [--no-paste]` | Type up to 3,072 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
+| `send-text PANE [TEXT] [--no-paste]` | Type up to 24,576 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
 | `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
@@ -715,6 +715,8 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
 | `close-window WINDOW` | Close a window using the normal close lifecycle, including any confirmation |
 | `undo-close WINDOW` | Bring back the pane or tab most recently closed in the window by a key, menu or tab button ([Undo close](#undo-close)) |
+| `help [ACTION]` | List every action with its arguments, or explain one |
+| `mcp [--read-only]` | Offer the actions to a coding agent as [MCP tools](#coding-agents-and-mcp) |
 | `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
 | `api describe NAME` | Describe one action or event |
 | `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |
@@ -974,13 +976,83 @@ your user account the same access to pane input and output that you have;
 only start `--control` when you want that. If a crash leaves a socket behind, remove it after
 checking that the named instance has exited.
 
+### Everything Kiwi does, from a script
+
+The table above holds the window and pane actions. The rest of Kiwi is there too,
+and [the reference](CONTROL_API.md) lists every action, parameter, event and error.
+
+| To | Use |
+| --- | --- |
+| Read and change settings | `settings-list`, `settings-get`, `settings-set`, `settings-reset`, `themes`, `reload` |
+| Press any key's action, including your own `lua:` ones | `actions`, `run-action` |
+| Read commands and what they printed | `commands`, `command-output`, `command-history`, `command-stats` |
+| Compare, fold, search, look back | `compare-runs`, `compare-texts`, `fold`, `search`, `rewind` |
+| See and answer what waits for you | `inbox`, `answer`, `settle`, `menu-bar`, `notch` |
+| Show or hide parts of Kiwi | `show overview\|notch\|menu-bar\|quick-terminal\|inbox\|notes\|settings` |
+| Notes, pins, projects, notifications, widgets | `notes-read`, `notes-add`, `pins`, `pin`, `pin-control`, `projects`, `open-project`, `notify`, `widgets` |
+| Wait | `wait PANE prompt\|command\|text\|exit` |
+
+```sh
+kiwi ctl dev settings-set theme nord                       # every open window changes at once
+kiwi ctl dev settings-set keybind 'ctrl+shift+y = new-tab' --add
+kiwi ctl dev wait 4 command --timeout 60                   # exits 1 when the time is over
+kiwi ctl dev wait 4 text --text 'Listening on'
+kiwi ctl dev search 'error:'
+kiwi ctl dev run-action 1 fold-all
+```
+
+`settings-set` writes the configuration file, keeping its comments, and refuses a value
+Kiwi would not accept. Events report `settings-changed` with the names, and
+`settings-rejected` with the line when a file edited by hand is wrong.
+
+To catch a command that may end at once, take the cursor first:
+`kiwi ctl dev events`, then send the command, then `wait PANE command --after CURSOR`.
+[`examples/automation`](../examples/automation) holds scripts to start from: run a command and
+get its output and exit status, a notification when anything fails, a warning in the title
+in production folders, and a key that runs the tests in a pane beside yours.
+
+An error ends with a code that stays the same between versions, such as
+`[not-found]` or `[denied]`. The command exits with 1 for `timeout` and with 2 for the others.
+
+### What a script may do
+
+The socket exists only with `--control`, and only your user account can use it. Every
+action has one of five permissions: `state` (windows, titles, settings), `content`
+(screens, history, notes), `control` (arrange and show things), `input` (type, answer,
+start commands) and `settings`. `--control-access` limits them:
+
+```sh
+kiwi --control dev --control-access read-only              # state and content
+kiwi --control dev --control-access state,control
+```
+
+Without the permission, a request is refused before anything happens. Setting `script`,
+`import` or `profile` also needs `input`, because those can start commands. `settings`
+can switch off protections such as paste protection, so give it with the same care.
+Quitting Kiwi and turning secure keyboard entry on or off are not offered. Nothing reads
+the clipboard. Programs in a pane gain nothing through escape sequences.
+
+### Coding agents and MCP
+
+`kiwi ctl NAME mcp` speaks the Model Context Protocol on standard input and output, with
+one tool for each action. For an agent that only looks:
+
+```sh
+claude mcp add kiwi -- kiwi ctl dev mcp --read-only
+```
+
+`--access LIST` takes the same permissions as `--control-access`. This limits the tools
+of that agent only. An agent that can run shell commands can also run `kiwi ctl`, so
+limit Kiwi itself with `--control-access` when that matters.
+
 ### Lua hooks
 
 `script = hooks.lua` in the configuration loads a Lua file into the running
 Kiwi. A relative path is resolved beside the configuration file. Editing the
 script reloads it with the configuration; a script that fails to load is
 reported in the configuration status and the previous one keeps running.
-`script = ""` turns hooks off. Hooks do not need `--control`: they receive
+`script = ""` turns hooks off. A reload replaces everything the script added, so nothing
+runs twice, and panes and their programs carry on. Hooks do not need `--control`: they receive
 the same events and call the same actions without opening a socket.
 
 ```lua
@@ -1001,6 +1073,10 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | --- | --- |
 | `kiwi.on(KIND, fn)` | Call `fn(event)` for each event of that kind, or of every kind with `"*"`. The event is a copy with the fields listed above plus `kind` and `sequence` |
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
+| `kiwi.action(NAME, { run = fn, title =, description =, key =, menu =, palette = })` | The same, with its own palette entry, key and, with `menu = true`, a line in the right-click menu. `palette = false` keeps it out of the palette |
+| `kiwi.bind(KEY, ACTION)` | Give a key to any action. A `keybind` in the configuration wins |
+| `kiwi.every(SECONDS, fn)` | Call `fn` every so often, from once a second to once a day. At most 16 |
+| `kiwi.status(TEXT, { name =, pane_id = })` | Put up to 80 bytes before the window's title, always or while that pane is active. `nil` takes it away. At most 8, told apart by `name` |
 | `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
 | `kiwi.quote(text)` | `text` quoted as one shell word |
 | `kiwi.list(params)`, `kiwi.split(params)`, `kiwi.send_text(params)`, ... | One function per control action, named with `_` for `-`, taking the parameters `api describe` reports. Each returns a result or `nil, error` |
@@ -1013,7 +1089,7 @@ restricted environment: `string`, `table`, `math`, `bit` and `os.time`,
 `os.clock`, `os.date` and `os.difftime`, without files, processes, module
 loading, `load`, `debug` or the FFI. Library tables are read-only. Each
 callback has 50 ms and at most 256 calls into Kiwi, and loading the script
-has 250 ms; `pcall` cannot catch the budget error. A handler or action that
+has 250 ms; `pcall` cannot catch the budget error. A handler, timer or action that
 fails five times in a row is disabled until the script reloads. Kiwi queues
 at most 1,024 events for hooks and reports any it had to drop. An `events`
 call cannot wait inside a hook; use `kiwi.on`.
