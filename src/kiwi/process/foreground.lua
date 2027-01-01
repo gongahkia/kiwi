@@ -12,6 +12,7 @@ int proc_pidinfo(int pid, int flavor, uint64_t argument, void* buffer, int bytes
 local Foreground = {}
 local pids, info, capacity = ffi.new("int[64]"), ffi.new("KiwiShortProcess[1]"), 64
 local short_info = 13 -- PROC_PIDT_SHORTBSDINFO, which also answers for other users
+local folders, folder_info, folder_offset = ffi.new("char[2352]"), 9, 152 -- struct proc_vnodepathinfo, PROC_PIDVNODEPATHINFO, its pvi_cdir.vip_path
 
 Foreground.remote_programs = {}
 for name in ([[ssh slogin autossh sshpass mosh mosh-client telnet rsh rlogin docker podman nerdctl kubectl orbctl limactl colima vagrant
@@ -51,6 +52,16 @@ function Foreground.is_remote(fd)
   if not names or #names == 0 then return true end
   for _, name in ipairs(names) do if Foreground.remote_programs[name] or name:match("^tmux") then return true end end
   return false
+end
+
+-- The folder the program in front runs in, or nil when it is not known or may be somewhere else.
+-- A shell reports its folder only at a prompt, so after `cd project && program` that one is old.
+function Foreground.directory(fd)
+  if Foreground.is_remote(fd) then return nil end
+  local group = ffi.C.tcgetpgrp(fd)
+  if group <= 0 or ffi.C.proc_pidinfo(group, folder_info, 0, folders, ffi.sizeof(folders)) ~= ffi.sizeof(folders) then return nil end
+  local path = ffi.string(folders + folder_offset, 1024):match("^[^%z]*")
+  return path:sub(1, 1) == "/" and path or nil
 end
 
 return Foreground

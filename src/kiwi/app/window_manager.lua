@@ -275,8 +275,10 @@ function Manager:configure_agents(configuration)
     self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
     self.changes = require("kiwi.app.agent_changes").new(api)
     self.agents = require("kiwi.app.agents").new(self, { clock = self.clock, awake = api.keep_awake,
-      prompted = function(track)
-        if self.track_changes then self.changes:prompted(track, require("kiwi.process.local_directory").path(track.directory)) end
+      prompted = function(track, session)
+        if not self.track_changes then return end
+        local directory = session.pty and session.pty.fd and require("kiwi.process.foreground").directory(session.pty.fd)
+        self.changes:prompted(track, directory or require("kiwi.process.local_directory").path(track.directory))
       end })
     self.timeline = require("kiwi.app.agent_timeline").new(self.agents, api)
     if api.inbox_set then self.inbox = require("kiwi.app.inbox").new(self, api, { clock = self.clock }) end

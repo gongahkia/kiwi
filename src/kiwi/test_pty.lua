@@ -1879,9 +1879,21 @@ test("foreground names the programs in front of a terminal", function()
   local pty = Pty.spawn({ directory .. "/ssh", "5" }, 80, 24, { TERM = "xterm-kiwi" })
   local names, deadline = nil, Metrics.monotonic_seconds() + 3
   repeat names = Foreground.names(pty.fd); ffi.C.usleep(5000) until names and names[1] == "ssh" or Metrics.monotonic_seconds() > deadline
-  local remote = Foreground.is_remote(pty.fd)
+  local remote, folder = Foreground.is_remote(pty.fd), Foreground.directory(pty.fd)
   pty:shutdown(); clean()
-  Assert.equal(names and names[1], "ssh"); Assert.equal(remote, true); Assert.equal(Foreground.is_remote(nil), true)
+  Assert.equal(names and names[1], "ssh"); Assert.equal(remote, true); Assert.equal(Foreground.is_remote(nil), true); Assert.equal(folder, nil)
+end)
+
+test("foreground tells the folder of a program started after cd on the same line", function()
+  local Foreground = require("kiwi.process.foreground")
+  local directory, clean = peek_folder("mkdir 'a project'")
+  local pty = Pty.spawn({ "/bin/zsh", "-fi" }, 80, 24, { TERM = "xterm-kiwi" })
+  pty:enqueue("cd '" .. directory .. "/a project' && /bin/sleep 5\r"); pty:flush()
+  local folder, deadline = nil, Metrics.monotonic_seconds() + 5
+  repeat pty:read_available(65536); folder = not pty:is_foreground() and Foreground.directory(pty.fd); ffi.C.usleep(5000)
+  until folder or Metrics.monotonic_seconds() > deadline
+  pty:shutdown(); clean()
+  Assert.equal(folder and folder:match("[^/]*$"), "a project")
 end)
 
 io.stdout:write(string.format("%d deterministic PTY integration tests passed.\n", total))
