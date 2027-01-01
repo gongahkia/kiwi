@@ -487,7 +487,7 @@ and these CPU measurements exclude GPU allocation/presentation. Report:
 - [x] Native macOS GPU readback for opacity, shader output, resize and recovery;
       live config/shader file edits with a retained PTY and scrollback.
 
-Custom shaders use Kiwi's WGSL function interface, not Ghostty's GLSL interface.
+Custom shaders use Kiwi's WGSL function interface or Ghostty's GLSL interface ([ADR 0053](adr/0053-glsl-shaders.md)).
 Window blur and shader chains remain unimplemented.
 
 ## Incremental literal/regex search (2026-10-25)

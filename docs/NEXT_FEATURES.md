@@ -160,7 +160,7 @@ own settings, in the file and in the Settings window.
 | Native feel | A UI pass, and dragging one window into another with a glass-like preview | Being built |
 | Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Being built |
 | Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Being built |
-| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Being built |
+| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Built, not yet seen in a window ([evidence](evidence/2027-01-01-glsl-shaders.md)) |
 | Command palette | Fuzzy search over every action and recent commands | To do |
 | Scratchpad | A pane for notes beside the shell | To do |
 | Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | To do |
