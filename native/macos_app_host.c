@@ -302,8 +302,9 @@ int main(int argc, char *argv[]) {
     fputs("Kiwi app host: application entrypoint path is too long\n", stderr);
     return 1;
   }
-  if (kiwi_write_pid_file(root, pid_path, sizeof(pid_path)) != 0 ||
-      kiwi_install_pid_cleanup(pid_path) != 0) return 1;
+  const int helper = argc > 1 && strcmp(argv[1], "shader-check") == 0; /* runs beside the app, so leaves its PID file alone */
+  if (!helper && (kiwi_write_pid_file(root, pid_path, sizeof(pid_path)) != 0 ||
+      kiwi_install_pid_cleanup(pid_path) != 0)) return 1;
 
   KiwiLuaApi lua;
   if (kiwi_load_lua_api(&lua) != 0) {

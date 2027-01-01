@@ -411,12 +411,16 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-palette test-agent-changes test-text-tools test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-palette test-agent-changes test-text-tools test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle test-shaders terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 
 clean:
 	./script/clean
+
+.PHONY: test-shaders
+test-shaders: native # draws on the GPU, without a window
+	$(LUAJIT) src/kiwi/test_shaders.lua
 
 .PHONY: appearance-smoke
 appearance-smoke: native

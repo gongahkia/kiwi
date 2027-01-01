@@ -175,13 +175,13 @@ own settings, in the file and in the Settings window.
 
 | Feature | What was agreed | Status |
 | --- | --- | --- |
-| Native feel | A UI pass, and dragging one window into another with a glass-like preview | Being built |
-| Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Being built |
-| Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Being built |
-| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Being built |
+| Native feel | A UI pass, and dragging one window into another with a glass-like preview | Built, window checks pass ([note](evidence/2027-01-01-native-polish.md)) |
+| Progress bar and title | A moving bar along the top like Ghostty's; the window says what runs in it | Built, window checks pass ([note](evidence/2027-01-01-native-polish.md)) |
+| Menu bar and notch settings | Many more choices, and the usual menu items down to Quit | Built; every choice still to be tried in a window ([note](evidence/2027-01-01-configurable-features.md)) |
+| GLSL shaders | Run Ghostty and Shadertoy style shaders as they are, and ship more examples | Built, not yet seen in a window ([evidence](evidence/2027-01-01-glsl-shaders.md)) |
 | Command palette | Fuzzy search over every action and recent commands | Built, and searches tabs, projects and settings too. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
-| Scratchpad | A pane for notes beside the shell | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
-| Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
+| Scratchpad | A pane for notes beside the shell | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
+| Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
 | Command stats | Most used and slowest commands | Built. Kept until Kiwi quits unless turned on. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
 | Ambient mode | The look shifts with the time of day | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 | Smart paste | Builds on paste protection: says what is risky and offers a safer paste | Built; not yet tried in a live window ([note](evidence/2027-01-01-smart-paste.md)) |

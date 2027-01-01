@@ -379,9 +379,12 @@ function Context:abort_presentation_frame(frame)
 end
 
 function Context:prepare_effects(options)
-  if options.custom_shader_source or ((options.background_opacity or 1) < 1 and self.surface_alpha_mode == 3) then
-    local effect = require("kiwi.renderer.postprocess").new(self, options.custom_shader_source)
-    effect.animated = options.custom_shader_source ~= nil and options.custom_shader_animation == true
+  local shaders = options.custom_shaders or options.custom_shader_source
+  local translucent = (options.background_opacity or 1) < 1
+  if shaders or (translucent and self.surface_alpha_mode == 3) then
+    if type(shaders) == "table" then require("kiwi.renderer.shader_runner").verify(shaders, translucent) end
+    local effect = require("kiwi.renderer.postprocess").new(self, shaders, { translucent = translucent })
+    effect.animated = shaders ~= nil and options.custom_shader_animation == true
     return effect
   end
 end

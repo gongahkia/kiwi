@@ -274,7 +274,7 @@ function Controller.run(window, host, options)
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
       background_opacity = configuration.background_opacity,
-      custom_shader_source = configuration.custom_shader_source,
+      custom_shaders = configuration.custom_shaders,
       custom_shader_animation = configuration.custom_shader_animation,
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
       framebuffer_expected_rgb = os.getenv("KIWI_FRAMEBUFFER_EXPECT_RGB"),
@@ -1704,7 +1704,7 @@ function Controller.run(window, host, options)
       plan:activate()
       context:set_effects(effect)
       context_options.background_opacity = reloaded.background_opacity
-      context_options.custom_shader_source = reloaded.custom_shader_source
+      context_options.custom_shaders = reloaded.custom_shaders
       context_options.custom_shader_animation = reloaded.custom_shader_animation
       font = plan.font
       configuration, configuration_path = reloaded, path
@@ -3548,6 +3548,7 @@ function Controller.run(window, host, options)
         end
         shown = panel.entries()
         local frame_paced = not window.resized and not frame_pacer:ready(window:time()) -- not now: this turn's output took milliseconds of the wait
+        compositor.active, compositor.focused = renderer, window_focused
         if not frame_paced and compositor:needs_render(shown, now) and compositor:can_present(shown) then
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil

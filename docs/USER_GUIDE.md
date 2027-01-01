@@ -2466,27 +2466,105 @@ Native GPU readback is available with `make appearance-smoke`.
 
 ## Custom shaders
 
-The WGPU renderer supports one custom WGSL postprocessing file per window:
+A custom shader changes the finished picture of a window. Kiwi runs GLSL files
+written for Ghostty or Shadertoy as they are, and its own WGSL interface:
 
 ```ini
-background-opacity = 0.85
-custom-shader = "effects/scanlines.wgsl"
+custom-shader = "effects/crt.glsl"
 custom-shader-animation = false
 ```
 
-Relative shader paths resolve against the configuration file containing the
-setting. Absolute paths also work; `~` and environment variables are not expanded.
-The shader file and configuration are watched when `live-config-reload = true`.
-Reload Configuration also rereads the shader. An invalid or missing shader
-during reload preserves the previous effect and the entire live configuration;
-the window title reports the error. Invalid startup configuration reports an
-error and exits. Remove the setting, or use `custom-shader = ""`, to disable it.
+Repeat `custom-shader` to run up to eight shaders in order, each on the result of
+the one before; GLSL and WGSL can be mixed. The first such line in a file replaces
+what an imported or earlier file chose, and `custom-shader = ""` turns shaders off.
+
+Relative paths start at the configuration file containing the setting. Absolute
+paths also work; `~` and environment variables are not expanded. Each file can be
+up to 64 KiB. With `live-config-reload = true` a saved shader is applied at once.
+If it is missing or wrong, the previous effect and the whole live configuration
+stay, and the window title names the file, your own line number and the problem.
+At startup, such an error is printed and Kiwi exits.
+
+Effects cover everything Kiwi draws in the window, but not the title bar, menus or
+the command palette. Without animation they redraw when the terminal does. Set
+`custom-shader-animation = true` for anything that moves, including cursor trails:
+Kiwi then redraws 30 times a second, pauses while minimized and slows down while
+covered.
 
 The Appearance page of the [Settings window](#settings-window) has both settings. It says
 in plain words why a shader does not work, and puts the old line back in the file, so
 Kiwi still starts.
 
-Define this WGSL function (this example leaves the image unchanged):
+### Try one first
+
+```sh
+kiwi shader-check effects/*.glsl
+kiwi shader-check --time 2 --picture sample.png effects/crt.glsl
+kiwi shader-check --chain aurora.glsl bloom.glsl
+```
+
+This opens no window. It reports errors and the GPU time per frame, and can save a
+picture of a sample terminal. `--size WxH` and `--opacity N` set the sample up.
+
+### Examples
+
+These are in [`examples/shaders`](../examples/shaders). The cost is GPU time per
+frame on an M3 MacBook Air, at 1280x800 and at 3456x2160 pixels.
+
+| File | What it does | Animation | Cost |
+| --- | --- | --- | --- |
+| `crt.glsl` | Curved glass, scanlines, phosphor stripes | No | 0.4 / 1.8 ms |
+| `bloom.glsl` | Bright text glows | No | 1.9 / 11.4 ms |
+| `chromatic.glsl` | Colors separate towards the edges | No | 0.1 / 0.9 ms |
+| `film-grain.glsl` | Fine grain and a slight vignette | To move | 0.3 / 0.9 ms |
+| `cursor-trail.glsl` | The cursor stretches to where it goes | Needed | 0.2 / 0.8 ms |
+| `cursor-glow.glsl` | Light around the cursor, off in the background | To swell | 0.2 / 0.5 ms |
+| `aurora.glsl` | Slow northern lights behind the text | To move | 0.5 / 7.9 ms |
+| `afterglow.glsl` | What disappears fades out in green; Kiwi only | Needed | 0.3 / 0.5 ms |
+| `vignette.wgsl` | Darker corners | No | 0.1 / 0.2 ms |
+| `paper.wgsl` | Ink on warm paper, for light themes | No | 0.3 / 3.2 ms |
+| `scanlines.wgsl` | Plain scanlines | No | 0.2 / 0.6 ms |
+| `grayscale.wgsl` | No color | No | 0.1 / 0.2 ms |
+
+### GLSL
+
+A file ending in `.glsl`, or any file but `.wgsl` that defines `mainImage`, is GLSL:
+
+```glsl
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+}
+```
+
+As in Ghostty, `iChannel0` is the terminal, `fragCoord` starts at the top left with
+y growing downwards, and colors are sRGB numbers with premultiplied alpha. In an
+opaque window the alpha you return is ignored.
+
+| Name | Meaning |
+| --- | --- |
+| `iResolution`, `iChannelResolution[0]` | Window size in pixels |
+| `iTime`, `iTimeDelta`, `iFrame` | Seconds since the shader loaded, seconds since the last frame, frame number |
+| `iDate` | Year, month from 0, day, seconds since midnight (Ghostty leaves this empty) |
+| `iCurrentCursor`, `iPreviousCursor` | `xy` is the cursor's left and lower edge, `zw` its size |
+| `iCurrentCursorColor`, `iPreviousCursorColor` | Its color |
+| `iCurrentCursorStyle`, `iPreviousCursorStyle` | `CURSORSTYLE_BLOCK`, `_BLOCK_HOLLOW`, `_BAR`, `_UNDERLINE` or `_LOCK` |
+| `iCursorVisible`, `iTimeCursorChange` | Whether it is shown, and the `iTime` of its last change |
+| `iFocus`, `iTimeFocus` | Whether the window has the keyboard, and the `iTime` it got it |
+| `iPalette[256]`, `iBackgroundColor`, `iForegroundColor`, `iCursorColor`, `iCursorText`, `iSelectionBackgroundColor`, `iSelectionForegroundColor` | The focused pane's colors |
+| `kiwiPreviousFrame` | This shader's own last picture: `texture(kiwiPreviousFrame, uv)`. Kiwi only |
+
+What doesn't work:
+
+- `iChannel1` to `iChannel3`, `#include` and your own uniforms. Kiwi says so.
+- `iMouse` is always 0, as in Ghostty: dragging selects text.
+- `&&` and `||` always run both sides, which matters only if the right side changes
+  something.
+- Passing one part of a vector, such as `p.x`, to an `inout` parameter. Copy it to a
+  variable first.
+- Two-dimensional arrays inside functions.
+- A variable declared in a loop without a value keeps the last round's value.
+
+### WGSL
 
 ```wgsl
 fn kiwi_effect(color: vec4<f32>, uv: vec2<f32>, time: f32,
@@ -2495,28 +2573,24 @@ fn kiwi_effect(color: vec4<f32>, uv: vec2<f32>, time: f32,
 }
 ```
 
-`color` is the fully composited terminal pixel, including splits, cursor, images
-and overlays. RGB is linear on the preferred sRGB surface, with straight alpha.
-`uv` runs from the top-left `(0, 0)` to the bottom-right `(1, 1)`; `resolution`
-is the window's physical pixel size. `time` is seconds from the host clock.
-`kiwi_sample(uv)` samples another point in the same frame, clamped to its edges.
-Return straight RGBA in `[0, 1]`; preserving `color.a` preserves transparency.
-Kiwi handles the final surface alpha conversion. Effects do not cover native
-window decorations, menus or the command palette.
+`color` is the pixel in linear RGB with straight alpha. `uv` runs from the top-left
+`(0, 0)` to the bottom-right `(1, 1)`, `resolution` is the window size in pixels and
+`time` is in seconds. `kiwi_sample(uv)` reads another point of the picture and
+`kiwi_previous(uv)` this shader's last one. Return straight RGBA in `[0, 1]`;
+keeping `color.a` keeps transparency.
 
-[Scanlines](../examples/shaders/scanlines.wgsl) and
-[grayscale](../examples/shaders/grayscale.wgsl) are working examples. These use
-Kiwi's WGSL interface; Ghostty/Shadertoy GLSL files require porting. Shader chains,
-previous-frame feedback, external textures and blur behind the window are not
-implemented. Files are limited to 64 KiB and are explicitly selected by the user.
+### Safety and cost
 
-Static effects redraw with terminal activity. Set `custom-shader-animation = true`
-for time-based effects; this schedules redraws at 30 Hz, pauses presentation when
-minimized or synchronized output is active, and backs off on occluded surfaces.
-An effect costs one window-sized RGBA texture and one additional GPU pass.
-The default opaque configuration without a shader allocates neither.
+A shader is somebody else's program, so pick files you trust. Kiwi first compiles
+and draws each new one in a separate process for up to ten seconds, so a file that
+crashes or stalls the compiler is only an error. A shader that is merely very slow
+can still make the whole screen stutter.
 
-`make shader-smoke` checks effects on opaque surfaces.
-`make appearance-smoke` additionally checks transparency. Both exercise resize
-and invalid shader recovery. `make configuration-reload-smoke` checks file watching and transactional
-rollback through a live terminal process. The macOS CI workflow runs both types of checks.
+Each shader adds one window-sized texture and one GPU pass. Reading the previous
+frame adds two textures and a copy, and GLSL in a transparent window one more pass.
+The separate check takes about 50 ms at startup, or half a second the first time.
+Without a shader none of this exists.
+
+`make test-shaders` compares pixels without a window. `make shader-smoke`,
+`make appearance-smoke` and `make configuration-reload-smoke` check effects,
+resizing, recovery and file watching in real windows; macOS CI runs them.
