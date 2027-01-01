@@ -14,6 +14,9 @@ KiwiPtyWatch *kiwi_surface_create_pty_watch(void) {
   return kiwi_pty_watch_create(kiwi_glfw_pty_ready, NULL);
 }
 
+#include <webgpu/wgpu.h>
+#include <signal.h>
+#include <spawn.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <fcntl.h>
@@ -29,6 +32,8 @@ KiwiPtyWatch *kiwi_surface_create_pty_watch(void) {
 #include <time.h>
 #include <termios.h>
 #include <unistd.h>
+
+extern char **environ;
 
 static char kiwi_surface_error[2048];
 
@@ -942,6 +947,125 @@ WGPUShaderModule kiwi_shader_from_wgsl(WGPUDevice device, const char *source_cod
   source.code = (WGPUStringView){.data = source_code, .length = WGPU_STRLEN};
   descriptor.nextInChain = (WGPUChainedStruct *)&source;
   return wgpuDeviceCreateShaderModule(device, &descriptor);
+}
+
+/* A fragment shader: wgpu reads GLSL itself. Index checks stay on, but the counter wgpu adds to every loop is left out:
+   with it, Metal compiles some nested loops wrongly (docs/adr/0053-glsl-shaders.md). */
+WGPUShaderModule kiwi_shader_from_glsl(WGPUDevice device, const char *source_code) {
+  WGPUShaderSourceGLSL source = {.chain = {.sType = (WGPUSType)WGPUSType_ShaderSourceGLSL}, .stage = WGPUShaderStage_Fragment};
+  WGPUShaderModuleDescriptor descriptor = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+  kiwi_surface_error[0] = '\0';
+  source.code = (WGPUStringView){.data = source_code, .length = WGPU_STRLEN};
+  descriptor.nextInChain = (WGPUChainedStruct *)&source;
+  return wgpuDeviceCreateShaderModuleTrusted(device, &descriptor, WGPUShaderRuntimeChecks_BoundsChecks);
+}
+
+/* Waits for the GPU and copies a whole 8-bit texture out, for offscreen checks. Returns 0 on success. */
+int kiwi_texture_read(WGPUInstance instance, WGPUDevice device, WGPUQueue queue, WGPUTexture texture,
+                      uint32_t width, uint32_t height, uint8_t *pixels, double timeout) {
+  const uint32_t bytes_per_row = (width * 4 + 255) & ~255u;
+  WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
+  descriptor.size = (uint64_t)bytes_per_row * height;
+  descriptor.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+  WGPUBuffer buffer = wgpuDeviceCreateBuffer(device, &descriptor);
+  if (buffer == NULL) return -1;
+  WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
+  const WGPUTexelCopyTextureInfo source = {.texture = texture, .aspect = WGPUTextureAspect_All};
+  const WGPUTexelCopyBufferInfo destination = {.layout = {.bytesPerRow = bytes_per_row, .rowsPerImage = height}, .buffer = buffer};
+  const WGPUExtent3D extent = {.width = width, .height = height, .depthOrArrayLayers = 1};
+  wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
+  WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+  wgpuQueueSubmit(queue, 1, &commands);
+  wgpuCommandBufferRelease(commands);
+  wgpuCommandEncoderRelease(encoder);
+  KiwiFramebufferMapState *map = calloc(1, sizeof(*map)); /* freed by the callback if this gives up first */
+  WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+  callback.mode = WGPUCallbackMode_AllowProcessEvents;
+  callback.callback = kiwi_framebuffer_map_callback;
+  callback.userdata1 = map;
+  (void)wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, descriptor.size, callback);
+  const struct timespec delay = {.tv_sec = 0, .tv_nsec = 200000};
+  struct timespec start, now;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  do {
+    wgpuInstanceProcessEvents(instance);
+    if (map->status != 0) break;
+    nanosleep(&delay, NULL);
+    clock_gettime(CLOCK_MONOTONIC, &now);
+  } while ((double)(now.tv_sec - start.tv_sec) + (double)(now.tv_nsec - start.tv_nsec) / 1e9 < timeout);
+  int result = -1;
+  if (map->status == WGPUMapAsyncStatus_Success) {
+    const uint8_t *mapped = wgpuBufferGetConstMappedRange(buffer, 0, descriptor.size);
+    if (mapped != NULL) {
+      for (uint32_t row = 0; row < height; ++row) memcpy(pixels + (size_t)row * width * 4, mapped + (size_t)row * bytes_per_row, (size_t)width * 4);
+      result = 0;
+    }
+    wgpuBufferUnmap(buffer);
+  }
+  if (map->status == 0) map->detached = 1;
+  else free(map);
+  wgpuBufferRelease(buffer);
+  return result;
+}
+
+/* Runs a program with `input` as its standard input and keeps the start of what it prints. Returns its exit
+   status, 256 plus the signal that ended it, -1 if it could not start, or -2 if it was stopped at the timeout. */
+int kiwi_run_bounded(const char *const *arguments, const char *input, size_t input_size,
+                     char *output, size_t output_size, double timeout) {
+  int in[2], out[2];
+  size_t sent = 0, received = 0;
+  if (output_size == 0 || pipe(in) != 0) return -1;
+  if (pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
+  const int ends[] = {in[0], in[1], out[0], out[1]};
+  for (size_t index = 0; index < 4; ++index) (void)fcntl(ends[index], F_SETFD, FD_CLOEXEC);
+  (void)fcntl(in[1], F_SETFL, O_NONBLOCK);
+  (void)fcntl(in[1], F_SETNOSIGPIPE, 1);
+  (void)fcntl(out[0], F_SETFL, O_NONBLOCK);
+  posix_spawn_file_actions_t actions;
+  posix_spawnattr_t attributes;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawnattr_init(&attributes);
+  posix_spawn_file_actions_adddup2(&actions, in[0], STDIN_FILENO);
+  posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
+  posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+  pid_t child = 0;
+  const int failed = posix_spawnp(&child, arguments[0], &actions, &attributes, (char *const *)arguments, environ);
+  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_destroy(&attributes);
+  close(in[0]);
+  close(out[1]);
+  if (failed != 0) { close(in[1]); close(out[0]); return -1; }
+  struct timespec start, now;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  int status = 0, ended = 0, input_open = 1;
+  while (!ended) {
+    if (input_open) {
+      const ssize_t count = sent < input_size ? write(in[1], input + sent, input_size - sent) : 0;
+      if (count > 0) sent += (size_t)count;
+      if (sent == input_size || (count < 0 && errno != EAGAIN && errno != EINTR)) { close(in[1]); input_open = 0; }
+    }
+    ended = waitpid(child, &status, WNOHANG) == child;
+    char piece[1024];
+    ssize_t count;
+    while ((count = read(out[0], piece, sizeof(piece))) > 0) {
+      const size_t room = output_size - 1 - received, kept = (size_t)count < room ? (size_t)count : room;
+      memcpy(output + received, piece, kept);
+      received += kept;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (!ended && (double)(now.tv_sec - start.tv_sec) + (double)(now.tv_nsec - start.tv_nsec) / 1e9 >= timeout) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+      ended = 2;
+    }
+    if (!ended) { struct pollfd wait = {.fd = out[0], .events = POLLIN}; (void)poll(&wait, 1, 2); }
+  }
+  output[received] = '\0';
+  if (input_open) close(in[1]);
+  close(out[0]);
+  if (ended == 2) return -2;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
 }
 
 int kiwi_pty_resize(int fd, unsigned short columns, unsigned short rows,

@@ -61,7 +61,7 @@ end
 -- Fields with another name than their setting, or read under a part of it.
 local fields = { ["theme"] = "foreground", ["window-theme"] = "window_appearance", ["cursor-style-blink"] = "cursor_style", ["theme-file"] = "foreground",
   ["command-palette-entry"] = "command_palette_entries", ["keybind"] = "keybindings", ["hint-regex"] = "hint_regexes", ["profile"] = "profiles", ["session-ssh-host"] = "session_ssh_hosts",
-  ["theme-dark"] = "background", ["theme-light"] = "background", ["appearance"] = "background", ["custom-shader"] = "custom_shader_source", ["script"] = "script_source" }
+  ["theme-dark"] = "background", ["theme-light"] = "background", ["appearance"] = "background", ["custom-shader"] = "custom_shaders", ["script"] = "script_source" }
 
 -- What a pane's state must show after the reload.
 local effects = {

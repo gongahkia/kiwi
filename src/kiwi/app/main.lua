@@ -25,6 +25,11 @@ if arg[1] == "widget" then
   io.stdout:flush()
   os.exit(code or 2)
 end
+if arg[1] == "shader-check" then
+  local code = require("kiwi.renderer.shader_runner").main(arg)
+  io.stdout:flush()
+  os.exit(code)
+end
 if arg[1] == "sessions" then
   local ok, reason = pcall(function()
     require("kiwi.process.tmux_checkpoint").run(arg[2], arg[3], #arg == 4 and arg[4] or nil)

@@ -12,6 +12,7 @@ local Config = {}
 Config.maximum_bytes = 64 * 1024
 Config.maximum_lines = 512
 Config.maximum_shader_bytes = 64 * 1024
+Config.maximum_shaders = 8
 Config.maximum_script_bytes = 256 * 1024
 Config.maximum_theme_bytes = 32 * 1024
 Config.maximum_theme_lines = 256
@@ -120,7 +121,7 @@ Config.edit_template = [[# Kiwi configuration
 # font-family = "JetBrains Mono"
 # font-size = 18
 # background-opacity = 1.0
-# custom-shader = "effects/scanlines.wgsl"
+# custom-shader = "effects/crt.glsl"
 # custom-shader-animation = false
 # ligatures = false
 # contextual-alternates = false
@@ -953,7 +954,7 @@ local function apply_value(config, key, raw, line)
       error("configuration line " .. line .. " custom-shader needs a bounded file path")
     end
     config.custom_shader = path ~= "" and path or nil
-    config.custom_shader_source = nil
+    config.custom_shader_source, config.custom_shaders = nil, nil
   elseif key == "script" then
     local path = parse_string(raw, line)
     if #path > 4096 or path:find("%z") or path:find("[\r\n]") then
@@ -1138,12 +1139,19 @@ function Config.parse(text, source, base, options)
     apply_color_overrides(config)
     config.theme_mode = "system"
   end
+  local shaders = {}
   for _, assignment in ipairs(assignments) do
     if assignment.key ~= "theme" and assignment.key ~= "theme-dark" and assignment.key ~= "theme-light"
       and assignment.key ~= "appearance" and assignment.key ~= "theme-file" then
       apply_value(config, assignment.key, assignment.value, assignment.line)
-      if assignment.key == "custom-shader" and config.custom_shader and config.custom_shader:sub(1, 1) ~= "/" then
-        config.custom_shader = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.custom_shader
+      if assignment.key == "custom-shader" then
+        -- Lines in one file run in order, as in Ghostty. The first one replaces what an import or an earlier file chose.
+        local path = config.custom_shader
+        if path and path:sub(1, 1) ~= "/" then path = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. path end
+        if path then shaders[#shaders + 1] = { path = path } else shaders = {} end
+        if #shaders > Config.maximum_shaders then error("configuration line " .. assignment.line .. " at most " .. Config.maximum_shaders .. " custom-shader lines can be used") end
+        config.custom_shader = shaders[1] and shaders[1].path
+        config.custom_shaders = shaders[1] and copy_table(shaders) or nil
       end
       if assignment.key == "script" and config.script and config.script:sub(1, 1) ~= "/" then
         config.script = (source and source:match("^(.*)/[^/]+$") or ".") .. "/" .. config.script
@@ -1300,16 +1308,17 @@ function Config.load(path, environment, options)
     theme_loader = theme_loader,
   })
   config.path = loaded_path
-  if config.custom_shader then
-    dependency(config.custom_shader)
-    local file, reason = io.open(config.custom_shader, "rb")
-    if not file then error("could not open custom shader " .. config.custom_shader .. ": " .. tostring(reason)) end
+  for index, shader in ipairs(config.custom_shaders or {}) do
+    dependency(shader.path)
+    local file, reason = io.open(shader.path, "rb")
+    if not file then error("could not open custom shader " .. shader.path .. ": " .. tostring(reason)) end
     local source = file:read(Config.maximum_shader_bytes + 1)
     file:close()
     if not source or #source == 0 or #source > Config.maximum_shader_bytes or source:find("%z") then
-      error("custom shader must contain 1 through " .. Config.maximum_shader_bytes .. " bytes of NUL-free WGSL")
+      error("custom shader must contain 1 through " .. Config.maximum_shader_bytes .. " bytes of NUL-free WGSL or GLSL")
     end
-    config.custom_shader_source = source
+    shader.source = source
+    if index == 1 then config.custom_shader_source = source end
   end
   if config.script then
     -- Watched like an import, so editing the script reloads it.

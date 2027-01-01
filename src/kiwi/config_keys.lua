@@ -18,7 +18,7 @@ end
 now("theme", "nord", "theme-dark", "nord", "theme-light", "solarized-light", "appearance", "light", "theme-file", "@theme",
   "foreground", "#123456", "background", "#123456", "selection-color", "#123456", "search-color", "#123456", "hyperlink-color", "#123456",
   "command-region-color", "#123456", "background-opacity", "0.9", "minimum-contrast", "4.5", "window-theme", "dark",
-  "custom-shader", "@shader", "custom-shader-animation", "true", "window-padding-x", "12", "window-padding-y", "12")
+  "custom-shader-animation", "true", "window-padding-x", "12", "window-padding-y", "12")
 now("font-family", "Courier", "font-family-bold", "Courier", "font-family-italic", "Courier", "font-family-bold-italic", "Courier",
   "font-path", "/System/Library/Fonts/Menlo.ttc", "font-features", "zero", "font-size", "21", "ligatures", "true", "contextual-alternates", "true",
   "cursor-style", "bar", "cursor-style-blink", "false", "ambiguous-width", "2")
@@ -52,7 +52,7 @@ now("notes-sidebar", "true", "notes-scope", "shared", "notes-folder", "/tmp/kiwi
 now("macos-applescript", "false", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
   "diagnostics-report", "true", "script", "@script")
 many("keybind", "ctrl+shift+f9 = new-tab", "command-palette-entry", 'title:"Again", action:reload-config', "hint-regex", "copy | KIWI-[0-9]+",
-  "profile", '{"name":"again"}', "session-ssh-host", "build-machine")
+  "profile", '{"name":"again"}', "session-ssh-host", "build-machine", "custom-shader", "@shader")
 Keys.list[#Keys.list + 1] = { name = "shell-integration", sample = "none", applies = "new shells" }
 Keys.list[#Keys.list + 1] = { name = "tab-bar-position", sample = "top", applies = "never" }
 for _, key in ipairs(Keys.list) do assert(not Keys.by_name[key.name], key.name); Keys.by_name[key.name] = key end
@@ -66,7 +66,8 @@ function Keys.find(name)
 end
 
 -- Where a configuration keeps the settings of many lines.
-Keys.many_fields = { keybind = "keybindings", ["command-palette-entry"] = "command_palette_entries", ["hint-regex"] = "hint_regexes", profile = "profiles", ["session-ssh-host"] = "session_ssh_hosts" }
+Keys.many_fields = { keybind = "keybindings", ["command-palette-entry"] = "command_palette_entries", ["hint-regex"] = "hint_regexes", profile = "profiles", ["session-ssh-host"] = "session_ssh_hosts",
+  ["custom-shader"] = "custom_shaders" }
 
 -- A copy that encodes as JSON, to compare two of them.
 function Keys.plain(value)
