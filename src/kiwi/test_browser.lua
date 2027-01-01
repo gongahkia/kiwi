@@ -238,6 +238,27 @@ part("find in the page", function()
   write(work .. "/many.html", "<p>" .. ("a "):rep(1500)); open(1, work .. "/many.html"); equal(test(1, "found"), "closed"); test(1, "find a"); found("1/1000+")
 end)
 
+part("errors of the page, and who gets them", function()
+  local sent, added, agent = {}, {}, { id = 7, app = "claude-code", phase = "done", directory = { path = "/work/shop" } }
+  local taken = { insert_page_words = function(text, quoted) sent[#sent + 1] = { text, quoted }; return true end }
+  controllers[1].adapter.insert_page_words = function(text, quoted) sent[#sent + 1] = { text, quoted }; return true end
+  manager.notes = { add = function(_, id, text) added[#added + 1] = { id, text }; return true end }
+  manager.agents = { tracks = { agent }, find = function(_, matches) return matches(agent) and { track = agent, adapter = taken } end, show_track = function() return true end }
+  write(work .. "/bad.html", "<script>\nthrow new Error('mine')</script>"); open(1, work .. "/bad.html"); until_("the error", function() return browser:facts(1).errors == 1 end)
+  has(ask(1, "errors").errors[1].text, "WebKit hides the details") -- of every uncaught error on a page that is a file
+  local bad = "http://localhost:" .. port .. "/bad"
+  open(1, bad); until_("the errors", function() return browser:facts(1).errors == 2 end)
+  local errors = ask(1, "errors").errors; local late = errors[#errors]; equal(late.line, 3); equal(late.file, bad .. ".js"); has(late.text, "no such thing"); equal(errors[1].kind .. errors[1].line, "warn4")
+  test(1, "errors 1"); until_("the text", function() return test(1, "handover"):find("no such thing", 1, true) end)
+  local text = test(1, "handover"); has(text, "The page wrote these lines:\n- warning: careful ("); has(text, "(bad.js:4)"); has(text, "it's; rm -rf ~ [201~evil $(touch /tmp/x)"); equal(text:find("[%z\1-\9\11-\31\127]"), nil)
+  if pictures then for _, mode in ipairs({ "light", "dark" }) do local id = window(620, 640, mode == "dark"); browser.width = 560; open(id, bad); test(id, "errors 1"); until_("the text", function() return test(id, "handover"):find("no such", 1, true) end); spin(0.3); equal(test(id, "picture " .. pictures .. "/errors-" .. mode .. ".png"), "drawn"); browser.width = 320; browser:place(id, browser:window(id), 2); spin(0.3); equal(test(id, "picture " .. pictures .. "/errors-narrow-" .. mode .. ".png"), "drawn"); browser:close(id) end; browser.width = 480 end
+  equal(test(1, "give At the Prompt"), "given"); browser:pump(); equal(sent[1][1], nil); equal(sent[1][2], "'" .. text:gsub("'", "’") .. "'")
+  test(1, "error-rows 0"); until_("the choice", function() return not test(1, "handover"):find("no such thing", 1, true) end); text = test(1, "handover")
+  equal(test(1, "give Add to Notes"), "given"); browser:pump(); equal(added[1][2], text); equal(test(1, "give Claude Code, shop"), "given"); browser:pump(); equal(sent[2][1], text)
+  agent.phase = "blocked"; test(1, "give Claude Code, shop"); browser:pump(); equal(#sent, 2); strip(1, "Answer it first"); equal(test(1, "give Copy"), "given"); equal(test(1, "pasteboard"), text)
+  test(1, "errors 0"); equal(test(1, "handover"), "closed"); manager.agents, manager.notes = nil, nil
+end)
+
 part("windows that a page asks for", function()
   serve("bank", base + 4); until_("the other server", function() return answers(base + 4) end)
   local other = "http://127.0.0.1:" .. base + 4

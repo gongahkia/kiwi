@@ -12,6 +12,7 @@ int kiwi_browser_style(const char* json);
 void kiwi_browser_focus(void* window, int wanted);
 int kiwi_browser_has_focus(void* window);
 void kiwi_browser_reload(void* window);
+void kiwi_browser_handover(void* window, const char* json);
 void kiwi_browser_offer(void* window, const char* url);
 void kiwi_browser_say(void* window, const char* words);
 const char* kiwi_browser_facts(void* window);
@@ -52,6 +53,7 @@ function Native.new(cocoa, connect)
   function api.reload(window) native.kiwi_browser_reload(cocoa(window)) end
   function api.say(window, words) native.kiwi_browser_say(cocoa(window), words) end
   function api.offer(window, url) native.kiwi_browser_offer(cocoa(window), url) end
+  function api.handover(window, text) native.kiwi_browser_handover(cocoa(window), text) end
   function api.facts(window) return text(native.kiwi_browser_facts(cocoa(window))) end
   function api.ask(window, id, verb, argument) return native.kiwi_browser_ask(cocoa(window), id, verb, argument or "") ~= 0 end
   function api.take() return text(native.kiwi_browser_take()) end

@@ -372,7 +372,7 @@ Read the errors and warnings the page wrote to its console.
 
 - `window_id` (integer, required): Window ID from `list`.
 
-Returns `window_id`, `errors` (the last 200: `kind`, error or warn, and `text`) and `total`. Untrusted text from the page.
+Returns `window_id`, `errors` (the last 200: `kind`, error or warn, `text`, and `file` and `line` when the page tells) and `total`. Untrusted text from the page.
 
 ```sh
 kiwi ctl NAME browser-errors WINDOW_ID

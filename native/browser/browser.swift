@@ -24,6 +24,7 @@ private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", 
   var style = BrowserStyle(), choices: [String] = [], handed: UnsafeMutablePointer<CChar>?
   let panels = NSHashTable<BrowserPanel>.weakObjects()
   // The checks replace these, as they show no window.
+  var pasteboard = NSPasteboard.general
   var opened: (URL) -> Void = { NSWorkspace.shared.open($0) }
   var isKey: (NSWindow) -> Bool = { $0.isKeyWindow }
   var present: (NSWindow, Bool) -> Void = { window, key in if key { window.makeKeyAndOrderFront(nil) } else { window.orderFront(nil) } }
@@ -295,20 +296,22 @@ private final class BrowserListener: NSObject, WKScriptMessageHandler {
   weak var panel: BrowserPanel?
   init(_ panel: BrowserPanel) { self.panel = panel }
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-    guard let parts = message.body as? [String], parts.count == 2, message.webView === panel?.web else { return }
-    panel?.heard(parts[0], parts[1])
+    guard let parts = message.body as? [String], parts.count == 4, message.webView === panel?.web else { return }
+    panel?.heard(parts[0], parts[1], parts[2], Int(parts[3]) ?? 0)
   }
 }
 
 // What a page writes to its console, for the list of errors. A page can write anything here, so it is only ever shown.
 private let consoleScript = """
 (()=>{const post=window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.kiwiConsole;if(!post)return;
-const send=(kind,text)=>{try{post.postMessage([kind,String(text).slice(0,2048)])}catch(e){}};
+const send=(kind,text,file,line)=>{try{post.postMessage([kind,String(text).slice(0,2048),String(file||'').slice(0,1024),String(line||0)])}catch(e){}};
 const show=v=>{if(v instanceof Error)return v.stack&&v.stack.includes(v.message)?v.stack:v.name+': '+v.message;if(typeof v==='object'&&v)try{return JSON.stringify(v)}catch(e){}return String(v)};
-for(const kind of ['error','warn']){const old=console[kind];console[kind]=function(...all){send(kind,all.map(show).join(' '));return old.apply(this,all)}}
-addEventListener('error',e=>{const t=e.target;if(t&&t!==window&&(t.src||t.href))send('error','Could not load '+(t.src||t.href));else send('error',(e.message||'Error')+(e.filename?' ('+e.filename+':'+e.lineno+')':''))},true);
-addEventListener('unhandledrejection',e=>send('error','Unhandled rejection: '+show(e.reason)));
-addEventListener('securitypolicyviolation',e=>send('blocked',e.blockedURI||''))})()
+const from=stack=>{for(const row of String(stack||'').split('\\n')){const m=/((?:https?|file|kiwi-stream|blob):.*?):(\\d+)(?::\\d+)?$/.exec(row);if(m)return [m[1],m[2]]}return ['',0]};
+const where=v=>v instanceof Error?(v.sourceURL?[v.sourceURL,v.line]:from(v.stack)):null;
+for(const kind of ['error','warn']){const old=console[kind];console[kind]=function(...all){send(kind,all.map(show).join(' '),...(all.map(where).find(Boolean)||from(new Error().stack)));return old.apply(this,all)}}
+addEventListener('error',e=>{const t=e.target;if(t&&t!==window&&(t.src||t.href))send('error','Could not load '+(t.src||t.href),document.URL,0);else if(e.message==='Script error.'&&!e.filename)send('error','Script error. WebKit hides the details: the script is from another address, or beside a page opened as a file.','',0);else send('error',e.message||'Error',e.filename,e.lineno)},true);
+addEventListener('unhandledrejection',e=>send('error','Unhandled rejection: '+show(e.reason),...(where(e.reason)||['',0])));
+addEventListener('securitypolicyviolation',e=>send('blocked',e.blockedURI||'','',0))})()
 """
 // Content rules do not cover peer connections.
 private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])try{Object.defineProperty(window,name,{value:undefined,configurable:false,writable:false})}catch(e){}"
@@ -345,7 +348,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   var find: BrowserFind?, lastSearch = ""
   var popup: BrowserPopup?, clicking: Date? // since when the page is dealing with a click
   private(set) var web: WKWebView?, target: BrowserTarget?, problem: String?, status = 0
-  private(set) var errors: [(kind: String, text: String)] = [], errorCount = 0
+  private(set) var errors: [BrowserError] = [], errorCount = 0
+  var drawer: BrowserErrors?
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
   private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false, down = false // `down`: waits for its server
   private(set) var deviceName = browser.style.device, showing = true // `showing`: the notice and not a page
@@ -399,6 +403,10 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       bottom = bounds.height - high - 14
       stripText.frame = NSRect(x: 14, y: bottom + 7, width: room, height: high)
       stripButton.setFrameOrigin(NSPoint(x: width - 12 - stripButton.frame.width, y: bottom + 6 + (high - stripButton.frame.height) / 2))
+    }
+    if let drawer {
+      let high = min(320, max(200, ((bottom - 38) * 0.5).rounded()))
+      bottom = max(38, bottom - high); drawer.frame = NSRect(x: 1, y: bottom, width: width - 1, height: high)
     }
     page.frame = NSRect(x: 1, y: 38, width: width - 1, height: max(0, bottom - 38))
     notice.frame = page.frame
@@ -756,16 +764,17 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     if address.currentEditor() == nil { address.stringValue = shownAddress; address.toolTip = web?.title.flatMap { $0.isEmpty ? nil : $0 } }
     showProgress()
   }
-  func heard(_ kind: String, _ text: String) {
+  func heard(_ kind: String, _ text: String, _ file: String, _ line: Int) {
     if kind == "blocked" { blocked(); return }
     guard kind == "error" || kind == "warn" else { return }
-    errors.append((kind, text))
+    errors.append(BrowserError(kind: kind, text: text, file: file, line: max(0, line)))
     if errors.count > 200 { errors.removeFirst() }
     if kind == "error" { errorCount += 1 }
     if kind == "error" && errorsButton.isHidden { errorsButton.isHidden = false; needsLayout = true }
     errorsButton.toolTip = errorCount == 1 ? "1 error" : "\(errorCount) errors"; errorsButton.setAccessibilityLabel(errorsButton.toolTip)
+    drawer?.changed()
   }
-  private func forgetErrors() { errors = []; errorCount = 0; if !errorsButton.isHidden { errorsButton.isHidden = true; needsLayout = true } }
+  private func forgetErrors() { errors = []; errorCount = 0; drawer?.changed(); if !errorsButton.isHidden { errorsButton.isHidden = true; needsLayout = true } }
   func say(_ words: String, button: String? = nil, action: (() -> Void)? = nil) {
     stripText.stringValue = words; stripText.isHidden = false
     stripButton.title = button ?? "OK"; stripButton.isHidden = false
@@ -817,6 +826,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       menu.addItem(item)
     }
     add(apart ? "Move to the Sidebar" : "Move to Its Own Window", #selector(switchPlace))
+    add("Errors", #selector(showErrors), enabled: target != nil, on: drawer != nil)
     add("Open in Default Browser", #selector(openOutside), enabled: outsideURL != nil)
     let widths = NSMenuItem(title: "Page Width", action: nil, keyEquivalent: ""); widths.submenu = deviceMenu(); menu.addItem(widths)
     menu.addItem(.separator())
@@ -841,20 +851,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     return menu
   }
   @objc private func pickDevice(_ item: NSMenuItem) { setDevice(item.representedObject as? String ?? "fit"); refresh() }
-  @objc private func showErrors() {
-    let menu = NSMenu()
-    for entry in errors.suffix(20) {
-      let text = entry.text.split(separator: "\n").first.map(String.init) ?? ""
-      let item = NSMenuItem(title: text.count > 100 ? text.prefix(100) + "…" : text, action: nil, keyEquivalent: ""); item.toolTip = entry.text
-      item.image = NSImage(systemSymbolName: entry.kind == "error" ? "xmark.octagon" : "exclamationmark.triangle", accessibilityDescription: entry.kind)
-      menu.addItem(item)
-    }
-    menu.addItem(.separator())
-    let copy = NSMenuItem(title: "Copy All", action: #selector(copyErrors), keyEquivalent: ""); copy.target = self
-    menu.addItem(copy)
-    menu.popUp(positioning: nil, at: NSPoint(x: errorsButton.frame.minX, y: errorsButton.frame.maxY + 4), in: self)
-  }
-  @objc private func copyErrors() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(errors.map(\.text).joined(separator: "\n"), forType: .string) }
+  @objc private func showErrors() { toggleErrors() }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
     if selector == #selector(NSResponder.insertNewline(_:)) {
@@ -948,6 +945,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   /// Frees the page and its process, and closes its window.
   func end() {
     let old = own
+    toggleErrors(false)
     if holdsFocus { leave() }
     drop(); target = nil
     responder = nil
@@ -974,7 +972,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   }
   func ask(_ id: Int, _ verb: String, _ argument: String) {
     func answer(_ value: [String: Any]) { browser.report("answer \(id)\n" + json(value)) }
-    if verb == "errors" { answer(["errors": errors.map { ["kind": $0.kind, "text": $0.text] }, "total": errorCount]); return }
+    if verb == "errors" { answer(["errors": errors.map { ["kind": $0.kind, "text": $0.text, "file": $0.file, "line": $0.line] as [String: Any] }, "total": errorCount]); return }
     guard let web else { answer(["error": "no page is open"]); return }
     if showing, let problem { answer(["error": problem]); return }
     switch verb {
@@ -1086,7 +1084,7 @@ public func kiwi_browser_ask(_ pointer: UnsafeMutableRawPointer?, _ id: Int32, _
   view.ask(Int(id), String(cString: verb), String(cString: argument))
   return 1
 } }
-/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW", "move WINDOW", "private WINDOW 1", "do WINDOW ACTION", "waiting WINDOW ADDRESS" or "answer ID\nJSON", or NULL.
+/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW", "move WINDOW", "private WINDOW 1", "do WINDOW ACTION", "waiting WINDOW ADDRESS", "errors WINDOW\nJSON", "give WINDOW PLACE" or "answer ID\nJSON", or NULL.
 @MainActor @_cdecl("kiwi_browser_take")
 public func kiwi_browser_take() -> UnsafePointer<CChar>? { autoreleasepool { () -> UnsafePointer<CChar>? in browser.choices.isEmpty ? nil : browser.hand(browser.choices.removeFirst()) } }
 /// Menu commands such as "copy"; 0 when the preview does not have the keyboard.

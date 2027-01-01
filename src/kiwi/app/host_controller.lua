@@ -1124,6 +1124,7 @@ function Controller.run(window, host, options)
       directory = function() return require("kiwi.app.workspace_template").directory(active_session) end,
       running_jobs = function() return running_jobs() end,
       insert_text = function(text) return panel.insert_text(text) end,
+      insert_page_words = function(text, quoted) return panel.insert_page_words(text, quoted) end,
       accept_transfer = not options.quick_terminal and accept_transfer or nil,
       configuration_error = function(reason) configuration_status:set_error(reason) end,
       quick = options.quick_terminal and {
@@ -1874,6 +1875,13 @@ function Controller.run(window, host, options)
       if not enqueue_input(bytes) then return nil, "The program is not reading input." end
       if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
       return true
+    end
+
+    -- Words that a web page wrote, which the user chose to put here. `text` is for a program that is running, and nil
+    -- when there need not be one; a shell gets them `quoted`.
+    function panel.insert_page_words(text, quoted)
+      if not state.modes.bracketed_paste then return nil, "The program here would take the words as keys. Copy them or add them to the notes." end
+      return panel.insert_text(text and require("kiwi.terminal.command_status").running(state.command_regions) and text or quoted)
     end
 
     function panel.paste_event()

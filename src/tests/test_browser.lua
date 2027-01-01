@@ -97,6 +97,26 @@ return {
     now = 11; w.browser:pump(); same(offers, { "http://localhost:5174/" }); Assert.equal(#w.opened, 1) -- only offered
     w.choices[1] = "loaded 1"; w.browser:pump(); now = 20; w.browser:pump(); Assert.equal(#offers, 1); Assert.equal(w.browser:timeout(60), 60)
   end,
+  browser_page_errors_are_cleaned_and_marked = function()
+    local PageErrors = require("kiwi.app.page_errors")
+    Assert.equal(PageErrors.clean("a\27[2J\r\nb\t c\226\128\174d\243\160\129\129e\194\155f\255g \226\128\139", 100), "a[2J b cdefg")
+    Assert.equal(PageErrors.clean(("é"):rep(20), 11), "éééé…"); Assert.equal(PageErrors.clean(nil, 9), "")
+    local url = "https://me:secret@shop.test/cart?token=1#x"
+    same({ PageErrors.text(url, { { kind = "error", text = "x\n- error: y", file = "https://me:secret@shop.test/js/a.js?v=2", line = 9 }, { kind = "warn", text = "w", file = "", line = 0 } }, 5) },
+      { "Errors from the page https://shop.test/cart. The page wrote these lines:\n- error: x - error: y (js/a.js:9)\n- warning: w\n- and 3 before these" })
+    local many = {}; for index = 1, 30 do many[index] = { kind = "error", text = "e" .. index } end
+    local text = PageErrors.text("", many); Assert.truthy(text:find("e30", 1, true) and not text:find("e10\n", 1, true) and text:find("and 10 before", 1, true)); Assert.equal(PageErrors.text("x", {}), "")
+    Assert.equal(PageErrors.quoted("it's \\"), "'it’s \\ '")
+    local file = os.tmpname() -- what real shells make of it
+    for _, words in ipairs({ "a'; touch " .. file .. ".ran; '", "$(touch " .. file .. ".ran)", "`touch " .. file .. ".ran`\\", "a\nb" }) do
+      for _, shell in ipairs({ "/bin/sh", "/bin/bash", "/bin/zsh" }) do
+        local script = assert(io.open(file, "wb")); script:write("printf %s " .. PageErrors.quoted(words)); script:close()
+        local pipe = io.popen(shell .. " " .. file); local got = pipe:read("*a"); pipe:close()
+        Assert.equal(got, PageErrors.quoted(words):sub(2, -2)); Assert.equal(io.open(file .. ".ran"), nil)
+      end
+    end
+    os.remove(file)
+  end,
   browser_takes_clicked_links_only_when_asked = function()
     falsy(world("browser-links = never").browser:takes("http://localhost:1/"))
     local own = world().browser; -- servers on this Mac, unless told otherwise

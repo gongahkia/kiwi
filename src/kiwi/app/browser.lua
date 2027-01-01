@@ -196,6 +196,46 @@ end
 
 local function tell(window, words) if window and window.notice then window:notice(words) end end
 
+-- What the drawer with the page's errors offers to hand over: the text, and the agents that could take it.
+function Browser:prepare(id, page, text)
+  local PageErrors, window = require("kiwi.app.page_errors"), self:window(id)
+  local asked = Json.decode(text)
+  page.handover = PageErrors.text(self:facts(id).url, asked.errors, asked.total)
+  local agents = {}
+  for _, track in ipairs(self.manager.agents and self.manager.agents.tracks or {}) do
+    if track.app and not track.closed then
+      local place = track.directory and track.directory.path
+      agents[#agents + 1] = { id = track.id, title = PageErrors.clean(require("kiwi.app.activity").app_name(track.app), 40) .. (place and ", " .. PageErrors.clean(place:match("([^/]+)/*$") or place, 40) or "") }
+    end
+  end
+  self.api.handover(window, Json.encode({ text = page.handover, agents = Json.array(agents) }))
+end
+
+-- The user pressed one of its buttons. Returns what went wrong.
+function Browser:give(id, place)
+  local page, window, controller = self.pages[id], self:window(id)
+  local text, manager = page and page.handover, self.manager
+  if not text or text == "" then return "There is nothing to hand over" end
+  local quoted = require("kiwi.app.page_errors").quoted(text)
+  if place == "notes" then
+    if not manager.notes then return "The notes are unavailable" end
+    local added, reason = manager.notes:add(id, text)
+    if added then tell(window, "Added to notes") end
+    return not added and reason or nil
+  end
+  local adapter, number = controller.adapter, tonumber(place:match("^agent (%d+)$"))
+  if number then
+    local found = manager.agents and manager.agents:find(function(track) return track.id == number end)
+    if not found then return "That pane has closed" end
+    if found.track.phase == "blocked" then return "It is waiting for an answer. Answer it first." end
+    if not manager.agents:show_track(number) then return "That pane cannot be shown" end
+    adapter = found.adapter
+  elseif place ~= "prompt" then return "Unknown place" end
+  local sent, reason = adapter.insert_page_words(number and text or nil, quoted)
+  if sent and adapter == controller.adapter then self.api.focus(window, false) end
+  return not sent and reason or nil
+end
+
 function Browser:window(id) local controller = self.manager:controller(id); return controller and controller.window, controller end
 
 -- Shows a target in a window. `focus` gives it the keyboard. `place`: "sidebar" or "window"; otherwise where the open
@@ -397,6 +437,14 @@ function Browser:pump()
       local id, url = rest:match("^(%d+) (.*)$")
       local page = self.pages[tonumber(id)]
       if page then page.waiting, page.look_at = url, nil end
+    elseif verb:sub(1, 6) == "errors" then
+      local id, text = choice:match("^errors (%d+)\n(.*)$")
+      local page = self.pages[tonumber(id)]
+      if page and page.open then self:prepare(tonumber(id), page, text) end
+    elseif verb == "give" then
+      local id, place = rest:match("^(%d+) (.*)$"); id = tonumber(id)
+      local problem = self:give(id, place)
+      if problem and self:window(id) then self.api.say((self:window(id)), problem) end
     elseif verb == "answer" then
       local id, text = rest:match("^(%d+)\n(.*)$")
       local job = self.jobs[tonumber(id)]

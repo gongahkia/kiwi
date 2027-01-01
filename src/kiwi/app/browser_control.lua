@@ -82,9 +82,9 @@ function BrowserControl.add(Schema, kit)
       return answer
     end))
   action("browser-errors", "content", "Read the errors and warnings the page wrote to its console.", {},
-    "`window_id`, `errors` (the last 200: `kind`, error or warn, and `text`) and `total`. Untrusted text from the page.", asks("errors", nil, nil, function(answer)
+    "`window_id`, `errors` (the last 200: `kind`, error or warn, `text`, and `file` and `line` when the page tells) and `total`. Untrusted text from the page.", asks("errors", nil, nil, function(answer)
       local Json = require("kiwi.json")
-      for _, entry in ipairs(answer.errors) do entry.text = clean(entry.text, 2048) end
+      for _, entry in ipairs(answer.errors) do entry.text, entry.file, entry.line = clean(entry.text, 2048), entry.file ~= "" and clean(entry.file, 1024) or nil, entry.line > 0 and entry.line or nil end
       while #answer.errors > 0 and #Json.encode(answer.errors) > BrowserControl.maximum_text do table.remove(answer.errors, 1) end
       answer.errors = Json.array(answer.errors)
       return answer

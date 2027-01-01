@@ -16,6 +16,7 @@ public func kiwi_browser_test_window(_ width: Double, _ height: Double, _ dark: 
   browser.remembersFrames = false
   browser.isKey = { $0 === keyed }
   browser.present = { window, key in if key { keyed = window } }
+  browser.pasteboard = NSPasteboard(name: .init("kiwi-browser-check"))
   browser.opened = { outside.append($0.absoluteString) }
   return Unmanaged.passUnretained(window).toOpaque()
 } }
@@ -90,6 +91,17 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
     return browser.hand("clicked")
   case "popup": return browser.hand(view?.popup.map { [$0.title, $0.shown, $0.problem ?? ""].joined(separator: "|") } ?? "none")
   case "popup-close": return browser.hand(view?.popup?.edit("close") == true ? "closed" : "none")
+  case "errors": view?.toggleErrors(rest.isEmpty ? nil : rest == "1")
+  case "error-rows": view?.drawer?.table.selectRowIndexes(IndexSet(rest.split(separator: " ").compactMap { Int($0) }), byExtendingSelection: false)
+  case "handover": return browser.hand(view?.drawer == nil ? "closed" : view!.drawer!.words.string)
+  case "give": // the button or the agent of that name
+    guard let drawer = view?.drawer else { return browser.hand("closed") }
+    for case let button as NSButton in drawer.subviews where !button.isHidden && button.isEnabled {
+      if let menu = button as? NSPopUpButton { if menu.itemTitles.dropFirst().contains(rest) { menu.selectItem(withTitle: rest); _ = menu.sendAction(menu.action, to: menu.target); return browser.hand("given") } }
+      else if button.title == rest { button.performClick(nil); return browser.hand("given") }
+    }
+    return browser.hand("no button")
+  case "pasteboard": return browser.hand(browser.pasteboard.string(forType: .string) ?? "")
   case "remember": browser.remembersFrames = rest == "1"
   case "full": window?.toggleFullScreen(nil)
   case "is-full": return browser.hand(window?.styleMask.contains(.fullScreen) == true ? "yes" : "no")
