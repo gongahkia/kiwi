@@ -5,6 +5,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -1288,6 +1289,129 @@ def run_notes(root, work, report):
     with Kiwi(root, work, report.parent, "notes") as kiwi:
         exercise_notes(kiwi, work)
         kiwi.quit()
+
+
+def exercise_browser(kiwi, work, root, port):
+    """A page beside the shell and in its own window: shortcuts, links, the shell, a pipe, the keyboard, sizes and closing."""
+    command, shift, option = 1 << 20, 1 << 17, 1 << 19
+
+    def asked(request, window=1):
+        kiwi.send(window, f"browser {request}")
+        return kiwi.last_reply["native_text"]
+
+    def told(request, test, description, seconds=8):
+        return wait_for(lambda: (lambda t: (t or "yes") if test(t) else None)(asked(request)), description, seconds=seconds)
+
+    def state(**wanted):
+        return wait_for(lambda: (lambda s: s if all(s.get(k) == v for k, v in wanted.items()) else None)(kiwi.ctl("browser-state", 1)), f"the preview is {wanted}")
+
+    def run(script):
+        return kiwi.ctl("browser-run", 1, script).get("value")
+
+    def page_shot(name):
+        directory = os.environ.get("KIWI_DESKTOP_SCREENSHOTS")
+        if directory:
+            Path(directory).mkdir(parents=True, exist_ok=True)
+            subprocess.run(["screencapture", "-x", "-o", "-l", asked("number"), str(Path(directory) / f"{name}.png")], timeout=10)
+
+    def columns():
+        return kiwi.send(0, "status")["1"]["panes"][0]["columns"]
+
+    def click(text, modifiers):
+        view = kiwi.until(1, lambda v: any(line.startswith(text) for line in v["previews"][0]), f"{text} on screen")
+        row, pane = next(i for i, line in enumerate(view["previews"][0]) if line.startswith(text)), view["panes"][0]
+        kiwi.send(1, f"click 1 {pane['x'] + 3.5 * pane['cell_width']:.1f} {pane['y'] + (row + 0.5) * pane['cell_height']:.1f} {modifiers}")
+
+    home = f"localhost:{port}"
+    wait_for(lambda: kiwi.ctl("list", 1, pending=True), "the control socket")
+    wide = kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("panes"), "the shell is ready")["panes"][0]["columns"]
+    kiwi.send(1, f"appkit-key 31 {command | shift} O")
+    state(open=True, focused=True, place="sidebar")
+    kiwi.until(1, lambda v: v["panes"][0]["typing_elsewhere"] and v["panes"][0]["columns"] < wide, "room was made and the shell's cursor is an outline")
+    kiwi.shot(1, "100-empty")
+    kiwi.send(1, f"appkit-key 31 {command | option} o")
+    state(focused=False)
+    kiwi.until(1, lambda v: not v["panes"][0]["typing_elsewhere"], "the shell's cursor is solid again")
+
+    kiwi.send(1, f"shell clear; echo http://{home}/new")
+    click(f"http://{home}/new", command)
+    state(title="New", focused=False)
+    kiwi.shot(1, "101-clicked-link")
+    kiwi.send(1, f"shell cd {shlex.quote(str(root))}; {shlex.quote(kiwi.lua)} src/kiwi/app/main.lua browse {port}")
+    state(title="Home")
+    (work / "report.html").write_text("<title>Report</title><h1>From a pipe</h1>")
+    kiwi.send(1, f"shell cat ~/report.html | {shlex.quote(kiwi.lua)} src/kiwi/app/main.lua browse")
+    state(title="Report", kind="stream", network=False, private=True)
+    kiwi.shot(1, "102-pipe")
+
+    kiwi.ctl("browser-open", 1, f"http://{home}/", "--wait", 4)
+    run("document.body.style.height = '4000px'; window.kept = 7; scrollTo(0, 900)")
+    kept = lambda: run("return [window.kept, scrollY].join()")
+    assert kept() == "7,900"
+    before = columns()
+    kiwi.send(1, "resize 1300 760")
+    kiwi.until(1, lambda v: v["panes"][0]["columns"] != before, "the terminal followed the window's size")
+    assert kept() == "7,900", "resizing loaded the page again"
+
+    kiwi.send(1, f"appkit-key 31 {command | option} o")
+    state(focused=True)
+    kiwi.send(1, "action move-browser")
+    state(place="window")
+    kiwi.until(1, lambda v: v["panes"][0]["columns"] > before, "the terminal has its room back")
+    told("front", lambda t: t == "page", "the page's window has the keyboard")
+    told("title", lambda t: t == "Home", "its title is the page's")
+    kiwi.until(1, lambda v: v["panes"][0]["typing_elsewhere"], "the shell's cursor is an outline again")
+    assert kept() == "7,900", "moving loaded the page again"
+    frame = asked("frame")
+    page_shot("103-own-window")
+    asked("full"); told("is-full", lambda t: t == "yes", "full screen"); time.sleep(1.5)
+    asked("full"); told("is-full", lambda t: t == "no", "out of full screen"); time.sleep(1.5)
+    told("where", lambda t: t == frame, "its size and place came back")
+    asked(f"keys {command | option} 31 o")
+    told("front", lambda t: t == "terminal", "Command-Option-O went back to the shell")
+    asked(f"keys {command | option} 31 o")
+    told("front", lambda t: t == "page", "and to the page again")
+    kiwi.ctl("browser-move", 1, "sidebar")
+    state(place="sidebar")
+    told("front", lambda t: t == "terminal", "the terminal window is in front")
+    assert kept() == "7,900", "moving back loaded the page again"
+    kiwi.ctl("browser-move", 1, "window")
+    told("where", lambda t: t == frame, "a new window for it opens where the last one was")
+    if asked("front") != "page":
+        kiwi.send(1, "action focus-browser"); told("front", lambda t: t == "page", "the page has the keyboard")
+    asked("choose Clear Website Data…")
+    told("sheet Cancel", lambda t: t == "pressed", "clearing asks first")
+    time.sleep(0.5)
+    asked(f"keys {command} 13 w")
+    state(open=False)
+    assert kiwi.send(0, "status").get("1"), "Command-W closed the terminal window too"
+
+    kiwi.send(1, "action new-window")
+    kiwi.until(2, lambda v: v["bracketed"] == [True], "the second window is ready")
+    kiwi.ctl("browser-open", 2, f"http://{home}/", "--place", "window", "--wait", 4)
+    assert asked("live", 2) == "1"
+    kiwi.send(2, "action close-window")
+    told("live", lambda t: t == "0", "the page closed with its terminal window")
+    kiwi.ctl("browser-open", 1, f"http://{home}/", "--place", "window", "--wait", 4) # Kiwi quits with it open
+
+
+def run_browser(root, work, report):
+    store, server_log = str(uuid.uuid4()).upper(), work / "server.log"
+    os.environ["KIWI_BROWSER_STORE"] = store # never the one Kiwi uses
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + "confirm-close = false\nbrowser-scripts = true\n")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
+    server = subprocess.Popen([sys.executable, str(root / "script/browser-test-server"), str(port), str(server_log)])
+    try:
+        with Kiwi(root, work, report.parent, "browser", control="desktop-" + uuid.uuid4().hex[:20], max_seconds=180) as kiwi:
+            exercise_browser(kiwi, work, root, port)
+            kiwi.quit()
+    finally:
+        server.terminate(); server.wait(timeout=5)
+        # WebKit removes a store only in a process that never opened it.
+        subprocess.run([os.environ.get("LUAJIT", "luajit"), "src/kiwi/test_browser.lua", str(work), "--forget"], cwd=root, timeout=30,
+                       env=dict(os.environ, KIWI_ROOT=str(root), LUA_PATH="src/?.lua;src/?/init.lua;;"))
 
 
 def run_agents(root, work, report):
@@ -2762,6 +2886,10 @@ finally:
             run_notes(root, work, report)
             report.write_text(json.dumps({"status": "passed", "notes_and_compare": "passed"}) + "\n")
             return
+        if args.browser_only:
+            run_browser(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "browser_preview": "passed"}) + "\n")
+            return
         if args.menu_bar_only or args.projects_only:
             (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
             report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
@@ -2849,6 +2977,7 @@ def main():
     modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
     modes.add_argument("--agents-only", action="store_true", help="run two stand-in agents: answers, changed files, timeline and sleep")
     modes.add_argument("--notes-only", action="store_true", help="run the notes sidebar and the compare window")
+    modes.add_argument("--browser-only", action="store_true", help="run the browser preview; goes full screen for a moment")
     modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
     modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--rewind-only", action="store_true", help="run the rewind timeline workflow")
