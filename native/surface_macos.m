@@ -1361,6 +1361,7 @@ static BOOL kiwi_cocoa_output_bar_edit_action(NSWindow *window, uint32_t action)
 }
 @property(nonatomic, readonly) int kind;
 - (void)presentInView:(NSView *)view kind:(int)kind;
+- (void)presentInView:(NSView *)view text:(NSString *)text kind:(int)kind;
 - (void)dismiss;
 @end
 
@@ -1406,14 +1407,17 @@ static char kiwi_cocoa_clipboard_toast_key;
 }
 
 - (void)presentInView:(NSView *)view kind:(int)kind {
-  [_expiry invalidate];
-  _kind = kind;
   NSArray<NSString *> *texts = @[ @"Copied", @"Pasted", @"Too much text to copy", @"Couldn't copy", @"Too much text to paste",
     @"Couldn't paste", @"No text to paste", @"Not sent: the program isn't reading input",
     @"Folds as it leaves the screen", @"No finished output to fold", @"Finished output folded", @"Folded output opened",
     @"No finished command to pin", @"Can't pin: this shell doesn't say what ran", @"Can't pin: it didn't run on this Mac",
     @"No room for another pane" ];
-  NSString *text = texts[(NSUInteger)kind - 1];
+  [self presentInView:view text:texts[(NSUInteger)kind - 1] kind:kind];
+}
+
+- (void)presentInView:(NSView *)view text:(NSString *)text kind:(int)kind {
+  [_expiry invalidate];
+  _kind = kind;
   _message.stringValue = text;
   [_message sizeToFit];
   CGFloat width = MAX(92, NSWidth(_message.frame) + 24);
@@ -1446,20 +1450,27 @@ static char kiwi_cocoa_clipboard_toast_key;
 }
 @end
 
-void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) {
+static void kiwi_cocoa_toast(GLFWwindow *window, int kind, const char *words) {
   @autoreleasepool {
     NSWindow *owner = kiwi_cocoa_native_window(window);
     if (owner == nil) return;
     KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key);
-    if (kind < 1 || kind > 16) { [toast dismiss]; return; }
+    NSString *text = words == NULL ? nil : [NSString stringWithUTF8String:words];
+    if (text == nil && (kind < 1 || kind > 16)) { [toast dismiss]; return; }
     if (!owner.visible || owner.miniaturized || owner.contentView == nil) return;
     if (toast == nil) {
       toast = [[[KiwiCocoaClipboardToast alloc] initWithFrame:NSZeroRect] autorelease];
       objc_setAssociatedObject(owner, &kiwi_cocoa_clipboard_toast_key, toast, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    [toast presentInView:owner.contentView kind:kind];
+    if (text != nil) [toast presentInView:owner.contentView text:text kind:kind];
+    else [toast presentInView:owner.contentView kind:kind];
   }
 }
+
+void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) { kiwi_cocoa_toast(window, kind, NULL); }
+
+// The same small message with any text. The check sees it as kind 100.
+void kiwi_cocoa_notice(GLFWwindow *window, const char *text) { kiwi_cocoa_toast(window, 100, text); }
 
 void kiwi_cocoa_hide_pointer(void) { [NSCursor setHiddenUntilMouseMoves:YES]; }
 
@@ -1471,6 +1482,7 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
 }
 
 int kiwi_inbox_edit_action(void *window, const char *selector); // native/inbox.swift
+int kiwi_text_edit_action(void *window, const char *name); // native/notes.swift
 
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
@@ -1488,6 +1500,10 @@ int kiwi_inbox_edit_action(void *window, const char *selector); // native/inbox.
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(key_window);
   if (registration == nil) registration = kiwi_cocoa_active_menu_registration ?:
       kiwi_cocoa_menu_registrations.allValues.firstObject; // only a hidden quick terminal may be left
+  const char *text_edit = action == KIWI_ACTION_COPY ? "copy" : action == KIWI_ACTION_PASTE ? "paste" : action == KIWI_ACTION_SELECT_ALL ? "selectAll"
+    : action == KIWI_ACTION_SEARCH ? "search" : action == KIWI_ACTION_SEARCH_NEXT ? "search-next" : action == KIWI_ACTION_SEARCH_PREVIOUS ? "search-previous"
+    : action == KIWI_COCOA_MENU_CLOSE_PANE ? "close" : NULL;
+  if (text_edit != NULL && kiwi_text_edit_action(key_window, text_edit)) return;
   SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)
     : action == KIWI_ACTION_PASTE ? @selector(paste:)
     : action == KIWI_ACTION_SELECT_ALL ? @selector(selectAll:) : NULL;
@@ -1815,6 +1831,15 @@ static void kiwi_cocoa_install_main_menu(void) {
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Paste", KIWI_ACTION_PASTE)];
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Select All", KIWI_ACTION_SELECT_ALL)];
   [edit_menu addItem:[NSMenuItem separatorItem]];
+  NSMenuItem *compare = kiwi_cocoa_standard_item(@"Compare", nil, @"", 0);
+  compare.submenu = [[[NSMenu alloc] initWithTitle:@"Compare"] autorelease];
+  [compare.submenu addItem:kiwi_cocoa_menu_item(@"Compare From Here", KIWI_ACTION_COMPARE_FROM)];
+  [compare.submenu addItem:kiwi_cocoa_menu_item(@"Compare With This", KIWI_ACTION_COMPARE_WITH)];
+  [compare.submenu addItem:kiwi_cocoa_menu_item(@"Compare With Clipboard", KIWI_ACTION_COMPARE_CLIPBOARD)];
+  [compare.submenu addItem:kiwi_cocoa_menu_item(@"Compare Texts…", KIWI_ACTION_COMPARE_TEXTS)];
+  [edit_menu addItem:compare];
+  [edit_menu addItem:kiwi_cocoa_menu_item(@"Add to Notes", KIWI_ACTION_ADD_TO_NOTES)];
+  [edit_menu addItem:[NSMenuItem separatorItem]];
   [edit_menu addItem:kiwi_cocoa_menu_item(@"Clear Scrollback", KIWI_ACTION_CLEAR_SCROLLBACK)];
   [edit_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *find = kiwi_cocoa_standard_item(@"Find", nil, @"", 0);
@@ -1863,6 +1888,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Inbox", KIWI_ACTION_SHOW_INBOX)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Notes", KIWI_ACTION_SHOW_NOTES)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Show Pane Waiting for You", KIWI_ACTION_SHOW_WAITING_PANE)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Files Changed by Agent", KIWI_ACTION_SHOW_AGENT_CHANGES)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Agent Timeline", KIWI_ACTION_SHOW_AGENT_TIMELINE)];

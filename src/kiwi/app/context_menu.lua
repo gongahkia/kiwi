@@ -32,6 +32,13 @@ function ContextMenu.items(has_selection, command)
     items[#items + 1] = { action = "toggle-fold", title = command.fold == "closed" and "Open Output" or "Fold Output", enabled = true }
     items[#items + 1] = { action = "pin-command", title = "Pin Command", enabled = command.command_text ~= nil }
   end
+  if has_selection or command then
+    items[#items + 1] = "separator"
+    items[#items + 1] = { action = "compare-from", title = "Compare From Here", enabled = true }
+    items[#items + 1] = { action = "compare-with", title = "Compare With This", enabled = true }
+    items[#items + 1] = { action = "compare-clipboard", title = "Compare With Clipboard", enabled = true }
+    items[#items + 1] = { action = "add-to-notes", title = "Add to Notes", enabled = true }
+  end
   return items
 end
 

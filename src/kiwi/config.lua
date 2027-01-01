@@ -42,6 +42,18 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-paste-protection = true
 # activity-indicators = true
 # dock-badge = true
+# notes-sidebar = false
+# notes-scope = project
+# notes-folder = ~/Documents/Kiwi Notes
+# notes-width = 320
+# notes-font = mono
+# notes-font-size = 13
+# notes-spelling = true
+# compare-view = side
+# compare-whitespace = exact
+# compare-words = true
+# compare-context = 3
+# compare-font-size = 12
 # undo-close-seconds = 10
 # quick-terminal-key = ctrl+grave
 # quick-terminal-position = top
@@ -381,6 +393,18 @@ local function defaults()
     notch_in_full_screen = true,
     agent_changes = true,
     inbox = false,
+    notes_sidebar = false,
+    notes_scope = "project",
+    notes_folder = "",
+    notes_width = 320,
+    notes_font = "mono",
+    notes_font_size = 13,
+    notes_spelling = true,
+    compare_view = "side",
+    compare_whitespace = "exact",
+    compare_words = true,
+    compare_context = 3,
+    compare_font_size = 12,
     keep_awake_while_working = true,
     bell = "system",
     osc9_progress = "off",
@@ -669,6 +693,8 @@ local function apply_choice(config, key, raw, line)
   return true
 end
 
+local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
+
 local function apply_value(config, key, raw, line)
   if apply_choice(config, key, raw, line) then return end
   if key == "font-family" then
@@ -752,6 +778,19 @@ local function apply_value(config, key, raw, line)
     config.notch_hover_delay = value
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
+  elseif key == "notes-sidebar" or key == "notes-spelling" or key == "compare-words" then
+    config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif key == "notes-width" then config.notes_width = parse_integer(raw, line, 220, 800)
+  elseif key == "notes-font-size" or key == "compare-font-size" then config[(key:gsub("-", "_"))] = parse_integer(raw, line, 8, 48)
+  elseif key == "compare-context" then config.compare_context = parse_integer(raw, line, 0, 100)
+  elseif key == "notes-scope" or key == "notes-font" or key == "compare-view" or key == "compare-whitespace" then
+    local value, allowed = parse_string(raw, line), text_choices[key]
+    if not (" " .. allowed .. " "):find(" " .. value .. " ", 1, true) or value == "" then error("configuration line " .. line .. " " .. key .. " must be one of: " .. allowed:gsub(" ", ", ")) end
+    config[(key:gsub("-", "_"))] = value
+  elseif key == "notes-folder" then
+    local value = parse_string(raw, line)
+    if value ~= "" and not value:find("^~?/") and value ~= "~" then error("configuration line " .. line .. " notes-folder must start with / or ~/") end
+    config.notes_folder = value
   elseif key == "agent-changes" then
     config.agent_changes = parse_boolean(raw, line)
   elseif key == "keep-awake-while-working" then

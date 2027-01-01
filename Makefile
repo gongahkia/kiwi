@@ -59,7 +59,10 @@ daily-use-soak: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: menu-bar-check projects-check agents-check
+.PHONY: menu-bar-check projects-check agents-check notes-check
+notes-check: native terminfo
+	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/notes/screenshots)" ./script/desktop-workflow-smoke --notes-only --report .build/notes/report.json
+
 agents-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/agents/screenshots)" ./script/desktop-workflow-smoke --agents-only --report .build/agents/report.json
 
@@ -261,6 +264,10 @@ test-core:
 test-compiled-code:
 	$(LUAJIT) src/kiwi/test_compiled_code.lua
 
+.PHONY: test-text-tools
+test-text-tools: native
+	LUAJIT="$(LUAJIT)" ./script/test-text-tools
+
 .PHONY: test-agent-changes
 test-agent-changes: native
 	LUAJIT="$(LUAJIT)" ./script/test-agent-changes
@@ -397,7 +404,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-agent-changes test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-agent-changes test-text-tools test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

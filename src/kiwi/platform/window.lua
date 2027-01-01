@@ -107,6 +107,24 @@ int kiwi_inbox_set(const char* json);
 int kiwi_inbox_found(const char* json);
 const char* kiwi_inbox_take(void);
 const char* kiwi_inbox_test(void* window, const char* request);
+void kiwi_notes_place(void* window, double width);
+int kiwi_notes_show(void* window, const char* json);
+int kiwi_notes_style(const char* json);
+void kiwi_notes_focus(void* window, int wanted);
+int kiwi_notes_has_focus(void* window);
+int kiwi_notes_insert(void* window);
+void kiwi_notes_say(void* window, const char* text);
+int kiwi_notes_add(const char* path, const char* text);
+const char* kiwi_notes_text(const char* path);
+const char* kiwi_notes_take(void);
+void kiwi_notes_finish(void);
+const char* kiwi_notes_test(void* window, const char* request);
+void kiwi_compare_set(int side, const char* title, const char* text, size_t bytes);
+void kiwi_compare_clipboard(int side);
+int kiwi_compare_show(const char* json, int front);
+const char* kiwi_compare_take(void);
+const char* kiwi_compare_test(const char* request);
+void kiwi_cocoa_notice(void* window, const char* text);
 void kiwi_cocoa_notification_remove_bridge(void* window);
 int kiwi_cocoa_notification_take_click(void* window);
 int kiwi_cocoa_notification_click_smoke(void* window);
@@ -1579,6 +1597,24 @@ function Window:inbox_place(width) native.kiwi_inbox_place(glfw.lib.glfwGetCocoa
 function Window:inbox_focus(part) native.kiwi_inbox_focus(glfw.lib.glfwGetCocoaWindow(self.handle), part) end
 function Window:inbox_has_focus() return native.kiwi_inbox_has_focus(glfw.lib.glfwGetCocoaWindow(self.handle)) ~= 0 end
 function Window:inbox_test(request) return text(native.kiwi_inbox_test(glfw.lib.glfwGetCocoaWindow(self.handle), request)) end
+function Window:notes_place(width) native.kiwi_notes_place(glfw.lib.glfwGetCocoaWindow(self.handle), width) end
+function Window:notes_show(place) assert(native.kiwi_notes_show(glfw.lib.glfwGetCocoaWindow(self.handle), place) ~= 0, "the notes rejected their place") end
+function Window.notes_style(style) assert(native.kiwi_notes_style(style) ~= 0, "the notes rejected their style") end
+function Window:notes_focus(wanted) native.kiwi_notes_focus(glfw.lib.glfwGetCocoaWindow(self.handle), wanted and 1 or 0) end
+function Window:notes_has_focus() return native.kiwi_notes_has_focus(glfw.lib.glfwGetCocoaWindow(self.handle)) ~= 0 end
+function Window:notes_insert() return native.kiwi_notes_insert(glfw.lib.glfwGetCocoaWindow(self.handle)) ~= 0 end
+function Window:notes_say(words) native.kiwi_notes_say(glfw.lib.glfwGetCocoaWindow(self.handle), words) end
+function Window.notes_add(path, words) return native.kiwi_notes_add(path, words) ~= 0 end
+function Window.notes_text(path) return text(native.kiwi_notes_text(path)) end
+function Window.notes_take() return text(native.kiwi_notes_take()) end
+function Window.notes_finish() native.kiwi_notes_finish() end
+function Window:notes_test(request) return text(native.kiwi_notes_test(glfw.lib.glfwGetCocoaWindow(self.handle), request)) end
+function Window.compare_set(side, title, words) native.kiwi_compare_set(side, title, words, words and #words or 0) end
+function Window.compare_clipboard(side) native.kiwi_compare_clipboard(side) end
+function Window.compare_show(style, front) assert(native.kiwi_compare_show(style, front and 1 or 0) ~= 0, "the compare window rejected its style") end
+function Window.compare_take() return text(native.kiwi_compare_take()) end
+function Window.compare_test(request) return text(native.kiwi_compare_test(request)) end
+function Window:notice(words) native.kiwi_cocoa_notice(self.handle, words) end
 function Window.timeline_test(request) return text(native.kiwi_timeline_test(request)) end
 function Window.notch_checked(shown) native.kiwi_cocoa_notch_checked(shown and 1 or 0) end
 function Window.menu_bar_checked(shown) native.kiwi_cocoa_menu_bar_checked(shown and 1 or 0) end

@@ -658,6 +658,8 @@ local function dispatch(line)
   elseif verb == "notch" then native_text = Window.notch_test(value) or ""
   elseif verb == "settings" then native_text = Window.settings_test(value) or ""
   elseif verb == "inbox" then native_text = window:inbox_test(value) or ""
+  elseif verb == "notes" then native_text = window:notes_test((value:gsub("\\n", "\n"))) or ""
+  elseif verb == "compare" then native_text = Window.compare_test(value) or ""
   elseif verb == "timeline" then native_text = Window.timeline_test(value) or ""
   elseif verb == "notification-answer" then
     local token, answer = value:match("^(%d+) (.*)$")

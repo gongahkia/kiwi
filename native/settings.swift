@@ -21,7 +21,7 @@ private func color(_ hex: String) -> NSColor {
   return NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
 }
 private func tint(_ name: String) -> NSColor {
-  ["gray": .systemGray, "purple": .systemPurple, "black": NSColor(white: 0.22, alpha: 1), "blue": .systemBlue, "teal": .systemTeal, "indigo": .systemIndigo,
+  ["gray": .systemGray, "purple": .systemPurple, "black": NSColor(white: 0.22, alpha: 1), "blue": .systemBlue, "teal": .systemTeal, "green": .systemGreen, "indigo": .systemIndigo,
    "orange": .systemOrange, "red": .systemRed, "pink": .systemPink][name] ?? .systemGray
 }
 @MainActor private func words(_ string: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, _ color: NSColor = .labelColor) -> NSTextField {

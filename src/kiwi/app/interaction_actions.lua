@@ -171,6 +171,19 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 103, action = "search-all-tabs", kind = "application", title = "Search All Tabs",
   description = "Find text in the history of every pane.",
 }
+for _, entry in ipairs({
+  { id = 120, action = "show-notes", title = "Notes", description = "Show a sidebar for notes beside the terminal, for this project or for all." },
+  { id = 121, action = "add-to-notes", title = "Add to Notes", description = "Add the selection, or else the last command's output, to the notes." },
+  { id = 122, action = "add-output-to-notes", title = "Add Output to Notes", description = "Add the selected or most recent completed command and its output to the notes." },
+  { id = 123, action = "insert-from-notes", title = "Put Line From Notes at Prompt", description = "Put the notes' selection or current line at the prompt, without running it." },
+  { id = 124, action = "compare-from", title = "Compare From Here", description = "Remember the selection, or else the last command's output, as the first text to compare." },
+  { id = 125, action = "compare-with", title = "Compare With This", description = "Compare the remembered text with the selection, or else with the last command's output." },
+  { id = 126, action = "compare-clipboard", title = "Compare With Clipboard", description = "Compare the clipboard's text with the selection, or else with the last command's output." },
+  { id = 127, action = "compare-texts", title = "Compare Texts…", description = "Open a window to compare any two texts: files, notes or the clipboard." },
+}) do
+  entry.kind = "application"
+  Interaction.entries[#Interaction.entries + 1] = entry
+end
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

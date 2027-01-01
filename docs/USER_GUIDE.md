@@ -184,6 +184,17 @@ notch-buttons = new-window, quick-terminal, overview
 notch-display = notch
 notch-in-full-screen = true
 inbox = false
+notes-sidebar = false
+notes-scope = project
+notes-width = 320
+notes-font = mono
+notes-font-size = 13
+notes-spelling = true
+compare-view = side
+compare-whitespace = exact
+compare-words = true
+compare-context = 3
+compare-font-size = 12
 agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
@@ -1900,6 +1911,76 @@ full-screen program such as an editor is open, only its screen is searched. Acce
 letters match only in the same case.
 
 The actions are `show-inbox` and `search-all-tabs`.
+
+## Notes
+
+**Command+Shift+N** opens a sidebar for notes on the right of every window, and gives it
+the keyboard. Press it again there to close it; Escape goes back to the terminal. It is an
+ordinary Mac text view: undo, spelling, find (Command+F), and dragging text or files in.
+
+Each project has its own note, and **Shared** is one note for all. The project is the Git
+repository around the pane's folder, or else the folder. In the home folder and on other
+computers there is only the shared note. While you write, the note stays the same even if
+the folder changes.
+
+- **Add to Notes** in the Edit menu or after a right-click adds the selection. Without one
+  it adds the last command and its output; `add-output-to-notes` always does that. It works
+  with the sidebar closed.
+- **Command+Return** in the notes puts the selection, or the line with the cursor, at the
+  prompt. It is never run for you. Several lines only go to a program that marks pasted
+  text, as zsh, fish and newer bash do, because the others would run each line at once.
+
+Notes are plain text files, saved within about a second of typing, when you leave them and
+when Kiwi quits. **Show in Finder** is in the sidebar's **…** menu. They are kept in
+`~/Library/Application Support/io.github.gongahkia.kiwi/Notes`; `notes-folder = ~/Documents/Notes`
+moves new ones elsewhere and leaves the old ones where they are. If another program changes
+a note, Kiwi shows its version when you come back to the window. If both changed, yours is
+kept and the other one is saved beside it as "other version".
+
+| Setting | Values |
+| --- | --- |
+| `notes-sidebar` | `true` opens it when Kiwi starts |
+| `notes-scope` | `project` or `shared`: which note opens first |
+| `notes-folder` | a folder starting with `/` or `~/`; only in the file |
+| `notes-width` | 220 to 800. Dragging the edge changes it until you quit |
+| `notes-font`, `notes-font-size` | `mono` or `system`, 8 to 48 |
+| `notes-spelling` | marks misspelt words; nothing is corrected for you |
+
+Windows too narrow for both show the notes over the terminal. The quick terminal has no
+sidebar, but Add to Notes works there. The actions are `show-notes`, `add-to-notes`,
+`add-output-to-notes` and `insert-from-notes`.
+
+## Comparing texts
+
+Compares any two texts, in a window of its own. Right-click, or use **Edit > Compare**:
+
+1. **Compare From Here** remembers the selection, or else the output of the command.
+2. **Compare With This** compares it with another selection or output, in any tab. The first
+   text stays remembered, so you can compare more with it.
+
+**Compare With Clipboard** compares with what you copied last. Kiwi reads the clipboard only
+when you choose this or pick Clipboard in the window. **Compare Texts…** opens the window
+empty. At the top of each side you can pick the clipboard, a file or a note, or drop a file
+or text. The notes have the same three commands in their own menu.
+
+Texts are shown side by side or inline. Changed words are marked, unchanged stretches are
+folded (click to open), and spaces can be ignored at line ends or everywhere. Command+G and
+Shift+Command+G, or `n` and `p`, go to the next and previous change. Drag over lines and press
+Command+C to copy from that side; the buttons at the top copy a whole side. What you choose in
+the window lasts until you quit or change the setting.
+
+| Setting | Values |
+| --- | --- |
+| `compare-view` | `side` or `inline` |
+| `compare-whitespace` | `exact`, `ends` (ignore at line ends) or `ignore` |
+| `compare-words` | mark changed words inside lines |
+| `compare-context` | lines shown around a change, 0 to 100; 0 folds nothing |
+| `compare-font-size` | 8 to 48 |
+
+Selections and output up to 16 MB and files up to 32 MB can be compared. In very large texts with
+very many changes, a whole stretch may count as changed. The actions are `compare-from`, `compare-with`,
+`compare-clipboard` and `compare-texts`. To see what changed since the last run of a command,
+**Compare With Previous Run** is still the shorter way.
 
 ## Coding agents
 
