@@ -238,16 +238,29 @@ rebuild resources.
 Kiwi validates the full replacement, including its action map and theme, before
 changing live resources; an invalid file leaves the current configuration
 active. Theme, renderer colors, font settings, host-effect policy, local
-actions, the command map and timer, `rewind-memory`, and the `scrollbar` policy reload in the same session.
+actions, history limits and everything else in the file reload in the same session.
 Kiwi stages every WGPU pane's state, font and renderer before replacing live
 resources. A failure constructing a later pane aborts all staged panes. Terminal replies, child resize and disposal of old resources
 follow activation. Staging temporarily
 duplicates retained state and resources, so large histories can increase reload
 time and peak memory.
-`ambiguous-width`, `scrollback-limit` and `scrollback-memory`
-remain startup-only, because changing either would require semantic grid reflow
-or history retention changes; Kiwi reports that limitation instead of partially
-applying the file.
+Every setting applies to open windows, with these limits:
+
+- `shell-integration` applies to new tabs and panes: a running shell has already
+  loaded it, or not.
+- A lower `scrollback-limit` or `scrollback-memory` drops the oldest lines at
+  once. A higher one keeps more from then on.
+- `ambiguous-width` counts for text written afterwards. Lines already shown keep
+  their columns.
+- After `live-config-reload = false`, a later save is seen only with Reload
+  Configuration.
+- An environment variable or a command-line option still wins over the file.
+
+A setting in a file that cannot be used is reported with its line, and with the
+file when an `import` brought it in. The [Lua script](#lua-hooks) reloads with the
+file, or when it is saved itself: its handlers and actions are replaced as a
+whole, never added twice, and a script with a mistake leaves the earlier one
+running.
 
 `font-family-bold`, `font-family-italic` and `font-family-bold-italic` use another
 monospace family for that style. Without one, or if it is not installed, Kiwi

@@ -1361,6 +1361,27 @@ function State:scroll_up(count)
   self:reconcile_selection()
 end
 
+-- New bounds for the history and the width of ambiguous characters. A lower bound drops the oldest lines
+-- now; the width counts for text written from now on, so what stands on the screen keeps its columns.
+function State:configure_history(limit, memory_limit, ambiguous_width)
+  local scrollback, regions = self.scrollback, self.command_regions
+  if ambiguous_width and ambiguous_width ~= self.width_policy.ambiguous_width then
+    self.width_policy = Width.normalize_policy({ ambiguous_width = ambiguous_width, private_use_width = self.width_policy.private_use_width })
+    self:clear_grapheme_context()
+  end
+  if limit == scrollback.limit and memory_limit == scrollback.memory_limit then return end
+  scrollback.limit, scrollback.memory_limit = limit, memory_limit
+  scrollback:trim_chunks(function(counts) regions:release_rows(counts) end)
+  local evicted = scrollback:trim()
+  while evicted do
+    self:release_command_regions(evicted)
+    self:release_kitty_placement_row("primary", evicted)
+    evicted = scrollback:trim()
+  end
+  self.history_offset = math.min(self.history_offset, scrollback:size())
+  self:reconcile_selection()
+end
+
 -- Move the screen into history, then `passing` rows that a flood writes there,
 -- and start again on an empty screen. See kiwi.terminal.flood.
 function State:flood(source, passing)

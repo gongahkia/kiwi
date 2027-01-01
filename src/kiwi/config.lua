@@ -5,6 +5,7 @@ local Filesystem = require("kiwi.platform.filesystem")
 local Regex = require("kiwi.input.regex")
 local Launch = require("kiwi.session.launch")
 local Contrast = require("kiwi.terminal.contrast")
+local Keys = require("kiwi.config_keys")
 
 local Config = {}
 
@@ -1038,6 +1039,7 @@ function Config.parse(text, source, base, options)
     if line ~= "" and line:sub(1, 1) ~= "#" then
       local key, value = line:match("^([a-z][a-z0-9%-]*)%s*=%s*(.-)%s*$")
       if key == nil then error("configuration line " .. count .. " must use key = value") end
+      if key ~= "import" and not Keys.find(key) and not key:find("^palette%-%d+$") then error("configuration line " .. count .. " has an unknown key: " .. key) end
       local target = key == "import" and imports or assignments
       target[#target + 1] = { key = key, value = value, line = count }
     end
@@ -1247,7 +1249,9 @@ function Config.load(path, environment, options)
         if imported:sub(1, 1) ~= "/" then
           imported = (candidate:match("^(.*)/[^/]+$") or ".") .. "/" .. imported
         end
-        return read(imported, inherited, true)
+        local fine, result, found = pcall(read, imported, inherited, true)
+        if not fine then error(tostring(result):find(" (in ", 1, true) and result or tostring(result) .. " (in " .. imported .. ")", 0) end
+        return result, found
       end,
     })
     depth, visiting[identity] = depth - 1, nil

@@ -1705,11 +1705,14 @@ function Controller.run(window, host, options)
       context_options.custom_shader_source = reloaded.custom_shader_source
       context_options.custom_shader_animation = reloaded.custom_shader_animation
       font = plan.font
+      local previous_effects = configuration.host_effects
       configuration, configuration_path = reloaded, path
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
       if host.set_appearance then host.set_appearance(window, Config.window_appearance(reloaded)) end
+      if previous_effects then candidate_effects.command_starts = previous_effects.command_starts end -- what runs now still gets its notification
       configuration.host_effects = candidate_effects
+      require("kiwi.diagnostics.usage_report").configure(configuration.diagnostics_report)
       product_actions, render_options = candidate_actions, candidate_options
       if host.set_menu_shortcuts then host.set_menu_shortcuts(window, product_actions) end
       workspace_columns, workspace_rows = plan.columns, plan.rows

@@ -18,6 +18,7 @@ local suites = {
   "tests.test_paths",
   "tests.test_library",
   "tests.test_config",
+  "tests.test_config_keys",
   "tests.test_configuration_reload",
   "tests.test_configuration_watch",
   "tests.test_reload_bench",

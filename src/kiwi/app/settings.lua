@@ -56,7 +56,7 @@ Settings.pages = {
       switch("restore-command-blocks", "Restore commands", "Bring back finished commands with it."),
     } },
     { title = "Shell and scripting", items = {
-      choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end.", { { "auto", "Automatic" }, { "none", "Off" } }),
+      choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end. New tabs and panes only.", { { "auto", "Automatic" }, { "none", "Off" } }),
       switch("macos-applescript", "AppleScript and Shortcuts", "Let other apps control Kiwi."),
     } },
   } },

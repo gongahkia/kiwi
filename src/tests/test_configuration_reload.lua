@@ -243,10 +243,6 @@ return {
     Assert.equal(Reload.prepare(options), nil)
     Assert.equal(created.font.destroyed, 1)
     Assert.equal(options.font.destroyed, 0)
-    options.candidate.scrollback_limit = options.current.scrollback_limit + 1
-    local plan, reason = Reload.prepare(options)
-    Assert.equal(plan, nil)
-    Assert.truthy(reason:find("new terminal session", 1, true))
   end,
   reload_abort_is_idempotent_and_preserves_a_reused_font = function()
     local options, sessions, created = setup()

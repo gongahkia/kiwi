@@ -171,6 +171,7 @@ function Manager:configure_script(path, source)
   end
   self.scripting = self.scripting or require("kiwi.app.scripting").new(self.control)
   local loaded, reason = self.scripting:configure(path, source)
+  if reason then reason = tostring(reason):gsub("^.-:(%d+): ", "line %1: ", 1) end
   -- Every window applies the configuration; report each broken script once.
   if not loaded and self.script_failure ~= source then
     self.script_failure = source
