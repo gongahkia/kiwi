@@ -673,7 +673,7 @@ local function verify_integrated_composer(shell, executable, legacy_bash)
     local blocks = assert(state:command_blocks())
     Assert.equal(blocks.rows[1][2], "0")
     local output = assert(state:command_output(4096, blocks.region_ids[blocks.rows[1]]))
-    Assert.equal(output, contents, "completed block must contain the exact command output")
+    Assert.equal(output, contents, ("completed block must contain the exact command output, got %q"):format(output))
 
     if shell == "bash" then
       local idle = prompt()

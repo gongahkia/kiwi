@@ -88,3 +88,9 @@ Real windows, in this order, with the Mac left alone: `make mistake-check`, `pas
 - "Added to notes" shows even if the note then cannot be saved. The sidebar says so, but it may be
   closed. Text that still cannot be saved when Kiwi quits is lost, with a line on stderr.
 - Asking for the overview again while it fades out, about a third of a second, does nothing.
+
+## Seen once on GitHub
+
+`integrated_fish_inserts_runs_and_captures_multiline_output` failed once on a GitHub Apple Silicon runner: the block
+did not hold the command's exact output. It passed there in the three runs before, and in 300 runs here, 240 of them
+under heavy load. The cause is not known; it may be Kiwi's. The test now says what the block held.
