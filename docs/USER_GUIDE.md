@@ -126,6 +126,8 @@ scrollback-limit = 4000
 rewind-memory = 8
 scrollbar = always
 command-map = true
+progress-bar = true
+drag-to-merge = shift
 overview-pinch = true
 peek = true
 command-timer = true
@@ -450,6 +452,14 @@ hidden. The tab keeps its split layout, running shells, and scrollback. Use
 window movement and transitions, and Kiwi follows the system Reduce Motion
 setting when presenting a window.
 
+To join two windows, hold **Shift** while you drag one by its title bar over the
+other. Glass shows where it will land: near a side of a pane it becomes a split
+there, anywhere else its tabs are added to that window. Let go of the mouse to
+join, or of Shift, or press Escape, to keep them apart. Shells keep running
+either way. Only a window with one pane can become a split.
+`drag-to-merge = pause` joins after holding still for half a second instead of
+Shift, and `never` turns it off.
+
 Tabs are always at the top. The `tab-bar-position` setting was removed:
 `tab-bar-position = top` still loads, and any other edge is a configuration
 error.
@@ -706,17 +716,30 @@ values at a character boundary. Programs set user variables with
 Names use letters, digits, `_`, `.` and `-` up to 64 bytes; a pane keeps at
 most 64, and a terminal reset clears them.
 
+### Window and tab titles
+
+A title a program sets wins, then the name of a launch profile. Otherwise the title
+is the running command, and at the prompt the last three parts of the folder; the
+icon beside it holds the whole path. Tabs at the prompt show only the folder's name,
+with as many parents as tell it from another tab of the same name.
+
 ### Program status and progress
+
+A thin line runs along the top of a pane while its program reports work: filled
+to its percentage, moving from side to side when there is none, red when it
+failed, orange when it is paused or waits for you. macOS moves it, so it costs the
+terminal nothing, and it stays still when macOS reduces motion. `progress-bar = false`
+turns it off.
 
 Programs can report what they are doing, and Kiwi marks their tab with it. Claude
 Code does this by itself, so a turning ring shows which tabs are thinking. Rest
 the pointer on a tab to see which program it is, and since when.
 
-| On a tab | In the title, with one tab | Meaning |
+| On a tab | In the title, with one tab and no progress bar | Meaning |
 | --- | --- | --- |
 | Turning ring | `⋯` | Working. The ring stays still when macOS reduces motion |
 | Ring that fills | `42%` | Working, with a percentage |
-| Orange `!` | `⚠` | Blocked: the program needs you (a permission, a question or a sign-in) |
+| Orange `!` | `⚠`, also beside the bar | Blocked: the program needs you (a permission, a question or a sign-in) |
 | Green tick | `✓` | Done, and you have not looked at it yet |
 | Red cross | `✕` | Failed |
 | Gray pause | `‖` | Progress paused |

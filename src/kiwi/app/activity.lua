@@ -48,10 +48,22 @@ function Activity.mark(states)
   if best_progress then return progress_kinds[best_progress.state] or "working", best_progress.progress end
 end
 
--- The same as a short prefix for a title. `marked` leaves out what the tab itself shows.
-function Activity.badge(states, marked)
-  local kind, progress = Activity.mark(states)
+-- What the line along the top of a pane shows: 1 (working), 2 (failed) or 3 (paused or waiting for the
+-- user), and a percentage when one is known. nil hides it.
+local bar_states = { 1, 2, 1, 3 }
+function Activity.bar(state)
+  local report = state.progress_report
+  if report then return bar_states[report.state], report.state ~= 3 and report.progress or nil end
+  local top = state.program_status:summary()
+  if top and (top.state == "working" or top.state == "blocked") then return top.state == "working" and 1 or 3, top.progress end
+end
+
+-- The same as a short prefix for a title. `marked` leaves out what the tab itself shows,
+-- `barred` what the line along the top of a pane does.
+function Activity.badge(states, marked, barred)
+  local kind, progress, record = Activity.mark(states)
   if not kind or marked then return "" end
+  if barred and (kind == "working" or not record) then return "" end
   if progress then return (symbols[kind] and symbols[kind] .. " " or "") .. progress .. "% " end
   return (symbols[kind] or "⋯") .. " "
 end

@@ -78,13 +78,56 @@ private let symbols: [String: (name: String, color: NSColor)] = [
   pointer.map { Unmanaged<NSWindow>.fromOpaque($0).takeUnretainedValue() }
 }
 
+/// Where a tab's pane is, kept on its window. Tabs named by folder show the folder's own name: whole paths are cut off
+/// at the end, where they differ.
+@MainActor private final class TabPlace: NSObject {
+  let lead: String, folder: String
+  init(_ lead: String, _ folder: String) { self.lead = lead; self.folder = folder }
+}
+@MainActor private var placeKey = 0
+@MainActor private func place(_ window: NSWindow) -> TabPlace? { objc_getAssociatedObject(window, &placeKey) as? TabPlace }
+
+/// The last part of each path, with as many parts before it as tell apart folders of the same name.
+func tabNames(_ folders: [String]) -> [String] {
+  let parts = folders.map { $0.split(separator: "/").map(String.init) }
+  func name(_ index: Int, _ depth: Int) -> String {
+    parts[index].isEmpty ? folders[index] : parts[index].suffix(depth).joined(separator: "/")
+  }
+  return folders.indices.map { index in
+    var depth = 1
+    while depth < parts[index].count, folders.indices.contains(where: { folders[$0] != folders[index] && name($0, depth) == name(index, depth) }) { depth += 1 }
+    return name(index, depth)
+  }
+}
+
+/// Names the window's tab by its folder, after the text in `lead`. An empty folder leaves the window's title.
+@MainActor @_cdecl("kiwi_tab_folder_set")
+public func kiwi_tab_folder_set(_ pointer: UnsafeMutableRawPointer?, _ lead: UnsafePointer<CChar>, _ folder: UnsafePointer<CChar>) {
+  guard let window = owner(pointer) else { return }
+  let folder = String(cString: folder), marked = window.tab.accessoryView is TabStatus
+  objc_setAssociatedObject(window, &placeKey, folder.isEmpty ? nil : TabPlace(String(cString: lead), folder), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+  if folder.isEmpty { window.tab.title = window.title }
+  if !marked { window.tab.toolTip = folder.isEmpty ? nil : folder }
+  let named = (window.tabGroup?.windows ?? [window]).compactMap { tab in place(tab).map { (tab, $0) } }
+  for ((tab, place), name) in zip(named, tabNames(named.map(\.1.folder))) where tab.tab.title != place.lead + name { tab.tab.title = place.lead + name }
+}
+
+/// For the tests: the names of folders given one to a line.
+@MainActor private var namedTabs: UnsafeMutablePointer<CChar>?
+@MainActor @_cdecl("kiwi_tab_names_test")
+public func kiwi_tab_names_test(_ folders: UnsafePointer<CChar>) -> UnsafePointer<CChar>? {
+  free(namedTabs)
+  namedTabs = strdup(tabNames(String(cString: folders).components(separatedBy: "\n")).joined(separator: "\n"))
+  return UnsafePointer(namedTabs)
+}
+
 /// An empty kind removes the mark. Returns whether the tab bar is there to show it.
 @MainActor @_cdecl("kiwi_tab_status_set")
 public func kiwi_tab_status_set(_ pointer: UnsafeMutableRawPointer?, _ kind: UnsafePointer<CChar>, _ progress: Int32, _ text: UnsafePointer<CChar>) -> Int32 {
   guard let window = owner(pointer) else { return 0 }
   let kind = String(cString: kind), text = String(cString: text)
   if kind.isEmpty {
-    if window.tab.accessoryView is TabStatus { window.tab.accessoryView = nil; window.tab.toolTip = nil }
+    if window.tab.accessoryView is TabStatus { window.tab.accessoryView = nil; window.tab.toolTip = place(window)?.folder }
   } else {
     let view = window.tab.accessoryView as? TabStatus ?? TabStatus()
     view.show(kind, Int(progress), text)

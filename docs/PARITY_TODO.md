@@ -35,7 +35,12 @@ The agreed new features, their order and the reasoning are in
    on `a806fd59` and `81ed1697` and passed on the runs between. The cause is
    unknown; a failure now prints the exit status and last screen.
 
-9. **Search in very long history.** The fixed work limit stops a literal search
+9. **Native look and feel, live.** Drag to merge, the progress line, outline
+   cursor, tab names and the glass have not been seen in a window yet. Run
+   `./script/desktop-workflow-smoke --merge-only` first, then drag by hand. See
+   the [polish note](evidence/2027-01-01-native-polish.md) for what is open.
+
+10. **Search in very long history.** The fixed work limit stops a literal search
    after about 45,000 lines of 180 characters, and complex regexes sooner. See
    the [compact history note](evidence/2026-12-31-compact-history.md).
 

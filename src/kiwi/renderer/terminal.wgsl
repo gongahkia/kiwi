@@ -315,9 +315,14 @@ fn cursor_vs(@builtin(vertex_index) vertex_index: u32) -> RasterOut {
 
 @fragment
 fn cursor_fs(input: RasterOut) -> @location(0) vec4<f32> {
+  let pixel = fwidth(input.local_position);
   if (frame.cursor_visible < 0.5 || (frame.cursor_blink > 0.5 && abs(sin(frame.time * 3.0)) < 0.15)) { discard; }
   if (frame.cursor_shape > 0.5 && frame.cursor_shape < 1.5 && input.local_position.y < 0.82) { discard; }
-  if (frame.cursor_shape > 1.5 && input.local_position.x > 0.18) { discard; }
+  if (frame.cursor_shape > 1.5 && frame.cursor_shape < 2.5 && input.local_position.x > 0.18) { discard; }
+  if (frame.cursor_shape > 2.5) { // an outline, one point wide
+    let edge = min(input.local_position, vec2<f32>(1.0) - input.local_position) / pixel;
+    if (min(edge.x, edge.y) > max(1.0, round(1.0 / pixel.y / 20.0))) { discard; }
+  }
   return input.fg;
 }
 

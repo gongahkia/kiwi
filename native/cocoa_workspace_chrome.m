@@ -1,5 +1,6 @@
 #define GLFW_EXPOSE_NATIVE_COCOA
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
@@ -21,7 +22,7 @@ typedef struct {
   int mark_count;
 } KiwiCocoaChromeItem;
 
-enum { SCROLLBAR = 1, VERTICAL_DIVIDER, HORIZONTAL_DIVIDER, HINT, COMMAND_MAP };
+enum { SCROLLBAR = 1, VERTICAL_DIVIDER, HORIZONTAL_DIVIDER, HINT, COMMAND_MAP, PROGRESS };
 enum { MARK_QUIET = 0, MARK_FAILED, MARK_RUNNING };
 enum { VALUE = 0, PRESS, DRAG, RELEASE, CANCEL };
 enum { MAX_CONTROLS = 512 };
@@ -415,6 +416,95 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
 - (void)mouseDragged:(NSEvent *)event { (void)event; }
 @end
 
+// A program's progress along the top of its pane. Core Animation moves the
+// segment by itself, so waiting costs the terminal nothing.
+@interface KiwiCocoaProgress : NSView
+- (void)show:(int)state percent:(double)percent;
+@end
+
+@implementation KiwiCocoaProgress {
+  CALayer *track, *fill;
+  int state;
+  double percent;
+}
+- (id)initWithFrame:(NSRect)frame {
+  self = [super initWithFrame:frame];
+  if (self == nil) return nil;
+  self.wantsLayer = YES;
+  self.layer.masksToBounds = YES;
+  track = [CALayer layer];
+  fill = [CALayer layer];
+  track.opacity = 0.22;
+  fill.anchorPoint = CGPointMake(0, 0.5);
+  [self.layer addSublayer:track];
+  [self.layer addSublayer:fill];
+  [self setAccessibilityElement:YES];
+  [self setAccessibilityRole:NSAccessibilityProgressIndicatorRole];
+  [self setAccessibilityLabel:@"Program progress"];
+  [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(place)
+    name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+  return self;
+}
+
+- (void)dealloc {
+  [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+  [super dealloc];
+}
+
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
+
+- (void)place {
+  BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  NSRect bounds = self.bounds;
+  CGFloat width = NSWidth(bounds), middle = NSMidY(bounds);
+  BOOL moving = state == 1 && percent < 0;
+  __block NSColor *color = nil;
+  [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    NSColor *named = state == 2 ? NSColor.systemRedColor : state == 3 ? NSColor.systemOrangeColor : NSColor.controlAccentColor;
+    color = [named colorUsingColorSpace:NSColorSpace.sRGBColorSpace] ?: named;
+  }];
+  CGFloat length = moving && !still ? MIN(width * 0.3, 240) : percent < 0 ? width : width * percent / 100;
+  [CATransaction begin];
+  [CATransaction setDisableActions:still || fill.bounds.size.width == 0 || moving];
+  [CATransaction setAnimationDuration:0.25];
+  track.backgroundColor = fill.backgroundColor = color.CGColor;
+  track.frame = bounds;
+  fill.bounds = CGRectMake(0, 0, length, NSHeight(bounds));
+  fill.position = CGPointMake(0, middle);
+  fill.cornerRadius = moving && !still ? NSHeight(bounds) / 2 : 0;
+  fill.opacity = moving && still ? 0.6 : state == 3 ? 0.7 : 1; // no movement: a steady line
+  [CATransaction commit];
+  [fill removeAnimationForKey:@"travel"];
+  if (moving && !still) {
+    CABasicAnimation *travel = [CABasicAnimation animationWithKeyPath:@"position.x"];
+    travel.fromValue = @0;
+    travel.toValue = @(width - length);
+    travel.duration = 1.1;
+    travel.autoreverses = YES;
+    travel.repeatCount = HUGE_VALF;
+    travel.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [fill addAnimation:travel forKey:@"travel"];
+  }
+}
+
+- (void)setFrameSize:(NSSize)size {
+  BOOL changed = !NSEqualSizes(size, self.frame.size);
+  [super setFrameSize:size];
+  if (changed && state != 0) [self place];
+}
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window != nil && state != 0) [self place]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; if (state != 0) [self place]; }
+
+- (void)show:(int)next percent:(double)value {
+  if (state == next && percent == value) return;
+  state = next;
+  percent = value;
+  [self setAccessibilityValue:value >= 0 ? @(value / 100) : nil];
+  [self setAccessibilityLabel:next == 2 ? @"Program failed" : next == 3 ? @"Program waiting" : @"Program progress"];
+  [self place];
+}
+@end
+
 static char chrome_key;
 
 static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *item) {
@@ -435,6 +525,7 @@ static NSView *control_for(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *i
     [map setAccessibilityElement:NO];  // Previous and Next Prompt reach the same places
     return map;
   }
+  if (item->kind == PROGRESS) return [[[KiwiCocoaProgress alloc] initWithFrame:NSZeroRect] autorelease];
   if (item->kind == HINT) {
     NSButton *hint = [NSButton buttonWithTitle:@"" target:chrome action:@selector(selectHint:)];
     hint.tag = item->id;
@@ -489,7 +580,7 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
     NSMutableSet<NSNumber *> *seen = [NSMutableSet setWithCapacity:count];
     for (size_t index = 0; index < count; ++index) {
       const KiwiCocoaChromeItem *item = &items[index];
-      if (item->kind < SCROLLBAR || item->kind > COMMAND_MAP || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
+      if (item->kind < SCROLLBAR || item->kind > PROGRESS || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
       NSNumber *key = @(((uint64_t)item->kind << 32) | (uint32_t)item->id);
       [seen addObject:key];
       NSView *control = chrome.controls[key];
@@ -510,6 +601,8 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
         }
       } else if (item->kind == COMMAND_MAP) {
         [(KiwiCocoaCommandMap *)control setMarks:item->marks count:item->marks != NULL ? item->mark_count : 0];
+      } else if (item->kind == PROGRESS) {
+        [(KiwiCocoaProgress *)control show:(int)item->upper percent:item->value];
       } else if (item->kind == HINT) {
         NSButton *hint = (NSButton *)control;
         hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";

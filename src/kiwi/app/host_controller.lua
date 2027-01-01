@@ -1957,10 +1957,19 @@ function Controller.run(window, host, options)
       return kind ~= nil and panel.tab_marked
     end
 
+    -- What the pane runs, or its folder at the prompt, for shells that set no title.
+    function panel.own_title()
+      local WindowTitle = require("kiwi.app.window_title")
+      local Status = require("kiwi.terminal.command_status")
+      Status.observe(state, panel.command_timer.history)
+      local running = Status.running(state.command_regions)
+      return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
+    end
+
     local function update_search_title()
       local fallback = panel.session_picker and panel.session_picker.status or active_session.control_title
         or (active_session.profile and active_session.profile.label) or state.title
-        or require("kiwi.app.window_title").fallback(active_working_directory(), os.getenv("HOME"))
+        or panel.own_title()
       local uses_bar = not state.hints.active and FindBar.visible(state:search_view(true), state.columns, state.rows)
       local title = uses_bar and Vi.title(state:vi_view(), fallback) or ModalInput.title(state, fallback)
       title = configuration_status:title(title)
@@ -1973,7 +1982,8 @@ function Controller.run(window, host, options)
       if configuration.activity_indicators then
         -- Each AppKit tab is a window. Its tab carries what this window's panes
         -- report; without a tab bar the title does.
-        title = require("kiwi.app.activity").badge(states, panel.mark_tab(states)) .. title
+        title = require("kiwi.app.activity").badge(states, panel.mark_tab(states),
+          configuration.progress_bar and window.sync_workspace_chrome ~= nil) .. title
       elseif panel.tab_kind then
         panel.mark_tab({})
       end
@@ -1984,6 +1994,9 @@ function Controller.run(window, host, options)
       end
       if title ~= last_title then
         window:set_title(title)
+        if window.set_tab_folder then
+          window:set_tab_folder(require("kiwi.app.window_title").split(title, active_working_directory(), os.getenv("HOME")))
+        end
         last_title = title
       end
     end
@@ -3403,6 +3416,16 @@ function Controller.run(window, host, options)
         end
       end
       panel.looked_at = window_focused and active_session or nil
+      if panel.typing_at ~= panel.looked_at or panel.typing_entries ~= pane_entries then
+        panel.typing_at, panel.typing_entries = panel.looked_at, pane_entries
+        for _, entry in ipairs(pane_entries) do
+          local elsewhere = entry.model ~= (panel.typing_at and Terminal.state(panel.typing_at.terminal))
+          if (entry.model.typing_elsewhere or false) ~= elsewhere then
+            entry.model.typing_elsewhere = elsewhere
+            entry.renderer:invalidate("terminal")
+          end
+        end
+      end
       if window_focused then
         -- Finished or failed work in the pane being looked at is no longer news.
         if state.program_status:mark_seen() and options.application.control then
@@ -3421,7 +3444,7 @@ function Controller.run(window, host, options)
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = panel.rewound and panel.chrome_layouts() or pane_layouts, font = font,
           dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
-          command_map = configuration.command_map, now = now,
+          command_map = configuration.command_map, progress_bar = configuration.progress_bar, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end
 

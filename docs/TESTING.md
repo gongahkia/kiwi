@@ -95,7 +95,8 @@ only the matching PTY tests.
 Run `./script/desktop-workflow-smoke --native-find-only --report .build/macos-resume/native-find.json`
 for the focused AppKit workflow after building with `make native terminfo`, or
 use `--command-map-only` for the command map and timer, `--widgets-only` for widgets,
-`--rewind-only` for rewind, `--folds-and-pins-only` for folded output and pinned commands, or
+`--rewind-only` for rewind, `--folds-and-pins-only` for folded output and pinned commands,
+`--merge-only` for joining windows by dragging, or
 `--overview-peek-only` for the pane overview and peek in both appearances
 (leave the mouse alone while it runs). `./script/native-preview DIRECTORY` draws
 both into PNG files with sample content and opens no window. `make bench-rewind`

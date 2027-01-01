@@ -42,6 +42,8 @@ int kiwi_cocoa_bell(void* window, int audible, int seen);
 void kiwi_cocoa_dock_badge(int count);
 int kiwi_tab_status_set(void *window, const char *kind, int progress, const char *text);
 const char *kiwi_tab_status_test(void *window);
+void kiwi_tab_folder_set(void *window, const char *lead, const char *folder);
+const char *kiwi_tab_names_test(const char *folders);
 int kiwi_cocoa_secure_input(int wanted, int checked);
 int kiwi_cocoa_secure_input_holding(void);
 unsigned char IsSecureEventInputEnabled(void);
@@ -162,6 +164,10 @@ int kiwi_quick_set_key(int code, uint32_t modifiers);
 double kiwi_quick_take_press(void);
 int kiwi_quick_take_quit(void);
 void kiwi_overview_watch_pinch(int wanted);
+typedef int (*KiwiMergeAsk)(int phase, uint32_t source, uint32_t target, double x, double y, int flags, double* rect);
+void kiwi_merge_configure(const char* mode, KiwiMergeAsk ask);
+void kiwi_merge_register(void* window, uint32_t id);
+const char* kiwi_merge_test(const char* request, void* window, void* other);
 int kiwi_overview_take(int* pane);
 int kiwi_overview_begin(void* window, const char* font);
 int kiwi_overview_update(const uint8_t* json, size_t bytes);
@@ -840,6 +846,7 @@ function Window:enable_pane_drag(id, handler)
     return 0
   end)
   native.kiwi_cocoa_set_pane_drag(self.handle, id, callback)
+  native.kiwi_merge_register(glfw.lib.glfwGetCocoaWindow(self.handle), id)
   self.callbacks.pane_drag = callback
 end
 
@@ -847,6 +854,7 @@ function Window:disable_pane_drag()
   local callback = self.callbacks.pane_drag
   if not callback then return end
   native.kiwi_cocoa_set_pane_drag(self.handle, 0, nil)
+  native.kiwi_merge_register(glfw.lib.glfwGetCocoaWindow(self.handle), 0)
   callback:free()
   self.callbacks.pane_drag = nil
 end
@@ -980,6 +988,15 @@ end
 
 function Window:set_title(title)
   glfw.lib.glfwSetWindowTitle(self.handle, title)
+end
+
+-- A tab titled by its folder shows only the folder's name. The window keeps the whole path.
+function Window:set_tab_folder(lead, folder)
+  native.kiwi_tab_folder_set(glfw.lib.glfwGetCocoaWindow(self.handle), lead or "", folder or "")
+end
+
+function Window.tab_names(folders)
+  return ffi.string(native.kiwi_tab_names_test(table.concat(folders, "\n")))
 end
 
 -- Marks the window's tab with what its programs do, or takes the mark off without a kind.
@@ -1479,6 +1496,24 @@ function Window.quick_set_key(key)
   if not key then return native.kiwi_quick_set_key(-1, 0) end
   local code, modifiers = require("kiwi.app.actions").chord_codes(key, glfw.constants)
   return native.kiwi_quick_set_key(glfw.lib.glfwGetKeyScancode(code), modifiers)
+end
+
+-- Joining windows by dragging, driven by kiwi.app.window_merge. One callback for the life of Kiwi.
+local merge_ask, merge_handler
+local merge_phases = { [0] = "offer", "drop", "joined" }
+function Window.merge_configure(mode, handler)
+  merge_handler = handler
+  merge_ask = merge_ask or ffi.cast("KiwiMergeAsk", function(phase, source, target, x, y, flags, rect)
+    local ok, result = pcall(merge_handler, merge_phases[phase], source, target, x, y, flags, rect)
+    if ok then return result or 0 end
+    io.stderr:write("Kiwi could not join two windows: ", tostring(result), "\n")
+    return 0
+  end)
+  native.kiwi_merge_configure(mode, merge_ask)
+end
+function Window.merge_test(request, window, other)
+  local function native_window(of) return of and glfw.lib.glfwGetCocoaWindow(of.handle) or nil end
+  return ffi.string(native.kiwi_merge_test(request, native_window(window), native_window(other)))
 end
 
 -- The pane overview, driven by kiwi.app.overview.

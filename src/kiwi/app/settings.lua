@@ -75,6 +75,7 @@ Settings.pages = {
     { title = "Commands", items = {
       switch("command-timer", "Command timer", "How long the command takes, and how long it usually does."),
       number("command-timer-after", "Show the timer after", nil, 1, 60, 1, { unit = "s", top = 86400, needs = "command-timer" }),
+      switch("progress-bar", "Progress bar", "A line along the top of a pane while its program reports progress."),
       switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
       number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
     } },
@@ -111,6 +112,8 @@ Settings.pages = {
       switch("menu-bar-commands", "Show commands by name", "In the menu bar item and the notch. Turn it off if commands can hold secrets."),
     } },
     { title = "Window", items = {
+      choice("drag-to-merge", "Join windows by dragging", "Drop a window on another to add it as a tab, or near a side to split.",
+        { { "shift", "While holding Shift" }, { "pause", "After a short pause" }, { "never", "Never" } }),
       switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
       switch("activity-indicators", "Marks on tabs", "What works, waits or failed in a tab you are not looking at."),
       switch("dock-badge", "Number on the Dock icon", "How many panes wait for you."),

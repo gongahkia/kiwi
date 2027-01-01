@@ -132,7 +132,7 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
   table.dataSource = tools;
   table.delegate = tools;
   table.usesAlternatingRowBackgroundColors = YES;
-  table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
+  table.columnAutoresizingStyle = blocks ? NSTableViewLastColumnOnlyAutoresizingStyle : NSTableViewNoColumnAutoresizing;
   table.rowHeight = 23;
   [table setAccessibilityLabel:blocks ? @"Recorded commands" : @"Command results"];
   if (blocks) {
@@ -163,8 +163,8 @@ static void build_table(KiwiCocoaTools *tools, const char *const *columns, size_
     NSString *identifier = [NSString stringWithFormat:@"%zu", column];
     NSTableColumn *item = [[[NSTableColumn alloc] initWithIdentifier:identifier] autorelease];
     item.title = name;
-    item.minWidth = 64;
-    item.width = blocks && column == 1 ? 210 : (blocks && column == 0 ? 70 : MAX(135, 600.0 / count));
+    item.minWidth = blocks && column == 1 ? 40 : 64;
+    item.width = blocks ? (CGFloat[]){ 210, 48, 330 }[MIN(column, 2)] : MAX(135, 600.0 / count); // command, exit, output
     item.sortDescriptorPrototype = [NSSortDescriptor sortDescriptorWithKey:identifier ascending:YES];
     [table addTableColumn:item];
     [tools.field addItemWithTitle:[NSString stringWithFormat:@"%zu. %@", column + 1, name]];
@@ -433,6 +433,7 @@ int kiwi_cocoa_tools_show(GLFWwindow *window, int kind, const char *const *colum
       backing:NSBackingStoreBuffered defer:NO] autorelease];
     if (tools == nil) return 0;
     tools.releasedWhenClosed = NO;
+    tools.appearance = owner.effectiveAppearance; // the window's theme can differ from the system's
     tools.title = @[@"Compose Command", @"Command Blocks", @"Result Table", @"Save Workspace Template"][kind - EDIT];
     tools.minSize = NSMakeSize(440, 230);
     tools.delegate = tools;
