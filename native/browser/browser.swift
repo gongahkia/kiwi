@@ -147,10 +147,11 @@ final class BrowserFiles {
 }
 
 /// Notices that a server on this Mac ended and that it answers again. It asks the server nothing while it runs: it
-/// waits for the processes that hold the port to exit, and only then tries the port.
+/// waits for the processes that hold the port to exit or to take another socket for it, as one that restarts inside its
+/// process does, and only then tries the port.
 @MainActor final class BrowserServer {
   let host: String, port: UInt16
-  private var exits: [DispatchSourceProcess] = [], timer: Timer?, attempt: NWConnection?, wait = 0.25
+  private var exits: [DispatchSourceProcess] = [], sockets: [pid_t: UInt64] = [:], look: Timer?, timer: Timer?, attempt: NWConnection?, wait = 0.25
   private let ended: () -> Void, back: () -> Void
   init(host: String, port: UInt16, ended: @escaping () -> Void, back: @escaping () -> Void) { self.host = host; self.port = port; self.ended = ended; self.back = back }
 
@@ -165,17 +166,25 @@ final class BrowserFiles {
       DispatchQueue.main.async { MainActor.assumeIsolated {
         guard let self, self.timer == nil, self.attempt == nil else { return }
         self.exits.forEach { $0.cancel() }
-        self.exits = holders.map { process in
+        self.wait = 0.25; self.sockets = holders
+        self.exits = holders.keys.map { process in
           let source = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: .main)
           source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.ended(); self?.poll() } }
           source.resume()
           return source
         }
+        self.look?.invalidate(); self.look = nil
+        guard !holders.isEmpty else { return }
+        let look = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+          guard let self, self.sockets.contains(where: { Self.socket(of: $0.key, self.port) != $0.value }) else { return }
+          self.ended(); self.poll()
+        } }
+        look.tolerance = 0.5; RunLoop.main.add(look, forMode: .common); self.look = look
       } }
     }
   }
   func poll() {
-    exits.forEach { $0.cancel() }; exits = []
+    exits.forEach { $0.cancel() }; exits = []; look?.invalidate(); look = nil
     guard timer == nil, attempt == nil else { return }
     let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.timer = nil; self?.knock() } }
     timer.tolerance = wait / 5
@@ -189,33 +198,35 @@ final class BrowserFiles {
     attempt.stateUpdateHandler = { [weak self, weak attempt] state in MainActor.assumeIsolated {
       guard let self, let attempt, self.attempt === attempt else { return }
       switch state {
-      case .ready: attempt.cancel(); self.attempt = nil; self.wait = 0.25; self.back()
+      case .ready: attempt.cancel(); self.attempt = nil; self.back()
       case .waiting, .failed: attempt.cancel(); self.attempt = nil; self.poll()
       default: break
       }
     } }
     attempt.start(queue: .main)
   }
-  func stop() { exits.forEach { $0.cancel() }; exits = []; timer?.invalidate(); timer = nil; attempt?.cancel(); attempt = nil }
+  func stop() { exits.forEach { $0.cancel() }; exits = []; look?.invalidate(); look = nil; timer?.invalidate(); timer = nil; attempt?.cancel(); attempt = nil }
 
-  /// The processes of this user that listen on a port.
-  nonisolated static func holders(_ port: UInt16) -> [pid_t] {
+  /// The processes of this user that listen on a port, each with a number for its socket.
+  nonisolated static func holders(_ port: UInt16) -> [pid_t: UInt64] {
     var all = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
     let count = Int(proc_listallpids(&all, Int32(all.count * MemoryLayout<pid_t>.size)))
-    var found: [pid_t] = []
-    for process in all.prefix(max(0, count)) where process > 0 && process != getpid() {
-      let size = proc_pidinfo(process, PROC_PIDLISTFDS, 0, nil, 0)
-      if size <= 0 { continue }
-      var files = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
-      let used = Int(proc_pidinfo(process, PROC_PIDLISTFDS, 0, &files, size)) / MemoryLayout<proc_fdinfo>.stride
-      for file in files.prefix(max(0, used)) where file.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
-        var facts = socket_fdinfo(), wanted = Int32(MemoryLayout<socket_fdinfo>.size)
-        wanted = proc_pidfdinfo(process, file.proc_fd, PROC_PIDFDSOCKETINFO, &facts, wanted)
-        guard wanted > 0, facts.psi.soi_kind == Int32(SOCKINFO_TCP), facts.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) else { continue }
-        if UInt16(bigEndian: UInt16(truncatingIfNeeded: facts.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport)) == port { found.append(process); break }
-      }
-    }
+    var found: [pid_t: UInt64] = [:]
+    for process in all.prefix(max(0, count)) where process > 0 && process != getpid() { found[process] = socket(of: process, port) }
     return found
+  }
+  nonisolated static func socket(of process: pid_t, _ port: UInt16) -> UInt64? {
+    let size = proc_pidinfo(process, PROC_PIDLISTFDS, 0, nil, 0)
+    if size <= 0 { return nil }
+    var files = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
+    let used = Int(proc_pidinfo(process, PROC_PIDLISTFDS, 0, &files, size)) / MemoryLayout<proc_fdinfo>.stride
+    for file in files.prefix(max(0, used)) where file.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
+      var facts = socket_fdinfo(), wanted = Int32(MemoryLayout<socket_fdinfo>.size)
+      wanted = proc_pidfdinfo(process, file.proc_fd, PROC_PIDFDSOCKETINFO, &facts, wanted)
+      guard wanted > 0, facts.psi.soi_kind == Int32(SOCKINFO_TCP), facts.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) else { continue }
+      if UInt16(bigEndian: UInt16(truncatingIfNeeded: facts.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport)) == port { return facts.psi.soi_so }
+    }
+    return nil
   }
 }
 
@@ -336,7 +347,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private(set) var web: WKWebView?, target: BrowserTarget?, problem: String?, status = 0
   private(set) var errors: [(kind: String, text: String)] = [], errorCount = 0
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
-  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false
+  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false, down = false // `down`: waits for its server
   private(set) var deviceName = browser.style.device, showing = true // `showing`: the notice and not a page
   override var isFlipped: Bool { true }
 
@@ -445,7 +456,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     stream?.changed = {}; stream?.stop(); stream = nil
     find?.removeFromSuperview(); find = nil
     popup?.finish(); clicking = nil
-    forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false
+    forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false; down = false
     hideStrip()
   }
   /// Whether the page that is open has the kept cookies and logins; the settings may have changed since it opened.
@@ -631,6 +642,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     refresh()
   }
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+    down = false
     watchServer()
     settled()
     find?.look(0)
@@ -646,7 +658,11 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private func serverFor(_ place: (host: String, port: UInt16)) -> BrowserServer {
     if let server, server.host == place.host, server.port == place.port { return server }
     server?.stop()
-    let made = BrowserServer(host: place.host, port: place.port, ended: { [weak self] in self?.say("The server stopped. The page reloads when it is back.") }, back: { [weak self] in
+    let made = BrowserServer(host: place.host, port: place.port, ended: { [weak self] in
+      guard let self else { return }
+      self.say("The server stopped. The page reloads when it is back.")
+      self.waits(self.wanted ?? self.web?.url)
+    }, back: { [weak self] in
       guard let self else { return }
       self.hideStrip()
       if let url = self.wanted ?? self.web?.url { self.web?.load(URLRequest(url: url)) }
@@ -670,16 +686,34 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       let again = browser.style.reload
       failed("powerplug", "Nothing answers at \(place.host):\(place.port)", again ? "The page opens as soon as the server is up." : "Start the server, then try again.", waits: again)
       if again { serverFor(place).poll() }
+      waits(url)
       return
     }
     server?.stop(); server = nil
     switch error.code {
     case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid, NSURLErrorSecureConnectionFailed, NSURLErrorClientCertificateRejected, NSURLErrorClientCertificateRequired:
-      failed("lock.trianglebadge.exclamationmark", "\(name) cannot prove who it is", "Its certificate is not trusted, and Kiwi never skips that check.", waits: false)
+      failed("lock.trianglebadge.exclamationmark", "\(name) cannot prove who it is", "Its certificate is not trusted, and Kiwi never skips that check." + (local(url) != nil ? " For a server of your own, make a certificate that this Mac trusts, for example with mkcert." : ""), waits: false)
     case NSURLErrorCannotFindHost: failed("questionmark.circle", "There is no server called \(name)", "Check the address.", waits: false)
     case NSURLErrorNotConnectedToInternet: failed("wifi.slash", "No internet connection", "\(name) cannot be reached.", waits: false)
     default: failed("exclamationmark.triangle", "This page cannot be opened", error.localizedDescription, waits: false)
     }
+  }
+  private func waits(_ url: URL?) { down = true; if let url { browser.report("waiting \(target?.window ?? 0) \(url.absoluteString)") } }
+  /// An address on this Mac that a command printed while nothing answers here. Offered only if something answers there.
+  func offer(_ text: String) {
+    guard let url = URL(string: text), let place = local(url), let port = NWEndpoint.Port(rawValue: place.port), down else { return }
+    let mine = setup, probe = NWConnection(host: NWEndpoint.Host(place.host == "0.0.0.0" ? "127.0.0.1" : place.host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))), port: port, using: .tcp)
+    probe.stateUpdateHandler = { [weak self] state in MainActor.assumeIsolated {
+      switch state {
+      case .ready:
+        probe.stateUpdateHandler = nil; probe.cancel()
+        guard let self, self.setup == mine, self.down else { return }
+        self.say("A server answers at \(place.host):\(place.port).", button: "Open") { [weak self] in if let self { browser.report("open \(self.target?.window ?? 0) \(text)") } }
+      case .waiting, .failed: probe.stateUpdateHandler = nil; probe.cancel()
+      default: break
+      }
+    } }
+    probe.start(queue: .main)
   }
   private func failed(_ symbol: String, _ title: String, _ detail: String, waits: Bool) {
     problem = title + ". " + detail
@@ -1039,6 +1073,9 @@ public func kiwi_browser_has_focus(_ pointer: UnsafeMutableRawPointer?) -> Int32
 public func kiwi_browser_reload(_ pointer: UnsafeMutableRawPointer?) { autoreleasepool { panel(owner(pointer))?.load() } }
 @MainActor @_cdecl("kiwi_browser_say")
 public func kiwi_browser_say(_ pointer: UnsafeMutableRawPointer?, _ words: UnsafePointer<CChar>) { autoreleasepool { panel(owner(pointer))?.say(String(cString: words)) } }
+/// An address on this Mac that a command printed while the page waits for its server.
+@MainActor @_cdecl("kiwi_browser_offer")
+public func kiwi_browser_offer(_ pointer: UnsafeMutableRawPointer?, _ url: UnsafePointer<CChar>) { autoreleasepool { panel(owner(pointer))?.offer(String(cString: url)) } }
 /// What the window shows, as JSON, or NULL.
 @MainActor @_cdecl("kiwi_browser_facts")
 public func kiwi_browser_facts(_ pointer: UnsafeMutableRawPointer?) -> UnsafePointer<CChar>? { autoreleasepool { () -> UnsafePointer<CChar>? in panel(owner(pointer)).flatMap { browser.hand(json($0.facts)) } } }
@@ -1049,7 +1086,7 @@ public func kiwi_browser_ask(_ pointer: UnsafeMutableRawPointer?, _ id: Int32, _
   view.ask(Int(id), String(cString: verb), String(cString: argument))
   return 1
 } }
-/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW", "move WINDOW", "private WINDOW 1", "do WINDOW ACTION" or "answer ID\nJSON", or NULL.
+/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW", "move WINDOW", "private WINDOW 1", "do WINDOW ACTION", "waiting WINDOW ADDRESS" or "answer ID\nJSON", or NULL.
 @MainActor @_cdecl("kiwi_browser_take")
 public func kiwi_browser_take() -> UnsafePointer<CChar>? { autoreleasepool { () -> UnsafePointer<CChar>? in browser.choices.isEmpty ? nil : browser.hand(browser.choices.removeFirst()) } }
 /// Menu commands such as "copy"; 0 when the preview does not have the keyboard.

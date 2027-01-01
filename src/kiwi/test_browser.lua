@@ -102,6 +102,8 @@ end
 
 local port = base
 native(); window(900, 600)
+if pictures == "--dev-servers" then require("kiwi.test_browser_servers")({ part = part, equal = equal, has = has, write = write, shell = shell, output = output, until_ = until_, ask = ask, open = open, loaded = loaded, title = title,
+  strip = strip, spin = spin, test = test, configure = configure, browser = browser, base = base, work = work, now = now, answers = answers, controllers = controllers }); os.exit(0) end
 serve("web", port)
 until_("the server", function() return answers(port) end)
 

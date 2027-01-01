@@ -792,6 +792,7 @@ function Manager:_wait_for_controllers()
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   if self.inbox then timeout = self.inbox:timeout(timeout) end
   if self.notes then timeout = self.notes:timeout(timeout) end
+  if self.browser then timeout = self.browser:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()

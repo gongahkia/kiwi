@@ -1,0 +1,15 @@
+#!/usr/bin/env zsh
+# The browser preview with real development servers, in a window that is never shown.
+# usage: script/browser-dev-servers FOLDER, where FOLDER/node_modules has vite, webpack and webpack-dev-server. Not part of `make check`.
+#   npm install --ignore-scripts vite webpack webpack-cli webpack-dev-server
+set -euo pipefail
+tools=${1:?usage: script/browser-dev-servers FOLDER}; tools=${tools:A}
+cd "${0:A:h:h}"
+work=$(mktemp -d "$tools/run.XXXXXX"); work=${work:A} # below node_modules' folder, so that the projects find them
+trap 'for file in "$work"/*.pid(N); do kill "$(<$file)" 2>/dev/null || true; done; rm -rf "$work"' EXIT
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+export KIWI_BROWSER_STORE=$(uuidgen) KIWI_DEV_SERVERS="$tools/node_modules/.bin" LUA_PATH='src/?.lua;src/?/init.lua;;' KIWI_ROOT=$PWD LUA=${LUAJIT:-luajit}
+result=0
+"$LUA" src/kiwi/test_browser.lua "$work" --dev-servers || result=$?
+"$LUA" src/kiwi/test_browser.lua "$work" --forget || result=$?
+exit $result

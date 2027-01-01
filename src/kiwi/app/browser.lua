@@ -10,14 +10,14 @@
 local Filesystem = require("kiwi.platform.filesystem")
 local Json = require("kiwi.json")
 
-local Browser = { minimum_terminal = 280, minimum_width = 300, maximum_width = 3000, maximum_address = 4096, searched_lines = 500 }
+local Browser = { minimum_terminal = 280, minimum_width = 300, maximum_width = 3000, maximum_address = 4096, searched_lines = 500, waiting_lines = 60 }
 Browser.__index = Browser
 Browser.actions = { ["show-browser"] = true, ["focus-browser"] = true, ["move-browser"] = true, ["preview-link"] = true }
 local page_kinds = { html = true, htm = true, xhtml = true, svg = true, pdf = true }
 
 -- `load` gives the native half, kiwi.platform.browser; it runs when the first page opens.
 function Browser.new(manager, options)
-  return setmetatable({ manager = manager, load = options.load, clock = options.clock, home = options.home or os.getenv("HOME"), requests = options.requests,
+  return setmetatable({ manager = manager, load = options.load, clock = options.clock or require("kiwi.bench.process_metrics").monotonic_seconds, home = options.home or os.getenv("HOME"), requests = options.requests,
     pages = {}, jobs = setmetatable({}, { __mode = "v" }), next_job = 0 }, Browser)
 end
 
@@ -161,6 +161,39 @@ function Browser.newest(text)
   return found
 end
 
+-- The end of what the panes of a window show.
+function Browser.printed(controller)
+  local workspace, parts = controller.adapter and controller.adapter.workspace and controller.adapter.workspace(), {}
+  for _, pane in pairs(workspace and workspace.panes or {}) do
+    local state = pane.session and pane.session.terminal and require("kiwi.session.terminal").state(pane.session.terminal)
+    local read = state and require("kiwi.app.pane_text").read(state, -Browser.waiting_lines, nil, 256 * 1024)
+    parts[#parts + 1] = read and read.text
+  end
+  return table.concat(parts, "\n")
+end
+
+local function local_place(url)
+  local scheme, host, port = url:match("^(https?)://(%[[^%]]*%]):?(%d*)")
+  if not scheme then scheme, host, port = url:match("^(https?)://([^/:?#]+):?(%d*)") end
+  return scheme and is_local(host) and (port ~= "" and port or scheme == "https" and "443" or "80") or nil
+end
+
+-- While a page waits for its server: has a command printed another address on this Mac? A server whose port was taken
+-- picks the next one. It is only offered; the user opens it.
+function Browser:look_elsewhere(id, page)
+  local window, controller = self:window(id)
+  if not window or self.clock() < (page.look_at or 0) then return end
+  page.look_at = self.clock() + 1
+  local found = Browser.newest(self.printed(controller))
+  if found and not found:find("^%a+://") then found = "http://" .. found end
+  local port = found and local_place(found)
+  if port and port ~= local_place(page.waiting) then self.api.offer(window, found) end
+end
+function Browser:timeout(timeout)
+  for _, page in pairs(self.pages) do if page.open and page.waiting then timeout = math.min(timeout, math.max(0, (page.look_at or 0) - self.clock())) end end
+  return timeout
+end
+
 local function tell(window, words) if window and window.notice then window:notice(words) end end
 
 function Browser:window(id) local controller = self.manager:controller(id); return controller and controller.window, controller end
@@ -179,6 +212,7 @@ function Browser:open(id, target, focus, place)
   local page = self.pages[id] or {}
   local apart = page.apart
   if place then apart = place == "window" elseif not page.open then apart = self.configuration.browser_place == "window" end
+  page.waiting = nil
   page.open, page.loading, page.focus = true, true, focus or page.focus
   if target.kind ~= "stream" then page.last = target end
   self.pages[id] = page
@@ -359,6 +393,10 @@ function Browser:pump()
       local page = self.pages[tonumber(id)]
       if page and page.last then page.last.private = on == "1" or nil end
     elseif verb == "width" then self.width = math.max(Browser.minimum_width, math.min(Browser.maximum_width, tonumber(rest)))
+    elseif verb == "waiting" then
+      local id, url = rest:match("^(%d+) (.*)$")
+      local page = self.pages[tonumber(id)]
+      if page then page.waiting, page.look_at = url, nil end
     elseif verb == "answer" then
       local id, text = rest:match("^(%d+)\n(.*)$")
       local job = self.jobs[tonumber(id)]
@@ -368,13 +406,17 @@ function Browser:pump()
       local page = self.pages[id]
       if page and page.open then
         page.loading = false
+        if page.waiting and not self:facts(id).problem then page.waiting = nil end
         local facts = self:facts(id)
         self:publish("browser-loaded", id, { status = facts.status, failed = facts.problem ~= nil })
         for _, job in pairs(self.jobs) do if job.load and job.window == id then self:finish(job, facts) end end
       end
     end
   end
-  for id in pairs(self.pages) do if not self.manager:controller(id) then self.api.end_window(id); self.pages[id] = nil end end
+  for id, page in pairs(self.pages) do
+    if not self.manager:controller(id) then self.api.end_window(id); self.pages[id] = nil
+    elseif page.open and page.waiting then self:look_elsewhere(id, page) end
+  end
 end
 
 -- Kiwi quits: the pages end before it does.

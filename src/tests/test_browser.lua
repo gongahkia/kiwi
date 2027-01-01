@@ -86,6 +86,17 @@ return {
     w.choices[1] = "private 1 0"; w.browser:pump(); w.browser:close(1); w.browser:perform("show-browser", 1); Assert.equal(w.opened[2].private, nil)
     w.browser:open_text(1, "README.md", here, false, nil, true); Assert.equal(w.opened[3].private, nil) -- a file never has logins
   end,
+  browser_offers_the_address_a_server_moved_to = function()
+    local w = world(); local offers, now = {}, 10
+    w.browser.clock = function() return now end
+    w.browser.printed = function() return w.printed or "" end
+    w.browser:open_text(1, "5173"); w.browser.api.offer = function(_, url) offers[#offers + 1] = url end
+    w.printed = "ready\n  Local: http://localhost:5174/\n"; w.browser:pump(); Assert.equal(#offers, 0) -- it does not wait
+    w.choices[1] = "waiting 1 http://localhost:5173/"; w.printed = "http://localhost:5173/ https://example.com:5174/"; w.browser:pump(); Assert.equal(#offers, 0) -- the same one, and one elsewhere
+    Assert.equal(w.browser:timeout(60), 1); w.printed = "Local: http://localhost:5174/"; w.browser:pump(); Assert.equal(#offers, 0) -- once a second
+    now = 11; w.browser:pump(); same(offers, { "http://localhost:5174/" }); Assert.equal(#w.opened, 1) -- only offered
+    w.choices[1] = "loaded 1"; w.browser:pump(); now = 20; w.browser:pump(); Assert.equal(#offers, 1); Assert.equal(w.browser:timeout(60), 60)
+  end,
   browser_takes_clicked_links_only_when_asked = function()
     falsy(world("browser-links = never").browser:takes("http://localhost:1/"))
     local own = world().browser; -- servers on this Mac, unless told otherwise

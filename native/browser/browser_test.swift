@@ -98,7 +98,7 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
   case "frame": window?.setFrame(NSRect(x: 80, y: 120, width: 700, height: 500), display: true); return browser.hand("\(window?.frame ?? .zero)")
   case "where": return browser.hand("\(window?.frame ?? .zero)")
   case "live": return browser.hand("\(browser.panels.allObjects.filter { $0.web != nil }.count)")
-  case "holders": return browser.hand(BrowserServer.holders(UInt16(rest) ?? 0).map(String.init).joined(separator: " "))
+  case "holders": return browser.hand(BrowserServer.holders(UInt16(rest) ?? 0).keys.map(String.init).joined(separator: " "))
   case "picture":
     guard let window, let content = window.contentView, let view else { return browser.hand("closed") }
     content.layoutSubtreeIfNeeded()
