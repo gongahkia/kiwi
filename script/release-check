@@ -30,6 +30,7 @@ quick_output=$("$WORK/$NAME/bin/kiwi" --quick-terminal 2>&1) || quick_status=$?
 [[ -f "$WORK/$NAME/metadata.json" ]]
 [[ -d "$WORK/$NAME/share/terminfo" ]]
 [[ -f "$WORK/$NAME/lib/libkiwi_surface.dylib" ]]
+[[ -f "$WORK/$NAME/lib/libkiwi_browser.dylib" ]]
 [[ -x "$WORK/$NAME/Kiwi.app/Contents/MacOS/Kiwi" ]]
 plutil -lint "$WORK/$NAME/Kiwi.app/Contents/Info.plist" >/dev/null
 [[ "$(plutil -extract NSAppleScriptEnabled raw "$WORK/$NAME/Kiwi.app/Contents/Info.plist")" == "true" ]]
