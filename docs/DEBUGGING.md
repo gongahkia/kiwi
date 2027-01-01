@@ -39,8 +39,9 @@ Set these when a problem only shows up in everyday use. The files are written
 where you say, and contain no terminal text, commands, titles or paths.
 
 - `KIWI_LOG=stderr` or `KIWI_LOG=/absolute/new/file`: what happened, one JSON
-  object a line, written as it happens. Areas are `config`, `gpu`, `layout`,
-  `pane`, `pty` and `window`.
+  object a line, written as it happens. Areas are `config`, `gpu`, `jit`,
+  `layout`, `pane`, `pty` and `window`. A `compiled-code-dropped` event is always
+  worth fixing: everything slows down until it is compiled again.
 - `KIWI_PERFORMANCE_TRACE=/absolute/new/file`: how long each step took. Written
   when Kiwi quits normally, so a crash loses it; the log survives a crash.
 - `KIWI_DIAGNOSTICS=1`: escape sequences Kiwi did not understand, and crashes.

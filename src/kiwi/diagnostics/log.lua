@@ -6,7 +6,7 @@
 local Json = require("kiwi.json")
 local Log = { enabled = false }
 
-local areas = { config = true, gpu = true, layout = true, pane = true, pty = true, window = true }
+local areas = { config = true, gpu = true, jit = true, layout = true, pane = true, pty = true, window = true }
 local clock, started, output
 
 function Log.start(target, now)
@@ -20,11 +20,18 @@ function Log.start(target, now)
   end
   clock = now or require("kiwi.bench.process_metrics").monotonic_seconds
   started, Log.enabled = clock(), true
+  local traces = 0 -- all compiled code is lost at a flush, which should never happen (see kiwi.runtime)
+  Log.trace = function(what)
+    if what == "stop" then traces = traces + 1
+    elseif what == "flush" then Log.event("jit", "compiled-code-dropped", { traces = traces }); traces = 0 end
+  end
+  jit.attach(Log.trace, "trace")
 end
 
 function Log.stop()
   if output and output ~= io.stderr then output:close() end
   output, Log.enabled = nil, false
+  if Log.trace then jit.attach(Log.trace); Log.trace = nil end
 end
 
 function Log.from_environment()

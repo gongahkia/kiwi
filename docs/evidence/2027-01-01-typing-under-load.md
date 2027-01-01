@@ -40,11 +40,30 @@ with a test of their alignment. The Intel runner has not confirmed this yet.
 Ruled out on the way: the 1,163 unit tests pass with AddressSanitizer on Kiwi's
 native code and on LuaJIT, with the compiler on and off.
 
+## Compiled code was thrown away
+
+LuaJIT drops every trace at its limit of 1,000, then compiles them again. Mixed
+output (plain, styled, emoji, full-screen edits, alternate screen; 182×51) needs
+about 2,000 to 2,500, so it happened 25 to 89 times in 60 rounds, not once as first
+thought. With `maxtrace=8000,maxmcode=16384` it does not happen.
+
+Three alternating runs of each on a busy M-series MacBook, without a window;
+milliseconds for one round of each kind, lowest and highest median, then the worst round:
+
+| | 1,000 traces, 4 MiB | 8,000 traces, 16 MiB |
+| --- | --- | --- |
+| Plain | 6.3–14.7, worst 45 | 4.0–4.9, worst 14 |
+| Styled | 7.7–17.5, worst 231 | 3.2–4.1, worst 16 |
+| Emoji and wide text | 69–250, worst 476 | 51–82, worst 215 |
+| Full-screen edits | 26–118, worst 486 | 21–33, worst 102 |
+| Memory | 78–81 MiB | 92–102 MiB |
+
+`make test-compiled-code` fails on the old limits (20 flushes) and passes on the new
+ones. `KIWI_LOG` now reports a flush. Not measured yet: the app in a window, and
+the comparison with Ghostty.
+
 ## Leads
 
-- LuaJIT drops all compiled code after 1,000 traces, which happens once in the
-  app's first burst of output. `maxtrace=8000` avoids it. Whether that is
-  faster was not clear: the Mac was busy.
 - `retained_heap_measures_live_roots_and_discards_temporary_garbage` failed once
   in a full run. It then passed 90 repeats of the suites up to it, growing 1144 to
   1147 KiB where it needs 512. It now prints its numbers.
