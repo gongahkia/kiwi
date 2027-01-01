@@ -142,6 +142,8 @@ local function pane_text(client, action, arguments)
     local argument = arguments[index]
     if action == "send-text" and argument == "--no-paste" then
       options.paste = false
+    elseif action == "send-text" and argument == "--enter" then
+      options.enter = true
     elseif action == "get-text" and (argument == "--start-line" or argument == "--end-line") then
       local value = arguments[index + 1]
       if not value or not value:match("^%-?%d+$") then return nil, argument .. " needs an integer" end

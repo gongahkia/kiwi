@@ -5,83 +5,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 import time
-import uuid
 
-LUA = os.environ.get("LUAJIT", "luajit")
-MAIN = [LUA, "src/kiwi/app/main.lua"]
-ZSHRC = r"""
-PS1='%% '; unsetopt PROMPT_SP
-precmd() { local code=$?; [[ -n $ran ]] && printf '\e]133;D;%s\a' $code; ran=; printf '\e]7;file://%s\a\e]133;A\a' "$PWD" }
-preexec() { ran=1; printf '\e]133;C;cmdline_url=%s\a' "${1// /%20}" }
-PS1=$'%% %{\e]133;B\a%}'
-"""
-
-
-class Kiwi:
-    def __init__(self, access="full"):
-        self.access = access
-
-    def __enter__(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="kiwi-api-")
-        self.directory = Path(os.path.realpath(self.temporary.name))
-        self.name = "api-" + uuid.uuid4().hex[:16]
-        (self.directory / ".zshrc").write_text(ZSHRC)
-        (self.directory / "config").write_text("notes-folder = %s\n# mine\nfont-size = 13\n" % self.directory)
-        self.child = subprocess.Popen([LUA, "src/tests/fixtures/headless_kiwi.lua"], stdout=subprocess.PIPE, text=True,
-                                      env=dict(os.environ, KIWI_TEST_DIR=str(self.directory), KIWI_TEST_CONTROL=self.name, KIWI_TEST_ACCESS=self.access))
-        assert self.child.stdout.readline().strip() == "ready"
-        return self
-
-    def __exit__(self, kind, *_):
-        try:
-            (self.directory / "quit").write_text("")
-            code = self.child.wait(timeout=20)
-            assert kind or code == 0, code
-        finally:
-            if self.child.poll() is None:
-                self.child.terminate()
-                self.child.wait(timeout=5)
-            self.temporary.cleanup()
-
-    def raw(self, *arguments, **options):
-        return subprocess.run([*MAIN, "ctl", self.name, *map(str, arguments)], capture_output=True, text=True, timeout=30, **options)
-
-    def __call__(self, *arguments, **options):
-        done = self.raw(*arguments, **options)
-        assert done.returncode == 0, (arguments, done.stderr)
-        return json.loads(done.stdout)
-
-    def fails(self, code, *arguments):
-        done = self.raw(*arguments)
-        assert done.returncode == (1 if code == "timeout" else 2) and f"[{code}]" in done.stderr, (arguments, done.returncode, done.stdout, done.stderr)
-        return done.stderr
-
-    def cursor(self):
-        return self("events")["cursor"]
-
-    def event(self, kind, after):
-        batch = self("events", after, "--wait", 10, "--kind", kind)
-        assert batch["events"], "no " + kind
-        return batch["events"][0]
-
-    def menu(self, request="describe"):
-        (self.directory / "menu-request.part").write_text(request)
-        (self.directory / "menu-request.part").rename(self.directory / "menu-request")
-        answer = self.directory / "menu-answer"
-        for _ in range(500):
-            if answer.exists():
-                text = answer.read_text()
-                answer.unlink()
-                return text.rstrip("\n").split("\n")
-            time.sleep(0.01)
-        raise AssertionError("no answer about the menu")
-
-    def run(self, pane, command):
-        cursor = self.cursor()
-        self("send-text", pane, "--no-paste", command + "\r")
-        return self("wait", pane, "command", "--after", cursor, "--timeout", 20)
+from kiwi_harness import MAIN, Kiwi
 
 
 def settings(kiwi):
@@ -91,7 +17,9 @@ def settings(kiwi):
     assert len(kiwi("settings-list")["settings"]) > 150
     assert sorted(item["name"] for item in kiwi("settings-list", "--changed")["settings"]) == ["font-size", "notes-folder"]
     cursor = kiwi.cursor()
-    kiwi("settings-set", "theme", "nord")
+    assert kiwi("settings-set", "theme", "nord")["applied"] is True and kiwi("themes")["current"] == "nord"
+    assert kiwi("settings-set", "theme", "nord")["applied"] is True, "nothing to do is done"
+    assert [item["name"] for item in kiwi("settings-list", "--query", "cursor-style", "--brief")["settings"]] == ["cursor-style", "cursor-style-blink"]
     assert "theme" in kiwi.event("settings-changed", cursor)["names"]
     assert kiwi("themes")["current"] == "nord" and "# mine\n" in config.read_text()
     kiwi("settings-set", "keybind", "ctrl+shift+f9 = new-tab", "--add")
@@ -146,6 +74,54 @@ def commands(kiwi, pane):
     kiwi.fails("invalid-request", "wait", pane, "text")
     compared = kiwi("compare-texts", "-", "a\nc\n", input="a\nb\n")
     assert compared["added"] == 1 and compared["lines"] == ["  a", "- b", "+ c"], compared
+
+
+def running(kiwi, pane):
+    """run-command, send-keys and reading output in parts, which agents and scripts use most."""
+    done = kiwi("run-command", pane, "echo a; echo b; (exit 5)")
+    assert (done["finished"], done["exit_status"], done["output"], done["lines"]) == (True, 5, "a\nb\n", 2) and "truncated" not in done, done
+    assert kiwi("run-command", pane, "print -r -- 'two\nlines'")["output"] == "two\nlines\n"
+    assert kiwi("run-command", pane, "true\n")["output"] == ""
+    long = kiwi("run-command", pane, "seq 1 3000", "--maximum", 1000)
+    assert long["truncated"] is True and long["lines"] == 3000 and len(long["output"]) <= 1000 and long["output"].startswith("1\n2\n") and long["output"].endswith("\n3000\n"), long
+    command = long["command"]
+    part = kiwi("command-output", pane, "--command", command, "--first-line", -2)
+    assert part["output"] == "2999\n3000\n" and part["lines"] == 3000, part
+    assert kiwi("command-output", pane, "--command", command, "--query", "299")["matches"] == 13
+    # Past what the history keeps the answer says so instead of failing.
+    assert kiwi("run-command", pane, "seq 1 100", "--maximum", 200)["truncated"] is True
+    # Not finished in time, still running, a second command, then stopped with a key.
+    slow = kiwi("run-command", pane, "echo soon; sleep 30", "--timeout", 0.5)
+    assert slow["finished"] is False and slow["output"].strip() == "soon" and "exit_status" not in slow, slow
+    assert "sleep 30" in kiwi.fails("busy", "run-command", pane, "echo no")
+    assert "sleep 30` is still running" in kiwi.fails("timeout", "wait", pane, "command", "--after", slow["cursor"], "--timeout", 0.2)
+    kiwi("send-keys", pane, "ctrl+c")
+    assert kiwi("wait", pane, "command", "--after", slow["cursor"], "--timeout", 10)["exit_status"] == 130
+    # until looks at what this command prints, not at what was on the screen before.
+    ready = kiwi("run-command", pane, "sleep 0.3; echo 'it is ready'; sleep 30", "--until", "is ready")
+    assert ready["finished"] is False and ready["line"] == "it is ready", ready
+    kiwi("send-keys", pane, "ctrl+c")
+    kiwi("wait", pane, "prompt", "--timeout", 10)
+    # Words left at the prompt are not run together with the command.
+    kiwi("send-text", pane, "echo unfinished")
+    kiwi("wait", pane, "text", "--text", "echo unfinished")
+    assert "typed at this prompt already" in kiwi.fails("refused", "run-command", pane, "echo no")
+    assert "may lack its Return" in kiwi.fails("timeout", "wait", pane, "command", "--timeout", 0.2)
+    cursor = kiwi.cursor()
+    kiwi("send-keys", pane, "enter")
+    kiwi("wait", pane, "command", "--after", cursor, "--timeout", 10)
+    assert kiwi("command-output", pane)["output"] == "unfinished\n"
+    cursor = kiwi.cursor()
+    kiwi("send-text", pane, "echo entered", "--enter")
+    assert kiwi("wait", pane, "command", "--after", cursor, "--timeout", 10)["exit_status"] == 0
+    assert "closing quote" in kiwi("run-command", pane, "echo 'open", "--timeout", 0.5)["note"]
+    kiwi("send-keys", pane, "ctrl+c")
+    kiwi.fails("invalid-request", "send-keys", pane, "hyper+x")
+    kiwi.fails("not-found", "run-command", 999, "x")
+    # A new pane's shell may still be starting.
+    beside = kiwi("split", pane, "right")["pane_id"]
+    assert kiwi("run-command", beside, "echo hi")["output"] == "hi\n"
+    kiwi("close", beside)
 
 
 def surfaces(kiwi, pane):
@@ -328,6 +304,7 @@ with Kiwi() as kiwi:
     pane = kiwi("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
     settings(kiwi)
     commands(kiwi, pane)
+    running(kiwi, pane)
     surfaces(kiwi, pane)
     panes(kiwi, pane)
     mcp(kiwi, pane)

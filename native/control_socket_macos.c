@@ -59,7 +59,7 @@ int kiwi_darwin_control_open(const char *name, int server, char *path, size_t si
     int bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
     if (bound < 0 && errno == EADDRINUSE && abandoned(&address) && unlink(path) == 0) bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
     if (bound == 0) {
-      if (listen(fd, 16) == 0) return fd;
+      if (listen(fd, 128) == 0) return fd;
       unlink(path);
     }
   } else if (connect(fd, (struct sockaddr *)&address, address.sun_len) == 0 && same_user(fd)) {
@@ -67,6 +67,13 @@ int kiwi_darwin_control_open(const char *name, int server, char *path, size_t si
   }
   close(fd);
   return -1;
+}
+
+/* Whether the other side has closed. End-of-stream does not tell: clients close their sending half after the request. */
+int kiwi_darwin_control_gone(int fd) {
+  struct sockaddr_un address;
+  socklen_t size = sizeof(address);
+  return getpeername(fd, (struct sockaddr *)&address, &size) != 0;
 }
 
 int kiwi_darwin_control_accept(int listener) {

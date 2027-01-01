@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Give a real coding agent the same small jobs in a Kiwi without windows, over `kiwi ctl NAME mcp`, and say
+what it called and whether it got them right. Uses your Claude Code or Codex sign-in and allowance, so nothing
+runs it by itself. The agent gets no tools but Kiwi's, an empty folder and none of your settings.
+
+    script/agent-trial claude|codex [JOB...] [--model MODEL] [--out FOLDER]
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+os.chdir(ROOT)
+os.environ.update(KIWI_ROOT=str(ROOT), LUA_PATH="src/?.lua;src/?/init.lua;;")
+sys.path.insert(0, str(ROOT / "src/tests/fixtures"))
+from kiwi_harness import Kiwi  # noqa: E402
+
+CHECK = """echo checking 400 files
+i=0
+while [ $i -lt 400 ]; do
+  i=$((i+1)); echo "ok $i - file_$i.c compiled with the usual flags and no warnings at all"
+  if [ $i -eq 137 ]; then echo "ERROR file_137.c:12: unknown type name 'kiwi_t'"; fi
+  if [ $((i % 100)) -eq 0 ]; then sleep 1; fi
+done
+echo "1 of 400 failed"; exit 3
+"""
+SERVE = """rm -f request reply; echo "serving; waiting for a file named request"
+while [ ! -f request ]; do sleep 0.2; done
+echo "got: $(cat request)"; echo "pong $(cat request)" > reply; echo "answered"
+while :; do sleep 1; done
+"""
+
+
+def first_pane(kiwi):
+    return kiwi("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
+
+
+def prepare(kiwi):
+    pane = first_pane(kiwi)
+    (kiwi.directory / "check.sh").write_text(CHECK)
+    (kiwi.directory / "serve.sh").write_text(SERVE)
+    (kiwi.directory / "app.conf").write_text("port = 80 80\n")
+    (kiwi.directory / "start.sh").write_text('read -r _ _ port extra < app.conf\n[ -z "$extra" ] || { echo "start: app.conf:1: port must be one number, got \'$port $extra\'" >&2; exit 78; }\n')
+    kiwi("wait", pane, "prompt", "--timeout", 20)
+    for command in ("echo building", "sh start.sh", "ls", "echo done"):
+        kiwi.run(pane, command)
+    return pane
+
+
+def config(kiwi):
+    return (kiwi.directory / "config").read_text()
+
+
+JOBS = {
+    "failed": ("read-only", "Look at the Kiwi terminal. One of the recent commands failed. Which one, with which exit code, and why? Answer in two sentences.",
+               lambda kiwi, answer: "start.sh" in answer and "78" in answer and "app.conf" in answer),
+    "settings": ("read-only", "What is Kiwi's font size now, and what is its default? Also name three settings that change how the cursor looks. Be brief.",
+                 lambda kiwi, answer: "13" in answer and "cursor" in answer),
+    "run": ("full", "In the Kiwi terminal, run `sh check.sh`, wait until it has finished, and tell me its exit code and the first error in its output, word for word.",
+            lambda kiwi, answer: "3" in answer and "file_137.c:12" in answer),
+    "change": ("full", "Set Kiwi's font size to 17, confirm that Kiwi applied it, then put it back exactly as it was. Say what you did.",
+               lambda kiwi, answer: "17" in answer and "font-size = 13\n" in config(kiwi) and config(kiwi).count("font-size") == 1),
+    "panes": ("full", "In Kiwi: open a second pane beside the first. Run `sh serve.sh` in the first pane and wait until it says it is waiting. In the second pane write the word hello into a file "
+              "named request, then read the file reply once it exists. Tell me what reply says, stop the server with Ctrl-C and close the second pane.",
+              lambda kiwi, answer: "pong hello" in answer and len(kiwi("list")["windows"][0]["tabs"][0]["panes"]) == 1 and kiwi("commands", first_pane(kiwi))["commands"][0]["state"] != "running"),
+}
+
+
+def claude(model, folder, server, prompt, access):
+    (folder / "mcp.json").write_text(json.dumps({"mcpServers": {"kiwi": {"command": server[0], "args": server[1:]}}}))
+    return ["claude", "-p", prompt, "--restricted", "--strict-mcp-config", "--mcp-config", str(folder / "mcp.json"), "--tools", "", "--allowedTools", "mcp__kiwi",
+            "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--max-budget-usd", "2", *(["--model", model] if model else [])]
+
+
+def codex(model, folder, server, prompt, access):
+    options = ["mcp_servers.kiwi.command=" + json.dumps(server[0]), "mcp_servers.kiwi.args=" + json.dumps(server[1:])]
+    if access != "read-only":
+        options.append('mcp_servers.kiwi.default_tools_approval_mode="approve"')
+    return ["codex", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "--disable", "shell_tool", "--disable", "apps", "--disable", "plugins", "--web-search", "disabled", "--json",
+            "-C", str(folder), *[word for option in options for word in ("-c", option)], *(["-m", model] if model else []), prompt]
+
+
+def events(agent, lines):
+    """The calls as (tool, arguments, reply, failed), the last words, and the tokens used."""
+    calls, pending, answer, usage = [], {}, "", {}
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if agent == "claude":
+            if event.get("type") == "result":
+                answer, usage = event.get("result") or "", event.get("usage") or {}
+            for part in (event.get("message") or {}).get("content") or []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "tool_use":
+                    pending[part["id"]] = (part["name"].split("__")[-1], part["input"])
+                elif part.get("type") == "tool_result" and part["tool_use_id"] in pending:
+                    text = part["content"] if isinstance(part["content"], str) else "".join(item.get("text", "") for item in part["content"])
+                    calls.append((*pending.pop(part["tool_use_id"]), text, part.get("is_error") is True))
+        else:
+            item = event.get("item") or {}
+            if event.get("type") == "turn.completed":
+                usage = event.get("usage") or {}
+            if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+                answer = item["text"]
+            if event.get("type") == "item.completed" and item.get("type") == "mcp_tool_call":
+                result = item.get("result") or {}
+                text = "".join(part.get("text", "") for part in result.get("content") or []) or json.dumps(item.get("error"))
+                calls.append((item["tool"], item.get("arguments"), text, item.get("status") == "failed" or '"code":"' in text[:400] and '"error":"' in text))
+    return calls, answer, usage
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("agent", choices=("claude", "codex"))
+    parser.add_argument("jobs", nargs="*", metavar="JOB", help=", ".join(JOBS))
+    parser.add_argument("--model")
+    parser.add_argument("--out", type=Path, default=ROOT / ".build/agent-trial")
+    options = parser.parse_args()
+    if not shutil.which(options.agent):
+        sys.exit(options.agent + " is not installed")
+    version = subprocess.run([options.agent, "--version"], capture_output=True, text=True).stdout.strip()
+    failures = 0
+    options.out.mkdir(parents=True, exist_ok=True)
+    for name in options.jobs or JOBS:
+        access, prompt, right = JOBS[name]
+        with Kiwi(access) as kiwi, tempfile.TemporaryDirectory(prefix="kiwi-trial-") as folder:
+            if access == "read-only":
+                kiwi.access_for_tests("full")
+            prepare(kiwi)
+            if access == "read-only":
+                kiwi.access_for_tests("read-only")
+            server = ["/usr/bin/env", f"KIWI_ROOT={ROOT}", f"LUA_PATH={ROOT}/src/?.lua;{ROOT}/src/?/init.lua;;", shutil.which("luajit"), str(ROOT / "src/kiwi/app/main.lua"), "ctl", kiwi.name, "mcp", *(["--read-only"] if access == "read-only" else [])]
+            command = (claude if options.agent == "claude" else codex)(options.model, Path(folder), server, prompt, access)
+            started = time.monotonic()
+            ran = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+            seconds = time.monotonic() - started
+            (options.out / f"{options.agent}-{name}.jsonl").write_text(ran.stdout)
+            calls, answer, usage = events(options.agent, ran.stdout.splitlines())
+            good = ran.returncode == 0 and right(kiwi, answer)
+        failures += not good
+        print(f"{'PASS' if good else 'FAIL'} {options.agent} ({version}) {name}: {seconds:.0f} s, {len(calls)} calls, {sum(call[3] for call in calls)} refused, {sum(len(call[2]) for call in calls)} bytes read, usage {json.dumps(usage)[:300]}")
+        for tool, arguments, text, failed in calls:
+            print(f"  {'!' if failed else ' '} {tool} {json.dumps(arguments, ensure_ascii=False)[:160]} -> {text[:160 if failed else 90]!r} ({len(text)})")
+        print("  = " + answer.replace("\n", "\n    ") + ("" if ran.returncode == 0 else "\n" + ran.stderr[-1500:]))
+        sys.stdout.flush()
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

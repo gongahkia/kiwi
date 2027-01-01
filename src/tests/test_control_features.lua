@@ -9,6 +9,8 @@ local Mcp = require("kiwi.app.control_mcp")
 local Schema = require("kiwi.app.control_schema")
 local Scripting = require("kiwi.app.scripting")
 
+local Commands = require("kiwi.app.control_commands")
+
 local function set(list) local found = {}; for _, item in ipairs(list) do found[item.name] = true end; return found end
 local function control_with(access)
   local control = Control.new({ controllers = {}, controller = function() end, reload_configuration = function() end })
@@ -54,7 +56,7 @@ return {
       if action.permission ~= "state" and action.permission ~= "content" then
         local fields = {}
         for _, param in ipairs(action.params) do
-          if param.required then fields[param.name] = param.type == "integer" and 1 or param.enum and param.enum[1] or param.absolute_path and "/" or "x" end
+          if param.required then fields[param.name] = param.type == "integer" and 1 or param.type == "array" and { "x" } or param.enum and param.enum[1] or param.absolute_path and "/" or "x" end
         end
         Assert.equal(respond(control, action.name, fields).code, "denied", action.name)
       end
@@ -92,10 +94,85 @@ return {
 
   mcp_offers_only_what_the_access_allows = function()
     local all, reading = Mcp.tools(assert(Schema.access("full"))), Mcp.tools(assert(Schema.access("read-only")))
-    Assert.equal(#all, #Schema.actions)
+    Assert.equal(#all, #Schema.actions - 1) -- describe is what tools/list is for
+    for _, tool in ipairs(all) do for word in tool.description:gmatch("%l+%-[%l%-]+") do Assert.equal(Schema.by_name[word], nil, tool.name) end end
     Assert.truthy(#reading < #all)
     for _, tool in ipairs(reading) do Assert.equal(tool.annotations.readOnlyHint, true) end
     Assert.equal(Mcp.answer(nil, {}, '{"jsonrpc":"2.0","method":"notifications/initialized"}'), nil)
+  end,
+
+  mcp_answers_every_malformed_message_with_one_error = function()
+    local full = assert(Schema.access("full"))
+    local function code(line) local answer = Json.decode(Mcp.answer(nil, full, line)); return answer.error and answer.error.code or answer.result, answer.id end
+    for line, wanted in pairs({ ["{"] = -32700, ["nul"] = -32700, ["[]"] = -32600, ["7"] = -32600, ['"x"'] = -32600, ["{}"] = -32600, ['{"id":1}'] = -32600, ['{"id":{},"method":"ping"}'] = -32600,
+      ['{"id":true,"method":"ping"}'] = -32600, ['{"id":1,"method":{}}'] = -32600, ['{"id":1,"method":"nope"}'] = -32601, ['{"id":1,"method":"tools/call"}'] = -32602,
+      ['{"id":1,"method":"tools/call","params":{"name":{}}}'] = -32602, [("["):rep(400)] = -32700 }) do Assert.equal(code(line), wanted, line:sub(1, 60)) end
+    Assert.equal(select(2, code('{"id":"a\\u0000b","method":"nope"}')), "a\0b")
+    for _, line in ipairs({ '{"method":"notifications/cancelled","params":{"requestId":1}}', '{"id":1,"result":{}}', '[{"method":"notifications/initialized"}]' }) do Assert.equal(Mcp.answer(nil, full, line), nil) end
+    -- Several at once, as clients before 2025-06-18 may send.
+    local batch = Json.decode(Mcp.answer(nil, full, '[{"id":1,"method":"ping"},{"method":"notifications/initialized"},5,{"id":2,"method":"ping"}]'))
+    Assert.equal(#batch, 3); Assert.equal(batch[1].id, 1); Assert.equal(batch[2].error.code, -32600); Assert.equal(batch[3].id, 2)
+    local many = {}; for index = 1, 40 do many[index] = '{"id":' .. index .. ',"method":"ping"}' end
+    batch = Json.decode(Mcp.answer(nil, full, "[" .. table.concat(many, ",") .. "]"))
+    Assert.equal(#batch, Mcp.maximum_batch + 1); Assert.equal(batch[#batch].error.code, -32600)
+    -- Wrong arguments and missing permissions come back as the tool's own error, in the tools' words.
+    local sent
+    local client = { call = function(_, name, arguments) sent = { name = name, arguments = arguments }; return { ok = true } end }
+    local function tool(access, name, arguments)
+      local result = Json.decode(Mcp.answer(client, assert(Schema.access(access)), '{"id":1,"method":"tools/call","params":{"name":"' .. name .. '","arguments":' .. arguments .. '}}')).result
+      return Json.decode(result.content[1].text), result.isError
+    end
+    Assert.equal(tool("full", "list", "[1]").error, "arguments must be an object")
+    Assert.equal(tool("full", "list", '{"action":"close"}').code, "invalid-request")
+    Assert.equal(tool("full", "send_text", '{"pane_id":1,"text":""}').error, "text must be 1 to 24576 bytes; for Return or Ctrl-C alone use send_keys")
+    Assert.equal(tool("state", "run_command", '{"pane_id":1,"command":"x"}').code, "denied")
+    Assert.equal(tool("state,input", "run_command", '{"pane_id":1,"command":"x"}').code, "denied") -- it also reads
+    Assert.equal(sent, nil)
+    Assert.equal(tool("full", "run_command", '{"pane_id":1,"command":"x"}').ok, true)
+    Assert.equal(sent.name, "run-command"); Assert.equal(sent.arguments.maximum, 8000)
+    tool("full", "settings_list", "null"); Assert.equal(sent.arguments.brief, true)
+    tool("full", "settings_list", '{"query":"cursor"}'); Assert.equal(sent.arguments.brief, false)
+  end,
+
+  mcp_lines_survive_any_cut_and_never_keep_a_huge_one = function()
+    local function read(pieces) local at = 0; return function() at = at + 1; return pieces[at] end end
+    local function lines(pieces) local found = {}; Mcp.lines(read(pieces), function(line) found[#found + 1] = line or "LONG" end); return table.concat(found, "|") end
+    Assert.equal(lines({ "a\nb", "c\n", "\n  \n", "d" }), "a|bc|d")
+    local block = ("x"):rep(65536)
+    Assert.equal(lines({ "a\n", block, block, block, block, block, "\nb\n" }), "a|LONG|b")
+    Assert.equal(lines({ block, block, block, block, block }), "LONG")
+    Assert.equal(lines({}), "")
+  end,
+
+  commands_shorten_output_to_its_start_and_end = function()
+    local lines = {}
+    for index = 1, 1000 do lines[index] = "line " .. index end
+    local text = table.concat(lines, "\n") .. "\n"
+    local short, total, left = Commands.excerpt(text, 2000)
+    Assert.equal(total, 1000)
+    Assert.truthy(#short <= 2000 and short:find("^line 1\n") and short:find("line 1000\n$"))
+    local _, shown = short:gsub("line ", "")
+    Assert.equal(shown + left, 1000)
+    Assert.equal(Commands.excerpt("abc", 200), "abc")
+    Assert.equal(select(2, Commands.excerpt("", 200)), 0)
+    Assert.truthy(#Commands.excerpt(("é"):rep(5000), 500) <= 560) -- one endless line
+    Assert.equal(Schema.clean_text(Commands.excerpt(("é"):rep(5000), 501), 9999):find("\239\191\189"), nil)
+    Assert.equal(Commands.select(text, -2), "line 999\nline 1000\n")
+    Assert.equal(Commands.select(text, 3, 4), "line 3\nline 4\n")
+    local found, _, matches = Commands.select("Ok\nERROR one\nerror two\n", nil, nil, "error")
+    Assert.equal(found, "2: ERROR one\n3: error two\n"); Assert.equal(matches, 2)
+    Assert.equal(Commands.select("ERROR one\nerror two", nil, nil, "ERROR"), "1: ERROR one\n")
+    Assert.equal(Commands.select("", 1, 5), "")
+  end,
+
+  commands_press_keys_by_name = function()
+    local modes = {}
+    for name, bytes in pairs({ enter = "\r", ["ctrl+c"] = "\3", ["Ctrl-C"] = "\3", ["c-c"] = "\3", esc = "\27", up = "\27[A", tab = "\t", ["shift+tab"] = "\27[Z", a = "a", A = "A", ["shift+a"] = "A",
+      ["alt+b"] = "\27b", space = " ", ["ctrl+space"] = "\0", ["ctrl+\\"] = "\28", ["ctrl+["] = "\27", ["-"] = "-", ["+"] = "+", f5 = "\27[15~", ["ctrl+right"] = "\27[1;5C", ["alt+left"] = "\27b", page_up = "\27[5~" }) do
+      Assert.equal(Commands.key(name, modes), bytes, name)
+    end
+    Assert.equal(Commands.key("up", { application_cursor = true }), "\27OA")
+    for _, name in ipairs({ "", "cmd+c", "return!", "f99", "ctrl+9", "é", "ctrl+", "enter enter" }) do Assert.equal(Commands.key(name, modes), nil, name) end
   end,
 
   lua_scripts_add_actions_keys_menu_items_timers_and_status = function()

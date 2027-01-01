@@ -122,6 +122,8 @@ local function read_panes(controller)
   end
 end
 
+local answers = { menu = Window.script_menu_test, access = function(wanted) manager.control.access = assert(require("kiwi.app.control_schema").access(wanted)) end }
+
 Filesystem.ensure_new_file(path, "")
 window(1)
 io.stdout:write("ready\n"); io.stdout:flush()
@@ -140,8 +142,15 @@ while not Filesystem.kind(directory .. "/quit") do
     end
     manager:show_script_menu()
   end
-  local asked = read(directory .. "/menu-request") -- what a test wants of the menu bar
-  if asked then os.remove(directory .. "/menu-request"); write("menu-answer.part", Window.script_menu_test(asked) or "none"); os.rename(directory .. "/menu-answer.part", directory .. "/menu-answer") end
+  for name, answer in pairs(answers) do -- what a test asks in a file
+    local file = directory .. "/" .. name .. "-"
+    local asked = read(file .. "request")
+    if asked then
+      os.remove(file .. "request")
+      write(name .. "-answer.part", answer(asked) or "none")
+      os.rename(file .. "answer.part", file .. "answer")
+    end
+  end
   ffi.C.usleep(2000)
 end
 assert(manager.control.waiting == 0 and manager.control.looking == 0, "waiting clients leaked")

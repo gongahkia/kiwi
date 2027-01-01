@@ -117,8 +117,10 @@ function Features.add(Schema, kit)
     Features.defaults = Features.defaults or require("kiwi.config").parse("", "defaults")
     return view, file
   end
-  action("settings-list", "state", "List every setting with its value, its default and how a change applies.", {
-      field("changed", { type = "boolean", description = "True for only those the settings file sets." }) },
+  action("settings-list", "state", "List settings with their values, defaults and how a change applies.", {
+      text("query", 64, "Only settings with this word in their name or description, such as cursor or font.", { min_length = 1, no_control = true }),
+      field("changed", { type = "boolean", description = "True for only those the settings file sets." }),
+      field("brief", { type = "boolean", description = "True for only `name`, `value` and `line`. Use settings-get for the rest." }) },
     "`path` of the settings file and `settings`: each with `name`, `value`, `default`, `applies` (now, new shells or never), and where known `line` (what the file says), `many` and `lines` for a setting with one line per entry, `title`, `detail`, `options`, `minimum` and `maximum`. `list` is true when the value is a comma-separated list of `options`.",
     function(control, request)
       local view, file, code = settings_ready(control)
@@ -126,10 +128,13 @@ function Features.add(Schema, kit)
       local list = array({})
       for _, key in ipairs(require("kiwi.config_keys").list) do
         local item = describe_setting(control, key.name, file)
-        if not request.changed or item.line then list[#list + 1] = item end
+        local words = request.query and (item.name .. " " .. (item.title or "") .. " " .. (item.detail or "")):lower()
+        if (not request.changed or item.line) and (not words or words:find(request.query:lower(), 1, true)) then
+          list[#list + 1] = request.brief and { name = item.name, value = item.value, line = item.line } or item
+        end
       end
       return { path = view:file(), settings = list }
-    end)
+    end, { mcp = function(request) return { brief = not request.query and not request.changed } end })
   action("settings-get", "state", "Read one setting.", { setting_name }, "The setting as `settings-list` describes it.", function(control, request)
     local view, file, code = settings_ready(control)
     if not view then return nil, file, code end
@@ -148,14 +153,35 @@ function Features.add(Schema, kit)
     if not done then return nil, tostring(reason), "invalid-request" end
     return { name = name, value = value }
   end
-  local function running(request) return Features.running_settings[request.name] and "input" or nil end
-  action("settings-set", "settings", "Change a setting in the configuration file, as the Settings window does. It applies within a moment; a settings-changed or settings-rejected event follows.",
+  -- A change from outside is answered once it applies, which every window does in its own time.
+  local function applied(run)
+    return { also = function(request) return Features.running_settings[request.name] and "input" or nil end, destroys = true, seconds = function() return 2 end,
+      poll = function(control, request, memory)
+        local view, file = settings_ready(control)
+        if not memory.result then
+          memory.configuration = view and view.configuration
+          local result, reason, code = run(control, request)
+          if not result then return nil, reason, code end
+          local after; view, after = settings_ready(control)
+          control.manager.rejection = nil
+          memory.result, memory.same = result, view and after == file
+        end
+        local result = memory.result
+        if control.manager.rejection then return nil, "Kiwi did not apply it: " .. tostring(control.manager.rejection):gsub("^.-configuration line", "line"), "refused" end
+        result.applied = memory.same or view and view.configuration ~= memory.configuration or false
+        memory.finish = function() return result end
+        return result.applied and result or "wait"
+      end }
+  end
+  local function set(control, request) return change(control, request.name, request.value, request.add) end
+  local function reset(control, request) return change(control, request.name, nil) end
+  action("settings-set", "settings", "Change a setting in the configuration file, as the Settings window does. To put it back, set what settings-get gave as `line`, or use settings-reset when it gave none.",
     { setting_name, text("value", 2048, "The value as it stands after the = in the file.", { required = true, no_control = true }),
       field("add", { type = "boolean", description = "Add a line instead of changing the last one, for settings such as keybind that take many." }) },
-    "`name` and `value`. Changing `script`, `import` or `profile` also needs the `input` permission.",
-    function(control, request) return change(control, request.name, request.value, request.add) end, { also = running })
+    "`name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import` or `profile` also needs the `input` permission.",
+    set, applied(set))
   action("settings-reset", "settings", "Take a setting out of the configuration file, so that its default counts again.", { setting_name },
-    "`name`. All lines go for a setting that takes many.", function(control, request) return change(control, request.name, nil) end, { also = running })
+    "`name` and `applied`. All lines go for a setting that takes many.", reset, applied(reset))
   action("themes", "state", "List the built-in themes.", {}, "`themes`: names for the `theme` setting, and `current`.", function(control)
     local view = settings(control)
     if not view then return missing("the configuration") end
@@ -171,20 +197,26 @@ function Features.add(Schema, kit)
     if Actions.mode_action(name) then return "control" end
     return Features.product[name]
   end
-  action("actions", "state", "List what `run-action` can do: everything a key, the menus or the palette can, and the script's own actions.", {},
+  action("actions", "state", "List what `run-action` can do: everything a key, the menus or the palette can, and the script's own actions.", {
+      text("query", 64, "Only actions with this word in their name, title or description.", { min_length = 1, no_control = true }) },
     "`actions`: each with `name`, `permission` and, where the palette has them, `title` and `description`. `refused`: names that are not offered, each with the reason.",
-    function(control)
+    function(control, request)
       local Actions = require("kiwi.app.actions")
       local titles, list, refused = {}, array({}), array({})
+      local query = request.query and request.query:lower()
+      local function add(target, entry)
+        local words = query and (entry.name .. " " .. (entry.title or "") .. " " .. (entry.description or "")):lower()
+        if not query or words:find(query, 1, true) then target[#target + 1] = entry end
+      end
       for _, entry in ipairs(Actions.palette_entries(nil, nil, true, true, true)) do titles[entry.action] = entry end
       for _, name in ipairs(Actions.names()) do
         local entry = titles[name]
-        if Features.refused[name] then refused[#refused + 1] = { name = name, reason = Features.refused[name] }
-        else list[#list + 1] = { name = name, permission = Features.product[name], title = entry and entry.title, description = entry and entry.description } end
+        if Features.refused[name] then add(refused, { name = name, reason = Features.refused[name] })
+        else add(list, { name = name, permission = Features.product[name], title = entry and entry.title, description = entry and entry.description }) end
       end
       local scripting = control.manager.scripting
       for _, entry in ipairs(scripting and scripting:action_list() or {}) do
-        list[#list + 1] = { name = "lua:" .. entry.name, permission = "input", title = entry.title, description = entry.description }
+        add(list, { name = "lua:" .. entry.name, permission = "input", title = entry.title, description = entry.description })
       end
       return { actions = list, refused = refused }
     end)
@@ -207,7 +239,7 @@ function Features.add(Schema, kit)
   -- Commands -------------------------------------------------------------------------------------------------
   local command_id = field("command", { type = "integer", minimum = 0, description = "Command ID from `commands`. Omit for the last one." })
   local why = { ["no-completed-output"] = "no finished command with output", ["alternate-screen"] = "a full-screen program is running",
-    ["output-no-longer-retained"] = "the output has left the history", ["over-limit"] = "the output is over 128 KiB", ["output-too-short"] = "the output is too short to fold" }
+    ["output-no-longer-retained"] = "the output has left the history", ["over-limit"] = "the output is over 2 MiB; read it with get-text", ["output-too-short"] = "the output is too short to fold" }
   local function no_output(reason) return nil, why[reason] or tostring(reason), reason == "no-completed-output" and "not-found" or "refused" end
   action("commands", "content", "List a pane's commands that shell integration marked, newest first.",
     { pane_id(), field("limit", { type = "integer", minimum = 1, maximum = 500, description = "At most this many (default 50)." }) },
@@ -230,14 +262,24 @@ function Features.add(Schema, kit)
       end
       return { pane_id = request.pane_id, commands = list }
     end)
-  action("command-output", "content", "Read what a finished command printed.", { pane_id(), command_id }, "`output`, and when known `label` and `exit_status`. At most 128 KiB.",
+  require("kiwi.app.control_commands").add(Schema, { action = action, field = field, text = text, pane_id = pane_id, find = find, state_of = state_of, clean = clean })
+  local Commands = require("kiwi.app.control_commands")
+  action("command-output", "content", "Read what a finished command printed, all of it, some lines, or the lines with a word.", { pane_id(), command_id,
+      field("first_line", { type = "integer", minimum = -1000000, maximum = 1000000, description = "From this line of the output; 1 is the first, -20 the 20th from the end." }),
+      field("last_line", { type = "integer", minimum = -1000000, maximum = 1000000, description = "To this line, inclusive. -1 is the last." }),
+      text("query", 200, "Only lines with this text, each after its number. Without capitals it also finds capitals.", { min_length = 1, no_control = true }), Commands.output_params() },
+    "`output`, `lines` (how many the whole output has), and when they apply `label`, `exit_status`, `matches` and `truncated`. At most 128 KiB.",
     function(control, request)
       local adapter, pane, code = find(control, request)
       if not adapter then return nil, pane, code end
-      local output, reason, details = state_of(pane):command_output(maximum_text, request.command, true)
+      local output, reason, details = state_of(pane):command_output(Commands.maximum_output, request.command, true)
       if not output then return no_output(reason) end
-      return { pane_id = request.pane_id, output = clean(output, maximum_text), label = details and clean(details.label, 2048), exit_status = details and details.exit_status }
-    end)
+      local total, matches
+      output = clean(output, Commands.maximum_output)
+      if request.first_line or request.last_line or request.query then output, total, matches = Commands.select(output, request.first_line, request.last_line, request.query) end
+      local excerpt, lines, left = Commands.excerpt(output, request.maximum or maximum_text, "first_line, last_line or query reads them")
+      return { pane_id = request.pane_id, output = excerpt, lines = total or lines, matches = matches, truncated = left > 0 or nil, label = details and clean(details.label, 2048), exit_status = details and details.exit_status }
+    end, { mcp = { maximum = 8000 } })
   action("compare-runs", "content", "Compare a command's output with the run before it in the same pane.", { pane_id(), command_id },
     "`text` as Kiwi shows it, and when the two could be compared `added`, `removed`, `exit_status` and `previous_exit_status`.",
     function(control, request)
@@ -563,11 +605,19 @@ function Features.add(Schema, kit)
   -- Waiting -----------------------------------------------------------------------------------------------------
   action("wait", "content", "Wait until something happens in a pane: its shell is at the prompt, a command ends, text appears or the program exits.",
     { pane_id(), text("for", 8, "What to wait for.", { required = true, enum = { "prompt", "command", "text", "exit" } }),
-      text("text", 200, "The text, for `text`. It also counts when it is there already, or was typed.", { min_length = 1, no_control = true }),
+      text("text", 200, "The text, for `text`. It also counts when it is there already, or was typed; `run-command` with `until` looks at new output only.", { min_length = 1, no_control = true }),
       field("after", { type = "integer", minimum = 0, description = "For `command`: an event cursor from before you started it, so that a quick command is not missed." }),
       field("timeout", { type = "number", minimum = 0, maximum = Schema.maximum_wait_seconds, description = "Seconds to wait (default 30)." }) },
     "`pane_id`, and `exit_status` for `command` and `exit` when known, or the `line` for `text`. Error code `timeout` when it did not happen.", nil, {
     seconds = function(request) return request.timeout or 30 end,
+    late = function(control, request)
+      local _, pane = control:find_pane(request.pane_id)
+      if not pane or request["for"] == "exit" then return end
+      local state = state_of(pane)
+      local running = require("kiwi.terminal.command_status").running(state.command_regions)
+      return "nothing happened within the time: " .. (running and "`" .. (clean(state:command_text(running), 200) or "a program") .. "` is still running"
+        or "no command is running. If one was typed, it may lack its Return: use enter with send-text, or send-keys")
+    end,
     poll = function(control, request, memory)
       if (request["for"] == "text") ~= (request.text ~= nil) then return nil, "text goes with for=text", "invalid-request" end
       if request.after and request.after > control.sequence then return nil, "invalid event cursor", "invalid-request" end
@@ -598,6 +648,10 @@ function Features.add(Schema, kit)
       end
       return "wait"
     end })
+
+  for _, entry in ipairs(Schema.actions) do -- these may change or end something, each in its own way
+    if entry.name == "run-action" or entry.name == "answer" or entry.name == "pin" or entry.name == "pin-control" or entry.name == "open-project" then entry.destroys = true end
+  end
 
   -- Events ------------------------------------------------------------------------------------------------------
   local item = kit

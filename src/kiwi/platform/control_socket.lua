@@ -5,6 +5,7 @@ require("kiwi.process.pty_watch") -- Declare the native watcher API for FFI.
 ffi.cdef[[
 int kiwi_darwin_control_open(const char *name, int server, char *path, size_t size);
 int kiwi_darwin_control_accept(int listener);
+int kiwi_darwin_control_gone(int fd);
 struct kiwi_darwin_control_poll { int fd; short events; short revents; };
 int poll(struct kiwi_darwin_control_poll *fds, unsigned int count, int timeout);
 int shutdown(int fd, int how);
@@ -115,6 +116,7 @@ function Server:timeout(timeout)
   end
   local count, now = 1, Metrics.monotonic_seconds()
   self.fds[0], self.interests[0] = self.fd, 1
+  if self.count >= maximum_clients then count = 0 end -- the others wait in the system's queue, which must not wake Kiwi
   for fd, client in pairs(self.clients) do
     if client.parked then
       -- A waiting client has sent its whole request and its read side is
@@ -170,16 +172,14 @@ end
 function Server:drain(handle, on_forget)
   self.on_forget = on_forget
   local now = Metrics.monotonic_seconds()
+  -- A client that gave up waiting frees its place, before others are let in.
+  for fd, client in pairs(self.clients) do if client.parked and self.native.kiwi_darwin_control_gone(fd) ~= 0 then forget(self, fd) end end
   for _ = 1, maximum_clients do
+    if self.count >= maximum_clients then break end
     local fd = self.native.kiwi_darwin_control_accept(self.fd)
     if fd < 0 then break end
-    if self.count < maximum_clients then
-      self.clients[fd] = { buffer = ffi.new("char[?]", Socket.maximum_request + 1), used = 0,
-        sent = 0, deadline = now + timeout_seconds }
-      self.count = self.count + 1
-    else
-      C.close(fd)
-    end
+    self.clients[fd] = { used = 0, sent = 0, deadline = now + timeout_seconds }
+    self.count = self.count + 1
   end
   for fd, client in pairs(self.clients) do
     if client.deadline <= now then
@@ -189,11 +189,12 @@ function Server:drain(handle, on_forget)
         if now >= client.wake then answer(self, fd, client, handle, now) end
       elseif not client.reply then
         local status
+        client.buffer = client.buffer or ffi.new("char[?]", Socket.maximum_request + 1)
         repeat
           client.used, status = receive(fd, client.buffer, client.used, Socket.maximum_request)
         until status ~= "more"
-        if status == "done" and client.used > 0 then
-          client.packet = ffi.string(client.buffer, client.used)
+        if status == "done" and client.used > 0 and self.native.kiwi_darwin_control_gone(fd) == 0 then -- what nobody waits for any more does not run
+          client.packet, client.buffer = ffi.string(client.buffer, client.used), nil
           answer(self, fd, client, handle, now)
         elseif status ~= "wait" then
           forget(self, fd)

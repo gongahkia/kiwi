@@ -243,7 +243,7 @@ function Control:handle(request)
   local spec, invalid, code = Schema.validate(request)
   if not spec then return nil, invalid, code end
   local action = request.action
-  if spec.poll then return nil, action .. " can only be used from outside; use kiwi.on", "unavailable" end
+  if spec.poll and not spec.run then return nil, action .. " can only be used from outside; use kiwi.on", "unavailable" end
   if spec.run then return spec.run(self, request) end
   if action == "describe" then return Schema.describe(request.name, Json.array) end
   if action == "list" or action == "profiles" then
@@ -320,6 +320,11 @@ function Control:handle(request)
     if not adapter.send_text then return nil, "this window cannot receive text" end
     local sent, reason = adapter.send_text(pane.id, input, request.paste ~= false)
     if not sent then return nil, reason end
+    if request.enter then
+      local entered; entered, reason = adapter.send_text(pane.id, "\r", false)
+      if not entered then return nil, reason end
+      sent = sent + entered
+    end
     return { pane_id = request.pane_id, bytes = sent }
   end
   if action == "get-text" then
@@ -419,6 +424,7 @@ function Control:pane_layout(request, adapter, pane)
 end
 
 local function encode_reply(self, response)
+  response.error = Schema.clean_text(response.error, 2048) -- it may quote what the client sent
   local encoded = Json.encode(response)
   local maximum = self.transport and self.transport.maximum_reply or math.huge
   if #encoded > maximum and response.result and response.result.windows then
@@ -446,6 +452,7 @@ function Control:respond(packet, client)
   client = client or {}
   local decoded, request = true, client.request
   if request == nil then decoded, request = pcall(Json.decode, packet, true) end
+  decoded = decoded and type(request) == "table"
   local valid = decoded and Schema.validate(request)
   local denied = valid and self:denied(valid, request)
   if denied then return Json.encode({ version = Control.version, error = denied, code = "denied" }) end
@@ -506,7 +513,8 @@ function Control:hold(spec, request, client)
   local ok, result, reason, code = pcall(spec.poll, self, client.request, client.memory)
   if ok and result == "wait" then
     if now < client.wait_until then return nil, client.wait_until end
-    result, reason, code = nil, "nothing happened within the time", "timeout"
+    if client.memory.finish then result = client.memory.finish()
+    else result, reason, code = nil, spec.late and spec.late(self, client.request) or "nothing happened within the time", "timeout" end
   end
   self:forget_waiting(client)
   if not ok then

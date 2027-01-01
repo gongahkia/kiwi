@@ -64,7 +64,7 @@ end
 
 -- Text is sent like a paste unless options.paste is false.
 function Client:send_text(pane_id, text, options)
-  return self:request("send-text", { pane_id = pane_id, text = text, paste = options and options.paste })
+  return self:request("send-text", { pane_id = pane_id, text = text, paste = options and options.paste, enter = options and options.enter })
 end
 
 -- Lines count from the top of the screen; negative lines are scrollback.
