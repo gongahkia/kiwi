@@ -171,7 +171,7 @@ private final class Note: Row {
         addSubview(button); buttons.append(button)
       }
       if item.choices?.isEmpty == false {
-        let button = NSButton(title: "…", target: self, action: #selector(others(_:)))
+        let button = NSButton(image: NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil) ?? NSImage(), target: self, action: #selector(others(_:)))
         button.bezelStyle = .rounded; button.refusesFirstResponder = true; button.setAccessibilityLabel("More choices")
         addSubview(button); more = button
       }
