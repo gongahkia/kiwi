@@ -1082,6 +1082,7 @@ def exercise_agents(kiwi, root, work):
     kiwi.send(1, "menu-bar type 8080")
     wait_for(lambda: len(log("two")) == 1, "the typed answer reached the agent")
     assert log("two") == [repr("\x1b[200~8080\x1b[201~\r")], log("two")
+    kiwi.until(1, lambda v: v["appkit"]["key"], "the reply panel gave the keyboard back")
 
     # A notification's No button, which the program lists third.
     kiwi.send(2, "text p")

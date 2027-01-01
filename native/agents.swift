@@ -267,6 +267,7 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
   private(set) var panel: NSPanel?
   let field = NSTextField(string: "")
   private var send: ((String?) -> Void)?
+  private var origin: NSWindow?, previous: NSRunningApplication? // where the user was typing
 
   func ask(_ title: String, _ question: String, send: @escaping (String?) -> Void) {
     close()
@@ -296,6 +297,8 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     panel.setContentSize(stack.fittingSize)
     panel.center()
     self.panel = panel
+    origin = NSApp.isActive ? NSApp.keyWindow ?? NSApp.mainWindow : nil
+    previous = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
     NSApp.activate(ignoringOtherApps: true)
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(field)
@@ -308,7 +311,25 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     send?(text)
   }
   @objc func cancel() { close() }
-  func close() { send = nil; panel?.delegate = nil; panel?.close(); panel = nil }
-  func windowWillClose(_ notification: Notification) { send = nil; panel = nil }
+  func close() {
+    guard let panel else { return }
+    let typing = panel.isKeyWindow
+    send = nil; panel.delegate = nil; panel.close(); self.panel = nil
+    giveBack(typing)
+  }
+  func windowWillClose(_ notification: Notification) {
+    let typing = panel?.isKeyWindow == true
+    send = nil; panel = nil
+    DispatchQueue.main.async { self.giveBack(typing) } // once it has closed
+  }
+  /// AppKit can leave no window key after a panel closes, and would not go back to another app.
+  private func giveBack(_ typing: Bool) {
+    defer { origin = nil; previous = nil }
+    guard typing else { return } // the user has gone on to another window
+    if let origin, origin.isVisible { origin.makeKeyAndOrderFront(nil) }
+    else if let previous, !previous.isTerminated {
+      if #available(macOS 14, *) { NSApp.yieldActivation(to: previous); previous.activate(from: .current) } else { previous.activate(options: []) }
+    }
+  }
 }
 @MainActor let kiwiReplyPanel = KiwiReplyPanel()
