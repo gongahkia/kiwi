@@ -154,6 +154,16 @@ reply. "Slowed" stretches processing eight times. Two runs after, one before:
   a region 5.8 to 5.7 MiB/s, styled Unicode 2.3 to 1.0-1.5.
 - Output the fast lane takes is not slower: `./script/debug output`, two alternating runs, plain 231
   to 230 MiB/s, styled 82 to 89, Unicode 100 to 113.
-- Not yet checked: a live window, and CI.
+- In a real window on CI, p95 in run 53094804140 (before) and 53128176710 (after). Only the soak has 20
+  samples; the others have 4, and each column is one run, so small differences mean little.
+
+  | Test | Apple Silicon | Intel |
+  | --- | --- | --- |
+  | Plain | 58 to 41 ms | 90 to 25 ms |
+  | Styled Unicode | 57 to 40 ms | 248 to 83 ms |
+  | Styled Unicode, threaded reader | 50 to 58 ms | 399 to 134 ms |
+  | Styled Unicode, 60 s soak | 130 to 53 ms | 555 to 69 ms |
+
+- Not yet checked: a live window on the development Mac.
 - Left: styled Unicode outside the lane runs at about 3.5 MiB/s, with no single hot spot. That is
   what still holds slow Macs above 46 ms.
