@@ -27,7 +27,8 @@ What made them stumble, and the change:
 | A timeout did not say what the shell was doing | It names the running command, or says that none runs |
 
 After these runs `query` learned to look for several words (`error|fail`), because Claude looked for
-`not ok`, found nothing and then read everything.
+`not ok`, found nothing and then read everything. In another run of two tasks Claude read 1.3 KB
+instead of 30 KB to find the error; Codex still asked for the whole output.
 
 ## Broken, huge, slow and abandoned requests
 
