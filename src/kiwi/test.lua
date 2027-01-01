@@ -138,6 +138,7 @@ local suites = {
   "tests.test_command_status",
   "tests.test_diagnostics_log",
   "tests.test_flood",
+  "tests.test_slabs",
   "tests.test_folds",
   "tests.test_pin",
   "tests.test_watch",
