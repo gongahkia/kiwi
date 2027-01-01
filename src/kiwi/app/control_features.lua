@@ -26,7 +26,7 @@ set("control", [[add-output-to-notes add-to-notes browse-command-blocks clear-sc
   search-previous search-regex select-all show-agent-changes show-agent-timeline show-command-stats show-inbox show-notes show-overview
   show-settings show-waiting-pane split-down split-right swap-pane-down swap-pane-left swap-pane-right swap-pane-up toggle-fold
   toggle-menu-bar-item toggle-notch-panel toggle-pane-zoom toggle-quick-terminal toggle-vi-mode undo-close view-command-output]])
-set("control", "show-browser focus-browser move-browser preview-link")
+set("control", "show-browser focus-browser move-browser preview-link show-page-errors keep-page-picture compare-page")
 set("input", "paste insert-from-notes pin-command watch-command")
 
 -- Settings through which a file could run programs or Lua: changing these needs `input` as well.

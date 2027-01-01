@@ -350,6 +350,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private(set) var web: WKWebView?, target: BrowserTarget?, problem: String?, status = 0
   private(set) var errors: [BrowserError] = [], errorCount = 0
   var drawer: BrowserErrors?
+  var kept: BrowserShot?, measuring: BrowserShot?, comparison: BrowserCompare? // `measuring`: the page has its size for a moment
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
   private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false, down = false // `down`: waits for its server
   private(set) var deviceName = browser.style.device, showing = true // `showing`: the notice and not a page
@@ -409,7 +410,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       bottom = max(38, bottom - high); drawer.frame = NSRect(x: 1, y: bottom, width: width - 1, height: high)
     }
     page.frame = NSRect(x: 1, y: 38, width: width - 1, height: max(0, bottom - 38))
-    notice.frame = page.frame
+    notice.frame = page.frame; comparison?.frame = page.frame
     layoutFind()
     ring.frame = NSRect(x: 1, y: 36, width: width - 1, height: 2)
     fitPage()
@@ -417,8 +418,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     window?.invalidateCursorRects(for: edge)
   }
   /// The width the page believes it has. A page wider than the sidebar is drawn smaller.
-  private func fitPage() {
-    guard let web else { return }
+  func fitPage() {
+    guard let web, measuring == nil else { return }
     let wide = devices.first { $0.name == deviceName }?.width ?? 0, room = page.bounds.width
     guard room > 0 else { return }
     let shown = wide > 0 ? min(wide, room) : room, zoom = wide > room ? room / wide : 1
@@ -460,7 +461,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       web.configuration.userContentController.removeAllScriptMessageHandlers()
       web.removeFromSuperview()
     }
-    web = nil
+    web = nil; measuring = nil
+    endComparison()
     stream?.changed = {}; stream?.stop(); stream = nil
     find?.removeFromSuperview(); find = nil
     popup?.finish(); clicking = nil
@@ -736,6 +738,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   private func settled() {
     settling = false
     refresh()
+    if comparison != nil { if showing { endComparison() } else { comparePage() } }
     if let window = target?.window { browser.report("loaded \(window)") }
   }
 
@@ -827,11 +830,12 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     }
     add(apart ? "Move to the Sidebar" : "Move to Its Own Window", #selector(switchPlace))
     add("Errors", #selector(showErrors), enabled: target != nil, on: drawer != nil)
+    add("Keep a Picture to Compare", #selector(keepIt), enabled: web != nil && !showing)
+    add("Compare with the Kept Picture", #selector(compareIt), enabled: kept != nil && !showing, on: comparison != nil)
     add("Open in Default Browser", #selector(openOutside), enabled: outsideURL != nil)
     let widths = NSMenuItem(title: "Page Width", action: nil, keyEquivalent: ""); widths.submenu = deviceMenu(); menu.addItem(widths)
     menu.addItem(.separator())
-    let web = target?.kind == "web"
-    add("Private Page", #selector(switchPrivate), enabled: web && browser.style.keep, on: target != nil && !keeps)
+    add("Private Page", #selector(switchPrivate), enabled: target?.kind == "web" && browser.style.keep, on: target != nil && !keeps)
     add("Clear Website Data…", #selector(clearData))
     return menu
   }
@@ -851,6 +855,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     return menu
   }
   @objc private func pickDevice(_ item: NSMenuItem) { setDevice(item.representedObject as? String ?? "fit"); refresh() }
+  @objc private func keepIt() { perform("keep-page-picture") }
+  @objc private func compareIt() { perform("compare-page") }
   @objc private func showErrors() { toggleErrors() }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -930,7 +936,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   func edit(_ name: String) -> Bool {
     guard holdsFocus else { return false }
     if name == "close" { shut(); return true } // not the terminal beside it
-    if name.hasSuffix("-browser") { if apart { browser.report("do \(target?.window ?? place) \(name)") }; return apart } // for its own terminal window
+    if name.hasSuffix("-browser") || ["show-page-errors", "keep-page-picture", "compare-page"].contains(name) { if apart { browser.report("do \(target?.window ?? place) \(name)") }; return apart } // for its own terminal window
     if name.hasPrefix("search") { if name == "search" { beginFind() } else { findAgain(name == "search-next" ? 1 : -1) }; return true }
     return NSApp.sendAction(NSSelectorFromString(name + ":"), to: window?.firstResponder, from: self)
   }
@@ -947,7 +953,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     let old = own
     toggleErrors(false)
     if holdsFocus { leave() }
-    drop(); target = nil
+    drop(); target = nil; kept = nil
     responder = nil
     removeFromSuperview()
     NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
@@ -993,6 +999,26 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
         do { try data.write(to: URL(fileURLWithPath: argument), options: .atomic); answer(["path": argument, "width": picture.pixelsWide, "height": picture.pixelsHigh]) }
         catch { answer(["error": "the picture could not be written there"]) }
       } }
+    case "keep":
+      keepPage { result in
+        switch result { case .success(let shot): answer(["width": shot.size.width, "height": shot.size.height]); case .failure(let trouble): answer(["error": trouble.words]) }
+      }
+    case "compare": // `argument`: where to write the two of them, or nothing
+      difference { [weak self] result in
+        switch result {
+        case .failure(let trouble): answer(["error": trouble.words])
+        case .success(let (before, now, change, note)):
+          guard let change else { answer(["error": "the pictures cannot be compared"]); return }
+          var facts: [String: Any] = ["changed": change.share, "total": change.areas.count, "areas": change.areas.prefix(100).map { ["x": $0.minX.rounded(), "y": $0.minY.rounded(), "width": $0.width.rounded(), "height": $0.height.rounded()] }, "width": before.size.width, "height": before.size.height, "same_address": before.url == now.url]
+          facts["note"] = note
+          if !argument.isEmpty {
+            let canvas = BrowserCanvas(frame: .zero); canvas.appearance = self?.effectiveAppearance; canvas.before = before; canvas.now = now; canvas.change = change
+            guard let data = canvas.png(), (try? data.write(to: URL(fileURLWithPath: argument), options: .atomic)) != nil else { answer(["error": "the picture could not be written there"]); return }
+            facts["path"] = argument
+          }
+          answer(facts)
+        }
+      }
     default: answer(["error": "unknown request"])
     }
   }

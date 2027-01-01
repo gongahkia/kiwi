@@ -391,6 +391,19 @@ Returns `window_id`, `path`, `width` and `height` in pixels.
 kiwi ctl NAME browser-screenshot WINDOW_ID PATH
 ```
 
+#### `browser-compare`
+
+Compare the page now with the kept picture, at the same width and scroll position. Also needs `control` with `path`, as it writes a file.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `path` (string): A file ending in .png for both pictures side by side, with the changes marked. An existing one is replaced.
+
+Returns `window_id`, `changed` (the share of the picture, 0 to 1), `areas` (at most 100: `x`, `y`, `width` and `height` in points from the top left of the picture), `total`, `width`, `height`, `same_address`, `note` when the comparison is not quite fair, and `path`.
+
+```sh
+kiwi ctl NAME browser-compare WINDOW_ID [--path PATH]
+```
+
 ### With `control`
 
 #### `new-window`
@@ -626,6 +639,18 @@ Returns `window_id`, and with `wait`: `status` (HTTP) and `failed`, whether the 
 
 ```sh
 kiwi ctl NAME browser-open WINDOW_ID URL [--place sidebar|window] [--private | --no-private] [--wait WAIT]
+```
+
+#### `browser-keep`
+
+Keep a picture of the page in memory, to compare it with later. It replaces the one before.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `window_id`, `width` and `height` in points.
+
+```sh
+kiwi ctl NAME browser-keep WINDOW_ID
 ```
 
 #### `browser-move`

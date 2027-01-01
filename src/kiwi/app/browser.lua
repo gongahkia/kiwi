@@ -12,7 +12,8 @@ local Json = require("kiwi.json")
 
 local Browser = { minimum_terminal = 280, minimum_width = 300, maximum_width = 3000, maximum_address = 4096, searched_lines = 500, waiting_lines = 60 }
 Browser.__index = Browser
-Browser.actions = { ["show-browser"] = true, ["focus-browser"] = true, ["move-browser"] = true, ["preview-link"] = true }
+Browser.actions = { ["show-browser"] = true, ["focus-browser"] = true, ["move-browser"] = true, ["preview-link"] = true,
+  ["show-page-errors"] = true, ["keep-page-picture"] = true, ["compare-page"] = true }
 local page_kinds = { html = true, htm = true, xhtml = true, svg = true, pdf = true }
 
 -- `load` gives the native half, kiwi.platform.browser; it runs when the first page opens.
@@ -343,6 +344,9 @@ function Browser:perform(action, id, context)
   if action == "focus-browser" and open then
     self.api.focus(window, not self.api.has_focus(window)); return true
   elseif action == "move-browser" and open then return self:move(id)
+  elseif action == "show-page-errors" or action == "keep-page-picture" or action == "compare-page" then
+    if open then self.api.perform(window, action); return true end
+    reason = "There is no preview in this window"
   elseif action == "preview-link" then
     local read = not context.target and require("kiwi.app.pane_text").read(context.state, -Browser.searched_lines, nil, 4 * 1024 * 1024)
     local found = context.target or read and Browser.newest(read.text or "")

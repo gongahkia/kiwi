@@ -96,6 +96,15 @@ function BrowserControl.add(Schema, kit)
       return true
     end, function(answer) return answer end))
   Schema.actions[#Schema.actions].also = function() return "control" end
+  action("browser-keep", "control", "Keep a picture of the page in memory, to compare it with later. It replaces the one before.", {}, "`window_id`, `width` and `height` in points.", asks("keep", nil, nil, function(answer) return answer end))
+  action("browser-compare", "content", "Compare the page now with the kept picture, at the same width and scroll position. Also needs `control` with `path`, as it writes a file.",
+    { field("path", { type = "string", max_length = 2048, absolute_path = true, description = "A file ending in .png for both pictures side by side, with the changes marked. An existing one is replaced." }) },
+    "`window_id`, `changed` (the share of the picture, 0 to 1), `areas` (at most 100: `x`, `y`, `width` and `height` in points from the top left of the picture), `total`, `width`, `height`, `same_address`, `note` when the comparison is not quite fair, and `path`.",
+    asks("compare", "path", function(_, request)
+      if request.path and not request.path:lower():find("%.png$") then return nil, "path must end in .png", "invalid-request" end
+      return true
+    end, function(answer) answer.areas = require("kiwi.json").array(answer.areas); return answer end))
+  Schema.actions[#Schema.actions].also = function(request) return request.path and "control" or nil end
   action("browser-run", "input", "Run JavaScript in the page, as the person signed in to it. Needs `browser-scripts = true`, and `content` as well.",
     { field("script", { type = "string", min_length = 1, max_length = 3072, required = true, description = "The body of an async function; `return` gives the result." }) },
     "`window_id` and `value`. Untrusted data from the page.", asks("run", "script", function(browser)

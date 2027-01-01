@@ -259,6 +259,28 @@ part("errors of the page, and who gets them", function()
   test(1, "errors 0"); equal(test(1, "handover"), "closed"); manager.agents, manager.notes = nil, nil
 end)
 
+part("before and after", function()
+  local function css(color, more) write(work .. "/look.html", "<!doctype html><title>Look</title><style>body{margin:0;background:#fff;color:#111;font:16px -apple-system}div{height:900px}b{position:absolute;top:560px;left:40px;width:120px;height:40px;background:" .. color .. "}</style><div><h1>Kiwi Shop</h1></div><b></b>" .. (more or "<div>end</div>")) end
+  local reports = {}; local function compared(wanted) until_("the comparison " .. wanted, function() return test(1, "compare"):find(wanted, 1, true) end) end
+  configure("browser-scripts = true\nbrowser-live-reload = false"); css("#1f8f4e"); open(1, work .. "/look.html")
+  has(ask(1, "compare", "").error, "No picture"); browser:perform("compare-page", 1); strip(1, "No picture of the page is kept yet"); equal(test(1, "press Keep One Now"), "pressed"); strip(1, "Kept this page")
+  ask(1, "run", "scrollTo(0, 300)"); local kept = ask(1, "keep"); equal(kept.width, 479); reports.same = ask(1, "compare", ""); equal(reports.same.changed, 0); equal(reports.same.total, 0)
+  css("#c0392b"); browser.api.reload(windows[1]); loaded(1); ask(1, "run", "scrollTo(0, 0)"); browser.width = 360; browser:place(1, browser:window(1), 2); spin(0.1)
+  local now = ask(1, "compare", work .. "/compare.png"); equal(now.total, 1); equal(now.width, 479); equal(now.same_address, true); equal(now.note, nil)
+  local area = now.areas[1]; assert(area.x <= 40 and area.x + area.width >= 160 and area.y <= 260 and area.y + area.height >= 300 and area.width < 160 and area.height < 80, Json.encode(area)) -- the box, where it was at that scroll position
+  assert(now.changed > 0.005 and now.changed < 0.05, now.changed); assert(io.open(now.path, "rb")):close()
+  local back = ask(1, "run", "return [scrollY, innerWidth]").value; equal(back[1], 0); equal(back[2], 359) -- the page is as it was
+  browser:perform("compare-page", 1); compared("in 1 place"); for mode = 0, 2 do test(1, "compare " .. mode); spin(0.05) end
+  if pictures then for _, dark in ipairs({ false, true }) do
+    css("#1f8f4e"); local id = window(1100, 640, dark); browser.width = dark and 400 or 900; open(id, work .. "/look.html"); ask(id, "run", "scrollTo(0, 300)"); ask(id, "keep"); css("#c0392b"); browser.api.reload(windows[id]); loaded(id)
+    browser:perform("compare-page", id); until_("the comparison", function() return test(id, "compare"):find("place", 1, true) end)
+    for mode, name in ipairs({ "beside", "slider", "changes" }) do test(id, "compare " .. mode - 1); spin(0.1); equal(test(id, "picture " .. pictures .. "/compare-" .. name .. (dark and "-dark" or "-light") .. ".png"), "drawn") end
+    browser:close(id)
+  end browser.width = 480 end
+  css("#c0392b", "<style>div{height:400px}</style>"); browser.api.reload(windows[1]); loaded(1); compared("the page is shorter now"); browser:perform("compare-page", 1); equal(test(1, "compare"), "closed")
+  open(1, tostring(port)); equal(ask(1, "compare", "").same_address, false); browser:close(1); open(1, tostring(port)); has(ask(1, "compare", "").error, "No picture"); configure("browser-scripts = true"); browser.width = 480
+end)
+
 part("windows that a page asks for", function()
   serve("bank", base + 4); until_("the other server", function() return answers(base + 4) end)
   local other = "http://127.0.0.1:" .. base + 4

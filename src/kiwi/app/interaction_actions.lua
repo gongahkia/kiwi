@@ -194,6 +194,9 @@ for _, entry in ipairs({
   { id = 160, action = "show-browser", title = "Preview", description = "Show a web page or a local file beside the terminal." },
   { id = 161, action = "focus-browser", title = "Switch Between Page and Shell", description = "Move the keyboard between the preview and the terminal." },
   { id = 163, action = "move-browser", title = "Preview in Its Own Window or Back", description = "Move the page to a window of its own, or back into the sidebar." },
+  { id = 164, action = "show-page-errors", title = "Errors of the Page", description = "List what the page in the preview complained about, with file and line." },
+  { id = 165, action = "keep-page-picture", title = "Keep a Picture of the Page", description = "Remember how the page in the preview looks, to compare it later." },
+  { id = 166, action = "compare-page", title = "Compare the Page with Its Picture", description = "Show the kept picture beside the page as it is now." },
   { id = 162, action = "preview-link", title = "Preview Last Link", description = "Open the newest web address in the output beside the terminal." },
   { id = 127, action = "compare-texts", title = "Compare Texts…", description = "Open a window to compare any two texts: files, notes or the clipboard." },
 }) do

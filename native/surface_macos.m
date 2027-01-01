@@ -1232,7 +1232,8 @@ void kiwi_cocoa_set_browser_edit(void *edit) { kiwi_browser_edit = (int (*)(void
     : action == KIWI_ACTION_SEARCH ? "search" : action == KIWI_ACTION_SEARCH_NEXT ? "search-next" : action == KIWI_ACTION_SEARCH_PREVIOUS ? "search-previous"
     : action == KIWI_COCOA_MENU_CLOSE_PANE ? "close" : NULL;
   const char *browser_action = action == KIWI_ACTION_SHOW_BROWSER ? "show-browser" : action == KIWI_ACTION_FOCUS_BROWSER ? "focus-browser"
-    : action == KIWI_ACTION_MOVE_BROWSER ? "move-browser" : text_edit;
+    : action == KIWI_ACTION_MOVE_BROWSER ? "move-browser" : action == KIWI_ACTION_SHOW_PAGE_ERRORS ? "show-page-errors"
+    : action == KIWI_ACTION_KEEP_PAGE_PICTURE ? "keep-page-picture" : action == KIWI_ACTION_COMPARE_PAGE ? "compare-page" : text_edit;
   if (browser_action != NULL && kiwi_browser_edit != NULL && kiwi_browser_edit((__bridge void *)key_window, browser_action)) return;
   if (text_edit != NULL && kiwi_text_edit_action(key_window, text_edit)) return;
   SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)

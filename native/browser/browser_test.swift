@@ -102,6 +102,11 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
     }
     return browser.hand("no button")
   case "pasteboard": return browser.hand(browser.pasteboard.string(forType: .string) ?? "")
+  case "perform": view?.perform(rest)
+  case "compare": // "compare" tells what it says, "compare 1" picks that way
+    guard let shown = view?.comparison else { return browser.hand("closed") }
+    if let mode = Int(rest) { shown.modes.selectedSegment = mode; _ = shown.modes.sendAction(shown.modes.action, to: shown.modes.target) }
+    return browser.hand(shown.words.stringValue)
   case "remember": browser.remembersFrames = rest == "1"
   case "full": window?.toggleFullScreen(nil)
   case "is-full": return browser.hand(window?.styleMask.contains(.fullScreen) == true ? "yes" : "no")
@@ -129,6 +134,14 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
     if let page, let web = view.web {
       NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
       page.draw(in: web.convert(web.bounds, to: content))
+      NSGraphicsContext.restoreGraphicsState()
+    }
+    for over in [view.find, view.comparison] as [NSView?] { // above the page
+      guard let over, let part = over.bitmapImageRepForCachingDisplay(in: over.bounds) else { continue }
+      over.cacheDisplay(in: over.bounds, to: part)
+      NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+      window.appearance?.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); over.convert(over.bounds, to: content).fill() }
+      part.draw(in: over.convert(over.bounds, to: content))
       NSGraphicsContext.restoreGraphicsState()
     }
     return browser.hand((try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: rest))) != nil ? "drawn" : "failed")
