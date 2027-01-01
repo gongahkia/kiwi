@@ -75,7 +75,8 @@ case "$(uname -s)-$(uname -m)" in
     "$swiftc" -target "$(uname -m)-apple-macosx$target" -sdk "$(xcrun --show-sdk-path)" -swift-version 5 \
       -O -wmo -parse-as-library -module-name KiwiNative -emit-object \
       "$ROOT"/native/*.swift -o "$ROOT/.build/native/kiwi_swift.o"
-    cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
+    # objc_stubs_small: otherwise objc_msgSend gets two pointer slots, which the linker orders at random, so builds differ.
+    cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks -Wl,-objc_stubs_small \
       "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" "$ROOT/.build/native/kiwi_swift.o" \
       "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/tree_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/flood.o" "$ROOT/.build/native/history_text.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$(xcrun --show-sdk-path)/usr/lib/swift" -L"$(dirname "$swiftc")/../lib/swift/macosx" \
