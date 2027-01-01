@@ -19,6 +19,7 @@ return {
     Settings.each(function(item)
       local name = Settings.name(item)
       Assert.equal(seen[name], nil); seen[name] = true
+      if item.kind == "button" then return end -- it does something, and the file says nothing about it
       Assert.equal(Settings.find(name), item)
       for _, need in ipairs(type(item.needs) == "table" and item.needs or { item.needs }) do Assert.truthy(Settings.find(need:match("^[^=]+")), name .. " needs an unknown setting") end
       local tries = item.kind == "switch" and { "true", "false", "true" } or item.kind == "shortcut" and { "ctrl+grave", "cmd+alt+k", "" } or item.kind == "font" and { "Menlo", 'Odd "Name"' } or item.kind == "file" and { '/a b/odd "x".wgsl', "none" }

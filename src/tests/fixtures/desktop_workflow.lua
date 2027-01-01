@@ -535,7 +535,7 @@ local function drag(window, verb)
   button(window, "release", x + 84, y)
 end
 
-local function dispatch(line)
+local function dispatch(line, manager)
   local id, verb, value = line:match("^(%d+) (%S+) ?(.*)$")
   if verb == "status" then return end
   if verb == "quick-press" then quick_press = true; return end -- taken on the next turn, as a key press is
@@ -659,6 +659,7 @@ local function dispatch(line)
   elseif verb == "settings" then native_text = Window.settings_test(value) or ""
   elseif verb == "inbox" then native_text = window:inbox_test(value) or ""
   elseif verb == "notes" then native_text = window:notes_test((value:gsub("\\n", "\n"))) or ""
+  elseif verb == "browser" then native_text = manager:preview():native().test(window, value) or ""
   elseif verb == "compare" then native_text = Window.compare_test(value) or ""
   elseif verb == "timeline" then native_text = Window.timeline_test(value) or ""
   elseif verb == "notification-answer" then
@@ -680,7 +681,7 @@ function Manager:await_events(window, timeout)
     local line = request:read("*l")
     request:close()
     os.remove(directory .. "/request")
-    local ok, problem = pcall(dispatch, line)
+    local ok, problem = pcall(dispatch, line, self)
     local result = status(self)
     if not ok then result.error = tostring(problem) end
     local reply = assert(io.open(directory .. "/reply.tmp", "w"))

@@ -3,12 +3,13 @@ local Options = {}
 Options.help = [=[Usage: kiwi [options] [-- command [args...]]
        kiwi ctl NAME ACTION [ARGUMENTS]
        kiwi widget TYPE [ARGUMENTS]   (see kiwi widget --help)
+       kiwi browse ADDRESS|FILE       (see kiwi browse --help)
        kiwi shader-check FILE...      (see kiwi shader-check --help)
 
 Control actions: list, profiles, new-window, new-tab, split, focus, rename, close, send-text,
 get-text, user-vars, program-status, zoom-pane, focus-direction, swap-pane, resize-pane, focus-tab, close-tab,
 move-tab, close-window, undo-close, events, subscribe, api, lua, mcp. `kiwi ctl NAME help` lists
-the others: settings, command output, search, notes, waits and every action a key can have.
+the others: settings, the preview, command output, search, notes, waits and every action a key can have.
 Use --profile NAME with list, new-window, new-tab, or split. Launch actions also accept --cwd DIR.
 `events [CURSOR] --wait SECONDS` waits for the next event; `subscribe [--kind KIND]...` prints
 events as JSON lines as they happen. `api list`, `api describe NAME` and `api call ACTION JSON`

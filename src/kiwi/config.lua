@@ -72,6 +72,17 @@ Config.edit_template = [[# Kiwi configuration
 # notes-font = mono
 # notes-font-size = 13
 # notes-spelling = true
+# browser = true
+# browser-place = sidebar
+# browser-width = 480
+# browser-page-width = fit
+# browser-links = local
+# browser-live-reload = true
+# browser-from-shell = true
+# browser-stream-network = false
+# browser-keep-data = true
+# browser-inspector = true
+# browser-scripts = false
 # compare-view = side
 # compare-whitespace = exact
 # compare-words = true
@@ -460,6 +471,17 @@ local function defaults()
     notes_font = "mono",
     notes_font_size = 13,
     notes_spelling = true,
+    browser = true,
+    browser_place = "sidebar",
+    browser_width = 480,
+    browser_page_width = "fit",
+    browser_links = "local",
+    browser_live_reload = true,
+    browser_from_shell = true,
+    browser_stream_network = false,
+    browser_keep_data = true,
+    browser_inspector = true,
+    browser_scripts = false,
     compare_view = "side",
     compare_whitespace = "exact",
     compare_words = true,
@@ -754,7 +776,10 @@ local function apply_choice(config, key, raw, line)
   return true
 end
 
-local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
+local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["browser-place"] = "sidebar window", ["browser-page-width"] = "fit phone tablet laptop desktop", ["browser-links"] = "never local all", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
+
+local browser_switches = { browser = true, ["browser-live-reload"] = true, ["browser-from-shell"] = true, ["browser-stream-network"] = true, ["browser-keep-data"] = true,
+  ["browser-inspector"] = true, ["browser-scripts"] = true }
 
 local function apply_value(config, key, raw, line)
   if apply_choice(config, key, raw, line) then return end
@@ -860,10 +885,12 @@ local function apply_value(config, key, raw, line)
     config.inbox = parse_boolean(raw, line)
   elseif key == "notes-sidebar" or key == "notes-spelling" or key == "compare-words" then
     config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif browser_switches[key] then config[(key:gsub("-", "_"))] = parse_boolean(raw, line)
+  elseif key == "browser-width" then config.browser_width = parse_integer(raw, line, 300, 3000)
   elseif key == "notes-width" then config.notes_width = parse_integer(raw, line, 220, 800)
   elseif key == "notes-font-size" or key == "compare-font-size" then config[(key:gsub("-", "_"))] = parse_integer(raw, line, 8, 48)
   elseif key == "compare-context" then config.compare_context = parse_integer(raw, line, 0, 100)
-  elseif key == "notes-scope" or key == "notes-font" or key == "compare-view" or key == "compare-whitespace" then
+  elseif text_choices[key] or key == "notes-scope" or key == "notes-font" or key == "compare-view" or key == "compare-whitespace" then
     local value, allowed = parse_string(raw, line), text_choices[key]
     if not (" " .. allowed .. " "):find(" " .. value .. " ", 1, true) or value == "" then error("configuration line " .. line .. " " .. key .. " must be one of: " .. allowed:gsub(" ", ", ")) end
     config[(key:gsub("-", "_"))] = value
