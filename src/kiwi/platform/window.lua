@@ -81,6 +81,7 @@ int kiwi_cocoa_output_bar_height(void* window);
 void kiwi_cocoa_output_bar_update(void* window, const char* command, const char* query, const char* status, int filter);
 void kiwi_cocoa_output_bar_focus(void* window, int entry);
 int kiwi_cocoa_output_bar_has_focus(void* window);
+int kiwi_cocoa_terminal_has_keyboard(void* window);
 typedef void (*KiwiRewindAction)(int32_t action, double value);
 double kiwi_rewind_height(double width);
 void kiwi_rewind_place(void* window, double x, double y, double width, double height, KiwiRewindAction action);
@@ -1430,6 +1431,8 @@ end
 function Window:cocoa_output_bar_input_smoke(verb, value)
   return native.kiwi_cocoa_output_bar_input_smoke(self.handle, verb, value or "") ~= 0
 end
+
+function Window:terminal_has_keyboard() return native.kiwi_cocoa_terminal_has_keyboard(self.handle) ~= 0 end
 
 function Window:output_bar_has_focus()
   return native.kiwi_cocoa_output_bar_has_focus(self.handle) ~= 0

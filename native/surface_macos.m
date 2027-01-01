@@ -964,6 +964,12 @@ static BOOL kiwi_cocoa_output_bar_contains_focus(KiwiCocoaOutputBar *bar) {
     || ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:bar]);
 }
 
+// Whether keys go to the terminal, and not to a sidebar or a field beside it.
+int kiwi_cocoa_terminal_has_keyboard(GLFWwindow *window) {
+  NSWindow *native_window = kiwi_cocoa_native_window(window);
+  return native_window != nil && native_window.firstResponder == (NSResponder *)glfwGetCocoaView(window);
+}
+
 int kiwi_cocoa_output_bar_has_focus(GLFWwindow *window) {
   return kiwi_cocoa_output_bar_contains_focus(kiwi_cocoa_output_bar(kiwi_cocoa_native_window(window)));
 }

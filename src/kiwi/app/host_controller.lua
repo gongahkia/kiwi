@@ -3488,8 +3488,9 @@ function Controller.run(window, host, options)
         end
       end
       panel.looked_at = window_focused and active_session or nil
-      if panel.typing_at ~= panel.looked_at or panel.typing_entries ~= pane_entries then
-        panel.typing_at, panel.typing_entries = panel.looked_at, pane_entries
+      local typing_at = panel.looked_at and (not window.terminal_has_keyboard or window:terminal_has_keyboard()) and panel.looked_at or nil -- not while a sidebar has the keyboard
+      if panel.typing_at ~= typing_at or panel.typing_entries ~= pane_entries then
+        panel.typing_at, panel.typing_entries = typing_at, pane_entries
         for _, entry in ipairs(pane_entries) do
           local elsewhere = entry.model ~= (panel.typing_at and Terminal.state(panel.typing_at.terminal))
           if (entry.model.typing_elsewhere or false) ~= elsewhere then
