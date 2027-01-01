@@ -66,7 +66,11 @@ private final class Recorder: NSButton {
     key = parts.last ?? ""
     return signs + (Self.signs[key] ?? key.replacingOccurrences(of: "_", with: " ").capitalized)
   }
-  func refresh() { title = recording ? "Press the keys…" : Self.shown(text); superview?.needsLayout = true }
+  func refresh() {
+    title = recording ? "Press the keys…" : Self.shown(text); superview?.needsLayout = true
+    for part in [self, cell].compactMap({ $0 }) as [NSAccessibilityProtocol] { part.setAccessibilityValue(recording ? title : text.isEmpty ? "None" : title) }
+    if recording { kiwiSay("Press the keys. Escape stops, Delete clears.", urgent: true) }
+  }
   override func mouseDown(with event: NSEvent) { guard isEnabled else { return }; recording = true; window?.makeFirstResponder(self) }
   override func resignFirstResponder() -> Bool { recording = false; return super.resignFirstResponder() }
   override func performKeyEquivalent(with event: NSEvent) -> Bool { if recording { take(event); return true }; return super.performKeyEquivalent(with: event) }
@@ -101,17 +105,18 @@ private final class Recorder: NSButton {
   init(_ item: Item) {
     self.item = item
     title = words(item.title, 13); detail = words("", 11, .regular, .secondaryLabelColor)
-    key = words(item.key, 10, .regular, .tertiaryLabelColor); key.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+    key = words(item.key, 10, .regular, .secondaryLabelColor); key.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
     super.init(frame: .zero)
     build()
     reset.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Reset")?.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-    reset.isBordered = false; reset.contentTintColor = .tertiaryLabelColor; reset.target = self; reset.action = #selector(clear)
+    reset.isBordered = false; reset.contentTintColor = .secondaryLabelColor; reset.target = self; reset.action = #selector(clear)
     reset.toolTip = "Use the default, and take “\(item.key)” out of the settings file"
     reset.setAccessibilityLabel("Reset \(item.title)")
     key.alphaValue = 0
     [title, detail, key, control, reset].forEach(addSubview)
     if let label { addSubview(label) }
-    control.setAccessibilityLabel(item.title); control.setAccessibilityHelp(item.detail)
+    if let control = control as? NSControl { kiwiName(control, item.title) }
+    kiwiDecoration(title, detail, key) // the control's name and help
     let menu = NSMenu()
     let copy = NSMenuItem(title: "Copy Line for Settings File", action: #selector(copyLine), keyEquivalent: ""); copy.target = self
     menu.addItem(copy)
@@ -135,7 +140,7 @@ private final class Recorder: NSButton {
       made.controlSize = .small; made.isContinuous = true; control = made
       let field = NSTextField(string: ""); field.alignment = .right; field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
       field.isBordered = false; field.drawsBackground = false; field.focusRingType = .exterior; field.target = self; field.action = #selector(typed(_:))
-      field.setAccessibilityLabel(item.title)
+      kiwiName(field, item.title + ", number")
       label = field
     }
   }
@@ -156,6 +161,7 @@ private final class Recorder: NSButton {
     detail.textColor = next.overridden == true ? .systemOrange : .secondaryLabelColor
     detail.isHidden = notes.isEmpty
     title.textColor = next.enabled ? .labelColor : .tertiaryLabelColor
+    if let control = control as? NSControl { kiwiName(control, next.title, control is Recorder ? [detail.stringValue, "Press Space, then the keys"].filter { !$0.isEmpty }.joined(separator: " ") : detail.stringValue) }
     reset.isHidden = !next.written
     (control as? NSControl)?.isEnabled = next.enabled
     switch control {
@@ -173,6 +179,7 @@ private final class Recorder: NSButton {
     case let made as NSSlider:
       let value = Double(next.value ?? "") ?? made.minValue
       if !dragging { made.doubleValue = value }
+      made.setAccessibilityValueDescription(number(value)); made.cell?.setAccessibilityValueDescription(number(value))
       if label?.currentEditor() == nil { label?.stringValue = next.custom ?? number(value) }
       label?.isEnabled = next.enabled; label?.textColor = next.enabled ? .secondaryLabelColor : .tertiaryLabelColor
     default: break
@@ -265,8 +272,8 @@ private final class Card: NSView {
   var lines: [CGFloat] = []
   override func draw(_ dirty: NSRect) {
     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-    NSColor.labelColor.withAlphaComponent(0.04).setFill(); path.fill()
-    NSColor.separatorColor.setStroke(); path.stroke()
+    NSColor.labelColor.wash(0.04).setFill(); path.fill()
+    kiwiHairline.setStroke(); path.stroke()
     NSColor.separatorColor.setFill()
     for y in lines { NSRect(x: 14, y: y, width: bounds.width - 28, height: 1).fill(using: .sourceOver) }
   }
@@ -276,6 +283,9 @@ private final class Card: NSView {
 private final class ThemePreview: NSView {
   override var isFlipped: Bool { true }
   var theme: Theme? { didSet { needsDisplay = true } }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .image }
+  override func accessibilityLabel() -> String? { "Sample of the colors, font and cursor" }
   override func draw(_ dirty: NSRect) {
     guard let theme else { return }
     let shape = NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
@@ -324,7 +334,10 @@ private final class ThemePreview: NSView {
     let before = rows.map { $0.high(Self.width - 40) }
     for (row, item) in zip(rows, items) { row.update(item) }
     theme?.theme = listing.theme; bar?.look = listing.menu_bar; kiwiNotchPreview(notch, listing.notch)
-    if before != rows.map({ $0.high(Self.width - 40) }) { build(pages, listing, searching) } // a note came or went
+    guard before != rows.map({ $0.high(Self.width - 40) }) else { return } // a note came or went
+    let used = (window?.firstResponder as? NSView).flatMap { used in rows.first { used.isDescendant(of: $0) } }
+    build(pages, listing, searching)
+    if let used, let row = rows.first(where: { $0.item.name == used.item.name }) { window?.makeFirstResponder(row.control) } // the keyboard stays where it was
   }
 
   private func build(_ pages: [Page], _ listing: Listing, _ searching: Bool) {
@@ -383,7 +396,7 @@ private final class ThemePreview: NSView {
   var window: NSWindow?, choices: [String] = [], handedOver: UnsafeMutablePointer<CChar>?
   var listing: Listing?, page = "general"
   let view = PageView(frame: .zero), table = NSTableView(), search = NSSearchField(), scroll = NSScrollView(), problem = words("", 12, .medium, .systemRed)
-  var problemHeight: NSLayoutConstraint?
+  var problemHeight: NSLayoutConstraint?, pageWidth: NSLayoutConstraint?
 
   func choose(_ request: String) { choices.append(request); glfwPostEmptyEvent() }
 
@@ -416,7 +429,8 @@ private final class ThemePreview: NSView {
         return found
       }, listing, searching: true)
     }
-    problem.stringValue = listing.problem ?? ""
+    if let said = listing.problem, said != problem.stringValue, window?.isVisible == true { kiwiSay(said, urgent: true) }
+    problem.stringValue = listing.problem ?? ""; problem.isHidden = listing.problem == nil
     problemHeight?.constant = listing.problem == nil ? 0 : height(problem, PageView.width - 44) + 10
   }
 
@@ -436,14 +450,14 @@ private final class ThemePreview: NSView {
     ])
     side.view = column
     let body = NSView(frame: NSRect(x: 0, y: 0, width: PageView.width, height: 600))
-    scroll.documentView = view; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.drawsBackground = false
+    scroll.documentView = view; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.drawsBackground = false
     for part in [problem, scroll] { part.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(part) }
-    let high = problem.heightAnchor.constraint(equalToConstant: 0); problemHeight = high
+    let high = problem.heightAnchor.constraint(equalToConstant: 0), wide = body.widthAnchor.constraint(equalToConstant: PageView.width); problemHeight = high; pageWidth = wide
     NSLayoutConstraint.activate([
       problem.topAnchor.constraint(equalTo: body.safeAreaLayoutGuide.topAnchor), problem.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 22),
       problem.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -22), high, scroll.topAnchor.constraint(equalTo: problem.bottomAnchor),
       scroll.leadingAnchor.constraint(equalTo: body.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: body.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: body.bottomAnchor),
-      body.widthAnchor.constraint(equalToConstant: PageView.width),
+      wide,
     ])
     main.view = body
     let sidebar = NSSplitViewItem(sidebarWithViewController: side); sidebar.minimumThickness = 210; sidebar.maximumThickness = 210; sidebar.canCollapse = false
@@ -452,10 +466,19 @@ private final class ThemePreview: NSView {
     made.isReleasedWhenClosed = false; made.tabbingMode = .disallowed; made.delegate = self; made.identifier = .init("KiwiSettings")
     made.toolbar = NSToolbar(identifier: "KiwiSettings"); made.toolbarStyle = .unified
     made.contentViewController = split
-    made.setContentSize(NSSize(width: 211 + PageView.width, height: 600))
-    made.contentMinSize = NSSize(width: 211 + PageView.width, height: 400); made.contentMaxSize = NSSize(width: 211 + PageView.width, height: 1600)
-    made.center(); made.setFrameAutosaveName("KiwiSettings")
     window = made
+    made.setContentSize(NSSize(width: 211 + PageView.width, height: 600))
+    fit()
+    NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { kiwiSettings.fit() } }
+    made.center(); made.setFrameAutosaveName("KiwiSettings"); fit()
+  }
+  /// Scroll bars that stay visible get room of their own beside the page.
+  func fit() {
+    guard let window else { return }
+    let page = PageView.width + (NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0)
+    pageWidth?.constant = page
+    window.contentMinSize = NSSize(width: 211 + page, height: 400); window.contentMaxSize = NSSize(width: 211 + page, height: 1600)
+    window.setContentSize(NSSize(width: 211 + page, height: window.contentRect(forFrameRect: window.frame).height))
   }
 
   func numberOfRows(in tableView: NSTableView) -> Int { listing?.pages.count ?? 0 }
@@ -474,6 +497,8 @@ private final class ThemePreview: NSView {
   func controlTextDidChange(_ notification: Notification) {
     if !query.isEmpty { table.deselectAll(nil) }
     refresh(); scroll.documentView?.scroll(.zero)
+    let found = view.rows.count
+    kiwiSaySoon("settings", query.isEmpty ? "" : found == 0 ? "No setting matches" : found == 1 ? "1 setting" : "\(found) settings")
   }
   func windowWillClose(_ notification: Notification) { window?.makeFirstResponder(nil); choose("closed") }
 }
@@ -520,11 +545,12 @@ public func kiwi_settings_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
   case "picture":
     if it.window == nil { it.make() }
     guard let window = it.window, let content = window.contentView else { break }
-    window.appearance = NSAppearance(named: parts[2] == "dark" ? .darkAqua : .aqua)
+    window.appearance = kiwiAppearance(parts[2])
+    KiwiDisplay.pretend = parts[2].hasSuffix("-contrast") ? ["contrast", "shapes", "solid", "still"] : []
     it.page = parts[1]; it.search.stringValue = ""
     if parts[1].hasPrefix("?") { it.search.stringValue = String(parts[1].dropFirst()) }
     it.refresh()
-    window.setFrameAutosaveName(""); window.setContentSize(NSSize(width: 211 + PageView.width, height: min(1600, max(600, it.view.frame.height + 60)))) // all of the page
+    window.setFrameAutosaveName(""); window.setContentSize(NSSize(width: 211 + (it.pageWidth?.constant ?? PageView.width), height: min(1600, max(600, it.view.frame.height + 60)))) // all of the page
     content.layoutSubtreeIfNeeded(); it.table.layoutSubtreeIfNeeded()
     guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { break }
     window.appearance?.performAsCurrentDrawingAppearance {
@@ -533,6 +559,7 @@ public func kiwi_settings_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
       NSGraphicsContext.restoreGraphicsState()
     }
     content.cacheDisplay(in: content.bounds, to: image)
+    kiwiAudit(content)
     window.appearance?.performAsCurrentDrawingAppearance { // the sidebar's material needs a window on screen; its list does not
       NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
       NSColor.underPageBackgroundColor.setFill(); NSRect(x: 0, y: 0, width: 216, height: content.bounds.height).fill()

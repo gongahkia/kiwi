@@ -40,7 +40,7 @@ final class KiwiRewindTrack: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     let rail = NSRect(x: Self.inset - 2, y: Self.rail - 2, width: span + 4, height: 4)
-    NSColor.labelColor.withAlphaComponent(0.16).setFill()
+    NSColor.labelColor.wash(0.16).setFill()
     NSBezierPath(roundedRect: rail, xRadius: 2, yRadius: 2).fill()
     let knob = x(position)
     NSColor.labelColor.withAlphaComponent(0.45).setFill() // not the accent colour: a running command's mark is blue
@@ -51,6 +51,9 @@ final class KiwiRewindTrack: NSView {
         let rect = NSRect(x: (x(mark.position) - 1.5).rounded(), y: Self.rail - 6 - grown, width: 3, height: 12 + 2 * grown)
         Self.color(mark.kind).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
+        if KiwiDisplay.shapes && mark.kind == 1 { // a flag on top: this one failed
+          NSBezierPath(ovalIn: NSRect(x: rect.midX - 3.5, y: 0, width: 7, height: 7)).fill()
+        }
       }
     }
     drawTicks()
@@ -62,7 +65,7 @@ final class KiwiRewindTrack: NSView {
     NSColor.white.setFill()
     NSBezierPath(ovalIn: circle).fill()
     NSGraphicsContext.restoreGraphicsState()
-    NSColor.black.withAlphaComponent(0.12).setStroke()
+    NSColor.black.withAlphaComponent(KiwiDisplay.contrast ? 0.8 : 0.12).setStroke()
     let edge = NSBezierPath(ovalIn: circle.insetBy(dx: 0.25, dy: 0.25)); edge.lineWidth = 0.5; edge.stroke()
   }
 
@@ -118,6 +121,7 @@ final class KiwiRewindTrack: NSView {
   override func accessibilityRole() -> NSAccessibility.Role? { .slider }
   override func accessibilityLabel() -> String? { "Rewind timeline" }
   override func accessibilityValue() -> Any? { summary }
+  override func accessibilityHelp() -> String? { "Press Left or Right Arrow to step" }
   override func accessibilityPerformIncrement() -> Bool { report(.step, 1); return true }
   override func accessibilityPerformDecrement() -> Bool { report(.step, -1); return true }
 
@@ -161,7 +165,7 @@ final class KiwiRewindBar: NSVisualEffectView {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel("Rewind")
-    setAccessibilityChildren([play, speed, headline, detail, track, now])
+    setAccessibilityChildren(NSAccessibility.unignoredChildren(from: [play, speed, headline, detail, track, now]))
   }
   required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -169,10 +173,10 @@ final class KiwiRewindBar: NSVisualEffectView {
     let button = NSButton(title: "", target: self, action: selector)
     button.bezelStyle = .texturedRounded
     button.refusesFirstResponder = true // typing and arrows stay with the pane
+    kiwiName(button, label, selector == #selector(pressedPlay) ? "Press Space" : selector == #selector(pressedSpeed) ? "Press S" : "Press Escape")
     if let symbol { button.image = Self.symbol(symbol, label); button.imagePosition = .imageOnly }
     button.toolTip = label
     button.contentTintColor = .labelColor
-    button.setAccessibilityLabel(label)
     addSubview(button)
     return button
   }
@@ -227,9 +231,9 @@ final class KiwiRewindBar: NSVisualEffectView {
       let label = playing ? "Pause" : "Play"
       play.image = Self.symbol(playing ? "pause.fill" : "play.fill", label)
       play.toolTip = label + " (Space)"
-      play.setAccessibilityLabel(label)
+      kiwiName(play, label)
     }
-    if speed.title != "\(rate)×" { speed.title = "\(rate)×" }
+    if speed.title != "\(rate)×" { speed.title = "\(rate)×"; kiwiName(speed, "Playback speed, \(rate) times") }
     if headline.stringValue != title { headline.stringValue = title }
     if detail.stringValue != subtitle { detail.stringValue = subtitle; detail.toolTip = subtitle }
     track.summary = subtitle.isEmpty ? title : title + ", " + subtitle
@@ -247,7 +251,7 @@ private var barKey: UInt8 = 0
 private func opaque(_ view: NSView?) -> UnsafeMutableRawPointer? { view.map { Unmanaged.passUnretained($0).toOpaque() } }
 
 @MainActor private func slide(_ bar: KiwiRewindBar, to frame: NSRect, done: (@MainActor () -> Void)? = nil) {
-  if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { bar.frame = frame; done?(); return }
+  if KiwiDisplay.still { bar.frame = frame; done?(); return }
   NSAnimationContext.runAnimationGroup({ context in
     context.duration = 0.2
     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -317,4 +321,14 @@ public func kiwi_rewind_hide(_ window: UnsafeMutableRawPointer?, _ animated: Int
   slide(view, to: view.frame.offsetBy(dx: 0, dy: content.isFlipped ? view.frame.height : -view.frame.height)) { [weak view] in
     if let view, view.generation == generation { view.removeFromSuperview() }
   }
+}
+
+/// Draws the timeline for the checks, without a window.
+@MainActor @_cdecl("kiwi_rewind_picture")
+public func kiwi_rewind_picture(_ width: Double, _ look: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>) -> Int32 {
+  let view = KiwiRewindBar(frame: NSRect(x: 0, y: 0, width: width, height: KiwiRewindBar.height(width)))
+  view.track.marks = [(0.1, 0, "ls"), (0.3, 1, "make test, failed"), (0.34, 0, "git status"), (0.6, 0, "make"), (0.9, 2, "npm run dev, running")].map { Mark(position: $0.0, kind: $0.1, label: $0.2) }
+  view.track.ticks = [(0, "14:02"), (0.5, "14:20"), (1, "now")].map { Tick(position: $0.0, label: $0.1) }
+  view.update(position: 0.42, playing: false, speed: 2, headline: "18 minutes ago", detail: "make test --verbose --all, failed")
+  return drawOffscreen(view, look: String(cString: look), to: String(cString: path)) ? 1 : 0
 }

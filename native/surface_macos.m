@@ -15,6 +15,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+extern int kiwi_display(int which);  // native/display.swift
+extern void kiwi_say_soon(const char *topic, const char *text);
 extern BOOL kiwi_cocoa_tools_edit_action(NSWindow *window, SEL selector);
 extern int kiwi_quick_has_keyboard(void);
 extern void kiwi_surface_set_error(const char *message);
@@ -707,7 +709,7 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   }
   button.tag = identifier;
   button.toolTip = title;
-  [button setAccessibilityLabel:title];
+  button.accessibilityLabel = button.cell.accessibilityLabel = title;
   [self addSubview:button];
   return button;
 }
@@ -758,12 +760,14 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   [entry setAccessibilityLabel:label];
   filter.title = scrollback ? @"Regex" : @"Matching lines";
   filter.toolTip = filter.title;
-  [filter setAccessibilityLabel:filter.title];
+  filter.accessibilityLabel = filter.cell.accessibilityLabel = scrollback ? @"Regular expression" : filter.title;
+  filter.accessibilityHelp = filter.cell.accessibilityHelp = scrollback ? @"Press Option-Command-R" : @"Press Command-L. Shows only the lines that match";
   close.toolTip = scrollback ? @"Close Find" : @"Close Command Output";
-  [close setAccessibilityLabel:close.toolTip];
+  close.accessibilityLabel = close.cell.accessibilityLabel = close.toolTip;
+  entry.accessibilityHelp = @"Return goes to the next match, Shift-Return to the previous one, Escape closes";
   close.title = @"Done";
-  self.accessibilityChildren = scrollback ? @[entry, previous, next, filter, status, close]
-                                        : @[heading, copy, close, entry, previous, next, filter, status];
+  self.accessibilityChildren = NSAccessibilityUnignoredChildren(scrollback ? @[entry, previous, next, filter, status, close]
+    : @[heading, copy, close, entry, previous, next, filter, status]);
 }
 
 - (void)layoutControls {
@@ -919,6 +923,7 @@ int kiwi_cocoa_output_bar_height(GLFWwindow *window) {
   return bar != nil && bar.superview != nil ? (int)NSHeight(bar.frame) : 0;
 }
 
+static BOOL kiwi_cocoa_output_bar_contains_focus(KiwiCocoaOutputBar *bar);
 void kiwi_cocoa_output_bar_update(GLFWwindow *window, const char *command, const char *query, const char *status, int filter) {
   @autoreleasepool {
     KiwiCocoaOutputBar *bar = kiwi_cocoa_output_bar(kiwi_cocoa_native_window(window));
@@ -928,8 +933,11 @@ void kiwi_cocoa_output_bar_update(GLFWwindow *window, const char *command, const
     bar->heading.stringValue = title;
     bar->heading.toolTip = title;
     NSString *detail = [NSString stringWithUTF8String:status] ?: @"";
-    bar->status.stringValue = detail;
-    bar->status.toolTip = detail;
+    if (![detail isEqualToString:bar->status.stringValue]) {
+      bar->status.stringValue = detail;
+      bar->status.toolTip = detail;
+      if (kiwi_cocoa_output_bar_contains_focus(bar)) kiwi_say_soon("find", detail.UTF8String);
+    }
     bar->filter.state = filter ? NSControlStateValueOn : NSControlStateValueOff;
     NSTextView *editor = (NSTextView *)bar->entry.currentEditor;
     NSString *value = [NSString stringWithUTF8String:query] ?: @"";
@@ -1004,7 +1012,7 @@ int kiwi_cocoa_output_bar_input_smoke(GLFWwindow *window, const char *verb, cons
     if ([operation isEqualToString:@"ax-group"]) {
       return shown && [owner.contentView.accessibilityChildren containsObject:bar] &&
         [bar.accessibilityRole isEqualToString:NSAccessibilityGroupRole] &&
-        [bar.accessibilityChildren containsObject:bar->entry];
+        [bar.accessibilityChildren containsObject:NSAccessibilityUnignoredDescendant(bar->entry)];
     }
     if ([operation isEqualToString:@"selection"]) return editor.selectedRange.length == editor.string.length;
     if ([operation isEqualToString:@"editor-focus"]) return editor != nil && owner.firstResponder == editor;
@@ -1082,6 +1090,7 @@ static BOOL kiwi_cocoa_output_bar_edit_action(NSWindow *window, uint32_t action)
 }
 
 @interface KiwiCocoaClipboardToast : NSVisualEffectView {
+@public
   NSTextField *_message;
   NSTimer *_expiry;
 }
@@ -1124,7 +1133,7 @@ static char kiwi_cocoa_clipboard_toast_key;
 
 - (void)expired:(NSTimer *)timer {
   if (timer != _expiry) return;
-  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) { [self dismiss]; return; }
+  if (kiwi_display(0)) { [self dismiss]; return; }
   _expiry = nil;
   [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
     context.duration = 0.25;
@@ -1160,7 +1169,7 @@ static char kiwi_cocoa_clipboard_toast_key;
     (view.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
   _message.frame = NSMakeRect(0, floor((height - NSHeight(_message.frame)) / 2), width, NSHeight(_message.frame));
   if (self.superview == nil) {
-    self.alphaValue = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0;
+    self.alphaValue = kiwi_display(0) ? 1 : 0;
     [view addSubview:self];
   }
   [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
@@ -1193,6 +1202,28 @@ static void kiwi_cocoa_toast(GLFWwindow *window, int kind, const char *words) {
   }
 }
 
+// A bar or message for the checks, in no window. The caller keeps it as long as it likes.
+NSView *kiwi_cocoa_bar_sample(const char *name, int width) {
+  NSString *wanted = [NSString stringWithUTF8String:name];
+  if ([wanted isEqualToString:@"toast"]) {
+    NSView *stage = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, 60)];
+    KiwiCocoaClipboardToast *toast = [[[KiwiCocoaClipboardToast alloc] initWithFrame:NSZeroRect] autorelease];
+    [toast presentInView:stage kind:8];
+    [toast->_expiry invalidate];
+    toast->_expiry = nil;
+    toast.alphaValue = 1;
+    return stage;
+  }
+  BOOL find = [wanted isEqualToString:@"find"];
+  KiwiCocoaOutputBar *bar = [[KiwiCocoaOutputBar alloc] initWithFrame:NSMakeRect(0, 0, width, find && width >= 420 ? 36 : 69)];
+  [bar configureForScrollback:find];
+  [bar layoutControls];
+  bar->heading.stringValue = @"make test --verbose";
+  bar->status.stringValue = @"3 of 24 matches";
+  bar->entry.stringValue = @"error";
+  return bar;
+}
+
 void kiwi_cocoa_clipboard_toast(GLFWwindow *window, int kind) { kiwi_cocoa_toast(window, kind, NULL); }
 
 // The same small message with any text. The check sees it as kind 100.
@@ -1200,7 +1231,7 @@ void kiwi_cocoa_notice(GLFWwindow *window, const char *text) { kiwi_cocoa_toast(
 
 void kiwi_cocoa_hide_pointer(void) { [NSCursor setHiddenUntilMouseMoves:YES]; }
 
-int kiwi_cocoa_reduce_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0; }
+int kiwi_cocoa_reduce_motion(void) { return kiwi_display(0); }
 
 int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
   KiwiCocoaClipboardToast *toast = objc_getAssociatedObject(kiwi_cocoa_native_window(window), &kiwi_cocoa_clipboard_toast_key);
@@ -2174,7 +2205,7 @@ int kiwi_cocoa_window_present(GLFWwindow *window, GLFWwindow *source, int tabs_e
     BOOL joining = tabs_enabled && source_window != nil && source_window != native_window &&
         source_window.tabbingMode != NSWindowTabbingModeDisallowed &&
         [source_window.tabbingIdentifier isEqualToString:KIWI_COCOA_TABBING_IDENTIFIER];
-    NSWindowAnimationBehavior behavior = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
+    NSWindowAnimationBehavior behavior = kiwi_display(0)
         ? NSWindowAnimationBehaviorNone : NSWindowAnimationBehaviorDefault;
     native_window.animationBehavior = joining ? NSWindowAnimationBehaviorNone : behavior;
     if (joining) {

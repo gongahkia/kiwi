@@ -247,7 +247,7 @@ private final class CaptionView: FlippedView {
     let tight = bounds.width < 140 // the title needs the first line
     if !pane.time.isEmpty, !tight {
       let time = NSAttributedString(string: pane.time, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
-        .foregroundColor: pane.state == "idle" ? NSColor.tertiaryLabelColor : pane.state == "running" ? .secondaryLabelColor : look.tint])
+        .foregroundColor: pane.state == "idle" ? kiwiFaint : pane.state == "running" ? .secondaryLabelColor : look.tint])
       let size = time.size()
       time.draw(at: NSPoint(x: right - size.width, y: 10))
       right -= size.width + 8
@@ -276,7 +276,7 @@ private final class HeaderView: FlippedView {
   }
 }
 
-private final class CardView: FlippedView {
+private final class CardView: FlippedView, KiwiRestyled {
   var pane: Pane
   weak var owner: OverviewView?
   /// The part that flies between its place in the window and its place here.
@@ -332,6 +332,7 @@ private final class CardView: FlippedView {
     if painted != area.size { repaint() }
   }
 
+  func kiwiRestyle() { restyle() }
   func restyle() {
     guard bounds.width > 0 else { return }
     let waiting = pane.state == "waiting", dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -341,10 +342,10 @@ private final class CardView: FlippedView {
       shade.shadowOpacity = waiting ? 0.55 : dark ? 0.5 : 0.22
       shade.shadowRadius = waiting ? 16 : 12
       shade.shadowOffset = CGSize(width: 0, height: waiting ? 0 : 5)
-      rim.borderWidth = waiting ? 2.5 : pane.state == "failed" ? 1.5 : 1
+      rim.borderWidth = (waiting ? 2.5 : pane.state == "failed" ? 1.5 : 1) + (KiwiDisplay.contrast ? 1 : 0)
       rim.borderColor = waiting ? NSColor.systemOrange.cgColor : pane.state == "failed" ? NSColor.systemRed.withAlphaComponent(0.75).cgColor
-        : (dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.14)).cgColor
-      ring.borderWidth = selected ? 3.5 : 0
+        : KiwiDisplay.contrast ? kiwiHairline.cgColor : (dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.14)).cgColor
+      ring.borderWidth = selected ? (KiwiDisplay.contrast ? 5 : 3.5) : 0
       ring.borderColor = NSColor.controlAccentColor.cgColor
       picture.backgroundColor = shade.backgroundColor
     }
@@ -451,12 +452,12 @@ private final class CardView: FlippedView {
   // MARK: VoiceOver
 
   override func accessibilityLabel() -> String? { pane.label }
-  override func accessibilityHelp() -> String? { "Goes to this pane" }
+  override func accessibilityHelp() -> String? { "Goes to this pane. Arrow keys choose, or press Return" }
   override func isAccessibilitySelected() -> Bool { selected }
   override func accessibilityPerformPress() -> Bool { owner?.choose(self); return owner != nil }
 }
 
-private final class OverviewView: FlippedView, NSTextFieldDelegate {
+private final class OverviewView: FlippedView, NSTextFieldDelegate, KiwiRestyled {
   let fonts: Fonts
   let paints = DispatchGroup()
   var pixelScale: CGFloat = 2
@@ -470,7 +471,7 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
   private(set) var selection: Int32 = 0
   private var progress: CGFloat = 0
   var margins = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) { didSet { needsLayout = true } }
-  var still = false // Reduce Motion
+  private var still: Bool { KiwiDisplay.still }
   private var pointer: NSPoint?
 
   init(fonts: Fonts) {
@@ -479,7 +480,7 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     wantsLayer = true
     backdrop.material = .fullScreenUI; backdrop.blendingMode = .behindWindow; backdrop.state = .active
     addSubview(backdrop)
-    scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
+    scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.automaticallyAdjustsContentInsets = false
     scroll.borderType = .noBorder
     body.wantsLayer = true
     scroll.documentView = body
@@ -489,10 +490,10 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     field.isBordered = false; field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none
     field.font = .systemFont(ofSize: 15); field.placeholderString = "Filter panes"; field.delegate = self
     field.cell?.isScrollable = true; field.cell?.usesSingleLineMode = true
-    field.setAccessibilityLabel("Filter panes")
+    kiwiName(field, "Filter panes", "Arrow keys choose a pane. Return goes to it, Escape closes")
     glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
     glass.contentTintColor = .secondaryLabelColor
-    glass.setAccessibilityElement(false)
+    kiwiDecoration(glass)
     bar.addSubview(glass); bar.addSubview(field)
     addSubview(bar)
     counts.font = .systemFont(ofSize: 12); counts.alignment = .center
@@ -535,7 +536,7 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     let line = NSMutableAttributedString(string: (shown.count < content.panes.count ? "\(shown.count) of " : "") + (content.panes.count == 1 ? "1 pane" : "\(content.panes.count) panes"), attributes: [.foregroundColor: NSColor.secondaryLabelColor])
     if waiting > 0 { line.append(NSAttributedString(string: "   ·   \(waiting) waiting for you", attributes: [.foregroundColor: NSColor.systemOrange, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])) }
     if failed > 0 { line.append(NSAttributedString(string: "   ·   \(failed) failed", attributes: [.foregroundColor: NSColor.systemRed])) }
-    if waiting > 0 { line.append(NSAttributedString(string: "   ·   Tab to jump", attributes: [.foregroundColor: NSColor.tertiaryLabelColor])) }
+    if waiting > 0 { line.append(NSAttributedString(string: "   ·   Tab to jump", attributes: [.foregroundColor: kiwiFaint])) }
     let center = NSMutableParagraphStyle(); center.alignment = .center
     line.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: line.length))
     if counts.attributedStringValue != line { counts.attributedStringValue = line }
@@ -547,8 +548,10 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
   }
   private func visibleGroups() -> [Int] { shown.reduce(into: []) { if $0.last != $1.pane.group { $0.append($1.pane.group) } } }
 
+  private var typing = false
   /// Show the panes that match and let them glide to their new places.
   func filter() {
+    typing = true; defer { typing = false }
     let before = Dictionary(uniqueKeysWithValues: shown.map { ($0.pane.id, $0.thumbnail.offsetBy(dx: $0.frame.minX, dy: $0.frame.minY)) })
     shown = content.panes.filter(matches).compactMap { cards[$0.id] }
     let ids = Set(shown.map(\.pane.id))
@@ -558,6 +561,7 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     if !ids.contains(selection), let first = shown.first(where: { $0.pane.state == "waiting" }) ?? shown.first { select(first.pane.id, speak: true) }
     arrange()
     tally()
+    if progress >= 1 { kiwiSaySoon("overview", shown.isEmpty ? nothing.stringValue : "\(shown.count) of \(content.panes.count) panes. \(selected?.pane.label ?? "")") }
     guard progress >= 1, window != nil else { return }
     let curve = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
     for card in shown where !still {
@@ -583,14 +587,15 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     tint()
   }
 
+  func kiwiRestyle() { tint() }
   private func tint() {
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, lines = KiwiDisplay.contrast
       bar.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.12) : NSColor.white.withAlphaComponent(0.7)).cgColor
-      bar.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.1)).cgColor
+      bar.layer?.borderColor = lines ? kiwiHairline.cgColor : (dark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.1)).cgColor
       for tray in trays {
         tray.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.07) : NSColor.black.withAlphaComponent(0.05)).cgColor
-        tray.borderColor = (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.05)).cgColor
+        tray.borderColor = lines ? kiwiHairline.cgColor : (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.05)).cgColor
       }
     }
     for card in cards.values { card.restyle() }
@@ -652,8 +657,7 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
     guard speak else { return }
     let extra = CGFloat(20)
     body.scrollToVisible(card.frame.insetBy(dx: -extra, dy: -extra).offsetBy(dx: 0, dy: card.frame.minY < scroll.documentVisibleRect.midY ? -80 : 0))
-    // The keyboard stays in the filter field, so VoiceOver has to be told.
-    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: card.pane.label, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    if NSApp.currentEvent?.type == .keyDown, !typing { kiwiSay(card.pane.label, urgent: true) } // the keyboard stays in the field, so VoiceOver has to be told
   }
 
   func step(_ dx: Int, _ dy: Int) {
@@ -814,11 +818,10 @@ private final class OverviewView: FlippedView, NSTextFieldDelegate {
   func post(_ kind: Int32, _ pane: Int32 = 0) { events.append((kind, pane)); wakeLua() }
   func take() -> (Int32, Int32)? { events.isEmpty ? nil : events.removeFirst() }
 
-  var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  var still: Bool { KiwiDisplay.still }
 
   func begin(_ window: NSWindow?, fonts: Fonts) {
     let view = OverviewView(fonts: fonts)
-    view.still = still
     view.onChoose = { [weak self] id in self?.chosen(id) }
     view.onCancel = { [weak self] in self?.cancel() }
     self.view = view
@@ -1046,6 +1049,7 @@ public func kiwi_overview_picture(_ path: UnsafePointer<CChar>, _ width: Double,
   view.move(to: progress)
   for _ in 0..<3 { view.paints.wait(); view.showPainted() }
   stage.displayIfNeeded()
+  kiwiAudit(view)
   CATransaction.flush()
   let scale = view.pixelScale
   guard let layer = view.layer, let space = CGColorSpace(name: CGColorSpace.sRGB),

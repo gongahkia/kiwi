@@ -24,8 +24,19 @@ private func clockText(_ seconds: Double) -> String { // as in command_status.lu
 private func agoText(_ seconds: Double) -> String { seconds < 60 ? "now" : seconds < 3600 ? "\(Int(seconds / 60))m ago" : "\(Int(seconds / 3600))h ago" }
 
 // The panel is black in light mode too, like the notch it continues, so its colors are fixed.
-private let bright = NSColor.white, soft = NSColor(white: 1, alpha: 0.62)
-private func symbolAndColor(_ entry: Entry) -> (symbol: String, color: NSColor) {
+private let bright = NSColor.white
+@MainActor private var soft: NSColor { NSColor(white: 1, alpha: KiwiDisplay.contrast ? 0.9 : 0.62) }
+private func state(_ entry: Entry) -> String { // what the symbol and its color say
+  switch entry.kind {
+  case "password", "bell": ""
+  case "waiting": "needs you"
+  case "failed", "pin_failed": "failed"
+  case "done", "pin_passed": "finished"
+  case "pin_waiting": "pinned"
+  default: entry.trouble == "error" ? "reports an error" : entry.trouble == "paused" ? "paused" : "running"
+  }
+}
+@MainActor private func symbolAndColor(_ entry: Entry) -> (symbol: String, color: NSColor) {
   switch entry.kind {
   case "password": return ("key.fill", .systemYellow)
   case "waiting": return ("hand.raised.fill", .systemOrange)
@@ -87,6 +98,8 @@ private extension Entry {
 
 @MainActor private class Hover: NSView {
   var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
+  var focused = false { didSet { if focused != oldValue { needsDisplay = true } } } // where the keyboard is, while the panel has it
+  func ring() { if focused { kiwiRing(bounds, radius - 1) } }
   var radius: CGFloat { 10 }
   var action: (() -> Void)?
   override func updateTrackingAreas() {
@@ -100,9 +113,10 @@ private extension Entry {
   override func mouseDown(with event: NSEvent) {}
   override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { action?() } }
   override func draw(_ dirty: NSRect) {
-    guard hovered else { return }
-    NSColor(white: 1, alpha: 0.11).setFill(); NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    if hovered { NSColor.white.wash(0.11).setFill(); NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill() }
+    ring()
   }
+  override func isAccessibilityFocused() -> Bool { focused }
   override func accessibilityRole() -> NSAccessibility.Role? { .button }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityPerformPress() -> Bool { action?(); return true }
@@ -125,14 +139,20 @@ private extension Entry {
       for (index, option) in (entry.options ?? []).enumerated() {
         let button = NSButton(title: option, target: self, action: #selector(answer(_:)))
         button.bezelStyle = .rounded; button.controlSize = .small; button.tag = index + 1; button.toolTip = option
+        button.refusesFirstResponder = true; button.setAccessibilityHelp("After Focus Notch, press \(index + 1)")
         button.appearance = NSAppearance(named: .darkAqua); button.identifier = .init("answer \(token) \(index + 1)")
         buttons.append(button); addSubview(button)
       }
     }
-    setAccessibilityLabel(entry.title)
+    setAccessibilityLabel([entry.title, state(entry)].filter { !$0.isEmpty }.joined(separator: ", "))
+    setAccessibilityHelp("Shows its pane. After Focus Notch, arrow keys choose and you press Return")
     tick(0)
   }
   required init?(coder: NSCoder) { fatalError() }
+  override func accessibilityRole() -> NSAccessibility.Role? { buttons.isEmpty ? .button : .group }
+  override func accessibilityChildren() -> [Any]? { buttons }
+  /// Numbers on the answers, while they are keys.
+  func number(_ on: Bool) { for button in buttons { button.title = (on ? "\(button.tag)  " : "") + (button.toolTip ?? "") }; needsLayout = true }
   /// A question that can be answered here is shown whole, and so are its choices: nobody should approve half a command.
   private func words(_ width: CGFloat) -> CGFloat { entry.token == nil ? 15 : max(15, ceil(detail.sizeThatFits(NSSize(width: width - 54, height: 400)).height)) }
   private func stacked(_ width: CGFloat) -> Bool { buttons.reduce(CGFloat(buttons.count - 1) * 6) { $0 + ceil($1.intrinsicContentSize.width) } > width - 54 }
@@ -143,7 +163,7 @@ private extension Entry {
     detail.stringValue = entry.detail(waited); time.stringValue = entry.time(waited)
     ring.fraction = entry.fraction(waited)
     ring.isHidden = ring.fraction == nil; icon.isHidden = !ring.isHidden
-    setAccessibilityValue([detail.stringValue, time.stringValue].joined(separator: ", "))
+    setAccessibilityValue([detail.stringValue, time.stringValue].filter { !$0.isEmpty }.joined(separator: ", "))
   }
   override func layout() {
     super.layout()
@@ -170,11 +190,14 @@ private extension Entry {
     super.init(frame: .zero)
     addSubview(icon); addSubview(name)
     action = { kiwiNotch.choose(choice) }
-    setAccessibilityLabel(title)
+    setAccessibilityLabel(title); setAccessibilityHelp("After Focus Notch, arrow keys choose and you press Return")
   }
   required init?(coder: NSCoder) { fatalError() }
+  override var radius: CGFloat { 9 }
+  override func accessibilityChildren() -> [Any]? { [] }
   override func draw(_ dirty: NSRect) {
-    NSColor(white: 1, alpha: hovered ? 0.2 : 0.1).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+    NSColor.white.wash(hovered ? 0.2 : 0.1).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+    ring()
   }
   override func layout() {
     super.layout()
@@ -255,6 +278,8 @@ private enum Stage: String { case idle, compact, peek, open }
       words.alignment = name == nil ? .center : .right
       words.frame = NSRect(x: box.maxX - right, y: box.midY - 8, width: max(0, right - (name == nil ? 0 : 12)), height: 16)
       name?.frame = NSRect(x: box.minX + (marked ? 34 : 12), y: box.midY - 8, width: named, height: 16)
+      for part in [mark, name] as [NSView?] { part?.setAccessibilityElement(false); if let image = part as? NSImageView { image.cell?.setAccessibilityElement(false) } }
+      kiwiName(words, [lead.title, state(lead), words.stringValue].filter { !$0.isEmpty }.joined(separator: ", "))
       wing = (mark, words, lead)
       parts = [mark] + (timed ? [words] : []) + [name].compactMap { $0 }
       let others = listing.items.filter { $0.id != lead.id && !$0.kind.hasPrefix("pin_passed") }.count
@@ -293,6 +318,8 @@ private enum Stage: String { case idle, compact, peek, open }
       }
     }
     for part in parts { content.addSubview(part) }
+    targets = parts.compactMap { $0 as? Hover }
+    if keyed { rows.forEach { $0.number(true) }; focus(min(max(0, at), targets.count - 1)) }
     let large = next == .peek || next == .open
     move(Self.outline(box, ear: large ? 10 : real ? 6 : 8, radius: large ? 24 : 11), larger: next == .open || before == .idle || next == .peek, animated: animated && before != next)
     // The old content fades where it stands and the new comes in just behind the edge that uncovers it.
@@ -314,7 +341,7 @@ private enum Stage: String { case idle, compact, peek, open }
       let from = layer.presentation()?.path ?? layer.path
       layer.removeAnimation(forKey: "kiwi-notch")
       CATransaction.begin(); CATransaction.setDisableActions(true); layer.path = path; CATransaction.commit()
-      guard animated, let from, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { continue }
+      guard animated, let from, !KiwiDisplay.still else { continue }
       let spring = CASpringAnimation(keyPath: "path") // a little bounce on the way out, none on the way back
       spring.fromValue = from; spring.toValue = path
       spring.mass = 1; spring.stiffness = larger ? 320 : 420; spring.damping = larger ? 26 : 42
@@ -327,10 +354,36 @@ private enum Stage: String { case idle, compact, peek, open }
     if let (mark, words, lead) = wing {
       let text = look.beside.contains("time") ? lead.time(waited, percent: look.progress == "percent") : ""
       if !text.isEmpty && text.count != words.stringValue.count { return show(.compact, animated: false) } // 9:59 to 10:00 needs more room
-      if !text.isEmpty { words.stringValue = text }
+      if !text.isEmpty { words.stringValue = text; kiwiName(words, [lead.title, state(lead), text].filter { !$0.isEmpty }.joined(separator: ", ")) }
       (mark as? Ring)?.fraction = lead.fraction(waited)
     }
     rows.forEach { $0.tick(waited) }
+  }
+
+  // MARK: keyboard, only after Focus Notch
+
+  var keyed: Bool { (window as? NotchPanel)?.keyed == true }
+  private var at = 0, targets: [Hover] = []
+  override var acceptsFirstResponder: Bool { keyed }
+  override var accessibilityFocusedUIElement: Any? { keyed && targets.indices.contains(at) ? targets[at] : self }
+  func focus(_ next: Int) {
+    for target in targets { target.focused = false }
+    guard keyed, targets.indices.contains(next) else { return }
+    at = next; targets[at].focused = true
+    kiwiMoved(to: targets[at])
+  }
+  override func keyDown(with event: NSEvent) {
+    let count = targets.count, row = targets.indices.contains(at) ? targets[at] as? Row : nil
+    switch event.keyCode {
+    case 53: kiwiNotch.leave(restoring: true)
+    case 125, 124: focus(min(count - 1, at + 1)) // down and right
+    case 126, 123: focus(max(0, at - 1))
+    case 48: if count > 0 { focus((at + (event.modifierFlags.contains(.shift) ? count - 1 : 1)) % count) }
+    case 36, 76, 49: if !event.isARepeat, targets.indices.contains(at) { let action = targets[at].action; kiwiNotch.leave(restoring: false); action?() }
+    default:
+      if !event.isARepeat, let row, let number = Int(event.charactersIgnoringModifiers ?? ""), let button = row.buttons.first(where: { $0.tag == number }) { row.answer(button); kiwiNotch.leave(restoring: true) }
+      else if !event.isARepeat { NSSound.beep() }
+    }
   }
 
   // The area that counts as the panel: the notch itself when idle, where nothing is drawn.
@@ -392,7 +445,9 @@ private enum Stage: String { case idle, compact, peek, open }
 @MainActor func kiwiNotchPreview(_ view: NSView?, _ look: NotchLook) { (view as? NotchSample)?.look = look }
 
 private final class NotchPanel: NSPanel {
-  override var canBecomeKey: Bool { false } // it never takes the keyboard from the app in front
+  var keyed = false // after Focus Notch; otherwise it never takes the keyboard from the app in front
+  override var canBecomeKey: Bool { keyed }
+  override func resignKey() { super.resignKey(); if keyed { kiwiNotch.leave(restoring: false) } }
   override var canBecomeMain: Bool { false }
   override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame } // AppKit would push it below the menu bar
 }
@@ -460,6 +515,7 @@ private final class NotchPanel: NSPanel {
     else if listing.flash != nil && listing.serial != serial && view.look.stay > 0 {
       serial = listing.serial
       view.show(.peek, animated: true)
+      if NSApp.isActive, let row = view.rows.first { kiwiSay([row.accessibilityLabel(), row.accessibilityValue() as? String].compactMap { $0 }.joined(separator: ", ")) } // from elsewhere there is a notification
       close(after: view.rows.first?.buttons.isEmpty == false ? max(12, view.look.stay) : view.look.stay)
     } else if view.stage != .peek { view.show(rest, animated: true) }
     else if view.entry(listing.flash) == nil && closing == nil { view.show(rest, animated: true) }
@@ -485,7 +541,7 @@ private final class NotchPanel: NSPanel {
   }
   func close(after seconds: Double) {
     closing?.invalidate()
-    closing = later(seconds) { [self] in closing = nil; if !inside { view?.show(rest, animated: true); schedule() } }
+    closing = later(seconds) { [self] in closing = nil; if !inside && view?.keyed != true { view?.show(rest, animated: true); schedule() } }
   }
   func pointer(inside now: Bool) {
     inside = now
@@ -502,6 +558,23 @@ private final class NotchPanel: NSPanel {
     if view.look.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     view.show(.open, animated: true); schedule()
   }
+  /// Opens it with the keyboard in it. Returns whether there is a panel to open.
+  func takeKeyboard() -> Bool {
+    guard let panel, let view else { return false }
+    origin = NSApp.keyWindow
+    panel.keyed = true
+    if view.stage == .open { view.show(.open, animated: false) } else { open() }
+    panel.makeKey(); panel.makeFirstResponder(view); view.focus(0)
+    return true
+  }
+  func leave(restoring: Bool) {
+    guard let panel, panel.keyed else { return }
+    panel.keyed = false; view?.focus(-1)
+    if restoring { origin?.makeKey() }
+    origin = nil
+    view?.show(rest, animated: true); schedule()
+  }
+  private weak var origin: NSWindow?
   func clicked() { if view?.stage != .open { opening?.invalidate(); opening = nil; open() } }
   func choose(_ choice: String) {
     chosen.append(choice)
@@ -538,6 +611,8 @@ public func kiwi_notch_take() -> UnsafePointer<CChar>? {
   return UnsafePointer(kiwiNotch.handedOver)
 }
 
+@MainActor @_cdecl("kiwi_notch_focus") public func kiwi_notch_focus() -> Int32 { kiwiNotch.takeKeyboard() ? 1 : 0 }
+
 /// For the checks. "describe"; "enter" and "leave" move the pointer; "press N" and "choose NAME" click.
 /// "picture STAGE notch|plain PATH JSON" draws a stage without a window.
 @MainActor @_cdecl("kiwi_notch_test")
@@ -554,7 +629,7 @@ public func kiwi_notch_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<CC
     let size = NSSize(width: 640, height: 600), view = NotchView(frame: NSRect(origin: .zero, size: size))
     view.notch = parts[2] == "notch" ? NSSize(width: 179, height: 32) : NSSize(width: 12, height: 24); view.real = parts[2] == "notch"
     view.listing = listing; view.receivedAt = monotonic(); view.look = listing.look ?? NotchLook()
-    view.show(stage, animated: false); view.layoutSubtreeIfNeeded()
+    KiwiDisplay.pretend = []; view.show(stage, animated: false); view.layoutSubtreeIfNeeded(); kiwiAudit(view)
     guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1280, pixelsHigh: 1200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let context = NSGraphicsContext(bitmapImageRep: image) else { return nil }
     NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context

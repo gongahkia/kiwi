@@ -1939,7 +1939,8 @@ the bottom of the pane, and the pane shows what was on screen at that moment.
 | Go to the previous or next change on screen | `Left`, `Right`; hold to go faster |
 | Go to the previous or next command | `Option+Left`, `Option+Right`, or click a mark |
 | Go to the oldest moment, or to now | `Home`, `End` |
-| Play or pause | `Space`, or the play button; the button beside it switches between 1×, 4× and 16× |
+| Play or pause | `Space`, or the play button |
+| Play at 1×, 4× or 16× | `S`, or the button beside it |
 | Return to the present | `Esc`, `Command+Shift+R`, or **Now** |
 
 The label says how far back you are, for example "Viewing 2 minutes ago", with
@@ -2107,6 +2108,10 @@ Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
 
+**Kiwi > Focus Notch** (`focus-notch-panel`) opens it with the keyboard in it: arrows or Tab
+choose, Return shows the pane or presses the button, a number gives that answer, and Escape
+goes back to where you typed. Otherwise the panel never takes the keyboard.
+
 ## Mascot
 
 With `mascot = true` a small kiwi lives in the window and reacts to what you run. It is
@@ -2173,7 +2178,7 @@ has three parts, for ordinary commands as well as coding agents:
 - **Settled:** failures you have seen and agents at their prompt.
 
 Click a row to go to its pane. By keyboard: the arrows select, Return goes to the pane or
-into the reply field, `A` approves, `D` declines, a digit takes that choice, `S` settles
+into the reply field, `A` approves, `D` declines, `M` shows more choices, a digit takes that choice, `S` settles
 a finished one, `/` searches and Escape goes back to the terminal. Press Command+I
 again there to close it. Windows under 560 points wide do not show it, and neither
 does the quick terminal. `inbox = true` opens it when Kiwi starts.
@@ -2239,8 +2244,9 @@ or text. The notes have the same three commands in their own menu.
 
 Texts are shown side by side or inline. Changed words are marked, unchanged stretches are
 folded (click to open), and spaces can be ignored at line ends or everywhere. Command+G and
-Shift+Command+G, or `n` and `p`, go to the next and previous change. Drag over lines and press
-Command+C to copy from that side; the buttons at the top copy a whole side. What you choose in
+Shift+Command+G, or `n` and `p`, go to the next and previous change. The up and down arrows
+choose a line, with Shift several, left and right change sides, and Return opens a fold. Drag over
+lines or choose them and press Command+C to copy from that side; the buttons at the top copy a whole side. What you choose in
 the window lasts until you quit or change the setting.
 
 | Setting | Values |
@@ -2552,6 +2558,26 @@ panes. It does not enable background blur or change window decorations.
 The GLFW host requests an alpha-capable framebuffer and selects a supported
 surface alpha mode. macOS/Metal is verified locally. An unsupported surface rejects the configuration instead of silently ignoring it.
 Native GPU readback is available with `make appearance-smoke`.
+
+## Accessibility
+
+Kiwi follows what is set in **System Settings > Accessibility > Display**, and changes as soon
+as you change it there:
+
+| macOS setting | In Kiwi |
+| --- | --- |
+| Reduce motion | Panels appear without moving, marks and the mascot stand still, scroll bars go without a fade |
+| Reduce transparency | `background-opacity` is ignored and the terminal is solid |
+| Increase contrast | Lines around cards, fields and panes, darker small text, a thicker mark for the keyboard |
+| Differentiate without color | Failed and waiting parts of charts, timelines and progress lines are hatched or broken, and changed words in Compare are underlined |
+
+The accent color, the scroll bar setting and the double-click speed follow macOS too.
+
+Every panel works by keyboard. Turn on **Keyboard navigation** in System Settings > Keyboard to
+reach buttons with Tab, as in other apps. VoiceOver reads each control with its name and state,
+and the key that does the same where there is one. What changes by itself, such as the number of
+results, is said once it stops changing. What a person hears has not been tried with VoiceOver
+yet; `docs/ACCESSIBILITY.md` says what is checked.
 
 ## Custom shaders
 

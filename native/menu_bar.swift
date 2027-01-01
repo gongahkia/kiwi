@@ -159,7 +159,7 @@ private final class BadgeView: NSImageView {
   }
   /// The dots move only while that means something: not for a server that has run for an hour.
   var moves: Bool {
-    guard listing.icon == "running", look.moves, progress == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+    guard listing.icon == "running", look.moves, progress == nil, !KiwiDisplay.still else { return false }
     let waited = monotonic() - receivedAt
     return listing.items.contains { $0.group == "running" && ($0.elapsed ?? 0) + waited < 3600 }
   }
@@ -357,6 +357,8 @@ public func kiwi_menu_bar_set(_ json: UnsafePointer<CChar>?) -> Int32 {
   kiwiMenuBar.show(listing)
   return 1
 }
+
+@MainActor func kiwiMenuBarRestyle() { if kiwiMenuBar.item != nil { kiwiMenuBar.draw() } }
 
 /// What the user chose since the last call: a pane's number, the name of a button, an answer, or NULL.
 @MainActor @_cdecl("kiwi_menu_bar_take")

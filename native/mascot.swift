@@ -203,7 +203,7 @@ private func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath { CGPath
     default: break
     }
   }
-  private func removeMotions() { for layer in [bird, body, head, hat, shadow, extras, eye, glint, near] as [CALayer] { layer.removeAllAnimations() } }
+  func removeMotions() { for layer in [bird, body, head, hat, shadow, extras, eye, glint, near] as [CALayer] { layer.removeAllAnimations() } }
 
   private func hop(times: Int, height: CGFloat) {
     var up: [CGFloat] = [0], squash: [CGFloat] = [0]
@@ -245,12 +245,12 @@ private func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath { CGPath
 }
 
 /// The bird in a window or in the notch panel. It takes no clicks: one on it is noticed and still goes to what is below.
-@MainActor final class MascotView: NSView {
+@MainActor final class MascotView: NSView, KiwiRestyled {
   let bird = KiwiBird()
   private(set) var side: CGFloat = 48, resting = MascotPose.idle, moment: MascotPose?
   private var mirrored = false, liveliness = 1, sleepAfter = 300.0, count = 0
   private var momentEnds = 0.0, stirred = 0.0, greeted = 0.0, next: Timer?, watching: NSObjectProtocol?, clicks: Any?
-  private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  private var still: Bool { KiwiDisplay.still }
   private static func now() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e9 }
   static let moments: [MascotPose: Double] = [.celebrating: 5, .sad: 9, .waiting: 4]
   var ticking: Bool { next != nil }
@@ -295,6 +295,7 @@ private func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath { CGPath
   }
 
   private var shown: Bool { !isHiddenOrHasHiddenAncestor && window?.occlusionState.contains(.visible) == true }
+  func kiwiRestyle() { if still { bird.removeMotions(); bird.calm() }; wait() } // Reduce Motion came on or went off
   private func update() {
     let now = Self.now()
     if moment != nil && now >= momentEnds { moment = nil; stirred = max(stirred, momentEnds) }

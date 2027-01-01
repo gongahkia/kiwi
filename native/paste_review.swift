@@ -43,12 +43,14 @@ private struct Review: Decodable {
     text.frame = NSRect(x: 0, y: 0, width: inner, height: box)
 
     popup.addItems(withTitles: review.choices.map(\.title)); popup.selectItem(at: min(max(review.chosen - 1, 0), review.choices.count - 1))
-    popup.target = self; popup.action = #selector(choose); popup.setAccessibilityLabel("How to paste")
-    let how = NSStackView(views: [NSTextField(labelWithString: "Paste:"), popup]); how.spacing = 8
+    popup.target = self; popup.action = #selector(choose); kiwiName(popup, "How to paste")
+    let lead = NSTextField(labelWithString: "Paste:"); kiwiDecoration(lead) // the pop-up button's name says it
+    let how = NSStackView(views: [lead, popup]); how.spacing = 8
     note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor; note.isSelectable = false
     note.preferredMaxLayoutWidth = inner; note.widthAnchor.constraint(equalToConstant: inner).isActive = true
-    note.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true // two lines, so nothing jumps
-    how.isHidden = review.choices.count < 2; note.isHidden = how.isHidden
+    let notes = review.choices.map { choice -> CGFloat in note.stringValue = choice.note ?? ""; return choice.note == nil ? 0 : ceil(note.sizeThatFits(NSSize(width: inner, height: 1000)).height) }
+    note.heightAnchor.constraint(equalToConstant: notes.max() ?? 0).isActive = true // room for the longest, so nothing jumps
+    how.isHidden = review.choices.count < 2; note.isHidden = how.isHidden || notes.max() == 0
 
     let cancel = NSButton(title: "Cancel", target: self, action: #selector(stop(_:))); cancel.keyEquivalent = "\u{1b}"
     let paste = NSButton(title: "Paste", target: self, action: #selector(stop(_:))); paste.tag = 1; paste.hasDestructiveAction = true // and so without Return
@@ -81,7 +83,9 @@ private struct Review: Decodable {
       shown.append(NSAttributedString(string: run.t, attributes: look))
     }
     text.textStorage?.setAttributedString(shown); text.scroll(.zero)
-    note.stringValue = choice.note ?? ""
+    note.stringValue = choice.note ?? ""; note.cell?.setAccessibilityElement(choice.note != nil)
+    popup.setAccessibilityHelp(choice.note); popup.cell?.setAccessibilityHelp(choice.note)
+    if panel.isVisible { kiwiSaySoon("paste", choice.note ?? "", after: 0.3) }
   }
 
   var answer = 0
@@ -108,19 +112,9 @@ public func kiwi_paste_review(_ pointer: UnsafeMutableRawPointer?, _ json: Unsaf
 
 /// Draws the sheet for the tests, without showing it, as it looks with choice `chosen`.
 @MainActor @_cdecl("kiwi_paste_review_picture")
-public func kiwi_paste_review_picture(_ json: UnsafePointer<CChar>, _ dark: Int32, _ path: UnsafePointer<CChar>) -> Int32 {
-  _ = NSApplication.shared
+public func kiwi_paste_review_picture(_ json: UnsafePointer<CChar>, _ look: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>) -> Int32 {
   guard let review = try? JSONDecoder().decode(Review.self, from: Data(String(cString: json).utf8)), !review.choices.isEmpty else { return 0 }
   let it = PasteReview(review)
-  it.panel.appearance = NSAppearance(named: dark != 0 ? .darkAqua : .aqua)
   guard let content = it.panel.contentView else { return 0 }
-  content.layoutSubtreeIfNeeded()
-  guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return 0 }
-  it.panel.effectiveAppearance.performAsCurrentDrawingAppearance {
-    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-    NSColor.windowBackgroundColor.setFill(); content.bounds.fill()
-    NSGraphicsContext.restoreGraphicsState()
-  }
-  content.cacheDisplay(in: content.bounds, to: image)
-  return (try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(cString: path)))) != nil ? 1 : 0
+  return drawOffscreen(content, look: String(cString: look), to: String(cString: path)) ? 1 : 0
 }
