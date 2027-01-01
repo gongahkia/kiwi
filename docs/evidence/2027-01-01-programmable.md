@@ -41,6 +41,12 @@ Requests may now be 64 KiB instead of 4, and `send-text` 24,576 bytes instead of
 - It found one mistake: hiding the inbox or notes while the keyboard was elsewhere
   would have moved the keyboard there instead.
 
+## Flaky
+
+- The PTY test `foreground tells the folder of a program started after cd on the same line`
+  failed once in a full `make check` and then passed 12 times alone. It probably looked
+  before zsh had run the `cd`. The test is older than this work and was left as it is.
+
 ## Not checked
 
 - Nothing was looked at in a window: script lines in the right-click menu, script text in the
