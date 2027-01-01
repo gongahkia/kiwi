@@ -41,7 +41,7 @@ private func words(_ value: Any?) -> String {
     let focus = holder || (view?.acceptsFirstResponder == true && control?.refusesFirstResponder != true) || (control != nil && control!.isEnabled && control!.refusesFirstResponder == false)
     place = within + "/" + (name.isEmpty ? role.rawValue : String(name.prefix(40)))
     tree.append(String(repeating: "  ", count: depth) + [role.rawValue, name, value == name ? "" : String(value.prefix(160)), help, pressed.contains(role) ? off ? "off" : focus ? "focus" : "key" : ""].joined(separator: " | ").replacingOccurrences(of: "\n", with: "⏎"))
-    said += [label, title, value]
+    said += [label, title, titled, value] // macOS 15 names a button through a text field inside it
     if name.isEmpty && !quiet.contains(role) { problems.append("\(place): \(role.rawValue) has no name") }
     if role == .unknown { problems.append("\(place): has no role") }
     if pressed.contains(role) && role != .textArea {
