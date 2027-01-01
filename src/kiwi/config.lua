@@ -104,6 +104,10 @@ Config.edit_template = [[# Kiwi configuration
 # notch-buttons = new-window, quick-terminal, overview
 # notch-display = notch
 # notch-in-full-screen = true
+# palette-show = tabs, projects, settings
+# palette-recent-commands = 8
+# command-history = session
+# command-history-days = 90
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -427,6 +431,10 @@ local function defaults()
     notch_buttons = { ["new-window"] = true, ["quick-terminal"] = true, overview = true, settings = false },
     notch_display = "notch",
     notch_in_full_screen = true,
+    palette_show = { tabs = true, projects = true, settings = true },
+    palette_recent_commands = 8,
+    command_history = "session",
+    command_history_days = 90,
     agent_changes = true,
     inbox = false,
     notes_sidebar = false,
@@ -698,6 +706,7 @@ Config.lists = {
   ["notch-show"] = { "commands", "results", "pins", "passwords", "bells", "agents" },
   ["notch-beside"] = { "mark", "time", "name" },
   ["notch-buttons"] = { "new-window", "quick-terminal", "overview", "settings" },
+  ["palette-show"] = { "tabs", "projects", "settings" },
 }
 local bounds = { ["menu-bar-list-length"] = { 1, 30 }, ["menu-bar-failed-minutes"] = { 0, 1440 },
   ["notch-after"] = { 1, 3600 }, ["notch-stay"] = { 0, 60 }, ["notch-width"] = { 360, 600 } }
@@ -816,6 +825,14 @@ local function apply_value(config, key, raw, line)
     local value = tonumber(parse_string(raw, line))
     if not value or not (value >= 0 and value <= 2) then error("configuration line " .. line .. " notch-hover-delay must be 0 to 2 seconds") end
     config.notch_hover_delay = value
+  elseif key == "palette-recent-commands" then
+    config.palette_recent_commands = parse_integer(raw, line, 0, 50)
+  elseif key == "command-history" then
+    local value = parse_string(raw, line)
+    if value ~= "off" and value ~= "session" and value ~= "saved" then error("configuration line " .. line .. " command-history must be off, session or saved") end
+    config.command_history = value
+  elseif key == "command-history-days" then
+    config.command_history_days = parse_integer(raw, line, 0, 3650)
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "notes-sidebar" or key == "notes-spelling" or key == "compare-words" then

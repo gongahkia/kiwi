@@ -1206,7 +1206,8 @@ test("widget_button_does_not_answer_a_shell_started_by_hand", function()
   Assert.truthy(not session.transcript:find("5494:", 1, true))
 end)
 
-local function verify_compared_runs(shell, executable)
+-- `instead(run, state, child, wait)` takes the place of the comparison.
+local function verify_compared_runs(shell, executable, instead)
   local Terminal = require("kiwi.session.terminal")
   local Panel = require("kiwi.app.command_panel")
   local Compare = require("kiwi.app.command_compare")
@@ -1227,7 +1228,7 @@ local function verify_compared_runs(shell, executable)
       function(name) return environment[name] end)
     assert(additions.KIWI_SHELL_INTEGRATION, reason)
     for name, value in pairs(additions) do environment[name] = value end
-    terminal = Terminal.new({ columns = 100, rows = 24 })
+    terminal = Terminal.new({ columns = 100, rows = 24, state_options = { command_regions = { clock = Metrics.monotonic_seconds } } })
     local state = Terminal.state(terminal)
     child = Pty.spawn(command, 100, 24, environment, { cwd = directory })
     local function wait(label, predicate)
@@ -1264,6 +1265,7 @@ local function verify_compared_runs(shell, executable)
       end)
       return state.command_regions.by_id[newest()]
     end
+    if instead then return instead(run, state, child, wait) end
     write("started\nPASS one\nPASS two\nran in 0.12s\n")
     Assert.equal(run("/bin/cat  'results'").command_text, "/bin/cat  'results'")
     Assert.equal(run("/bin/echo 100%").command_text, "/bin/echo 100%")
@@ -1286,6 +1288,45 @@ for _, shell in ipairs({ "zsh", "fish", "nu" }) do -- Bash does not report its c
   local path = command_path(shell)
   if path then test("integrated_" .. shell .. "_compares_two_runs_by_command_line", function() verify_compared_runs(shell, path) end)
   else io.stdout:write("SKIP compared runs PTY check (", shell, " unavailable).\n") end
+end
+
+-- What a shell really reports reaches the log, private commands do not, and a recent one goes to the prompt without running.
+for _, shell in ipairs({ "zsh", "fish", "nu" }) do
+  local path = command_path(shell)
+  if path then test("integrated_" .. shell .. "_fills_the_command_log", function()
+    verify_compared_runs(shell, path, function(run, state, child, wait)
+      local Panel = require("kiwi.app.command_panel")
+      local Status = require("kiwi.terminal.command_status")
+      local file = os.tmpname()
+      os.remove(file)
+      local log, history = require("kiwi.session.command_log").new({ path = file }), Status.new_history()
+      log:configure("saved", 90)
+      local function settle(line) run(line); Status.observe(state, history, function(region, source) log:observe(region, source) end) end
+      local ok, problem = pcall(function()
+        settle("/bin/sleep 0.3"); settle(" /bin/echo unseen"); settle("/bin/echo --token hunter2"); settle("/bin/cat nothing-here"); settle("/bin/echo  'two  spaces'")
+        local entries = log:list()
+        Assert.equal(#entries, 3)
+        Assert.equal(entries[1].command, "/bin/sleep 0.3"); Assert.truthy(entries[1].seconds >= 0.2 and entries[1].seconds < 5); Assert.equal(entries[1].status, 0)
+        Assert.truthy(entries[1].directory:find("kiwi-pty-compare", 1, true), entries[1].directory)
+        Assert.equal(entries[2].status, 1); Assert.equal(entries[3].command, "/bin/echo  'two  spaces'")
+        local saved = assert(io.open(file, "rb")); local text = saved:read("*a"); saved:close()
+        Assert.truthy(not text:find("unseen", 1, true) and not text:find("hunter2", 1, true))
+        local regions = #state.command_regions.regions
+        child:enqueue(assert(Panel.submission({ kind = "edit" }, state, Panel.prompt(state, child:is_foreground(), true), true, false, entries[1].command)))
+        wait("the command at the prompt", function()
+          for row = 0, state.rows - 1 do
+            local line = {}
+            for column = 0, state.columns - 1 do line[#line + 1] = state:visible_row(row).cells[column].glyph or " " end
+            if row == state.active_screen.cursor.row and table.concat(line):find("/bin/sleep 0.3", 1, true) then return true end
+          end
+        end)
+        Assert.equal(#state.command_regions.regions, regions); Assert.truthy(Panel.prompt(state, child:is_foreground()))
+      end)
+      os.remove(file); os.remove(file .. ".lock")
+      assert(ok, problem)
+    end)
+  end)
+  else io.stdout:write("SKIP command log PTY check (", shell, " unavailable).\n") end
 end
 
 test("a_window_of_resistant_children_uses_one_shutdown_grace_period", function()

@@ -183,6 +183,10 @@ notch-width = 420
 notch-buttons = new-window, quick-terminal, overview
 notch-display = notch
 notch-in-full-screen = true
+palette-show = tabs, projects, settings
+palette-recent-commands = 8
+command-history = session
+command-history-days = 90
 inbox = false
 notes-sidebar = false
 notes-scope = project
@@ -416,7 +420,7 @@ session), `Ctrl+Shift+D` and `Ctrl+Shift+Alt+D` (fresh-shell counterparts,
 with the latter choosing an existing window),
 `Ctrl+Shift+W` (close pane), `Ctrl+Shift+Alt+T` (undo close),
 `Ctrl+Shift+Enter` (split right), and `Ctrl+Shift+J` (split down).
-`Ctrl+Shift+P` opens the command palette.
+`Ctrl+Shift+P` opens the [command palette](#command-palette).
 
 ### Paste protection
 
@@ -566,17 +570,14 @@ can use `action:enter-mode:NAME` and `action:exit-mode` too.
 
 Kiwi exposes these actions through its `File`
 and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
-Down, Commands, and Settings), and a searchable AppKit palette. Press Enter or click a result to run it. Press
-Escape to dismiss the dialog, or click outside when the search is empty or
-has no matches. The palette shows current keyboard shortcuts and matches
-title and description text case-insensitively. It accepts up to 80
-total entries after configuration. Add an entry with
+Down, Commands, and Settings), and a searchable [command palette](#command-palette). It accepts up to 120
+actions after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
 inside a field require a quoted value using `\"` and `\\`; title/description
 are bounded NUL-free UTF-8 (128/256 bytes), and a directive is bounded to 512
 bytes. Up to 128 directives are retained while the final catalogue is capped at
-80 entries. An empty `command-palette-entry =` clears the accumulated default
+120 entries. An empty `command-palette-entry =` clears the accumulated default
 and custom entries before later entries are applied. An entry may invoke only the
 documented workspace actions except `command-palette` itself, so it cannot
 recurse, execute a command, send text, or emit terminal control bytes. These
@@ -1646,6 +1647,67 @@ kiwi.view("todo", {
 - `parse` and `run` can use `kiwi.log` and `kiwi.quote` but not the rest of
   `kiwi`. Limits: 32 views, 16 keys each, 2,048 rows, 512 bytes per row, 3 KiB
   per command and 256 KiB of output.
+
+## Command palette
+
+Command+Shift+P on macOS opens it. Type a few letters of what you want, in order: `nt` finds
+New Tab, `gst` finds `git status`, `split r` finds Split Right. Capitals and accents don't
+matter. Starts of words and letters in a row count most, and the letters that matched are
+marked. Words are also looked up in the grey text beside the title, so `contrast` finds the
+Appearance page. Return or a click chooses; the line at the bottom says what that does.
+
+Before you type, it lists your recent commands, then open tabs, actions with their shortcuts,
+saved projects and the pages of Settings.
+
+- **Recent commands** are typed at the prompt for you to check, and never run. They are
+  searched as far back as the history goes. They are left out when the shell is not at its
+  prompt, as while a program runs, and when it has no bracketed paste. A sign marks one that
+  failed the last time. One with several lines is shown on one.
+- `palette-recent-commands` (default 8, at most 50) is how many show before you type;
+  `0` leaves commands out altogether.
+- `palette-show` lists what else to offer besides actions: `tabs`, `projects` and
+  `settings`, or `none`.
+
+### Command history
+
+Kiwi notes each command that finishes, for recent commands and [Command Stats](#command-stats):
+the command, its folder, when it ran, how long it took and its exit status. Never its output.
+
+| `command-history` | |
+| --- | --- |
+| `session` (default) | In memory. Gone when Kiwi quits. |
+| `saved` | Also in `~/Library/Application Support/io.github.gongahkia.kiwi/command-history`, which only you can read. It stays on this Mac. |
+| `off` | Nothing is noted, and recent commands and Command Stats stay empty. |
+
+A saved history holds at most about 10,000 commands from the last `command-history-days`
+(default 90, `0` for no limit). **Clear History…** in Command Stats empties it and deletes the
+file. Changing the setting does not: the file stays until you clear it. Turning `saved` on
+keeps what this launch has already noted.
+
+Commands typed after a space are never noted. Neither are ones that look as if they hold a
+secret, such as `--token abc`, `PASSWORD=abc`, a password in an address, or a known kind of
+key. This is a guess from the text: it also leaves out some harmless commands, and it cannot
+know every secret. Put a space in front of a command you want to keep out.
+
+The shell has to report the command: zsh, fish and Nushell do so with Kiwi's
+[shell integration](#configuration), Bash does not. A shell on another computer counts too
+when it has the integration.
+
+## Command stats
+
+**Window > Command Stats**, or `Command Stats` in the palette (`show-command-stats`), shows
+what you run most, what is slow, what fails and where the time goes: today, in the last 7 or
+30 days, or in all. Choose a folder to count only what ran there and below it, and
+**Programs** to count `git status` and `git diff` together.
+
+- *Usually takes* is the middle value: half the runs took less.
+- Editors, pagers and other full-screen programs count as commands but not as time.
+- A command stopped with Control-C counts neither as failed nor as passed.
+- Red in a bar is the part that failed. Point at it for the numbers.
+- A double click or Return types the command at the prompt of the window you came from.
+
+It covers what the [command history](#command-history) holds, so by default only since Kiwi
+started. **Keep on This Mac** sets `command-history = saved`.
 
 ## Pane overview
 

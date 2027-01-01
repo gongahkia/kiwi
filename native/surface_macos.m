@@ -23,12 +23,6 @@ extern void kiwi_cocoa_accessibility_set_overlay(NSView *view, NSView *overlay);
 typedef void (*KiwiCocoaMenuCallback)(void *userdata, uint32_t action);
 typedef int (*KiwiCocoaAutomationCallback)(void *userdata, uint32_t action);
 
-typedef struct KiwiCocoaCommandPaletteEntry {
-  const char *title;
-  const char *description;
-  const char *shortcut;
-} KiwiCocoaCommandPaletteEntry;
-
 enum {
   KIWI_COCOA_MENU_NEW_TAB = 1,
   KIWI_COCOA_MENU_NEW_WINDOW = 2,
@@ -89,34 +83,6 @@ enum {
 - (void)handleAppleEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
 @end
 
-@interface KiwiCocoaPaletteRowView : NSTableRowView
-@end
-
-@implementation KiwiCocoaPaletteRowView
-// Focus stays in the search field, so draw the selection with the accent colour as
-// Spotlight and the Xcode Open Quickly panel do.
-- (BOOL)isEmphasized { return YES; }
-@end
-
-@interface KiwiCocoaCommandPalette : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSWindowDelegate> {
- @public
-  KiwiCocoaMenuCallback callback;
-  void *userdata;
-  NSWindow *_parent;
-  NSPanel *_panel;
-  NSSearchField *_search;
-  NSTableView *_table;
-  NSArray *_entries;
-  NSMutableArray *_filtered;
-  NSTextField *_empty;
-  BOOL _invoked;
-}
-- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count heading:(NSString *)heading;
-- (void)show;
-- (void)close;
-- (void)invokeSelection:(id)sender;
-@end
-
 static NSMutableDictionary *kiwi_cocoa_menu_registrations;
 static KiwiCocoaMenuDispatcher *kiwi_cocoa_menu_dispatcher;
 static KiwiCocoaMenuRegistration *kiwi_cocoa_active_menu_registration;
@@ -130,7 +96,6 @@ static NSMutableSet *kiwi_cocoa_notification_clicks;
 static NSMutableArray<NSString *> *kiwi_cocoa_notification_answers;
 static NSString *kiwi_cocoa_notification_answer;
 static NSMutableDictionary *kiwi_cocoa_progress_registrations;
-static NSMutableDictionary *kiwi_cocoa_command_palette_registrations;
 static NSString *const KIWI_COCOA_TABBING_IDENTIFIER = @"io.github.gongahkia.kiwi";
 static NSUInteger kiwi_cocoa_next_notification_identifier;
 
@@ -513,251 +478,6 @@ static uint32_t kiwi_cocoa_automation_event_for_action(uint32_t action) {
     default: return 0;
   }
 }
-
-@implementation KiwiCocoaCommandPalette
-
-- (id)initWithWindow:(NSWindow *)window entries:(const KiwiCocoaCommandPaletteEntry *)entries count:(size_t)count heading:(NSString *)heading {
-  self = [super init];
-  if (self == nil) return nil;
-  _parent = [window retain];
-  _entries = [[NSMutableArray alloc] initWithCapacity:count];
-  _filtered = [[NSMutableArray alloc] initWithCapacity:count];
-  for (size_t index = 0; index < count; index += 1) {
-    NSString *title = [[NSString alloc] initWithUTF8String:entries[index].title];
-    NSString *description = [[NSString alloc] initWithUTF8String:entries[index].description];
-    NSString *shortcut = [NSString stringWithUTF8String:entries[index].shortcut];
-    if (title == nil || description == nil || shortcut == nil || title.length == 0) {
-      [title release];
-      [description release];
-      [self release];
-      return nil;
-    }
-    NSDictionary *entry = [[NSDictionary alloc] initWithObjectsAndKeys:
-        @(index + 1), @"row",
-        title, @"title", description, @"description", shortcut, @"shortcut", nil];
-    [(NSMutableArray *)_entries addObject:entry];
-    [entry release];
-    [title release];
-    [description release];
-  }
-  // A titled panel keeps key-window behaviour, the shadow and rounded corners; hiding its
-  // title bar gives the borderless look of Spotlight and Xcode's Open Quickly.
-  _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 520.0, 340.0)
-                                        styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView)
-                                          backing:NSBackingStoreBuffered defer:NO];
-  if (_panel == nil) {
-    [self release];
-    return nil;
-  }
-  _panel.title = heading ?: @"Command Palette";
-  _panel.titleVisibility = NSWindowTitleHidden;
-  _panel.titlebarAppearsTransparent = YES;
-  _panel.movable = NO;
-  for (NSWindowButton button = NSWindowCloseButton; button <= NSWindowZoomButton; button += 1) {
-    [_panel standardWindowButton:button].hidden = YES;
-  }
-  _panel.hidesOnDeactivate = YES;
-  _panel.appearance = window.effectiveAppearance; // the window's theme can differ from the system's
-  _panel.releasedWhenClosed = NO;
-  _panel.delegate = self;
-  NSVisualEffectView *content = [[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 520.0, 340.0)] autorelease];
-  content.material = NSVisualEffectMaterialMenu;
-  content.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-  content.state = NSVisualEffectStateActive;
-  _panel.contentView = content;
-  _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(12.0, 298.0, 496.0, 30.0)];
-  _search.placeholderString = heading != nil && ![heading isEqualToString:@"Command Palette"] ? heading : @"Search Commands";
-  _search.font = [NSFont systemFontOfSize:15.0];
-  _search.controlSize = NSControlSizeLarge;
-  _search.delegate = self;
-  _search.target = self;
-  _search.action = @selector(searchChanged:);
-  [_search setSendsSearchStringImmediately:YES];
-  [content addSubview:_search];
-  NSBox *separator = [[[NSBox alloc] initWithFrame:NSMakeRect(0.0, 288.0, 520.0, 1.0)] autorelease];
-  separator.boxType = NSBoxSeparator;
-  [content addSubview:separator];
-  _table = [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 504.0, 280.0)];
-  NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"command"];
-  column.width = 488.0;
-  [_table addTableColumn:column];
-  [column release];
-  _table.headerView = nil;
-  _table.rowHeight = 44.0;
-  _table.intercellSpacing = NSMakeSize(0.0, 2.0);
-  _table.backgroundColor = NSColor.clearColor;
-  if (@available(macOS 11.0, *)) _table.style = NSTableViewStyleInset;
-  _table.dataSource = self;
-  _table.delegate = self;
-  _table.target = self;
-  _table.doubleAction = @selector(invokeSelection:);
-  [_table setAccessibilityLabel:@"Commands"];
-  NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(8.0, 8.0, 504.0, 278.0)];
-  scroll.documentView = _table;
-  scroll.drawsBackground = NO;
-  scroll.hasVerticalScroller = YES;
-  scroll.autohidesScrollers = YES;
-  [content addSubview:scroll];
-  [scroll release];
-  _empty = [[NSTextField labelWithString:@"No Matching Commands"] retain];
-  _empty.font = [NSFont systemFontOfSize:15.0 weight:NSFontWeightMedium];
-  _empty.textColor = NSColor.secondaryLabelColor;
-  _empty.alignment = NSTextAlignmentCenter;
-  _empty.frame = NSMakeRect(8.0, 135.0, 504.0, 22.0);
-  _empty.hidden = YES;
-  [content addSubview:_empty];
-  [self refresh];
-  return self;
-}
-
-- (void)dealloc {
-  [self close];
-  _panel.delegate = nil;
-  [_search release];
-  [_table release];
-  [_empty release];
-  [_panel release];
-  [_entries release];
-  [_filtered release];
-  [_parent release];
-  [super dealloc];
-}
-
-- (void)refresh {
-  NSString *query = _search == nil ? @"" : _search.stringValue;
-  [_filtered removeAllObjects];
-  for (NSDictionary *entry in _entries) {
-    NSString *title = [entry objectForKey:@"title"];
-    NSString *description = [entry objectForKey:@"description"];
-    if (query.length == 0 || [title rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound ||
-        [description rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound) {
-      [_filtered addObject:entry];
-    }
-  }
-  [_table reloadData];
-  _empty.hidden = _filtered.count > 0;
-  if (_filtered.count > 0) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
-}
-
-- (NSTableRowView *)tableView:(NSTableView *)tableView rowViewForRow:(NSInteger)row {
-  (void)tableView;
-  (void)row;
-  return [[[KiwiCocoaPaletteRowView alloc] initWithFrame:NSZeroRect] autorelease];
-}
-
-// Like Spotlight, the palette goes away when the user clicks elsewhere.
-- (void)windowDidResignKey:(NSNotification *)notification {
-  (void)notification;
-  if (_panel.visible) [self close];
-}
-
-- (void)show {
-  [self refresh];
-  if (_parent != nil) {
-    [_parent addChildWindow:_panel ordered:NSWindowAbove];
-    // Upper third of the parent window, where Spotlight-style panels open.
-    NSRect parent = _parent.frame;
-    NSRect frame = _panel.frame;
-    CGFloat top = NSMaxY(parent) - MIN(NSHeight(parent) * 0.18, 140.0);
-    frame.origin = NSMakePoint(round(NSMidX(parent) - NSWidth(frame) / 2), round(top - NSHeight(frame)));
-    [_panel setFrame:frame display:NO];
-  } else {
-    [_panel center];
-  }
-  [_panel makeKeyAndOrderFront:nil];
-  [_panel makeFirstResponder:_search];
-}
-
-- (void)close {
-  if (_parent != nil && _panel != nil && _panel.parentWindow == _parent) [_parent removeChildWindow:_panel];
-  [_panel orderOut:nil];
-}
-
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-  (void)tableView;
-  return (NSInteger)_filtered.count;
-}
-
-- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-  (void)column;
-  NSTableCellView *cell = [tableView makeViewWithIdentifier:@"kiwi-command-palette-cell" owner:self];
-  if (cell == nil) {
-    cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 470.0, 42.0)] autorelease];
-    cell.identifier = @"kiwi-command-palette-cell";
-    NSTextField *title = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 20.0, 333.0, 18.0)];
-    title.editable = NO;
-    title.bezeled = NO;
-    title.drawsBackground = NO;
-    title.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
-    title.lineBreakMode = NSLineBreakByTruncatingTail;
-    cell.textField = title;
-    [cell addSubview:title];
-    [title release];
-    NSTextField *description = [[NSTextField alloc] initWithFrame:NSMakeRect(8.0, 3.0, 454.0, 16.0)];
-    description.tag = 9001;
-    description.editable = NO;
-    description.bezeled = NO;
-    description.drawsBackground = NO;
-    description.textColor = NSColor.secondaryLabelColor;
-    description.font = [NSFont systemFontOfSize:11.0];
-    [cell addSubview:description];
-    [description release];
-    NSTextField *shortcut = [NSTextField labelWithString:@""];
-    shortcut.frame = NSMakeRect(345.0, 12.0, 117.0, 18.0);
-    shortcut.tag = 9002;
-    shortcut.alignment = NSTextAlignmentRight;
-    shortcut.textColor = NSColor.secondaryLabelColor;
-    shortcut.font = [NSFont monospacedSystemFontOfSize:12.0 weight:NSFontWeightRegular];
-    shortcut.lineBreakMode = NSLineBreakByTruncatingHead;
-    [cell addSubview:shortcut];
-  }
-  NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
-  cell.textField.stringValue = [entry objectForKey:@"title"];
-  NSTextField *detail = [cell viewWithTag:9001];
-  detail.stringValue = [entry objectForKey:@"description"];
-  const BOOL path = [detail.stringValue hasPrefix:@"/"] || [detail.stringValue hasPrefix:@"~"];
-  detail.lineBreakMode = path ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-  ((NSTextField *)[cell viewWithTag:9002]).stringValue = [entry objectForKey:@"shortcut"];
-  return cell;
-}
-
-- (void)searchChanged:(id)sender {
-  (void)sender;
-  [self refresh];
-}
-
-- (void)invokeSelection:(id)sender {
-  (void)sender;
-  NSInteger row = _table.selectedRow;
-  if (row < 0 || row >= (NSInteger)_filtered.count || _invoked) return;
-  _invoked = YES;
-  NSDictionary *entry = [_filtered objectAtIndex:(NSUInteger)row];
-  [[self retain] autorelease];
-  [self close];
-  if (callback != NULL) callback(userdata, [[entry objectForKey:@"row"] unsignedIntValue]);
-}
-
-- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-  (void)control;
-  if (textView.hasMarkedText) return NO;
-  if ((command == @selector(moveDown:) || command == @selector(moveUp:)) && _filtered.count > 0) {
-    NSInteger row = MIN(MAX(0, _table.selectedRow + (command == @selector(moveDown:) ? 1 : -1)),
-                        (NSInteger)_filtered.count - 1);
-    [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-    [_table scrollRowToVisible:row];
-    return YES;
-  }
-  if (command == @selector(insertNewline:)) {
-    [self invokeSelection:nil];
-    return YES;
-  }
-  if (command == @selector(cancelOperation:)) {
-    [self close];
-    return YES;
-  }
-  return NO;
-}
-@end
 
 static NSValue *kiwi_cocoa_progress_window_key(GLFWwindow *window) {
   NSWindow *native_window = kiwi_cocoa_native_window(window);
@@ -1886,6 +1606,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Pane Overview", KIWI_ACTION_SHOW_OVERVIEW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Command Stats", KIWI_ACTION_SHOW_COMMAND_STATS)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Inbox", KIWI_ACTION_SHOW_INBOX)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Notes", KIWI_ACTION_SHOW_NOTES)];
@@ -2320,99 +2041,6 @@ void kiwi_cocoa_menu_remove(GLFWwindow *window) {
       native_window.toolbar = nil;
       if (!NSEqualRects(native_window.frame, frame)) [native_window setFrame:frame display:NO];
     }
-  }
-}
-
-int kiwi_cocoa_command_palette_show(GLFWwindow *window,
-                                    const KiwiCocoaCommandPaletteEntry *entries,
-                                    size_t count, const char *heading, KiwiCocoaMenuCallback callback,
-                                    void *userdata) {
-  @autoreleasepool {
-    NSWindow *native_window = kiwi_cocoa_native_window(window);
-    NSValue *key = kiwi_cocoa_menu_window_key(window);
-    if (![NSThread isMainThread] || native_window == nil || key == nil || entries == NULL ||
-        callback == NULL || count == 0 || count > 80) {
-      kiwi_surface_set_error("Cocoa command palette needs a main-thread window, callback, and one through 64 entries");
-      return 0;
-    }
-    NSString *title = heading != NULL && strlen(heading) <= 256 ? [NSString stringWithUTF8String:heading] : nil;
-    if (heading != NULL && title == nil) {
-      kiwi_surface_set_error("Cocoa command palette heading must be bounded UTF-8");
-      return 0;
-    }
-    for (size_t index = 0; index < count; index += 1) {
-      if (entries[index].title == NULL || entries[index].description == NULL || entries[index].shortcut == NULL ||
-          entries[index].title[0] == '\0' || strlen(entries[index].title) > 128 ||
-          strlen(entries[index].description) > 256 || strlen(entries[index].shortcut) > 128) {
-        kiwi_surface_set_error("Cocoa command palette received an invalid bounded entry");
-        return 0;
-      }
-    }
-    if (kiwi_cocoa_command_palette_registrations == nil) {
-      kiwi_cocoa_command_palette_registrations = [[NSMutableDictionary alloc] init];
-    }
-    KiwiCocoaCommandPalette *existing = [kiwi_cocoa_command_palette_registrations objectForKey:key];
-    if (existing != nil) {
-      [existing close];
-      [kiwi_cocoa_command_palette_registrations removeObjectForKey:key];
-    }
-    KiwiCocoaCommandPalette *palette = [[KiwiCocoaCommandPalette alloc] initWithWindow:native_window entries:entries count:count heading:title];
-    if (palette == nil) {
-      kiwi_surface_set_error("Cocoa command palette could not copy valid UTF-8 entries");
-      return 0;
-    }
-    palette->callback = callback;
-    palette->userdata = userdata;
-    [kiwi_cocoa_command_palette_registrations setObject:palette forKey:key];
-    [palette show];
-    [palette release];
-    return 1;
-  }
-}
-
-void kiwi_cocoa_command_palette_remove(GLFWwindow *window) {
-  @autoreleasepool {
-    NSValue *key = kiwi_cocoa_menu_window_key(window);
-    KiwiCocoaCommandPalette *palette = key == nil ? nil : [kiwi_cocoa_command_palette_registrations objectForKey:key];
-    if (palette != nil) [palette close];
-    if (key != nil && kiwi_cocoa_command_palette_registrations != nil) {
-      [kiwi_cocoa_command_palette_registrations removeObjectForKey:key];
-    }
-  }
-}
-
-int kiwi_cocoa_command_palette_invoke_smoke(GLFWwindow *window) {
-  @autoreleasepool {
-    if (![NSThread isMainThread]) {
-      kiwi_surface_set_error("Cocoa command palette smoke needs the main thread");
-      return 0;
-    }
-    NSValue *key = kiwi_cocoa_menu_window_key(window);
-    KiwiCocoaCommandPalette *palette = key == nil ? nil : [kiwi_cocoa_command_palette_registrations objectForKey:key];
-    if (palette == nil || !palette->_panel.isVisible || palette->_filtered.count == 0) {
-      kiwi_surface_set_error("Cocoa command palette smoke needs a visible palette with an entry");
-      return 0;
-    }
-    [palette invokeSelection:nil];
-    return 1;
-  }
-}
-
-int kiwi_cocoa_palette_test_select(GLFWwindow *window, const char *label, int invoke) {
-  @autoreleasepool {
-    NSValue *key = kiwi_cocoa_menu_window_key(window);
-    KiwiCocoaCommandPalette *palette = key == nil ? nil : [kiwi_cocoa_command_palette_registrations objectForKey:key];
-    NSString *query = label != NULL ? [NSString stringWithUTF8String:label] : nil;
-    if (palette == nil || !palette->_panel.visible || query.length == 0) return 0;
-    palette->_search.stringValue = query;
-    [palette searchChanged:nil];
-    for (NSUInteger index = 0; index < palette->_filtered.count; ++index) {
-      if (![[palette->_filtered[index] objectForKey:@"title"] isEqualToString:query]) continue;
-      [palette->_table selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
-      if (invoke) [palette invokeSelection:nil];
-      return 1;
-    }
-    return 0;
   }
 }
 

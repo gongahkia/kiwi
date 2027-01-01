@@ -14,7 +14,7 @@ private struct Item: Decodable {
 private struct Section: Decodable { var title: String?, items: [Item] }
 private struct Page: Decodable { var id: String, title: String, icon: String, color: String, preview: String?, file: Bool?, groups: [Section] }
 private struct Theme: Decodable { var foreground: String, background: String, palette: [String], font: String, size: Double, opacity: Double, cursor: String }
-private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme, menu_bar: MenuBarLook, notch: NotchLook }
+private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, page: String?, others: [String], theme: Theme, menu_bar: MenuBarLook, notch: NotchLook }
 
 private func color(_ hex: String) -> NSColor {
   let value = Int(hex.dropFirst(), radix: 16) ?? 0
@@ -483,6 +483,7 @@ private final class ThemePreview: NSView {
 @MainActor @_cdecl("kiwi_settings_show")
 public func kiwi_settings_show(_ json: UnsafePointer<CChar>, _ front: Int32) -> Int32 {
   guard let listing = try? JSONDecoder().decode(Listing.self, from: Data(String(cString: json).utf8)) else { return 0 }
+  if let page = listing.page { kiwiSettings.page = page; kiwiSettings.search.stringValue = "" }
   kiwiSettings.show(listing, front: front != 0)
   return 1
 }
