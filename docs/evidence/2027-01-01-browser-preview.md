@@ -111,3 +111,6 @@ not exist yet. Failures with "front gave other" came from test programs of other
 Open: three times in about 90 runs Kiwi did not answer for 20 seconds after Command-Option-O in the page's own
 window, each time while such programs were running. It did not happen in 42 later runs, 12 of them with a program that
 tried to take the keyboard. The cause is not known. The check now leaves `*.no-answer.txt`, with every thread's stack.
+
+On GitHub's macOS 15, WebKit refuses a link to a file outside the opened folder without telling Kiwi, so the page stays
+and no words appear. The file is not opened on either version.

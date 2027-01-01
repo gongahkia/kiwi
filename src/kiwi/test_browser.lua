@@ -73,13 +73,14 @@ local function stream(id, script, options)
   local target = { kind = "stream", pipe = pipe, title = options and options.title, network = options and options.network }
   assert(browser:open(id, target)); place(id); os.remove(pipe)
 end
-local only = os.getenv("KIWI_BROWSER_TESTS")
+local only, failures = os.getenv("KIWI_BROWSER_TESTS"), 0
+local system = tonumber(output("sw_vers -productVersion"):match("^%d+")) -- WebKit differs between versions of macOS
 local function part(name, run)
   if only and not name:find(only) then return end
   local started = now()
   local ok, reason = xpcall(run, debug.traceback)
   io.stdout:flush()
-  if not ok then io.stderr:write("FAIL ", name, "\n", reason, "\n"); os.exit(1) end
+  if not ok then io.stderr:write("FAIL ", name, "\n", reason, "\n"); failures = failures + 1; return end -- the rest still runs: another Mac can have several
   if windows[1] then assert(api.test(windows[1], "active") == "no", name .. ": the test became the active app") end
   io.stdout:write(("PASS %s (%.1f s)\n"):format(name, now() - started)); io.stdout:flush()
 end
@@ -93,7 +94,7 @@ if pictures == "--again" then
       open(1, "localhost:" .. port .. "/cookie"); title(1, "seen=yes")
     end)
   end
-  os.exit(0)
+  os.exit(failures > 0 and 1 or 0)
 end
 if pictures == "--clear" then -- from Settings, before any page has opened
   window(900, 600); equal(test(1, "clear"), ""); os.exit(0)
@@ -105,7 +106,7 @@ end
 local port = base
 native(); window(900, 600)
 if pictures == "--dev-servers" then require("kiwi.test_browser_servers")({ part = part, equal = equal, has = has, write = write, shell = shell, output = output, until_ = until_, ask = ask, open = open, loaded = loaded, title = title,
-  strip = strip, spin = spin, test = test, configure = configure, browser = browser, base = base, work = work, now = now, answers = answers, controllers = controllers }); os.exit(0) end
+  strip = strip, spin = spin, test = test, configure = configure, browser = browser, base = base, work = work, now = now, answers = answers, controllers = controllers }); os.exit(failures > 0 and 1 or 0) end
 serve("web", port)
 until_("the server", function() return answers(port) end)
 
@@ -126,7 +127,8 @@ part("a local file with its folder, and nothing outside it", function()
   equal(ask(1, "run", "return getComputedStyle(document.body).color").value, "rgb(1, 2, 3)")
   equal(ask(1, "run", "return [window.inside === true, window.outside === true].join()").value, "true,false")
   equal(ask(1, "run", "try { return await (await fetch('note.txt')).text() } catch (e) { return 'refused' }").value, "refused")
-  ask(1, "run", "document.getElementById('out').click()"); strip(1, "outside the folder"); equal(browser:facts(1).title, "Site")
+  ask(1, "run", "document.getElementById('out').click()"); if system >= 26 then strip(1, "outside the folder") else spin(1) end -- older ones refuse it without telling Kiwi
+  equal(browser:facts(1).title, "Site")
   ask(1, "run", "document.getElementById('sub').click()"); title(1, "Two")
   has(read(work .. "/web.log"), "/innerframe"); assert(not read(work .. "/web.log"):find("outerframe"))
   write(work .. "/else/alone.html", "x") -- a file in the home folder may load nothing beside it
@@ -471,4 +473,5 @@ if pictures then
     end
   end)
 end
+if failures > 0 then io.stderr:write(failures, " parts of the browser preview failed\n"); os.exit(1) end
 print("the browser preview passed")
