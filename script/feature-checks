@@ -1,0 +1,743 @@
+#!/usr/bin/env python3
+"""Try features in real Kiwi windows with real shells, one feature at a time.
+
+Each check has a make target, listed in docs/TESTING.md. It opens windows and takes the
+keyboard, so leave the Mac alone meanwhile. With KIWI_UNSEEN=1 nothing appears and the Mac
+stays usable, but then only what Kiwi believes is checked, not what the screen shows.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMMAND, SHIFT, CONTROL = 1 << 20, 1 << 17, 1 << 18
+UNSEEN = os.environ.get("KIWI_UNSEEN") == "1"
+
+
+def load_driver():
+    path = ROOT / "script" / "desktop-workflow-smoke"
+    loader = importlib.machinery.SourceFileLoader("kiwi_desktop_workflow", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+driver = load_driver()
+wait_for = driver.wait_for
+
+
+class Check:
+    """One Kiwi with its own home folder and settings file."""
+
+    def __init__(self, name, work, artifacts, settings="", files=(), control=False, mistake=None, **options):
+        self.name, self.work, self.config = name, work, work / "kiwi.conf"
+        if mistake:  # only the usual file, with a mistake in it, and none named on the command line
+            self.config = work / "kiwi" / "config"
+            self.config.parent.mkdir()
+            os.environ["KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG"] = "1"
+        (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\n")
+        for file, text in files:
+            (work / file).write_text(text)
+        self.base = f"live-config-reload = false\nfont-size = 14\nconfirm-close = false\ncursor-style-blink = false\nnotes-folder = {work}/notes\n" + settings
+        self.config.write_text(mistake or self.base)
+        self.kiwi = driver.Kiwi(ROOT, work, artifacts, name, max_seconds=400,
+                                control="check-" + uuid.uuid4().hex[:20] if control else None, **options)
+        os.environ.pop("KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG", None)
+
+    def __enter__(self):
+        self.ready(1)
+        self.send("shell cd ~")
+        self.clear()
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is None:
+                self.kiwi.quit(min(int(number) for number in self.kiwi.send(0, "status")))
+        finally:
+            self.kiwi.__exit__(None)
+
+    def ready(self, window):
+        return self.kiwi.until(window, lambda v: v["bracketed"] and all(v["bracketed"]) and v.get("panes"), f"window {window} has a prompt", 20)
+
+    def view(self, window=1):
+        return self.kiwi.send(0, "status")[str(window)]
+
+    def send(self, command, window=1):
+        return self.kiwi.send(window, command)
+
+    def until(self, test, description, seconds=10, window=1):
+        return self.kiwi.until(window, test, description, seconds)
+
+    def told(self, request, test, description, seconds=10, window=1):
+        """Ask a native view to describe itself until the answer passes."""
+        try:
+            return wait_for(lambda: (lambda text: (text,) if test(text) else None)(self.kiwi.send(window, request) and self.kiwi.last_reply.get("native_text", "")), description, seconds)[0]
+        except AssertionError as error:
+            raise AssertionError(f"{error}. It says: {self.kiwi.last_reply.get('native_text')!r}") from error
+
+    def key(self, code, modifiers, characters, window=1):
+        self.send(f"appkit-key {code} {modifiers} {characters}", window)
+
+    def screen(self, text, description=None, pane=0, window=1, seconds=10):
+        return self.until(lambda v: len(v["previews"]) > pane and any(text in line for line in v["previews"][pane]), description or f"{text!r} on screen", seconds, window)
+
+    def typed(self, window=1):
+        """The command line as the terminal shows it."""
+        view = self.view(window)
+        return "\n".join(line.rstrip() for line in view["previews"][0]).rstrip().rpartition("Kiwi ❯")[2].strip()
+
+    def clear(self, window=1):
+        self.send("action clear-scrollback", window)
+        self.send("shell clear", window)
+        self.until(lambda v: v["previews"][0][0].strip() == "Kiwi ❯", "an empty screen", window=window)
+
+    def place(self, text, pane=0, window=1):
+        """Where the middle of a text on screen is, in points."""
+        view = self.screen(text, pane=pane, window=window)
+        row, line = next((row, line) for row, line in reversed(list(enumerate(view["previews"][pane]))) if text in line)
+        box = view["panes"][pane]
+        return round(box["x"] + (line.index(text) + len(text) / 2) * box["cell_width"], 1), round(box["y"] + (row + 0.5) * box["cell_height"], 1)
+
+    def configure(self, text, window=1):
+        """Replace everything this check set, and apply it."""
+        size = self.kiwi.log_path.stat().st_size
+        self.config.write_text(self.base + text + "\n")
+        self.send("action reload-config", window)
+        time.sleep(0.3)
+        added = self.kiwi.log_path.read_text(errors="replace")[size:]
+        assert "reload rejected" not in added, added
+
+    def shade(self, test, description, window=1):
+        """The color macOS shows behind the text, as (red, green, blue)."""
+        if UNSEEN:
+            return None
+
+        def read():
+            shade = self.kiwi.send(window, "ink")[str(window)].get("shade")
+            color = tuple(int(shade[at:at + 2], 16) for at in (0, 2, 4)) if shade else None
+            return color if color and test(*color) else None
+        try:
+            return wait_for(read, description)
+        except AssertionError as error:
+            raise AssertionError(f"{error}. macOS shows #{self.view(window).get('shade')}") from error
+
+    def still(self, seconds, description):
+        """Nothing is drawn while nothing happens."""
+        before = self.view()["frame"]
+        time.sleep(seconds)
+        drawn = self.view()["frame"] - before
+        assert drawn <= 2, f"{description}: {drawn} frames in {seconds} s"
+
+
+def watch(check):
+    """Repeat a command, chart its number, pause, other speeds, pause while hidden; follow a file through changes."""
+    number = check.work / "number"
+    number.write_text("7\n")
+    check.send("shell cat number | sed 's/^/queue length /'")
+    check.screen("queue length 7")
+    time.sleep(1)
+    check.send("action watch-command")
+    split = check.until(lambda v: v["tree"]["kind"] == "split", "a pane beside it")
+    first = split["tree"]["first"]["pane_id"]
+    check.screen("queue length 7", "the watched command's output", pane=1)
+    for value in (9, 12, 15):
+        number.write_text(f"{value}\n")
+        check.screen(f"queue length {value}", pane=1)
+    rows = check.view()["previews"][1]
+    assert sum(row.startswith("queue length 1") for row in rows) == 1, f"the runs are not in one place: {rows}"
+    check.kiwi.shot(1, "01-watch-chart")
+    check.send("shell print typing-stays > ~/where")
+    check.kiwi.file("where", "typing-stays\n")
+    check.send("action next-pane")
+    check.send("text p")
+    check.screen("Paused", pane=1)
+    number.write_text("99\n")
+    time.sleep(2.5)
+    assert not any("length 99" in row for row in check.view()["previews"][1]), "it ran while paused"
+    check.send("text p")
+    check.screen("queue length 99", "it went on", pane=1)
+    check.send("text +")
+    check.screen("2 s", "a longer interval", pane=1)
+    check.send("text q")
+    check.until(lambda v: v["tree"]["kind"] == "leaf", "q closed it")
+
+    check.configure("watch-interval = 1\nwatch-pause-hidden = true")
+    check.send("shell print x >> runs; wc -l runs")
+    time.sleep(1)
+    check.send("action watch-command")
+    runs = lambda: len((check.work / "runs").read_text().split())
+    wait_for(lambda: runs() > 3, "a watch that counts its runs")
+    check.send("action new-tab")
+    check.ready(2)
+    time.sleep(1.5)
+    before = runs()
+    time.sleep(3)
+    assert runs() == before, f"{runs() - before} runs while its tab was hidden"
+    check.send("action close-pane", 2)
+    wait_for(lambda: runs() > before, "it goes on once its tab is back")
+    check.send("action next-pane")
+    check.send("action close-pane")
+    check.until(lambda v: v["tree"]["kind"] == "leaf" and v["tree"]["pane_id"] == first, "the watch closed and the shell stayed")
+    time.sleep(0.5)
+    before = runs()
+    time.sleep(2.5)
+    assert runs() == before, "the command still runs after its pane closed"
+
+    log = Path("/private/tmp") / f"kiwi-check-{os.getpid()}.log"  # short, so it stays on one line
+    log.write_text("started\n")
+    check.clear()
+    check.send(f"shell print -r -- {log}")
+    x, y = check.place(log.name)
+    check.send(f"click 2 {x} {y} 0")
+    check.until(lambda v: v["panes"][0]["selection"] == str(log), "a double-click selected the path")
+    check.send("action follow-file")
+    check.screen("started", "the file's last lines", pane=1)
+    with log.open("a") as file:
+        file.write("first request\n")
+    check.screen("first request", pane=1)
+    log.rename(check.work / "old.log")
+    log.write_text("new file\n")
+    check.screen("new file", "it went on with the file's replacement", pane=1)
+    log.unlink()
+    time.sleep(1)
+    log.write_text("back again\n")
+    check.screen("back again", "it went on after the file was gone", pane=1)
+    check.kiwi.shot(1, "02-follow")
+    check.send("action next-pane")
+    check.send("text q")
+    check.until(lambda v: v["tree"]["kind"] == "leaf", "q closed it")
+    log.unlink()
+
+
+def paste(check):
+    """The sheet about a risky paste: what it says, Cancel, and every way to paste."""
+    def put(text):
+        (check.work / "clip").write_bytes(text.encode())
+        check.send("clipboard-file clip")
+
+    def ask(text, way, picture=None):
+        """Paste and answer. The sheet holds up Kiwi, so the answer is given before."""
+        put(text)
+        check.send(f"paste-sheet answer {1.2 if picture else 0.5} {way}")
+        if picture:
+            check.kiwi.shot_later(1, picture, 0.8)
+        check.key(9, COMMAND, "v")
+        said = check.told("paste-sheet seen", lambda t: t != "", f"the sheet was asked {way!r}").split("\n")
+        check.until(lambda v: v["appkit"]["key"] and v["appkit"]["terminal_responder"], "the keyboard is back in the terminal")
+        return said
+
+    def line(expected, description):
+        try:
+            wait_for(lambda: check.typed() == expected, description)
+        except AssertionError as error:
+            raise AssertionError(f"{error}. The prompt has {check.typed()!r}, not {expected!r}") from error
+
+    hidden = "$ print one >> ~/ran\none\n$ print t\u200bwo >> ~/ran\ntwo\n"
+    ran = check.work / "ran"
+    said = ask(hidden, "cancel", "01-paste-sheet")
+    assert said[0] == "Paste 4 lines into the terminal?" and "Holds characters you cannot see" in said, said
+    assert "chosen: Without hidden characters" in said, f"the cleaner text is not chosen first: {said}"
+    ways = [row[5:] for row in said if row.startswith("way: ")]
+    assert ways == ["As it is", "Without hidden characters", "Only the commands", "As one line", "One command at a time", "As quoted text"], ways
+    line("", "Cancel pasted nothing")
+    assert not ran.exists()
+
+    ask(hidden, "As it is")
+    check.screen("$ print one", "the text as it was")
+    check.key(32, CONTROL, "u")
+    check.key(8, CONTROL, "c")
+    check.clear()
+    ask(hidden, "Without hidden characters")
+    check.screen("print two >>", "the word without its hidden character")
+    check.key(8, CONTROL, "c")
+    check.clear()
+    ask(hidden, "Only the commands")
+    check.screen("print two >>")
+    assert "$" not in check.typed(), check.typed()
+    assert not ran.exists(), "it ran without Return"
+    check.send("enter ")
+    check.kiwi.file("ran", "one\ntwo\n")
+    ran.unlink()
+    check.clear()
+    ask(hidden, "As one line")
+    line("print one >> ~/ran && print two >> ~/ran", "one line")
+    check.key(32, CONTROL, "u")
+    check.clear()
+    ask(hidden, "As quoted text")
+    check.screen("'print one", "one quoted argument")
+    check.key(8, CONTROL, "c")
+    check.clear()
+
+    ask(hidden, "One command at a time", "02-paste-step")
+    line("print one >> ~/ran", "only the first command")
+    time.sleep(0.5)
+    assert not ran.exists(), "the first ran by itself"
+    check.send("enter ")
+    check.kiwi.file("ran", "one\n")
+    line("print two >> ~/ran", "the second follows at the next prompt")
+    check.send("enter ")
+    check.kiwi.file("ran", "one\ntwo\n")
+    line("", "nothing follows the last")
+    ran.unlink()
+    check.clear()
+    ask(hidden, "One command at a time")
+    line("print one >> ~/ran", "the first command again")
+    check.key(8, CONTROL, "c")
+    time.sleep(0.5)
+    check.send("enter ")
+    time.sleep(0.5)
+    line("", "Control-C ended it")
+    assert not ran.exists()
+
+    said = ask("open https://exampле.com/\u202egnp.exe", "cancel", "03-paste-lookalike")
+    assert {"Letters that only look familiar", "Shows its text in another order"} <= set(said), said
+    check.send("shell cat > ~/typed")
+    check.until(lambda v: v["bracketed"] == [False], "a program that does not mark pasted text")
+    said = ask("one line\n", "Without the last Return")
+    assert "Enters each line at once" in said, said
+    check.screen("one line")
+    check.key(2, CONTROL, "d")
+    check.key(2, CONTROL, "d")
+    check.kiwi.file("typed", "one line")
+    check.ready(1)
+
+    def silent(text, settings, description):
+        check.configure(settings)
+        check.clear()
+        put(text)
+        check.send("paste-sheet answer 0.5 cancel")
+        check.key(9, COMMAND, "v")
+        check.screen(text.split("\n")[0].split("\u200b")[0], description)
+        check.send("paste-sheet seen")
+        assert check.kiwi.last_reply["native_text"] == "", f"{description}: a sheet came"
+        check.key(8, CONTROL, "c")
+        check.send("paste-sheet answer 0.5 ")
+    silent("print plain", "", "harmless text asks nothing")
+    silent("print \u200bhidden", "clipboard-paste-protection = false", "protection that is off asks nothing")
+    silent("rm -i none", "clipboard-paste-protection = true", "a command that deletes asks nothing when less careful")
+    check.configure("")
+    check.clear()
+    said = ask("sudo rm -rf build", "cancel")
+    assert {"Runs as administrator", "Can delete files"} <= set(said), said
+
+
+def ambient(check):
+    """Day and night colors by the clock, the drift between them, a rest without drawing, and turning it off."""
+    def clock(hour, minute=0):
+        now = time.localtime()
+        ahead = (hour - now.tm_hour) * 3600 + (minute - now.tm_min) * 60 - now.tm_sec
+        return f"clock {ahead}"
+
+    def background(test, description):
+        view = check.until(lambda v: v["colors"].get("background") is not None and test(*split(v["colors"]["background"])), description, 15)
+        return split(view["colors"]["background"])
+
+    def split(value):
+        value = int(value)
+        return value >> 16 & 255, value >> 8 & 255, value & 255
+
+    plain = check.view()["colors"]["background"]
+    settings = "ambient-mode = true\nambient-schedule = times\nambient-day-at = 07:00\nambient-night-at = 19:00\nambient-transition = 60\n"
+    check.send(clock(12))
+    check.configure(settings)
+    check.send("shell ls -la /")
+    day = background(lambda *c: sum(c) > 600, "light colors at noon")
+    check.shade(lambda *c: sum(c) > 560, "macOS shows the light background")
+    check.kiwi.shot(1, "01-ambient-noon")
+    time.sleep(1)
+    check.still(3, "ambient mode at rest")
+    check.send(clock(23))
+    night = background(lambda *c: sum(c) < 200, "dark colors at night")
+    check.shade(lambda *c: sum(c) < 240, "macOS shows the dark background")
+    check.kiwi.shot(1, "02-ambient-night")
+    seen = []
+    for hour, minute in ((18, 31), (18, 45), (19, 0), (19, 15), (19, 29)):
+        check.send(clock(hour, minute))
+        time.sleep(0.6)
+        view = check.view()
+        seen.append(sum(split(view["colors"]["background"])))
+        ink = split(view["colors"]["foreground"])
+        assert abs(sum(ink) - seen[-1]) > 150, f"text and background are close at {hour}:{minute}: {ink} on {seen[-1]}"
+        if minute == 0:
+            check.kiwi.shot(1, "03-ambient-dusk")
+    assert seen == sorted(seen, reverse=True) and sum(night) < seen[2] < sum(day), f"the background does not drift from day to night: {seen}"
+    check.send("action new-window")
+    other = check.ready(2)["colors"]["background"]
+    assert abs(sum(split(other)) - seen[-1]) < 20, "another window has other colors"
+    check.send("action close-pane", 2)
+    check.configure("")
+    check.until(lambda v: v["colors"]["background"] == plain, "the theme is back once it is off")
+    check.send("clock 0")
+
+
+def mascot(check):
+    """The kiwi's poses for a command that runs, succeeds and fails, a click, stepping aside, and its other places."""
+    def pose(test, description, seconds=10):
+        return check.told("mascot describe", test, description, seconds)
+
+    check.clear()
+    resting = pose(lambda t: t.startswith("idle shown"), "it stands in the corner")
+    check.kiwi.shot(1, "01-mascot")
+    check.send("shell sleep 3")
+    pose(lambda t: t.startswith("watching"), "it watches a command")
+    check.kiwi.shot(1, "02-mascot-watching")
+    pose(lambda t: t.startswith("celebrating"), "it is glad about one that succeeded")
+    check.kiwi.shot(1, "03-mascot-celebrating")
+    pose(lambda t: t.startswith("idle"), "it calms down", 20)
+    check.send("shell sleep 2; false")
+    pose(lambda t: t.startswith("sad"), "it is sad about one that failed")
+    pose(lambda t: t.startswith("idle"), "it gets over it", 20)
+    sent = check.view()["input_bytes"]
+    check.send("mascot click")
+    check.kiwi.shot(1, "04-mascot-click")
+    assert check.view()["input_bytes"] == sent, "a click on it typed something"
+    check.send("shell for i in {1..40}; do print -r -- ${(l:103::x:)i}; done")
+    check.screen("xxxx")
+    pose(lambda t: " hidden" in t, "it makes room for text")
+    check.clear()
+    pose(lambda t: " shown" in t, "it comes back")
+    check.send("shell less /etc/services")
+    pose(lambda t: " hidden" in t, "it leaves full-screen programs alone")
+    check.send("text q")
+    check.clear()
+    pose(lambda t: " shown" in t, "it is back after the program")
+    settings = "mascot = true\nmascot-after = 1\nmascot-sleep = 2\n"
+    check.configure(settings + "mascot-corner = top-right\nmascot-size = 80")
+    pose(lambda t: " shown" in t and t != resting, "another corner and size")
+    pose(lambda t: t.startswith("asleep"), "it falls asleep", 20)
+    check.kiwi.shot(1, "05-mascot-asleep")
+    check.configure(settings + "mascot-place = title")
+    pose(lambda t: " title" in t, "it moved to the title bar")
+    check.kiwi.shot(1, "06-mascot-title")
+    check.configure("mascot = false")
+    pose(lambda t: t == "", "it is gone")
+
+
+def palette(check):
+    """Command-Shift-P: search, recent commands that do not run, a tab, a settings page; then Command Stats."""
+    def opened(text=None, window=1):
+        check.key(35, COMMAND | SHIFT, "P", window)
+        check.told("palette describe", lambda t: t.startswith("open"), "Command-Shift-P opened the palette", window=window)
+        if text is not None:
+            return check.told("palette type " + text, lambda t: text.split()[0].lower() in t.lower(), f"results for {text!r}", window=window)
+
+    for command in ("print -r -- alpha-command", "sleep 1; print slow", "false"):
+        check.send("shell " + command)
+        check.until(lambda v: v["bracketed"] == [True], "the command ended")
+        time.sleep(0.4)
+    check.send("action new-tab")
+    check.ready(2)
+    check.send("shell cd /usr/share && print -r -- other-tab", 2)
+    check.screen("other-tab", window=2)
+    check.send("action previous-tab", 2)
+    check.until(lambda v: v.get("selected"), "the first tab is in front")
+
+    opened("split right")
+    check.kiwi.shot(1, "01-palette")
+    check.send("palette choose Split Right")
+    check.until(lambda v: v["tree"]["kind"] == "split", "a chosen action ran")
+    check.told("palette describe", lambda t: t.startswith("closed"), "the palette closed")
+    check.send("action close-pane")
+    check.until(lambda v: v["tree"]["kind"] == "leaf", "one pane again")
+
+    check.clear()
+    opened("alpha-command")
+    check.send("palette choose print -r -- alpha-command")
+    wait_for(lambda: check.typed() == "print -r -- alpha-command", "the recent command is at the prompt")
+    time.sleep(0.5)
+    assert sum("alpha-command" in row for row in check.view()["previews"][0]) == 1, "the recent command ran"
+    check.key(32, CONTROL, "u")
+    listing = opened("share")
+    tab = next((row for row in listing.split("\n") if "share" in row), None)
+    assert tab, f"the other tab is not listed: {listing}"
+    check.key(53, 0, "escape")
+    check.told("palette describe", lambda t: t.startswith("closed"), "Escape closed it")
+    check.until(lambda v: v["appkit"]["key"] and v["appkit"]["terminal_responder"], "the keyboard is back in the terminal")
+
+    check.send("action show-command-stats")
+    listing = check.told("stats describe", lambda t: t.startswith("open") and "alpha-command" in t, "Command Stats lists the commands")
+    assert any(row.startswith("false|1|") and "1 (100" in row for row in listing.split("\n")), listing
+    check.kiwi.shot(1, "02-before-stats")
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(check.kiwi.artifacts / "03-command-stats.png")], check=False) if not UNSEEN else None
+    check.send("stats press Programs")
+    check.told("stats describe", lambda t: "\nsleep|" in t or "\nprint|" in t, "by program")
+    check.send("stats press Commands")
+    check.told("stats describe", lambda t: "print -r -- alpha-command" in t, "by command again")
+    check.send("stats press 1")
+    wait_for(lambda: check.typed() != "", "a row puts its command at the prompt")
+    check.key(32, CONTROL, "u")
+    check.send("stats close")
+    check.told("stats describe", lambda t: not t.startswith("open"), "the window closed")
+    print("command stats:", *listing.split("\n"), sep="\n  ", flush=True)
+
+
+RED = "void mainImage(out vec4 color, in vec2 at) { color = vec4(0.8, 0.0, 0.0, 1.0); }\n"
+
+
+def shaders(check):
+    """GLSL shaders: one that paints red, a saved change, a mistake, two in a row, the animated ones, and none."""
+    red, first = check.work / "red.glsl", check.view()["colors"]["background"]
+    log = check.kiwi.log_path
+    check.base = check.base.replace("live-config-reload = false", "live-config-reload = true")
+    check.config.write_text(check.base)
+    check.send("action reload-config")
+    time.sleep(0.5)
+
+    def shown(count, description):
+        check.until(lambda v: v["shaders"] == count, description, 15)
+
+    check.config.write_text(check.base + f'custom-shader = "{red}"\n')  # the file is missing: nothing changes
+    time.sleep(1)
+    shown(0, "a missing file changes nothing")
+    red.write_text(RED)
+    check.config.write_text(check.base + f'custom-shader = "{red}"\n\n')
+    shown(1, "the shader loaded from the saved settings file")
+    check.shade(lambda r, g, b: r > 120 and g < 90 and b < 90, "the window is red")
+    red.write_text(RED.replace("0.8, 0.0, 0.0", "0.0, 0.0, 0.8"))
+    check.shade(lambda r, g, b: b > 120 and r < 90, "a saved change shows at once")
+    check.kiwi.shot(1, "01-shader-blue")
+    size = log.stat().st_size
+    red.write_text("void mainImage(out vec4 color, in vec2 at) { color = nonsense; }\n")
+    wait_for(lambda: "nonsense" in log.read_text()[size:] or "red.glsl" in log.read_text()[size:], "a mistake is reported", 15)
+    shown(1, "the working shader stays")
+    check.shade(lambda r, g, b: b > 120 and r < 90, "the last working picture stays")
+    examples = ROOT / "examples" / "shaders"
+    lines = "".join(f'custom-shader = "{examples / name}"\n' for name in ("aurora.glsl", "crt.glsl"))
+    check.config.write_text(check.base + lines)
+    shown(2, "two shaders in a row")
+    time.sleep(0.5)
+    check.still(2, "shaders without animation")
+    check.kiwi.shot(1, "02-shaders-still")
+    check.config.write_text(check.base + lines + "custom-shader-animation = true\n")
+    before = check.view()["frame"]
+    check.until(lambda v: v["frame"] > before + 30, "the animation draws")
+    check.send("shell seq 200")
+    check.screen("200", "the shell works under it")
+    check.kiwi.shot(1, "03-shaders-animated")
+    check.config.write_text(check.base)
+    shown(0, "the shaders are gone")
+    assert check.view()["colors"]["background"] == first
+    time.sleep(0.5)
+    check.still(2, "no shader")
+
+
+def settings(check):
+    """Every setting of the menu bar item and the notch panel, one at a time, while commands wait, run and fail."""
+    bar = "menu-bar-item = true\n"
+
+    def menu(test, description, seconds=10):
+        return check.told("menu-bar describe", test, description, seconds).split("\n")
+
+    check.configure(bar)
+    menu(lambda t: t.startswith("idle"), "the item is there")
+    check.send("action new-tab")
+    check.ready(2)
+    check.send("shell sleep 60", 1)
+    menu(lambda t: t.startswith("running") and "sleep 60" in t, "a running command")
+    check.configure(bar + "menu-bar-text = count", 2)
+    wide = float(menu(lambda t: float(t.split("\n")[1]) > 30, "a count beside the icon")[1])
+    check.configure(bar + "menu-bar-text = time", 2)
+    menu(lambda t: float(t.split("\n")[1]) > wide, "a time beside the icon is wider")
+    check.configure(bar + "menu-bar-states = waiting, failed", 2)
+    menu(lambda t: t.startswith("idle") and "sleep 60" in t, "running does not change the icon, and is still listed")
+    check.configure(bar + "menu-bar-show = waiting, about", 2)
+    menu(lambda t: "sleep 60" not in t and "New Window" not in t and "About Kiwi" in t and "Quit Kiwi" in t, "only the chosen parts, and Quit")
+    check.send("action new-tab", 2)
+    check.ready(3)
+    for _ in range(2):
+        check.send("shell sleep 50", 2)
+    check.configure(bar + "menu-bar-list-length = 1", 3)
+    menu(lambda t: t.count("sleep ") == 1, "one entry in a list")
+    check.configure(bar + "menu-bar-icon = outline\nmenu-bar-badge = plain\nmenu-bar-animation = false", 3)
+    menu(lambda t: t.startswith("running"), "another look")
+    for window in (1, 2):
+        check.send("interrupt", window)
+    check.configure(bar + "menu-bar-hide-when-idle = true\nmenu-bar-failed-minutes = 0", 3)
+    menu(lambda t: t == "" or t.startswith("idle"), "nothing is going on")
+
+    notch = "notch-panel = true\nnotch-after = 1\nnotch-animation = false\nnotch-haptics = false\n"
+
+    def panel(test, description, seconds=15):
+        return check.told("notch describe", test, description, seconds, window=3)
+
+    check.configure(notch, 3)
+    panel(lambda t: t.startswith("idle"), "the panel has nothing to say")
+    check.send("shell sleep 30; true", 1)
+    panel(lambda t: t.startswith("compact") and "beside: sleep 30" in t, "a command after one second")
+    check.configure(notch + "notch-show = results, pins", 3)
+    panel(lambda t: "sleep 30" not in t, "commands are left out")
+    check.configure(notch + "notch-beside = name", 3)
+    panel(lambda t: t.startswith("compact"), "the name alone beside the notch")
+    check.configure(notch + "notch-buttons = settings, new-window\nnotch-width = 600", 3)
+    check.send("notch enter", 3)
+    panel(lambda t: t.startswith("open") and "sleep 30" in t, "pointing opens it")
+    if not UNSEEN:
+        time.sleep(0.5)
+        subprocess.run(["/usr/sbin/screencapture", "-x", str(check.kiwi.artifacts / "01-notch-wide.png")], check=False)
+    check.send("notch leave", 3)
+    panel(lambda t: t.startswith("compact"), "it closes again")
+    check.configure(notch + "menu-bar-commands = false", 3)
+    panel(lambda t: "sleep" not in t, "no command text")
+    check.configure(notch + "notch-when = always", 3)
+    check.send("shell sleep 20; print here", 3)
+    panel(lambda t: "sleep 20" in t or "2" in t.split("\n")[1:2][0] if len(t.split("\n")) > 1 else False, "the pane in front counts too")
+    check.configure("notch-panel = false", 3)
+    panel(lambda t: t == "closed", "the panel is gone")
+
+
+SCRIPT = """
+kiwi.action("greet", { title = "Greet This Pane", description = "For the check.", key = "ctrl+shift+y", menu = true,
+  run = function(context) kiwi.send_text({ pane_id = context.pane_id, text = "print greeted >> ~/greeted\\r", paste = false }) end })
+kiwi.on("cwd-changed", function(event)
+  kiwi.status((event.cwd or ""):find("production", 1, true) and "PRODUCTION" or nil, { name = "production", pane_id = event.pane_id })
+end)
+"""
+
+
+def scripting(check):
+    """A script's line in the right-click menu, key and title; then the same Kiwi driven by kiwi ctl."""
+    kiwi = check.kiwi
+    (check.work / "production").mkdir()
+    check.until(lambda v: v.get("title"), "the window has a title")
+    check.send("shell cd ~/production")
+    check.until(lambda v: "PRODUCTION" in (v.get("title") or ""), "the script's text is in the title")
+    kiwi.shot(1, "01-script-title")
+    check.send("shell cd ~")
+    check.until(lambda v: "PRODUCTION" not in (v.get("title") or ""), "and gone again")
+    box = check.view()["panes"][0]
+    x, y = box["x"] + 200, box["y"] + 200
+    check.send("menu-choice Greet This Pane")
+    check.send(f"right-click {x} {y}")
+    titles = check.until(lambda v: v.get("menu"), "the right-click menu")["menu"]
+    assert "Greet This Pane" in titles and "Copy (off)" in titles, titles
+    kiwi.file("greeted", "greeted\n")
+    check.key(16, CONTROL | SHIFT, "Y")
+    kiwi.file("greeted", "greeted\ngreeted\n")
+    check.send("menu-choice ")
+
+    pane = kiwi.ctl("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
+    kiwi.ctl("notify", pane, "the tests are done")
+    check.until(lambda v: "the tests are done" in (v.get("alerts") or []), "the notification was handed over")
+    assert kiwi.ctl("settings-set", "theme", "nord")["value"] == "nord"
+    check.until(lambda v: v["colors"]["background"] & 0xffffff == 0x2e3440, "the theme changed in the open window")
+    check.shade(lambda r, g, b: 30 <= r <= 70 and b > r, "macOS shows it")
+    kiwi.ctl("settings-reset", "theme")
+    check.until(lambda v: v["colors"]["background"] & 0xffffff != 0x2e3440, "and back")
+    cursor = kiwi.ctl("events")["cursor"]
+    kiwi.ctl("send-text", pane, "--no-paste", "print -r -- from-outside; (exit 3)\r")
+    kiwi.ctl("wait", pane, "command", "--after", cursor)
+    last = kiwi.ctl("command-output", pane)
+    assert "from-outside" in json.dumps(last), last
+    (check.work / "state").write_text("ready\n")
+    pinned = kiwi.ctl("pin", pane, "--command", "cat ~/state", "--cwd", str(check.work), "--every", "1")["pane_id"]
+    check.screen("ready", "the pin shows its output", pane=1)
+    kiwi.shot(1, "02-script-pin")
+    kiwi.ctl("pin-control", pinned, "pause")
+    check.screen("Paused", pane=1)
+    kiwi.ctl("pin-control", pinned, "stop")
+    check.until(lambda v: v["tree"]["kind"] == "leaf", "the pin closed")
+    wide = check.view()["panes"][0]["columns"]
+    kiwi.ctl("show", "notes", "--shown")
+    check.told("notes describe", lambda t: t.startswith("open"), "the notes are shown")
+    kiwi.ctl("notes-add", 1, "a note from a script")
+    check.told("notes describe", lambda t: "a note from a script" in t, "the open notes have the new text")
+    kiwi.ctl("show", "notes", "--no-shown")
+    check.until(lambda v: v["panes"][0]["columns"] == wide, "the notes are gone")
+    kiwi.ctl("show", "settings")
+    check.told("settings describe", lambda t: t.startswith("open"), "Settings is shown")
+    check.send("settings close")
+    kiwi.ctl("show", "overview", "--shown")
+    wait_for(lambda: kiwi.send(0, "status") and kiwi.last_reply["overview"]["open"], "the overview is shown")
+    kiwi.ctl("show", "overview", "--no-shown")
+    wait_for(lambda: kiwi.send(0, "status") and not kiwi.last_reply["overview"]["open"], "the overview is gone")
+    kiwi.ctl("show", "inbox", "--shown")
+    check.until(lambda v: v["panes"][0]["columns"] < wide, "the inbox made room")
+    kiwi.ctl("show", "inbox", "--no-shown")
+    check.until(lambda v: v["panes"][0]["columns"] == wide, "the inbox is gone")
+    kiwi.ctl("run-action", 1, "split-right")
+    check.until(lambda v: v["tree"]["kind"] == "split", "an action from outside")
+
+
+def mistake(check):
+    """Settings with a mistake never keep Kiwi, a tab or a window from opening."""
+    def wrong(shown, what, window=1):
+        check.until(lambda v: ("Configuration error" in (v["title"] or "")) == shown, what, window=window)
+    wrong(True, "the title tells of the mistake Kiwi started with")
+    check.config.write_text(check.base.replace("live-config-reload = false\n", "") + "background = #203040\n")  # Kiwi watches the file
+    wrong(False, "the title is clear once the file is right")
+    check.until(lambda v: v["colors"]["background"] & 0xffffff == 0x203040, "the corrected settings apply")
+
+    def opened(number, what):
+        check.send("action new-tab", number - 1)
+        check.ready(number)
+        wrong(True, what + ": a new tab tells of it", number)
+        assert check.view(number)["colors"]["background"] & 0xffffff == 0x203040, what + ": a new tab has the last settings that worked"
+    right = check.config.read_text()
+    check.config.write_text(right + "font-size = banana\n")
+    wrong(True, "a mistake saved meanwhile is told")
+    opened(2, "a mistake")
+    check.config.chmod(0)
+    opened(3, "a file that cannot be read")
+    check.config.chmod(0o600)
+    check.config.write_text(right)
+    for number in (1, 2, 3):
+        check.send("action reload-config", number)  # a file that nobody may read cannot be watched either
+        wrong(False, "every tab is clear once the file is right", number)
+
+
+CHECKS = {  # in the order to run them: what it needs beside a plain Kiwi
+    "watch": (watch, {"settings": "watch-interval = 1\n"}),
+    "paste": (paste, {}),
+    "ambient": (ambient, {}),
+    "mascot": (mascot, {"settings": "mascot = true\nmascot-after = 1\n"}),
+    "palette": (palette, {}),
+    "shaders": (shaders, {}),
+    "settings": (settings, {}),
+    "scripting": (scripting, {"settings": "script = hooks.lua\n", "files": (("hooks.lua", SCRIPT),), "control": True}),
+    "mistake": (mistake, {"mistake": "font-size = banana\n"}),
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("checks", nargs="*", metavar="CHECK", help="one or more of: " + ", ".join(CHECKS) + " (default: all)")
+    parser.add_argument("--report", type=Path, default=ROOT / ".build" / "feature-checks", metavar="DIRECTORY")
+    args = parser.parse_args()
+    unknown = [name for name in args.checks if name not in CHECKS]
+    if unknown:
+        parser.error("unknown check: " + ", ".join(unknown))
+    failed = []
+    for name in args.checks or CHECKS:
+        exercise, options = CHECKS[name]
+        artifacts = (args.report / name).resolve()
+        artifacts.mkdir(parents=True, exist_ok=True)
+        os.environ["KIWI_DESKTOP_SCREENSHOTS"] = str(artifacts)
+        began = time.monotonic()
+        try:
+            with tempfile.TemporaryDirectory(prefix=f"kiwi-{name}-", ignore_cleanup_errors=True) as directory:
+                with Check(name, Path(directory).resolve(), artifacts, **options) as check:
+                    exercise(check)
+            result = {"status": "passed"}
+        except (AssertionError, OSError, KeyError, subprocess.SubprocessError) as error:
+            failed.append(name)
+            result = {"status": "failed", "reason": str(error)}
+            print(f"{name} FAILED: {error}", file=sys.stderr, flush=True)
+        result["seconds"] = round(time.monotonic() - began, 1)
+        result["unseen"] = UNSEEN
+        (artifacts / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(f"{name}: {result['status']} in {result['seconds']} s. {artifacts}", flush=True)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

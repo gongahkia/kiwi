@@ -9,6 +9,12 @@ growing after warm-up, or if late cycles are much slower than early ones.
 
 --steps runs only some of a cycle's steps, to find which one grows memory.
 Without "tab", every cycle runs in the first window and closes nothing.
+
+--features switches everything on instead and repeats one feature at a time, round after
+round, such as opening and closing the notes. Around each block it takes Kiwi's memory, Lua
+heap, open files, threads and child processes, to show where growth comes from, and it fails if a
+whole round leaves something behind. It can run
+with KIWI_UNSEEN=1, which shows no window.
 """
 import argparse
 import importlib.machinery
@@ -16,6 +22,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -185,6 +192,271 @@ def resize(kiwi, tab, index, sizes):
                and view["geometry"]["height"] == height, f"cycle {index} resize to {width}x{height}")
 
 
+EVERYTHING = """live-config-reload = false
+font-size = 14
+confirm-close = false
+mascot = true
+mascot-after = 1
+ambient-mode = true
+ambient-schedule = times
+menu-bar-item = true
+menu-bar-text = time
+notch-panel = true
+notch-after = 1
+notch-when = always
+fold-long-output = 50
+rewind-memory = 1
+scrollback-limit = 2000
+watch-interval = 1
+undo-close-seconds = 1
+custom-shader-animation = false
+browser-keep-data = false
+"""
+
+
+def features(kiwi, wait_for, work):
+    """Each feature once, from open to closed again. Every one leaves a single pane at its prompt."""
+    config, log = work / "kiwi.conf", work / "follow.log"
+    log.write_text("line\n")
+    state = {"count": 0}
+
+    def told(request, test, description):
+        return wait_for(lambda: kiwi.send(1, request) and test(kiwi.last_reply.get("native_text") or ""), description)
+
+    def action(name):
+        kiwi.send(1, "action " + name)
+
+    def view(test, description):
+        return kiwi.until(1, test, description, 15)
+
+    def single():
+        view(lambda v: v["tree"]["kind"] == "leaf" and v["bracketed"] == [True], "one pane at its prompt")
+
+    def pane():
+        return kiwi.ctl("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
+
+    def reload(text):
+        config.write_text(text)
+        action("reload-config")
+        time.sleep(0.15)
+
+    def tab():
+        before = set(kiwi.send(0, "status"))
+        action("new-tab")
+        new = int(wait_for(lambda: next(iter(set(kiwi.send(0, "status")) - before), None), "a new tab"))
+        kiwi.until(new, lambda v: v["bracketed"] == [True], "the tab's prompt", 15)
+        kiwi.send(new, "action close-pane")
+        wait_for(lambda: str(new) not in kiwi.send(0, "status"), "the tab closed")
+
+    def splits():
+        action("split-right")
+        view(lambda v: v["tree"]["kind"] == "split" and v["bracketed"] == [True, True], "a split")
+        action("close-pane")
+        single()
+
+    def palette():
+        action("command-palette")
+        told("palette describe", lambda t: t.startswith("open"), "the palette")
+        kiwi.send(1, "palette type split")
+        action("command-palette")
+        kiwi.send(1, "appkit-key 53 0 escape")
+        told("palette describe", lambda t: t.startswith("closed"), "the palette closed")
+
+    def stats():
+        action("show-command-stats")
+        told("stats describe", lambda t: t.startswith("open"), "Command Stats")
+        kiwi.send(1, "stats press Programs")
+        kiwi.send(1, "stats close")
+
+    def settings():
+        action("show-settings")
+        told("settings describe", lambda t: t.startswith("open"), "Settings")
+        for page in ("appearance", "notch", "mascot", "general"):
+            kiwi.send(1, "settings page " + page)
+        kiwi.send(1, "settings close")
+
+    def sidebar(name, label):
+        def toggle():
+            columns = kiwi.send(0, "status")["1"]["panes"][0]["columns"]
+            action(name)
+            view(lambda v: v["panes"][0]["columns"] < columns, label)
+            action(name)
+            view(lambda v: v["panes"][0]["columns"] == columns, label + " closed")
+        return toggle
+
+    def overview():
+        kiwi.ctl("show", "overview", "--shown")
+        wait_for(lambda: kiwi.send(0, "status") and kiwi.last_reply["overview"]["open"], "the overview")
+        kiwi.ctl("show", "overview", "--no-shown")
+        wait_for(lambda: kiwi.send(0, "status") and not kiwi.last_reply["overview"]["active"], "the overview closed")
+
+    def rewind():
+        action("rewind")
+        view(lambda v: v.get("rewind"), "rewind")
+        kiwi.send(1, "escape")
+        view(lambda v: not v.get("rewind"), "rewind closed")
+
+    def compare():
+        kiwi.ctl("compare-texts", "one\ntwo", "one\nthree")
+        action("compare-from")
+        action("compare-with")
+        told("compare shown", lambda t: t == "open", "the compare window")
+        kiwi.send(1, "compare close")
+
+    def pinned(*options):
+        def run():
+            number = kiwi.ctl("pin", pane(), *options)["pane_id"]
+            view(lambda v: v["tree"]["kind"] == "split" and any("line" in line for line in v["previews"][-1]), "the pane beside it")
+            kiwi.ctl("pin-control", number, "stop")
+            single()
+        return run
+
+    def paste():
+        (work / "clip").write_text("echo a\u200bb")
+        kiwi.send(1, "clipboard-file clip")
+        kiwi.send(1, "paste-sheet answer 0.1 cancel")
+        action("paste")
+        told("paste-sheet seen", lambda t: t != "", "the paste sheet")
+
+    def shaders():
+        names = "".join(f'custom-shader = "{ROOT}/examples/shaders/{name}"\n' for name in ("crt.glsl", "bloom.glsl"))
+        reload(EVERYTHING + names)
+        view(lambda v: v["shaders"] == 2, "two shaders")
+        reload(EVERYTHING)
+        view(lambda v: v["shaders"] == 0, "no shaders")
+
+    def ambient():
+        for hours in (6, 12, 18, 0):
+            kiwi.send(1, f"clock {hours * 3600}")
+            time.sleep(0.05)
+
+    def mascot():
+        reload(EVERYTHING + "mascot-place = title\n")
+        reload(EVERYTHING + "mascot = false\n")
+        reload(EVERYTHING)
+
+    def panels():
+        reload(EVERYTHING + "menu-bar-item = false\nnotch-panel = false\n")
+        reload(EVERYTHING)
+
+    def script():
+        state["count"] += 1
+        (work / "hooks.lua").write_text(f"-- {state['count']}\nkiwi.on('*', function() end)\nkiwi.status('soak')\nkiwi.action('a', {{ run = function() end, menu = true }})\n")
+        reload(EVERYTHING + "script = hooks.lua\n")
+        reload(EVERYTHING)
+
+    def browser():
+        (work / "page.html").write_text("<!doctype html><title>Soak</title><p>A page</p>")
+        number = kiwi.ctl("list")["windows"][0]["id"]
+        kiwi.ctl("browser-open", number, str(work / "page.html"), "--wait", 4)
+        wait_for(lambda: "A page" in json.dumps(kiwi.ctl("browser-text", number)), "the page")
+        kiwi.ctl("browser-close", number)
+
+    def quick():
+        for shown in (True, False):
+            action("toggle-quick-terminal")
+            wait_for(lambda: kiwi.send(0, "status") and kiwi.last_reply["quick"]["visible"] == shown, "the quick terminal")
+
+    def commands():
+        state["count"] += 1
+        kiwi.send(1, f"shell seq 1 300; printf '\\033]5494;type=buttons;label=Soak;items=Run\\033\\\\'; printf {state['count']} > ~/ran")
+        kiwi.file("ran", str(state["count"]))
+        action("fold-all")
+
+    def api():
+        number = pane()
+        for request in (("commands", number), ("command-output", number), ("get-text", number), ("settings-list",), ("inbox",), ("menu-bar",), ("notch",),
+                        ("command-stats",), ("search", "300"), ("describe",)):
+            kiwi.ctl_text(*request)  # some print plain text
+
+    return {"nothing": lambda: time.sleep(0.2), "tab": tab, "split": splits, "palette": palette, "stats": stats, "settings": settings,
+            "notes": sidebar("show-notes", "the notes"), "inbox": sidebar("show-inbox", "the inbox"), "overview": overview, "rewind": rewind,
+            "compare": compare, "watch": pinned("--command", "echo line; date +%S", "--every", "1"), "follow": pinned("--file", str(log)), "paste": paste, "shaders": shaders,
+            "ambient": ambient, "mascot": mascot, "panels": panels, "script": script, "browser": browser, "quick": quick, "commands": commands, "api": api}
+
+
+def threads(pid):
+    return len(subprocess.run(["ps", "-M", "-p", str(pid)], capture_output=True, text=True).stdout.splitlines()) - 1
+
+
+def children(pid):
+    """Every process below Kiwi, however deep."""
+    parents = {}
+    for line in subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines():
+        child, parent = map(int, line.split())
+        parents.setdefault(parent, []).append(child)
+    found, left = 0, [pid]
+    while left:
+        below = parents.get(left.pop(), [])
+        found += len(below)
+        left += below
+    return found
+
+
+# The largest growth allowed from the second round to the last: a round for memory, in all for the others.
+LIMITS = {"footprint_mib": 8, "lua_kib": 400, "open_files": 2, "threads": 4, "processes": 0}
+
+
+def feature_soak(args, report, save):
+    driver = load_driver()
+    wait_for = driver.wait_for
+    report["kind"], report["rounds"] = "kiwi-feature-soak", []
+    with tempfile.TemporaryDirectory(prefix="kiwi-feature-soak-", ignore_cleanup_errors=True) as directory:
+        work = Path(directory).resolve()
+        (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\n")
+        (work / "kiwi.conf").write_text(EVERYTHING)
+        deadline = time.monotonic() + args.minutes * 60
+        with driver.Kiwi(ROOT, work, args.report.resolve().parent, "features", control=f"soak-{os.getpid()}", max_seconds=int(args.minutes * 60 + 900)) as kiwi:
+            kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("panes"), "the shell is ready", 20)
+            kiwi.send(1, "shell cd ~; seq 3")
+            pid, everything = kiwi.process.pid, features(kiwi, wait_for, work)
+            chosen = [name for name in everything if not args.only or name in args.only.split(",")]
+
+            def sample():
+                time.sleep(1.6)  # longer than a closed pane is kept for undo
+                kiwi.send(1, "collect")
+                return {"footprint_mib": footprint_mib(pid), "lua_kib": kiwi.last_reply["lua_heap_kib"], "open_files": open_files(pid),
+                        "threads": threads(pid), "processes": children(pid)}
+
+            number = 0
+            while number < 3 or time.monotonic() < deadline:
+                number += 1
+                measured = {}
+                for name in chosen:
+                    before, began = sample(), time.monotonic()
+                    for _ in range(args.repeat):
+                        try:
+                            everything[name]()
+                        except AssertionError as error:
+                            raise AssertionError(f"{name}, round {number}: {error}") from error
+                    seconds = (time.monotonic() - began) / args.repeat
+                    after = sample()
+                    measured[name] = {key: round((after[key] - before[key]) / args.repeat, 3) for key in after}
+                    measured[name].update(seconds=round(seconds, 3), after=after)
+                report["rounds"].append(measured)
+                save()
+                print(f"round {number}: " + json.dumps(after), flush=True)
+            kiwi.quit()
+    # The first round fills caches, so only later ones count. Features trade caches with each other, so what is
+    # judged is a whole round; the table, of middle values, then shows where growth comes from.
+    rows = {name: {key: statistics.median(each[name][key] for each in report["rounds"][1:]) for key in (*LIMITS, "seconds")} for name in chosen}
+    first, last = report["rounds"][1][chosen[-1]]["after"], report["rounds"][-1][chosen[-1]]["after"]
+    growth = {key: round((last[key] - first[key]) / (number - 2 if key in ("footprint_mib", "lua_kib") else 1), 1) for key in LIMITS}
+    problems = [f"{key} grew by {growth[key]} (limit {limit}), most with {max(chosen, key=lambda name: rows[name][key])}" for key, limit in LIMITS.items() if growth[key] > limit]
+    report["summary"] = {"growth": growth, "growth_each_time": rows, "after_second_round": first, "after_last_round": last, "rounds": number, "repeat": args.repeat}
+    report["status"] = "failed" if problems else "passed"
+    report["error"] = "; ".join(problems)
+    save()
+    print(f"{'feature':10}" + "".join(f"{key:>15}" for key in (*LIMITS, "seconds")))
+    for name, row in rows.items():
+        print(f"{name:10}" + "".join(f"{row[key]:15.3f}" for key in (*LIMITS, "seconds")))
+    print("growth:", json.dumps(growth))
+    print("after the second round:", json.dumps(first))
+    print("after the last round:  ", json.dumps(last))
+    if problems:
+        raise SystemExit("Feature soak failed: " + "; ".join(problems))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--minutes", type=float, default=30)
@@ -202,7 +474,22 @@ def main():
                         + " and 'flush=0', 'flush=contents' or 'flush=tiny' (KIWI_GPU_CLOSE_FLUSH)")
     parser.add_argument("--slowdown", type=float, default=2.0,
                         help="largest allowed ratio of late to early median cycle time")
+    parser.add_argument("--features", action="store_true", help="switch everything on and repeat one feature at a time")
+    parser.add_argument("--only", metavar="NAMES", help="with --features: only these, comma-separated")
+    parser.add_argument("--repeat", type=int, default=10, help="with --features: how often in a row")
     args = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))  # so that Kiwi does not outlive this
+    if args.features:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        report = {"status": "running", "minutes": args.minutes}
+        save_features = lambda: args.report.write_text(json.dumps(report, indent=2) + "\n")
+        try:
+            feature_soak(args, report, save_features)
+        except AssertionError as error:
+            report["status"], report["error"] = "failed", str(error)
+            save_features()
+            raise
+        return
     tokens = [token for token in args.steps.split(",") if token]
     options = [token for token in tokens if token == "undrawn" or token.startswith(("size=", "flush="))]
     steps = tuple(token for token in tokens if token not in options)

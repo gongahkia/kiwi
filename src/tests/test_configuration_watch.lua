@@ -53,6 +53,17 @@ return {
     Assert.equal(Config.parse("live-config-reload = false").live_config_reload, false)
     Assert.equal(pcall(Config.parse, "live-config-reload = maybe"), false)
   end,
+  configuration_that_exists_but_cannot_be_read_is_an_error = function()
+    local path, paths = os.tmpname(), Config.default_paths
+    Config.default_paths = function() return { path } end
+    os.execute("/bin/chmod 000 '" .. path .. "'")
+    local loaded, reason = pcall(Config.load)
+    os.remove(path)
+    local absent = pcall(Config.load)
+    Config.default_paths = paths
+    Assert.equal(loaded, false); Assert.truthy(reason:find("could not open configuration file", 1, true)); Assert.equal(absent, true)
+  end,
+
   configuration_load_reports_theme_dependencies_even_when_missing = function()
     local path = os.tmpname()
     local file = assert(io.open(path, "wb"))

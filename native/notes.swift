@@ -97,7 +97,7 @@ enum NoteFile {
   /// A view of no window, so that what Kiwi adds can be undone like typing.
   private(set) var hand: NSTextView!
   private var disk: Data?, timer: Timer?, firstChange: Date?, loading = false
-  private(set) var dirty = false, saving = false, readOnly = false, problem: String?
+  private(set) var dirty = false, saving = false, readOnly = false, unread = false, problem: String?
 
   init(_ path: String) {
     self.path = path
@@ -178,7 +178,8 @@ enum NoteFile {
   func reload() {
     guard !dirty, !saving else { return }
     var found: Data?
-    do { found = try NoteFile.read(path) } catch { readOnly = true; say("This note cannot be read."); return }
+    do { found = try NoteFile.read(path) } catch { readOnly = true; unread = true; say("This note cannot be read."); return }
+    if unread { unread = false; readOnly = false; say(nil) } // it can again, perhaps with the same text
     if let found, found == disk { return }
     guard let found else { disk = nil; return } // a deleted file comes back with the next change
     readOnly = found.count > NoteFile.maximum

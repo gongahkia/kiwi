@@ -13,6 +13,6 @@
   palette, VoiceOver, going to a tab, the sheet before clearing, and `make cocoa-palette-smoke`,
   `cocoa-smoke` and `cocoa-workspace-e2e`, which use the palette.
 - **Flake:** `integrated_zsh_inserts_runs_and_captures_multiline_output` failed once in `make check`, waiting for the
-  cursor after a click. It then passed 12 of 12 alone, here and on the commit before this work. Cause not looked for.
+  cursor after a click. Found and fixed in the test: see the [reliability note](2027-01-02-reliability.md).
 - **Limits:** Bash does not report its commands, so they are not noted. Clearing in one Kiwi leaves what another
   one already read in its memory. Whether a command holds a secret is a guess from its text.

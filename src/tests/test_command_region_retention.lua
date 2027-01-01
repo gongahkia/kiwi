@@ -48,7 +48,7 @@ return {
   end,
 
   command_region_rows_reconcile_on_resize_and_snapshot_without_text_duplication = function()
-    local state = State.new(3, 2)
+    local state = State.new(3, 2, { scrollback_limit = 0 })
     complete_region(state)
     state:resize(3, 1)
     local region = state.command_regions:view().regions[1]

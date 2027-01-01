@@ -213,15 +213,29 @@ function Controller.run(window, host, options)
       command_line_overrides = options.configuration_overrides,
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
+    options.application.good_settings = { configuration = Config.parse("", "last settings", candidate), path = path }
     if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
     candidate.solid = window.reduce_transparency ~= nil and window.reduce_transparency() -- Reduce Transparency
     return candidate, path
+  end
+  -- For a window opened while the file has a mistake: the last settings that worked, or else the defaults.
+  function configuration_source.fallback()
+    local good = options.application.good_settings
+    local candidate = good and Config.parse("", "last settings", good.configuration)
+      or Config.load("/dev/null", nil, { appearance = system_appearance, command_line_overrides = options.configuration_overrides })
+    if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    return candidate, good and good.path or configuration_source.dependencies[#configuration_source.dependencies], ProductActions.new(candidate.keybindings, glfw, host.platform)
   end
   if window.display_watch then window.display_watch() end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
     return candidate, path, ProductActions.new(candidate.keybindings, glfw, host.platform)
   end)
+  if not loaded and (options.application.good_settings or not options.config) then -- a file named on the command line has to be right
+    configuration_source.problem = configuration
+    io.stderr:write("Kiwi configuration skipped: ", tostring(configuration), "\n")
+    loaded, configuration, configuration_path, product_actions = pcall(configuration_source.fallback)
+  end
   if not loaded then
     window:destroy()
     error(configuration, 0)
@@ -239,16 +253,16 @@ function Controller.run(window, host, options)
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
-    PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
+    PaneLayout.sidebars[window] = function(shown, scale) return options.application.inbox:place(options.controller_id, shown, scale) end
   end
   if options.application.configure_text then options.application:configure_text(configuration) end
   if options.application.configure_events then options.application:configure_events(configuration) end
   if options.application.notes then
     options.application.notes:register(options.controller_id, window)
     if not options.quick_terminal then
-      PaneLayout.right_sidebars[window] = function(scale)
-        local notes, browser = options.application.notes:place(options.controller_id, window, scale), options.application.browser
-        return notes + (browser and browser:place(options.controller_id, window, scale) or 0)
+      PaneLayout.right_sidebars[window] = function(shown, scale)
+        local notes, browser = options.application.notes:place(options.controller_id, shown, scale), options.application.browser
+        return notes + (browser and browser:place(options.controller_id, shown, scale) or 0)
       end
     end
   end
@@ -531,6 +545,7 @@ function Controller.run(window, host, options)
     end)
     local configuration_reload_requested = false
     local configuration_status = require("kiwi.app.configuration_watch").new()
+    configuration_status:set_error(configuration_source.problem)
     local configuration_watch
     local function sync_configuration_watch()
       if not window.watch_files or #configuration_source.dependencies == 0 then return end
@@ -2068,7 +2083,7 @@ function Controller.run(window, host, options)
     function panel.own_title()
       local WindowTitle = require("kiwi.app.window_title")
       local Status = require("kiwi.terminal.command_status")
-      Status.observe(state, panel.command_timer.history)
+      panel.command_timer:observe(state)
       local running = Status.running(state.command_regions)
       return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
     end
@@ -3841,6 +3856,7 @@ function Controller.run(window, host, options)
   if compositor then compositor:destroy() end
   if context then context:destroy() end
   window:destroy()
+  configuration.host_effects = nil -- it holds the window, and the Settings window can still show these settings
   if lifecycle and lifecycle.stages["first-present"] and not lifecycle.reported then
     lifecycle.reported = true
     io.stdout:write(string.format("Kiwi lifecycle: first-present-ms=%.3f teardown-ms=%.3f\n",

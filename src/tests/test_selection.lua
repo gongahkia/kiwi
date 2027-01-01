@@ -110,6 +110,12 @@ return {
     write_row(state, 1, { 0x78 })
     state:set_selection(1, 0, 1, 1)
     state:resize(3, 1)
+    Assert.equal(state:selection_text(32), "x") -- still there, above or on the screen
+    state = State.new(3, 2) -- the cursor stays on the first row, so the second is dropped
+    write_row(state, 1, { 0x78 })
+    state.cursor.row = 0
+    state:set_selection(1, 0, 1, 1)
+    state:resize(3, 1)
     Assert.truthy(not state:selection_view().active)
   end,
 

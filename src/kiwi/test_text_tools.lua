@@ -63,6 +63,10 @@ if ffi.C.getuid() ~= 0 then
   os.execute("mkdir '" .. work .. "/shut'"); ffi.C.chmod(work .. "/shut", 0x140)
   notes("type " .. work .. "/shut/b.txt\nkept"); notes("spin 1"); assert(notes("state " .. work .. "/shut/b.txt"):find("Not saved"))
   ffi.C.chmod(work .. "/shut", 0x1c0); notes("save " .. work .. "/shut/b.txt"); settled(work .. "/shut/b.txt"); equal(read(work .. "/shut/b.txt"), "kept")
+  -- A file that could not be read for a while can be written in again.
+  local shut = work .. "/shut/b.txt"
+  ffi.C.chmod(shut, 0); notes("reload " .. shut); equal(notes("state " .. shut), "saved read-only\nThis note cannot be read."); equal(notes("text " .. shut), "kept")
+  ffi.C.chmod(shut, 0x180); notes("reload " .. shut); equal(notes("state " .. shut), "saved")
 end
 equal(others("kiwi-note"), "") -- no temporary files left
 print("notes: saving, undo, two windows, restart, conflicts, links and failures passed")

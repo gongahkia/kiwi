@@ -191,6 +191,7 @@ function Store:save(space)
   local path = self:path(space.folder)
   local _, reason = Store.read(path)
   if reason == "newer" then return nil, "a newer version of Kiwi saved this project" end
+  if reason == "unavailable" then return nil, "its saved tabs cannot be read, so they were left alone" end
   if reason == "damaged" then Store.set_aside(path) end
   local text = Json.encode(space) .. "\n"
   if #text > Store.maximum_bytes then return nil, "the project is too large to save" end

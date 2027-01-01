@@ -13,6 +13,9 @@ local LocalDirectory = require("kiwi.process.local_directory")
 local ShellIntegration = require("kiwi.terminal.shell_integration")
 require("kiwi.session.project_store") -- declares flock
 
+pcall(ffi.cdef, "int64_t lseek(int file_descriptor, int64_t offset, int whence);")
+pcall(ffi.cdef, "int ftruncate(int file_descriptor, int64_t length);")
+
 local Log = { maximum_entries = 10000, slack = 500, maximum_command = 4096, maximum_directory = 2048, maximum_bytes = 64 * 1024 * 1024,
   header = "kiwi-command-history 1" }
 Log.__index = Log
@@ -79,10 +82,15 @@ local function line_of(entry)
 end
 
 local function read(path)
-  local file = io.open(path, "rb")
-  if not file then return {} end
-  local text = file:read(Log.maximum_bytes) or ""
+  local file, _, code = io.open(path, "rb")
+  if not file then
+    if code == 2 then return {} end
+    return nil, "the command history cannot be read"
+  end
+  local text, problem = file:read(Log.maximum_bytes)
   file:close()
+  if problem then return nil, "the command history cannot be read" end
+  text = text or ""
   local first, rest = text:match("^([^\n]*)\n()")
   if first ~= Log.header then return nil, "the command history is damaged or from a newer Kiwi" end
   local entries = {}
@@ -101,21 +109,23 @@ local function prune(self, entries)
   return kept
 end
 
+local function make_folder(path)
+  local current = ""
+  for part in path:match("^(.*)/"):gmatch("[^/]+") do current = current .. "/" .. part; ffi.C.mkdir(current, 0x1c0) end
+end
+
 -- Several Kiwis can share the file, so each write holds a lock beside it.
 local function locked(self, run)
   local flags = 0x0200 + 0x1000000 + 2 -- O_CREAT | O_CLOEXEC | O_RDWR
-  local descriptor = ffi.C.open(self.file .. ".lock", flags, ffi.new("int", 0x180))
+  local function open() return ffi.C.open(self.file .. ".lock", flags, ffi.new("int", 0x180)) end
+  local descriptor = open()
+  if descriptor < 0 and ffi.errno() == 2 then make_folder(self.file); descriptor = open() end -- also when it was deleted meanwhile
   if descriptor < 0 then return nil, "the command history's folder cannot be written" end
   ffi.C.flock(descriptor, 2)
   local ok, result, reason = pcall(run)
   ffi.C.close(descriptor)
   if not ok then return nil, tostring(result) end
   return result, reason
-end
-
-local function make_folder(path)
-  local current = ""
-  for part in path:match("^(.*)/"):gmatch("[^/]+") do current = current .. "/" .. part; ffi.C.mkdir(current, 0x1c0) end
 end
 
 local function rewrite(self, entries)
@@ -130,7 +140,9 @@ local function append(self, entry)
     local descriptor = ffi.C.open(self.file, 0x0008 + 0x1000000 + 1) -- O_APPEND | O_CLOEXEC | O_WRONLY
     if descriptor < 0 then return nil, "the command history cannot be written" end
     local line = line_of(entry)
+    local size = ffi.C.lseek(descriptor, 0, 2) -- SEEK_END
     local count = tonumber(ffi.C.write(descriptor, line, #line))
+    if count > 0 and count < #line then ffi.C.ftruncate(descriptor, size) end -- a full disk took half a line, which would spoil the next one
     ffi.C.close(descriptor)
     if count ~= #line then return nil, "the command history could not be written" end
     return true
@@ -146,7 +158,6 @@ end
 local function load(self)
   if self.loaded or self.mode ~= "saved" or not self.file then return end
   self.loaded = true
-  make_folder(self.file)
   local own = self.entries
   local done, reason = locked(self, function()
     local entries, problem = read(self.file)

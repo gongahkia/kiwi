@@ -15,7 +15,7 @@ local function declare(text)
 end
 local windows, handlers, frames, resize_requests = {}, {}, {}, {}
 local bars, clipboard, rich, tool_probe, input_bytes = {}, {}, {}, {}, 0
-local titles, subtitles, inks, cursors, carets, alerts = {}, {}, {}, {}, {}, {}
+local titles, subtitles, inks, cursors, carets, alerts, shades = {}, {}, {}, {}, {}, {}, {}
 local lua_heap_kib
 local update_bar, hide_bar, enqueue = Window.update_output_bar, Window.hide_output_bar, Pty.enqueue
 local set_title = Window.set_title
@@ -103,6 +103,23 @@ function Window:cursor_position()
   if at then return at.x, at.y end
   return cursor_position(self)
 end
+
+-- The right-click menu as Kiwi would show it, with a choice made in advance and nothing opened.
+local menu_choice, menu_titles
+function Window:show_cocoa_context_menu(items)
+  menu_titles = {}
+  local chosen
+  for index, item in ipairs(items) do
+    menu_titles[index] = item == "separator" and "-" or item.title .. (item.enabled and "" or " (off)")
+    if item ~= "separator" and item.enabled and item.title == menu_choice then chosen = item.action end
+  end
+  menu_choice = nil
+  return chosen
+end
+
+-- What the clock on the wall says, for ambient mode: seconds ahead of the real one.
+local clock_offset, real_time = 0, os.time
+function os.time(...) return select("#", ...) == 0 and real_time() + clock_offset or real_time(...) end
 
 local set_caret = Host.set_text_input_caret
 function Host.set_text_input_caret(window, x, y, width, height)
@@ -196,7 +213,7 @@ function Compositor:render(entries, now, dirty, boundaries, rectangles)
     frames[window] = { entries = entries, count = previous and previous.count + 1 or 1, time = window:time(),
       geometry = window:geometry(), gpu = { shared = context.shared_entry ~= nil,
         reused_surface = context.reused_surface == true, spare_surfaces = spares and #spares or 0,
-        hal = hal_counters(context) } }
+        hal = hal_counters(context) }, shaders = context.effect and #context.effect.stages or 0 }
   end
   return ok, reason
 end
@@ -209,6 +226,7 @@ local function forget_closed()
       windows[id] = nil
       handlers[window], frames[window], resize_requests[window] = nil, nil, nil
       bars[window], clipboard[window], rich[window], tool_probe[window], titles[window], inks[window] = nil, nil, nil, nil, nil, nil
+      shades[window] = nil
       cursors[window], carets[window], subtitles[window] = nil, nil, nil
     end
   end
@@ -289,9 +307,9 @@ local function status(manager)
         end
         result.windows[tostring(id)] = { group = group, index = index, count = count, selected = selected,
           tree = workspace.tabs[1].root, frame = frame and frame.count or 0, time = frame and frame.time,
-          geometry = frame and frame.geometry, gpu = frame and frame.gpu, resize_requested = resize_requests[window],
+          geometry = frame and frame.geometry, gpu = frame and frame.gpu, shaders = frame and frame.shaders, resize_requested = resize_requests[window],
           appkit = window:cocoa_desktop_probe(), hint_ids = hint_ids, rich_paste = rich_paste,
-          cell_heights = cell_heights, title = titles[window], tab_status = window:tab_status(), subtitle = subtitles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), bars_stay = window:scrollers_stay_visible(),
+          cell_heights = cell_heights, title = titles[window], tab_status = window:tab_status(), subtitle = subtitles[window], ink = inks[window], panes = panes, caret = carets[window], alerts = alerts[window], dock_badge = dock_badge(), secure = window:cocoa_secure_input_smoke(), responder = responder_class(window), menu = menu_titles, colors = { background = frame and frame.entries[1].model.colors and frame.entries[1].model.colors.background, foreground = frame and frame.entries[1].model.colors and frame.entries[1].model.colors.foreground }, shade = shades[window], bars_stay = window:scrollers_stay_visible(),
           labels = labels, details = details, previews = previews, views = views, renderers = renderers,
           history = history, history_depth = history_depth, scroll_pixels = scroll_pixels,
           bar = bars[window], rewind = rewinds[window], clipboard = clipboard[window], clipboard_html = rich[window], input_bytes = input_bytes, bracketed = bracketed, table_rows = table_rows, tool_probe = tool_probe[window], toast = window:cocoa_clipboard_toast_test_kind() }
@@ -439,6 +457,18 @@ local function input_method(window, operation, value)
 end
 jit.off(input_method)
 
+-- The other apps whose windows lie over a point of the content, such as a permission question from macOS.
+-- A drag that AppKit routes by what is under the pointer never reaches Kiwi there.
+local function covers(window, x, y)
+  if os.getenv("KIWI_UNSEEN") == "1" then return "" end
+  local at = window:geometry()
+  return require("tests.fixtures.window_covers")(assert(window:cocoa_desktop_probe()).window_number, at.x + x, at.y + y)
+end
+local function require_uncovered(window, x, y)
+  local over = covers(window, x, y)
+  assert(over == "", "another app's window covers Kiwi's where the drag ends: " .. over .. ". Close it, then run this check again")
+end
+
 -- Count the text pixels macOS shows for a window: those unlike the background in
 -- the left half of its first three rows. The renderer's own readback cannot tell
 -- when a layer never shows its frames. A process may capture its own windows
@@ -494,7 +524,7 @@ local function shown_ink(window)
     end
     if difference > 96 then ink = ink + 1 end
   end
-  return ink
+  return ink, ("%06x"):format(background) -- as macOS shows it, so near the color asked for
 end
 jit.off(shown_ink)
 
@@ -522,6 +552,7 @@ local function drag(window, verb)
   local x, y = point(window, first, 0.5, 0.5)
   local target, target_y = point(window, second, 0.5, 0.5)
   if verb ~= "divider" then
+    require_uncovered(window, x, y); require_uncovered(window, target, target_y)
     assert(window:cocoa_pane_drag_test(0, x, y))
     assert(window:cocoa_pane_drag_test(1, target, target_y))
     assert(window:cocoa_pane_drag_test(verb == "cancel-drag" and 2 or 3, target, target_y))
@@ -556,7 +587,18 @@ local function dispatch(line, manager)
   elseif verb == "clipboard" then assert(window:clipboard_write(value))
   elseif verb == "text" then enter_text(window, value)
   elseif verb == "enter" then key(window, keys.key_enter)
-  elseif verb == "ink" then inks[window] = shown_ink(window)
+  elseif verb == "ink" then inks[window], shades[window] = shown_ink(window)
+  elseif verb == "interrupt" then key(window, string.byte("C"), keys.mod_control)
+  elseif verb == "clock" then clock_offset = assert(tonumber(value)); native_text = os.date("%H:%M", os.time())
+  elseif verb == "menu-choice" then menu_choice = value ~= "" and value or nil
+  elseif verb == "right-click" then
+    local x, y = value:match("^([%d.]+) ([%d.]+)$")
+    window.on_pointer({ kind = "button", button = 1, action = "press", x = tonumber(x), y = tonumber(y), modifiers = 0, time = window:time() })
+    window.on_pointer({ kind = "button", button = 1, action = "release", x = tonumber(x), y = tonumber(y), modifiers = 0, time = window:time() })
+  elseif verb == "paste-sheet" then native_text = Window.paste_review_test(value) or ""
+  elseif verb == "clipboard-file" then
+    local source = assert(io.open(directory .. "/" .. value, "rb"))
+    assert(window:clipboard_write(source:read("*a"))); source:close()
   elseif verb == "zoom-key" then
     local bindings = { increase = string.byte("="), reset = string.byte("0") }
     key(window, assert(bindings[value]), keys.mod_super)
@@ -626,6 +668,7 @@ local function dispatch(line, manager)
     local phase, entry, fraction = value:match("^(%d) (%d+) ([%d.]+)$")
     local viewport = assert(frames[window].entries[tonumber(entry)]).viewport
     local x, y = point(window, viewport, tonumber(fraction), 0.5)
+    require_uncovered(window, x, y)
     assert(window:cocoa_pane_drag_test(tonumber(phase), x, y), "native pane gesture was rejected")
   elseif verb == "precise-scroll" then
     local entry = assert(frames[window]).entries[1]
@@ -654,6 +697,13 @@ local function dispatch(line, manager)
     local ok = window:cocoa_tools_test_input(operation, payload)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
+  elseif verb == "covers" then
+    local x, y = value:match("^(-?[%d.]+) (-?[%d.]+)$")
+    local probe = assert(window:cocoa_desktop_probe())
+    native_text = covers(window, tonumber(x) or probe.width / 2, tonumber(y) or probe.height / 2)
+  elseif verb == "palette" then native_text = Window.palette_test(value) or ""
+  elseif verb == "stats" then native_text = Window.stats_test(value) or ""
+  elseif verb == "mascot" then native_text = window:mascot_state(value == "click") or ""
   elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
   elseif verb == "notch" then native_text = Window.notch_test(value) or ""
   elseif verb == "settings" then native_text = Window.settings_test(value) or ""
@@ -693,6 +743,7 @@ function Manager:await_events(window, timeout)
 end
 
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
+if os.getenv("KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG") then arg = { "--no-extensions" } end -- $XDG_CONFIG_HOME/kiwi/config
 local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
 local project = os.getenv("KIWI_DESKTOP_WORKFLOW_PROJECT")
 if project then arg[#arg + 1], arg[#arg + 2] = "--project", project end

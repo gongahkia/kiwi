@@ -55,6 +55,10 @@ frame-probe: native terminfo
 daily-use-soak: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" $(if $(SOAK_STEPS),--steps "$(SOAK_STEPS)") --report .build/daily-soak/report.json
 
+.PHONY: feature-soak
+feature-soak: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --features --minutes "$(or $(SOAK_MINUTES),20)" $(if $(FEATURES),--only "$(FEATURES)") --report .build/feature-soak/report.json
+
 .PHONY: cocoa-command-tools-e2e
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
@@ -77,6 +81,17 @@ menu-bar-check: native terminfo
 
 projects-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/projects/screenshots)" ./script/desktop-workflow-smoke --projects-only --report .build/projects/report.json
+
+FEATURE_CHECKS := watch-check paste-check ambient-check mascot-check palette-check shaders-check settings-check scripting-check mistake-check
+.PHONY: feature-checks unseen-checks $(FEATURE_CHECKS)
+$(FEATURE_CHECKS): %-check: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/feature-checks $*
+
+feature-checks: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/feature-checks
+
+unseen-checks: native terminfo
+	KIWI_UNSEEN=1 LUAJIT="$(LUAJIT)" ./script/feature-checks
 
 .PHONY: cocoa-parity-e2e cocoa-workspace-e2e cocoa-input-e2e cocoa-graphics-e2e
 cocoa-parity-e2e: native terminfo

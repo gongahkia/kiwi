@@ -869,6 +869,30 @@ return {
     state:apply(Actions.csi({}, "", "", "b"))
     Assert.equal(state.stats.unknown.csi, 1)
   end,
+  terminal_state_keeps_the_last_lines_when_only_the_height_shrinks = function()
+    local function text(state)
+      return (state:range_text({ scope = "primary", start = { row_index = 1, column = 0 },
+        finish = { row_index = state:document("primary"):count(), column = state.columns } }, 1000):gsub(" *\n", "|"):gsub(" +$", ""))
+    end
+    for _, alternate in ipairs({ false, true }) do
+      local state = State.new(10, 5, { scrollback_limit = 10 })
+      local parser = Parser.new(state)
+      parser:feed("\27]133;A\7$ \27]133;B\7go\r\n\27]133;C\7a\r\nb\r\nc\r\n\27]133;D;0\7\27]133;A\7$ ")
+      if alternate then parser:feed("\27[?1049h") end
+      state:resize(10, 3)
+      if alternate then parser:feed("\27[?1049l") end
+      Assert.equal(text(state), "$ go|a|b|c|$"); Assert.equal(state.primary.cursor.row, 2)
+      Assert.equal(state:command_output(100), "a\nb\nc\n")
+      state:resize(10, 5)
+      parser:feed("x")
+      Assert.equal(text(state), "$ go|a|b|c|$ x||")
+    end
+    local state = State.new(10, 5) -- empty rows below the text go first
+    Parser.new(state):feed("one\r\ntwo")
+    state:resize(10, 2)
+    Assert.equal(text(state), "one|two"); Assert.equal(state.cursor.row, 1)
+  end,
+
   terminal_state_resize_preserves_the_active_screen_and_marks_full_damage = function()
     local state = State.new(4, 2)
     state:set_cell(0, 0, state:cell_from_attributes("P"))

@@ -32,7 +32,8 @@ bloom and CRT in a row take 21 ms at 3456x2160, which is too slow for 60 Hz.
 
 ## Not checked
 
-- Anything in a real window: animation, focus changes, live reload of a list of shaders.
+- Anything on the screen: animation and focus changes. `make shaders-check` passed without
+  showing windows, live reload of a list included ([reliability note](2027-01-02-reliability.md)).
 - An endless loop on the GPU. It was not tried, since it could freeze the display.
 - Intel Macs.
 - In transparent windows, GLSL reading the previous frame is slightly off where pixels are

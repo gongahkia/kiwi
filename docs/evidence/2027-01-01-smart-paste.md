@@ -19,6 +19,7 @@ offer, `paste_steps.lua` asks and hands out one command per prompt, and
 
 ## Not checked
 
+- `make paste-check` passed without showing windows ([reliability note](2027-01-02-reliability.md)).
 - The sheet in a live window: keyboard focus, VoiceOver, and `make
   desktop-workflow-smoke`, whose two paste answers should still work because the
   buttons kept their roles.
