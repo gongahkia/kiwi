@@ -230,7 +230,7 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
@@ -2102,6 +2102,7 @@ function Controller.run(window, host, options)
         if action == "show-agent-changes" then return panel.show_changes() end
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
+        if action == "toggle-notch-panel" then return options.application:toggle_notch() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end
         if not host.toggle_secure_input then return nil, "secure input is unavailable" end
@@ -3096,7 +3097,7 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")

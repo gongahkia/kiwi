@@ -177,7 +177,11 @@ void kiwi_peek_hide(void);
 int kiwi_peek_visible(void);
 int kiwi_peek_ready(void* window, double seconds);
 void kiwi_cocoa_menu_bar_checked(int checked);
+void kiwi_cocoa_notch_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
+int kiwi_notch_set(const char* json);
+const char* kiwi_notch_take(void);
+const char* kiwi_notch_test(const char* request);
 const char* kiwi_menu_bar_take(void);
 const char* kiwi_menu_bar_test(const char* request);
 int kiwi_project_begin(void* window, const char* json);
@@ -1510,6 +1514,10 @@ local function text(value) if value ~= nil then return ffi.string(value) end end
 
 -- Show the menu bar item with this JSON listing, or remove it for nil.
 function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~= 0, "the menu bar item rejected its listing") end
+-- Show the notch panel with this JSON listing, or remove it for nil.
+function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "the notch panel rejected its listing") end
+function Window.notch_take() return text(native.kiwi_notch_take()) end
+function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
 function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
 function Window.notification_take_answer() return text(native.kiwi_cocoa_notification_take_answer()) end
@@ -1529,6 +1537,7 @@ function Window:inbox_focus(part) native.kiwi_inbox_focus(glfw.lib.glfwGetCocoaW
 function Window:inbox_has_focus() return native.kiwi_inbox_has_focus(glfw.lib.glfwGetCocoaWindow(self.handle)) ~= 0 end
 function Window:inbox_test(request) return text(native.kiwi_inbox_test(glfw.lib.glfwGetCocoaWindow(self.handle), request)) end
 function Window.timeline_test(request) return text(native.kiwi_timeline_test(request)) end
+function Window.notch_checked(shown) native.kiwi_cocoa_notch_checked(shown and 1 or 0) end
 function Window.menu_bar_checked(shown) native.kiwi_cocoa_menu_bar_checked(shown and 1 or 0) end
 
 function Window.project_begin(window, request) return native.kiwi_project_begin(glfw.lib.glfwGetCocoaWindow(window.handle), request) ~= 0 end

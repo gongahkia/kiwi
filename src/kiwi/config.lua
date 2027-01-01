@@ -50,6 +50,9 @@ Config.edit_template = [[# Kiwi configuration
 # quick-terminal-animation-duration = 0
 # menu-bar-item = false
 # menu-bar-commands = true
+# notch-panel = false
+# notch-show = commands, results, pins, passwords
+# notch-when = away
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -327,6 +330,9 @@ local function defaults()
     quick_terminal_animation_duration = 0,
     menu_bar_item = false,
     menu_bar_commands = true,
+    notch_panel = false,
+    notch_show = { commands = true, results = true, pins = true, passwords = true, bells = false, agents = false },
+    notch_when = "away",
     agent_changes = true,
     inbox = false,
     keep_awake_while_working = true,
@@ -649,6 +655,20 @@ local function apply_value(config, key, raw, line)
     config.quick_terminal_animation_duration = value
   elseif key == "menu-bar-item" then
     config.menu_bar_item = parse_boolean(raw, line)
+  elseif key == "notch-panel" then
+    config.notch_panel = parse_boolean(raw, line)
+  elseif key == "notch-show" then
+    local show = { commands = false, results = false, pins = false, passwords = false, bells = false, agents = false }
+    for name in (parse_string(raw, line) .. ","):gmatch("%s*([^,]*),") do
+      name = name:gsub("%s+$", "")
+      if show[name] == nil then error("configuration line " .. line .. " notch-show lists commands, results, pins, passwords, bells and agents") end
+      show[name] = true
+    end
+    config.notch_show = show
+  elseif key == "notch-when" then
+    local value = parse_string(raw, line)
+    if value ~= "away" and value ~= "always" then error("configuration line " .. line .. " notch-when must be away or always") end
+    config.notch_when = value
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "agent-changes" then

@@ -128,6 +128,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 104, action = "toggle-notch-panel", kind = "application", title = "Show Kiwi in the Notch",
+  description = "Show or hide the panel at the notch: commands that take a while, how they ended and password prompts.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 91, action = "rewind", kind = "panel", title = "Rewind",
   description = "Scrub back through what this pane showed, full-screen programs included.",
 }

@@ -1731,7 +1731,8 @@ static void kiwi_cocoa_set_icon(void) {
   }
 }
 
-static NSMenuItem *kiwi_menu_bar_menu_item;
+static NSMenuItem *kiwi_menu_bar_menu_item, *kiwi_notch_menu_item;
+static NSControlStateValue kiwi_notch_checked;
 static NSControlStateValue kiwi_menu_bar_checked; /* settings are read before the menu exists */
 
 static void kiwi_cocoa_install_main_menu(void) {
@@ -1759,6 +1760,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
   kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
   [application_menu addItem:kiwi_menu_bar_menu_item];
+  kiwi_notch_menu_item = kiwi_cocoa_menu_item(@"Show in the Notch", KIWI_ACTION_TOGGLE_NOTCH_PANEL);
+  kiwi_notch_menu_item.state = kiwi_notch_checked;
+  [application_menu addItem:kiwi_notch_menu_item];
   [application_menu addItem:[NSMenuItem separatorItem]];
   NSMenuItem *services = kiwi_cocoa_standard_item(@"Services", nil, @"", 0);
   NSMenu *services_menu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
@@ -1800,6 +1804,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   NSMenuItem *find = kiwi_cocoa_standard_item(@"Find", nil, @"", 0);
   NSMenu *find_menu = [[[NSMenu alloc] initWithTitle:@"Find"] autorelease];
   [find_menu addItem:kiwi_cocoa_menu_item(@"Find…", KIWI_ACTION_SEARCH)];
+  [find_menu addItem:kiwi_cocoa_menu_item(@"Search All Tabs", KIWI_ACTION_SEARCH_ALL_TABS)];
   [find_menu addItem:kiwi_cocoa_menu_item(@"Find Regular Expression…", KIWI_ACTION_SEARCH_REGEX)];
   [find_menu addItem:kiwi_cocoa_menu_item(@"Find Next", KIWI_ACTION_SEARCH_NEXT)];
   [find_menu addItem:kiwi_cocoa_menu_item(@"Find Previous", KIWI_ACTION_SEARCH_PREVIOUS)];
@@ -1861,6 +1866,11 @@ static void kiwi_cocoa_menu_visit(NSMenu *menu, void (^visit)(NSMenuItem *item))
     if (item.submenu != nil) kiwi_cocoa_menu_visit(item.submenu, visit);
     else visit(item);
   }
+}
+
+void kiwi_cocoa_notch_checked(int checked) {
+  kiwi_notch_checked = checked ? NSControlStateValueOn : NSControlStateValueOff;
+  kiwi_notch_menu_item.state = kiwi_notch_checked;
 }
 
 void kiwi_cocoa_menu_bar_checked(int checked) {

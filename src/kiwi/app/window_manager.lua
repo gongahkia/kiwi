@@ -234,6 +234,20 @@ function Manager:configure_menu_bar(configuration)
   self.menu_bar:configure(wanted == true, configuration.menu_bar_commands)
 end
 
+function Manager:configure_notch(configuration)
+  if not self.window_api.notch_set then return end
+  self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+  self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api, self.clock)
+  local wanted = configuration.notch_panel and not (self.options.command or self.options.initial_cwd or self.options.record)
+  self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
+end
+
+function Manager:toggle_notch()
+  if not self.notch then return nil, "the notch panel is unavailable" end
+  self.notch:toggle()
+  return true
+end
+
 -- What programs that report their work did, for the features in kiwi.app.agents.
 function Manager:configure_agents(configuration)
   local api = self.window_api
@@ -665,6 +679,7 @@ function Manager:_wait_for_controllers()
   if self.quick then timeout = self.quick:timeout(timeout) end
   if self.overview then timeout = self.overview:timeout(timeout) end
   if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
+  if self.notch then timeout = self.notch:timeout(timeout) end
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   if self.inbox then timeout = self.inbox:timeout(timeout) end
@@ -756,6 +771,7 @@ local function run(self)
     if self.quick then self.quick:pump() end
     if self.overview then self.overview:pump() end
     if self.menu_bar then self.menu_bar:pump() end
+    if self.notch then self.notch:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.control then self.control:drain() end
@@ -764,6 +780,7 @@ local function run(self)
     if self.agents then self.agents:update(); self.timeline:update() end
     if self.inbox then self.inbox:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
+    if self.notch then self.notch:update() end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()
@@ -779,6 +796,7 @@ function Manager:run()
   self.closed_tabs:discard_all()
   if self.child_shutdown then self.child_shutdown:finish() end
   if self.menu_bar then self.menu_bar:remove() end
+  if self.notch then self.notch:remove() end
   if self.agents then self.window_api.keep_awake(false); self.window_api.changes_finish() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end
