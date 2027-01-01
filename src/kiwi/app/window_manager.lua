@@ -319,6 +319,20 @@ function Manager:configure_text(configuration)
   self.notes:configure(configuration)
 end
 
+-- The browser preview. Nothing of it is loaded before the first page opens.
+function Manager:configure_preview(configuration)
+  self.preview_configuration = configuration
+  if self.browser then self.browser:configure(configuration) end
+end
+function Manager:preview()
+  if not self.browser then
+    self.browser = require("kiwi.app.browser").new(self, { load = function() return require("kiwi.platform.browser").live() end,
+      requests = function() return require("kiwi.platform.browser").requests() end })
+    self.browser:configure(self.preview_configuration)
+  end
+  return self.browser
+end
+
 -- An answer from a notification or the menu bar item.
 function Manager:answer(token, text)
   local sent, reason = self.agents:answer(token, text)
@@ -830,6 +844,7 @@ local function run(self)
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end
+    if self.browser then self.browser:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end

@@ -208,6 +208,24 @@ Settings.pages = {
       number("compare-font-size", "Text size", nil, 9, 24, 1, { unit = "pt", top = 48 }),
     } },
   } },
+  { id = "browser", title = "Preview", icon = "globe", color = "blue", groups = {
+    { items = {
+      switch("browser", "Browser preview", "Command-Shift-O shows a page or a file beside the terminal."),
+      number("browser-width", "Width", "Or drag its edge.", 300, 1200, 20, { unit = "pt", top = 3000, needs = "browser" }),
+      choice("browser-page-width", "Pages look like on", "Wide pages are drawn smaller to fit.", { { "fit", "The sidebar's width" }, { "phone", "A phone" }, { "tablet", "A tablet" }, { "laptop", "A laptop" }, { "desktop", "A desktop" } }, { needs = "browser" }),
+      choice("browser-links", "Open clicked links here", "Command-Shift-click always does.", { { "never", "Never" }, { "local", "Those on this Mac" }, { "all", "All web links" } }, { needs = "browser" }),
+      switch("browser-live-reload", "Reload by itself", "When a file changes or a server on this Mac restarts.", { needs = "browser" }),
+    } },
+    { title = "Safety", items = {
+      switch("browser-from-shell", "kiwi browse", "Lets commands you run open a page.", { needs = "browser" }),
+      switch("browser-stream-network", "Network for piped HTML", "Otherwise you allow it page by page.", { needs = "browser" }),
+      switch("browser-keep-data", "Keep cookies and logins", "Otherwise each page starts afresh.", { needs = "browser" }),
+    } },
+    { title = "Development", items = {
+      switch("browser-inspector", "Web inspector", "Right-click a page, then Inspect Element.", { needs = "browser" }),
+      switch("browser-scripts", "Scripts may run code in pages", "Through the control socket.", { needs = "browser" }),
+    } },
+  } },
   { id = "keyboard", title = "Keyboard", icon = "keyboard.fill", color = "gray", groups = {
     { items = {
       choice("macos-option-as-alt", "Option key", "As Alt it works in Emacs and shells, but types no accents.", { { "false", "Types accents" }, { "true", "Acts as Alt" }, { "left", "Left one acts as Alt" }, { "right", "Right one acts as Alt" } }),

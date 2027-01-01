@@ -239,7 +239,10 @@ function Controller.run(window, host, options)
   if options.application.notes then
     options.application.notes:register(options.controller_id, window)
     if not options.quick_terminal then
-      PaneLayout.right_sidebars[window] = function(scale) return options.application.notes:place(options.controller_id, window, scale) end
+      PaneLayout.right_sidebars[window] = function(scale)
+        local notes, browser = options.application.notes:place(options.controller_id, window, scale), options.application.browser
+        return notes + (browser and browser:place(options.controller_id, window, scale) or 0)
+      end
     end
   end
   local started_at = window:time()
@@ -364,7 +367,13 @@ function Controller.run(window, host, options)
     local modal_input = ModalInput.new()
     if host.configure_host_effects then host.configure_host_effects(window, configuration) end
     configuration.host_effects = require("kiwi.app.host_effects").new(configuration, host, window)
-    local hyperlink = Hyperlink.new(window)
+    local hyperlink = Hyperlink.new({ open_text_file = window.open_text_file and function(_, path) return window:open_text_file(path) end,
+      open_uri = function(_, uri)
+        if configuration.browser_links ~= "never" and not options.quick_terminal and options.application.preview and options.application:preview():takes(uri) then
+          return options.application:preview():open_text(options.controller_id, uri)
+        end
+        return window:open_uri(uri)
+      end })
     local active_session
     local state
     local parser
@@ -1806,6 +1815,16 @@ function Controller.run(window, host, options)
       return answer == true and session == active_session and not session.pty.exited
     end
 
+    function panel.directory() return require("kiwi.app.workspace_template").directory(active_session) end
+    -- The address or page under a cell, for the preview.
+    function panel.link_at(row, column)
+      if not configuration.browser or options.quick_terminal or not options.application.preview then return nil end
+      local directory = panel.directory()
+      return require("kiwi.app.browser").at(state, row, column, function(name)
+        return require("kiwi.platform.filesystem").kind(name:sub(1, 1) == "/" and name or (directory or "/dev/null") .. "/" .. name) == "file"
+      end)
+    end
+
     -- From the notes: at the prompt, but never run.
     function panel.insert_text(text)
       if panel.rewound then return nil, "Close Rewind first." end
@@ -2137,6 +2156,9 @@ function Controller.run(window, host, options)
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if options.application.notes and require("kiwi.app.notes").actions[action] then
           return options.application.notes:perform(action, options.controller_id, state, panel.commands.target)
+        end
+        if options.application.preview and require("kiwi.app.browser").actions[action] then
+          return options.application:preview():perform(action, options.controller_id, { state = state, directory = panel.directory(), target = panel.link_target })
         end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
@@ -2803,13 +2825,13 @@ function Controller.run(window, host, options)
       if host.show_context_menu and require("kiwi.app.context_menu").requested(event, state.modes.mouse_tracking, glfw) then
         pointer_pane_id = nil
         local selection = state:selection_view()
-        local _, row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
-        local command = panel.commands:at(row)
+        local column, row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
+        local command, link = panel.commands:at(row), panel.link_at(row, column)
         local chosen = host.show_context_menu(window, require("kiwi.app.context_menu").items(
-          selection.active and selection.visible and not selection.empty, command))
-        panel.commands.target = command
+          selection.active and selection.visible and not selection.empty, command, link))
+        panel.commands.target, panel.link_target = command, link
         if chosen then handle_native_product_action(chosen) end
-        panel.commands.target = nil
+        panel.commands.target, panel.link_target = nil, nil
         return
       end
       event.selection_column, event.selection_row = SelectionPointer.cell_position(event.x, event.y, font.content_scale or 1, font.cell_width, font.cell_height, state.columns, state.rows)
@@ -2823,6 +2845,16 @@ function Controller.run(window, host, options)
       if not panel.rewound and panel.widgets:handle(pane, event) then
         if event.kind == "button" and event.action == "release" then pointer_pane_id = nil end
         return
+      end
+      if event.kind == "button" and event.button == 0 and event.action == "press" and state.modes.mouse_tracking == "none"
+        and bit.band(event.modifiers or 0, glfw.mod_super + glfw.mod_shift) == glfw.mod_super + glfw.mod_shift then
+        local link = panel.link_at(event.selection_row, event.selection_column)
+        if link then
+          local opened, reason = options.application:preview():open_text(options.controller_id, link, panel.directory())
+          if not opened and window.notice then window:notice(reason) end
+          pointer_pane_id = nil
+          return
+        end
       end
       local scrollbar_handled, scrollbar_changed = scrollback_wheel.scrollbar_pointer:handle(event, state, renderer:scrollbar_descriptor(state))
       if scrollbar_changed then renderer:invalidate("scrollbar") end
@@ -3330,6 +3362,9 @@ function Controller.run(window, host, options)
             and effect.kind == "shell_marker" and effect.value.kind == "prompt" then
             lifecycle.prompt = effect.value
             lifecycle:mark("shell-prompt-marker-received")
+          end
+          if effect.kind == "browse_requested" and options.application.preview then
+            options.application:preview():from_shell(options.controller_id, effect.value.name)
           end
           if effect.kind == "clipboard_write_requested" then
             local written, status = clipboard:write_osc52(effect.value.text)

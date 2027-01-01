@@ -4123,6 +4123,8 @@ function State:apply_osc(action)
     if not self:apply_osc7501(action.payload) then self:record_unknown("osc", { command = action.command }) end
   elseif action.command == Widget.code and self.widgets_enabled then
     if not Widgets.receive(self, action.payload) then self:record_unknown("osc", { command = action.command }) end
+  elseif action.command == 5495 then -- kiwi browse; the host looks for the request of this name
+    self:emit_effect("browse_requested", { name = action.payload })
   elseif action.command == 104 then
     if action.payload == "" then
       self.colors:reset_indexed()

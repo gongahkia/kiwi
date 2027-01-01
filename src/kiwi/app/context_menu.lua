@@ -15,7 +15,7 @@ function ContextMenu.requested(event, mouse_tracking, glfw)
 end
 
 -- The items, in Terminal's order. Copy is available only with a selection, and the last group over a finished command.
-function ContextMenu.items(has_selection, command)
+function ContextMenu.items(has_selection, command, link)
   local items = {
     { action = "copy", title = "Copy", enabled = has_selection == true },
     { action = "paste", title = "Paste", enabled = true },
@@ -27,6 +27,10 @@ function ContextMenu.items(has_selection, command)
     { action = "search", title = "Find…", enabled = true },
     { action = "clear-scrollback", title = "Clear Scrollback", enabled = true },
   }
+  if link then
+    table.insert(items, 1, { action = "preview-link", title = "Open in Preview", enabled = true })
+    table.insert(items, 2, "separator")
+  end
   if command then
     items[#items + 1] = "separator"
     items[#items + 1] = { action = "toggle-fold", title = command.fold == "closed" and "Open Output" or "Fold Output", enabled = true }

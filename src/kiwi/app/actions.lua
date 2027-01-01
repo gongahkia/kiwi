@@ -9,7 +9,7 @@ Actions.maximum_bindings = 64
 Actions.maximum_binding_bytes = 128
 Actions.maximum_sequence_steps = 3
 Actions.sequence_timeout_seconds = 1
-Actions.maximum_palette_entries = 80
+Actions.maximum_palette_entries = 120
 Actions.maximum_palette_directives = 128
 Actions.maximum_palette_entry_bytes = 512
 Actions.maximum_palette_title_bytes = 128
@@ -502,7 +502,7 @@ function Actions.new(configured, keymap, platform)
       "cmd+shift+e=compose-command", "cmd+shift+y=copy-command-output",
       "cmd+shift+alt+y=page-command-output", "cmd+shift+b=open-result-table",
       "cmd+shift+alt+b=browse-command-blocks", "cmd+shift+backslash=show-overview", "cmd+j=show-waiting-pane", "cmd+i=show-inbox", "cmd+shift+f=search-all-tabs",
-      "cmd+shift+j=show-agent-timeline", "cmd+shift+alt+j=show-agent-changes", "cmd+shift+r=rewind", "cmd+shift+n=show-notes",
+      "cmd+shift+j=show-agent-timeline", "cmd+shift+alt+j=show-agent-changes", "cmd+shift+r=rewind", "cmd+shift+n=show-notes", "cmd+shift+o=show-browser", "cmd+alt+o=focus-browser",
       "cmd+shift+l=toggle-fold", "cmd+shift+alt+l=fold-all",
     }) do apply(specification, "macOS default") end
     for index = 1, 9 do apply("cmd+" .. index .. "=goto-tab-" .. index, "macOS default") end

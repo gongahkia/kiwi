@@ -179,6 +179,9 @@ for _, entry in ipairs({
   { id = 124, action = "compare-from", title = "Compare From Here", description = "Remember the selection, or else the last command's output, as the first text to compare." },
   { id = 125, action = "compare-with", title = "Compare With This", description = "Compare the remembered text with the selection, or else with the last command's output." },
   { id = 126, action = "compare-clipboard", title = "Compare With Clipboard", description = "Compare the clipboard's text with the selection, or else with the last command's output." },
+  { id = 160, action = "show-browser", title = "Preview", description = "Show a web page or a local file beside the terminal." },
+  { id = 161, action = "focus-browser", title = "Switch Between Page and Shell", description = "Move the keyboard between the preview and the terminal." },
+  { id = 162, action = "preview-link", title = "Preview Last Link", description = "Open the newest web address in the output beside the terminal." },
   { id = 127, action = "compare-texts", title = "Compare Texts…", description = "Open a window to compare any two texts: files, notes or the clipboard." },
 }) do
   entry.kind = "application"
