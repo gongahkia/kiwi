@@ -287,7 +287,7 @@ private struct CompareLine {
   override func resignFirstResponder() -> Bool { needsDisplay = true; kiwiCompare.window?.edge.follow(false); return true }
   private var focused: Bool { window?.firstResponder === self }
   private var inline: Bool { style.view == "inline" }
-  private var gutter: CGFloat { CGFloat(result.digits) * cell.width + 26 }
+  private var gutter: CGFloat { CGFloat(result.digits + 1) * cell.width + 19 }
   private var half: CGFloat { inline ? bounds.width : floor(bounds.width / 2) }
 
   fileprivate func fill(_ old: CompareSide, _ new: CompareSide, _ result: CompareResult, _ style: CompareStyle) {

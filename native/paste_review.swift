@@ -37,9 +37,10 @@ private struct Review: Decodable {
     text.setAccessibilityLabel("Text to paste")
     let most = review.choices.map { $0.preview.reduce(1) { $0 + $1.t.filter { $0 == "\n" }.count + $1.t.count / 74 } }.max() ?? 1 // the same height for every choice
     let box = min(168, max(64, CGFloat(most) * 15 + 18))
-    let scroll = NSScrollView(); scroll.documentView = text; scroll.hasVerticalScroller = true; scroll.borderType = .lineBorder; scroll.drawsBackground = true
-    scroll.backgroundColor = .textBackgroundColor
-    scroll.widthAnchor.constraint(equalToConstant: inner).isActive = true; scroll.heightAnchor.constraint(equalToConstant: box).isActive = true
+    let scroll = NSScrollView(); scroll.documentView = text; scroll.hasVerticalScroller = true; scroll.borderType = .noBorder; scroll.drawsBackground = false
+    let frame = NSBox(); frame.boxType = .custom; frame.titlePosition = .noTitle; frame.contentViewMargins = .zero; frame.contentView = scroll
+    frame.cornerRadius = 6; frame.borderColor = kiwiHairline; frame.fillColor = .textBackgroundColor; kiwiDecoration(frame)
+    frame.widthAnchor.constraint(equalToConstant: inner).isActive = true; frame.heightAnchor.constraint(equalToConstant: box).isActive = true
     text.frame = NSRect(x: 0, y: 0, width: inner, height: box)
 
     popup.addItems(withTitles: review.choices.map(\.title)); popup.selectItem(at: min(max(review.chosen - 1, 0), review.choices.count - 1))
@@ -59,7 +60,7 @@ private struct Review: Decodable {
     let buttons = NSStackView(views: [space, cancel, paste]); buttons.spacing = 10
     buttons.widthAnchor.constraint(equalToConstant: inner).isActive = true
 
-    let all = NSStackView(views: [head, reasons, scroll, how, note, buttons])
+    let all = NSStackView(views: [head, reasons, frame, how, note, buttons])
     all.orientation = .vertical; all.alignment = .leading; all.spacing = 12; all.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 18, right: 20)
     all.setCustomSpacing(6, after: how)
     let content = NSView(); content.addSubview(all); all.translatesAutoresizingMaskIntoConstraints = false

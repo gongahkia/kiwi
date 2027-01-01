@@ -43,13 +43,21 @@ import AppKit
 }
 
 extension NSColor {
+  /// With this opacity in light and in dark: withAlphaComponent keeps the color of the appearance it is called in.
+  func faded(_ alpha: CGFloat) -> NSColor {
+    NSColor(name: nil) { appearance in
+      var made = self
+      appearance.performAsCurrentDrawingAppearance { made = (self.usingColorSpace(.sRGB) ?? self).withAlphaComponent(alpha) }
+      return made
+    }
+  }
   /// A wash of this color behind something; it is stronger with Increase Contrast.
-  @MainActor func wash(_ alpha: CGFloat) -> NSColor { withAlphaComponent(KiwiDisplay.contrast ? min(1, alpha * 1.3 + 0.02) : alpha) }
+  @MainActor func wash(_ alpha: CGFloat) -> NSColor { faded(KiwiDisplay.contrast ? min(1, alpha * 1.3 + 0.02) : alpha) }
 }
 /// The line around a card or a field.
-@MainActor var kiwiHairline: NSColor { KiwiDisplay.contrast ? .labelColor.withAlphaComponent(0.65) : .separatorColor }
+@MainActor var kiwiHairline: NSColor { KiwiDisplay.contrast ? .labelColor.faded(0.65) : .separatorColor }
 /// Words beside a title, such as a place or a time.
-@MainActor var kiwiSoft: NSColor { KiwiDisplay.contrast ? .labelColor.withAlphaComponent(0.85) : .secondaryLabelColor }
+@MainActor var kiwiSoft: NSColor { KiwiDisplay.contrast ? .labelColor.faded(0.85) : .secondaryLabelColor }
 /// Less important words, which Increase Contrast makes as plain as the rest of them.
 @MainActor var kiwiFaint: NSColor { KiwiDisplay.contrast ? kiwiSoft : .tertiaryLabelColor }
 
