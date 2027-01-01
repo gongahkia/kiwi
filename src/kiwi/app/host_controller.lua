@@ -249,14 +249,14 @@ function Controller.run(window, host, options)
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
-    PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
+    PaneLayout.sidebars[window] = function(shown, scale) return options.application.inbox:place(options.controller_id, shown, scale) end
   end
   if options.application.configure_text then options.application:configure_text(configuration) end
   if options.application.configure_events then options.application:configure_events(configuration) end
   if options.application.notes then
     options.application.notes:register(options.controller_id, window)
     if not options.quick_terminal then
-      PaneLayout.right_sidebars[window] = function(scale) return options.application.notes:place(options.controller_id, window, scale) end
+      PaneLayout.right_sidebars[window] = function(shown, scale) return options.application.notes:place(options.controller_id, shown, scale) end
     end
   end
   local started_at = window:time()
