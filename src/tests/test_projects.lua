@@ -120,6 +120,18 @@ return {
     end)
   end,
 
+  project_store_leaves_a_file_that_it_cannot_read = function()
+    scratch(function(root)
+      local store = Store.new(root .. "/state/projects")
+      assert(store:save(space_for("/a/one")))
+      os.execute("/bin/chmod 000 '" .. store:path("/a/one") .. "'")
+      local saved, reason = store:save(space_for("/a/one"))
+      os.execute("/bin/chmod 600 '" .. store:path("/a/one") .. "'")
+      Assert.equal(saved, nil); Assert.truthy(reason:find("cannot be read", 1, true))
+      Assert.truthy(store:load("/a/one"))
+    end)
+  end,
+
   project_store_sets_damaged_files_aside_and_leaves_newer_ones = function()
     scratch(function(root)
       local store = Store.new(root .. "/state/projects")
