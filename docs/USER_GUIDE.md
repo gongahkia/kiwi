@@ -1825,6 +1825,36 @@ Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
 
+## Mascot
+
+With `mascot = true` a small kiwi lives in the window and reacts to what you run. It is
+off by default; its page in the Settings window shows what it does.
+
+| It | When |
+| --- | --- |
+| puts on a hard hat and watches | a command, or a coding agent, works |
+| jumps, with confetti | one that took a while succeeds, or an agent finishes |
+| sheds a tear | one fails |
+| looks up with an exclamation mark | an agent asks for you, or a program rings the bell |
+| sends a heart | you click it |
+| sleeps | nothing new happened for a while |
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mascot-place` | `pane` | `pane`, `title` (the title bar) or `notch` (beside the notch; needs `notch-panel = true`) |
+| `mascot-corner` | `bottom-right` | Or `bottom-left`, `top-right`, `top-left`, of the active pane |
+| `mascot-size` | `48` | 24 to 160 pixels; in the title bar and the notch as big as fits |
+| `mascot-liveliness` | `normal` | `calm` only blinks, `lively` is rarely still |
+| `mascot-reacts` | `running, results, agents, bells` | What it notices, or `none` |
+| `mascot-after` | `3` | Seconds a command must take to be noticed |
+| `mascot-sleep` | `300` | Seconds until it falls asleep; `0` for never |
+
+In a pane it stands only on empty space: it steps aside when text or the cursor comes near,
+while you scroll back or search, and in full-screen programs. It never takes the keyboard, and a
+click on it also reaches the terminal. With Reduce Motion in macOS it changes its pose
+without moving. Commands need shell integration, which is on by default. The quick terminal has
+no mascot.
+
 ## Settings window
 
 **Command+,** (**Kiwi > Settings…**, `show-settings`) opens a page for each area, with a

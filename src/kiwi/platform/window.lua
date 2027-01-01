@@ -192,6 +192,12 @@ void kiwi_settings_reveal(const char* path);
 const char* kiwi_settings_test(const char* request);
 const char* kiwi_notch_take(void);
 const char* kiwi_notch_test(const char* request);
+void kiwi_mascot_place(void* window, int place, double x, double y, double side, int mirrored, int liveliness, double sleep_after);
+void kiwi_mascot_show(void* window, int shown);
+void kiwi_mascot_tell(void* window, const char* resting, const char* moment);
+void kiwi_mascot_notch(int liveliness);
+const char* kiwi_mascot_test(void* window, int click);
+int kiwi_mascot_picture(const char* path, double side);
 const char* kiwi_menu_bar_take(void);
 const char* kiwi_menu_bar_test(const char* request);
 int kiwi_project_begin(void* window, const char* json);
@@ -1559,6 +1565,14 @@ function Window.settings_show(listing, front) assert(native.kiwi_settings_show(l
 function Window.settings_open(path, reveal) if reveal then native.kiwi_settings_reveal(path) else native.kiwi_open_text_file(path) end end
 function Window.settings_take() return text(native.kiwi_settings_take()) end
 function Window.settings_test(request) return text(native.kiwi_settings_test(request)) end
+-- The kiwi in the corner, driven by kiwi.app.mascot. Places: 0 none, 1 over the panes, 2 the title bar.
+function Window:mascot_place(place, x, y, side, mirrored, liveliness, sleep_after)
+  native.kiwi_mascot_place(glfw.lib.glfwGetCocoaWindow(self.handle), place, x, y, side, mirrored and 1 or 0, liveliness, sleep_after)
+end
+function Window:mascot_show(shown) native.kiwi_mascot_show(glfw.lib.glfwGetCocoaWindow(self.handle), shown and 1 or 0) end
+function Window:mascot_tell(resting, moment) native.kiwi_mascot_tell(glfw.lib.glfwGetCocoaWindow(self.handle), resting, moment or "") end
+function Window:mascot_state(click) return text(native.kiwi_mascot_test(glfw.lib.glfwGetCocoaWindow(self.handle), click and 1 or 0)) end
+function Window.mascot_notch(liveliness) native.kiwi_mascot_notch(liveliness or -1) end
 function Window.notch_take() return text(native.kiwi_notch_take()) end
 function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end

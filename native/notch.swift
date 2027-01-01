@@ -234,9 +234,10 @@ private enum Stage: String { case idle, compact, peek, open }
       // Both wings are as wide as the wider one, or the shape would look pushed to one side of the notch.
       let side = max(34, ceil(words.intrinsicContentSize.width) + 20)
       box = NSRect(x: middle - notch.width / 2 - side, y: top - notch.height, width: notch.width + side * 2, height: notch.height)
-      let mark: NSView
-      if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
+      let mark: NSView, bird = kiwiNotchMascot(lead.kind, side: min(28, box.height - 2))
+      if let bird { mark = bird } else if let fraction = lead.fraction(waited) { let ring = Ring(); ring.color = color; ring.fraction = fraction; mark = ring } else { mark = picture(symbol, 13, color) }
       mark.frame = NSRect(x: box.minX + (real ? (side - 16) / 2 : 12), y: box.midY - 8, width: 16, height: 16)
+      if let bird { mark.frame = NSRect(x: mark.frame.midX - bird.frame.width / 2, y: box.midY - bird.frame.height / 2, width: bird.frame.width, height: bird.frame.height) }
       words.alignment = .center
       words.frame = NSRect(x: box.maxX - side, y: box.midY - 8, width: side, height: 16)
       wing = (mark, words, lead)

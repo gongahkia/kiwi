@@ -47,6 +47,14 @@ Config.edit_template = [[# Kiwi configuration
 # ambient-dawn-theme = none
 # ambient-dusk-theme = none
 # ambient-transition = 60
+# mascot = false
+# mascot-place = pane
+# mascot-corner = bottom-right
+# mascot-size = 48
+# mascot-liveliness = normal
+# mascot-reacts = running, results, agents, bells
+# mascot-after = 3
+# mascot-sleep = 300
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
@@ -337,6 +345,14 @@ local function defaults()
     ambient_dawn_theme = "none",
     ambient_dusk_theme = "none",
     ambient_transition = 60,
+    mascot = false,
+    mascot_place = "pane",
+    mascot_corner = "bottom-right",
+    mascot_size = 48,
+    mascot_liveliness = "normal",
+    mascot_reacts = { running = true, results = true, agents = true, bells = true },
+    mascot_after = 3,
+    mascot_sleep = 300,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
     clipboard_paste_protection = true,
@@ -648,6 +664,8 @@ local function apply_value(config, key, raw, line)
     config.copy_animation = parse_boolean(raw, line)
   elseif key:sub(1, 8) == "ambient-" then
     require("kiwi.app.ambient").parse_setting(config, key, raw, line, function(name) return themes[name] ~= nil end)
+  elseif key:sub(1, 6) == "mascot" then
+    require("kiwi.app.mascot").parse_setting(config, key, raw, line)
   elseif key == "window-theme" then
     if raw ~= "auto" and raw ~= "system" and raw ~= "light" and raw ~= "dark" then
       error("configuration line " .. line .. " window-theme must be auto, system, light, or dark")

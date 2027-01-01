@@ -168,7 +168,7 @@ own settings, in the file and in the Settings window.
 | Ambient mode | The look shifts with the time of day | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 | Smart paste | Builds on paste protection: says what is risky and offers a safer paste | To do |
 | Watch | A pane that reruns a command or follows a file, and shows how it changes | To do |
-| Mascot | A small companion that reacts to builds. For fun | To do |
+| Mascot | A small companion that reacts to builds. For fun | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 
 Left out: a session recorder (rewind covers it) and snippets with blanks (aliases and history
 cover them). Still to be thought through with the owner: typing into several panes at once, and

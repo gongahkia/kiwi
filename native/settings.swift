@@ -322,6 +322,7 @@ private final class ThemePreview: NSView {
     for page in pages {
       if page.preview == "theme" && !searching { let made = ThemePreview(); made.theme = listing.theme; theme = made; place(made, 130); y += 20 }
       if page.preview == "notch" && !searching { place(kiwiNotchPreview(NSSize(width: inner, height: 120)), 120); y += 20 }
+      if page.preview == "mascot" && !searching { place(kiwiMascotPreview(NSSize(width: inner, height: 120)), 120); y += 20 }
       for group in page.groups where !group.items.isEmpty {
         if let title = searching ? page.title : group.title { heading(title) }
         let card = Card()

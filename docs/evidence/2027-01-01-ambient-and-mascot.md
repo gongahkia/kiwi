@@ -27,3 +27,22 @@ Limits:
   that; `minimum-contrast` raises it.
 - Not checked in a live window: the redraw while drifting, the title bar turning dark, and
   macOS switching between light and dark with `ambient-schedule = macos`.
+
+## Mascot
+
+- Drawn from shape layers in `native/mascot.swift`. `./script/native-preview DIRECTORY` draws
+  every pose on a dark and a light background; all were looked at, at 140 and 48 points.
+- The motions (party, peck, falling asleep, blink, click) were rendered frame by frame into
+  a texture with `CARenderer`, and the title bar, the notch sample and the Settings sample in a
+  window that was never shown.
+- It stands only on blank cells, and the cells up to a fifth of its height above it have to
+  be blank too, because it jumps. `tests.test_mascot` covers text, the cursor, colored blanks, other screens and
+  every reaction.
+- Cost in Lua: 0.5 microseconds per turn of the window's loop, measured over 200,000 turns of
+  a 200x60 pane with one pane and no native calls after the first. It adds no wake-up of its
+  own, except once when a running command becomes worth watching and once when free space returns.
+- Every animation ends by itself. Between two of them one Swift timer waits, 2.5 to 6 seconds
+  by default. Asleep, hidden or in a covered window there is no timer and no animation.
+
+Not checked: the pane, title bar and notch in a live window, the click, timers while the window is
+covered, Reduce Motion, and the power it uses while awake.

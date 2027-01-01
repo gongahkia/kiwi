@@ -26,6 +26,7 @@ local function choice(key, title, detail, options, more)
   item.options = options
   return item
 end
+local function reacts(name, title, detail) return switch("mascot-reacts", title, detail, { part = name, needs = "mascot", kinds = require("kiwi.app.mascot").kinds }) end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
 
 local themes = {}
@@ -122,6 +123,23 @@ Settings.pages = {
       shown("passwords", "Password prompts", "Says which pane asks. You type the password there, never in the panel."),
       shown("bells", "Bells", "When a program rings in a pane you are not looking at."),
       shown("agents", "Coding agents", "Questions, with their choices as buttons."),
+    } },
+  } },
+  { id = "mascot", title = "Mascot", icon = "bird.fill", color = "green", preview = "mascot", groups = {
+    { items = {
+      switch("mascot", "Keep a kiwi", "A small bird that reacts to what you run. It steps aside for text and takes no clicks or keys."),
+      choice("mascot-place", "Lives in", "In the notch it needs the notch panel.", { { "pane", "A corner of the pane" }, { "title", "The title bar" }, { "notch", "The notch panel" } }, { needs = "mascot" }),
+      choice("mascot-corner", "Corner", "Of the pane.", { { "bottom-right", "Bottom right" }, { "bottom-left", "Bottom left" }, { "top-right", "Top right" }, { "top-left", "Top left" } }, { needs = "mascot" }),
+      number("mascot-size", "Size", "In the title bar and the notch it is as big as fits.", 24, 160, 4, { unit = "px", needs = "mascot" }),
+      choice("mascot-liveliness", "Temper", nil, { { "calm", "Calm" }, { "normal", "Normal" }, { "lively", "Lively" } }, { needs = "mascot" }),
+      number("mascot-sleep", "Falls asleep after", "Without anything new.", 0, 3600, 60, { unit = "s", zero = "Never", top = 86400, needs = "mascot" }),
+    } },
+    { title = "What it reacts to", items = {
+      reacts("running", "Running commands", "Puts on its hard hat and watches."),
+      reacts("results", "How they ended", "A party when one passes, a tear when one fails."),
+      reacts("agents", "Coding agents", "When one works, asks or finishes."),
+      reacts("bells", "Bells"),
+      number("mascot-after", "Ignore commands under", nil, 0, 60, 1, { unit = "s", zero = "None", top = 86400, needs = "mascot" }),
     } },
   } },
   { id = "bar", title = "Menu Bar & Tabs", icon = "menubar.rectangle", color = "teal", groups = {
@@ -233,8 +251,8 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(require("kiwi.app.notch").kinds) do
-      local on = configuration.notch_show[name]
+    for _, name in ipairs(item.kinds or require("kiwi.app.notch").kinds) do
+      local on = configuration[(item.key:gsub("-", "_"))][name]
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end
     end

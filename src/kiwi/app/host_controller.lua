@@ -232,7 +232,7 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
@@ -954,6 +954,7 @@ function Controller.run(window, host, options)
     local transferred_away
     options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
     panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
+    panel.mascot = window.mascot_place and not options.quick_terminal and require("kiwi.app.mascot").new(window) or nil
     panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
@@ -3047,7 +3048,7 @@ function Controller.run(window, host, options)
       requested_wait = math.min(requested_wait, PollSchedule.child_timeout(watched_ptys, window.minimized))
       requested_wait = math.min(requested_wait, clipboard_wait, panel.rewound and panel.rewound:wait() or math.huge)
       requested_wait = math.min(requested_wait, picker_wait, options.application.closed_tabs:expire(now))
-      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now),
+      requested_wait = math.min(requested_wait, math.max(0, (panel.command_timer.due or math.huge) - now), math.max(0, (panel.peek.due or math.huge) - now), math.max(0, (panel.mascot and panel.mascot.due or math.huge) - now),
         native_chrome and math.max(0, (native_chrome.map_due or math.huge) - now) or math.huge)
       if panel.ambient_due then requested_wait = math.min(requested_wait, math.max(0.05, panel.ambient_due - os.time())) end
       -- A program can start or stop hiding input just after its output, and nothing reports it.
@@ -3134,7 +3135,7 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); if window.mascot_place then window.mascot_notch(configuration.mascot and configuration.mascot_place == "notch" and require("kiwi.app.mascot").levels[configuration.mascot_liveliness] or nil) end; options.application:configure_settings(configuration, configuration_path) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")
@@ -3460,6 +3461,11 @@ function Controller.run(window, host, options)
       panel.peek.enabled = configuration.peek
       if configuration.peek then panel.peek:watch(workspace.panes, now) end
       panel.peek:step(now)
+      if panel.mascot and (configuration.mascot or panel.mascot.place) then
+        local spot = pane_layouts[workspace:active_pane().id]
+        panel.mascot:step({ panes = workspace.panes, state = Terminal.state(active_session.terminal), viewport = spot and spot.viewport, font = font, configuration = configuration, now = now,
+          blocked = panel.view ~= nil or panel.rewound ~= nil or state.hints.active or state.search.editing or not window_visible })
+      end
       sync_accessibility()
       sync_text_input_caret()
       if native_chrome then
