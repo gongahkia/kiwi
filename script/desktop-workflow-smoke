@@ -23,6 +23,16 @@ def wait_for(predicate, description, seconds=8):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
+def unseen_library(root):
+    """Build src/tests/fixtures/unseen_windows.m when it changed."""
+    source, built = root / "src/tests/fixtures/unseen_windows.m", root / ".build/unseen/unseen.dylib"
+    if not built.exists() or built.stat().st_mtime < source.stat().st_mtime:
+        built.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cc", "-dynamiclib", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-framework", "AppKit",
+                        "-framework", "Carbon", str(source), "-o", str(built)], check=True)
+    return built
+
+
 def diagnostic_state(state):
     return {key: state.get(key) for key in
             ("frame", "geometry", "appkit", "group", "index", "count", "selected", "resize_requested")}
@@ -61,6 +71,9 @@ class Kiwi:
             env["KIWI_DESKTOP_WORKFLOW_CONTROL"] = control
         if template is not None:
             env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
+        if os.environ.get("KIWI_UNSEEN") == "1":
+            # Nothing appears on the screen, so the Mac can be used meanwhile. This proves less than real windows do.
+            env["DYLD_INSERT_LIBRARIES"] = str(unseen_library(root))
         self.artifacts, self.log_path = artifacts, artifacts / f"{name}.log"
         with self.log_path.open("w") as log:
             self.process = subprocess.Popen(
@@ -1134,7 +1147,7 @@ def exercise_inbox(kiwi, root, work):
     kiwi.send(1, "shell echo needle-in-the-first; seq 400")
     kiwi.send(1, "action new-tab")
     kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
-    kiwi.send(2, f"shell python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/agent.log' agent")
+    kiwi.send(2, f"shell cd ~; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/agent.log' agent")
     kiwi.send(2, "action new-tab")
     kiwi.until(3, lambda v: v["bracketed"] == [True] and v.get("selected"), "third tab ready")
     log = lambda: (work / "agent.log").read_text().splitlines()
