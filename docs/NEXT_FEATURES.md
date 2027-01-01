@@ -182,6 +182,7 @@ own settings, in the file and in the Settings window.
 | Command palette | Fuzzy search over every action and recent commands | To do |
 | Scratchpad | A pane for notes beside the shell | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
 | Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, not yet checked in a window ([note](evidence/2027-01-01-notes-and-compare.md)) |
+| Browser preview | A page, a file or piped HTML beside the terminal. A preview, not a browser | Built, not yet checked in a window ([note](evidence/2027-01-01-browser-preview.md)) |
 | Command stats | Most used and slowest commands | To do |
 | Ambient mode | The look shifts with the time of day | To do |
 | Smart paste | Builds on paste protection: says what is risky and offers a safer paste | To do |

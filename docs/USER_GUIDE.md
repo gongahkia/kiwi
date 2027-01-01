@@ -190,6 +190,16 @@ notes-width = 320
 notes-font = mono
 notes-font-size = 13
 notes-spelling = true
+browser = true
+browser-width = 480
+browser-page-width = fit
+browser-links = never
+browser-live-reload = true
+browser-from-shell = true
+browser-stream-network = false
+browser-keep-data = false
+browser-inspector = true
+browser-scripts = false
 compare-view = side
 compare-whitespace = exact
 compare-words = true
@@ -569,14 +579,14 @@ and `Window` menus, a unified titlebar toolbar (New Tab, Split Right, Split
 Down, Commands, and Settings), and a searchable AppKit palette. Press Enter or click a result to run it. Press
 Escape to dismiss the dialog, or click outside when the search is empty or
 has no matches. The palette shows current keyboard shortcuts and matches
-title and description text case-insensitively. It accepts up to 80
+title and description text case-insensitively. It accepts up to 120
 total entries after configuration. Add an entry with
 `command-palette-entry = title:<title>, action:<action>` and optionally
 `description:<description>` in any field order. Commas, quotes, and backslashes
 inside a field require a quoted value using `\"` and `\\`; title/description
 are bounded NUL-free UTF-8 (128/256 bytes), and a directive is bounded to 512
 bytes. Up to 128 directives are retained while the final catalogue is capped at
-80 entries. An empty `command-palette-entry =` clears the accumulated default
+120 entries. An empty `command-palette-entry =` clears the accumulated default
 and custom entries before later entries are applied. An entry may invoke only the
 documented workspace actions except `command-palette` itself, so it cannot
 recurse, execute a command, send text, or emit terminal control bytes. These
@@ -634,6 +644,12 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `move-tab WINDOW TAB TARGET [ANCHOR] [--before]` | Move a tab within a window or to window TARGET, after tab ANCHOR (or before it with `--before`), or last |
 | `close-window WINDOW` | Close a window using the normal close lifecycle, including any confirmation |
 | `undo-close WINDOW` | Bring back the pane or tab most recently closed in the window by a key, menu or tab button ([Undo close](#undo-close)) |
+| `browser-open WINDOW ADDRESS [SECONDS]` | Open a page or an absolute path in the window's [preview](#browser-preview); with seconds, wait until it has loaded |
+| `browser-state WINDOW` | What the preview shows, its HTTP status and how many errors it has |
+| `browser-text WINDOW`, `browser-errors WINDOW` | The page's text, and what it wrote to its console as errors and warnings |
+| `browser-screenshot WINDOW FILE.png` | A picture of the visible part of the page |
+| `browser-run WINDOW SCRIPT` | Run JavaScript in the page. Off unless `browser-scripts = true` |
+| `browser-reload WINDOW`, `browser-close WINDOW` | Load the page again; close the preview |
 | `api list` | Describe every action and event: parameters, results and payloads as JSON Schema |
 | `api describe NAME` | Describe one action or event |
 | `api call ACTION [JSON]` | Send any action with a JSON object of parameters, for tools that read the description rather than the commands above |
@@ -1513,7 +1529,7 @@ Kiwi terminal session is the supported route for the table control sequence.
 
 **View Command Output** (action `view-command-output`; no default shortcut)
 turns the selected or most recent command's output into a list you can act on.
-Bind it with, for example, `keybind = cmd+shift+o = view-command-output`.
+Bind it with, for example, `keybind = cmd+alt+v = view-command-output`.
 It needs shell integration.
 
 Up, Down, Page Up, Page Down, or a click select a row. The second line shows
@@ -1981,6 +1997,55 @@ Selections and output up to 16 MB and files up to 32 MB can be compared. In very
 very many changes, a whole stretch may count as changed. The actions are `compare-from`, `compare-with`,
 `compare-clipboard` and `compare-texts`. To see what changed since the last run of a command,
 **Compare With Previous Run** is still the shorter way.
+
+## Browser preview
+
+A web page beside the terminal: a server you are working on, a report, an HTML file. It is a preview and
+not a browser, so it has no bookmarks, accounts, extensions, downloads or search in the page.
+
+| To open | Do this |
+| --- | --- |
+| The preview | Command+Shift+O, or Window > Preview. Type an address, a port such as `3000`, or a file |
+| A link in the output | Command+Shift+click it, or right-click it and choose Open in Preview. Works for web addresses, `localhost:3000` and names of HTML, SVG and PDF files |
+| The newest link in the output | Preview Last Link in the command palette (`preview-link`; no default shortcut) |
+| From the shell | `kiwi browse 3000`, `kiwi browse report.html`, `kiwi browse https://example.com` |
+| What a command prints | `make-report \| kiwi browse`. The page grows as the HTML arrives |
+
+**Keyboard.** A page that opens leaves the keyboard with the shell. Command+Option+O moves it to the page
+and back, and a blue line under the bar shows when the page has it. Command+Shift+O does the same and, when
+the page already has the keyboard, closes it. In the page Command+R reloads, Command+[ and Command+] go back
+and forward, Command+L edits the address, and Command+. stops.
+
+**Reloading.** A local page loads again when a web file in its folder is saved. A page from a server on this
+Mac loads again when that server stops and starts; while it is down, the preview says so and waits. A server
+that reloads its code without stopping is left to do its own refreshing. `browser-live-reload = false` turns
+both off.
+
+**Widths.** The button with the screens draws the page as on a phone (390), tablet (820), laptop (1280) or
+desktop (1920), made smaller to fit. Only the width changes: the page still sees a Mac.
+
+**What a page may do.** Pages are not trusted.
+
+- Each page starts without cookies or logins and leaves none, unless `browser-keep-data = true`.
+- A file may load what is in its own folder and below. A file directly in your home folder loads only itself.
+- HTML piped from a command has no network. When it asks for some, Allow lets that page have it;
+  `kiwi browse --network` and `browser-stream-network = true` allow it from the start.
+- No camera, microphone, location, downloads, file uploads, new windows or other apps. Untrusted certificates
+  are always refused.
+- Output printed in the terminal cannot open a page. `kiwi browse` leaves a private one-time request, which
+  also means that it works only on this Mac and not through SSH. In tmux it needs `allow-passthrough on`.
+- A page cannot read the terminal or type into it.
+
+Settings > Preview has all of it. `browser-links` decides whether a plain Command+click opens here too:
+`never` (the default), `local` for servers on this Mac, or `all`.
+
+Scripts and coding agents can use the preview through the [control socket](#local-workspace-automation):
+
+```sh
+kiwi ctl NAME browser-open 1 3000 10      # wait up to 10 s
+kiwi ctl NAME browser-errors 1
+kiwi ctl NAME browser-screenshot 1 /tmp/page.png
+```
 
 ## Coding agents
 
