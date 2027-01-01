@@ -63,7 +63,9 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    ([comparison](evidence/2026-12-31-ghostty-comparison.md#after-the-fixes)). In order of
    the gap: memory after heavy output (281 against 158 MiB), short prints (about
    40% of its speed for plain and Unicode, 65% for styled), long Unicode (half), reply time (0.39 against 0.22 ms),
-   idle memory (203 against 157 MiB). Start with `script/debug trace`.
+   idle memory (203 against 157 MiB). Start with `script/debug trace`, and try
+   `maxtrace` ([leads](evidence/2027-01-01-typing-under-load.md#leads)). Speed must
+   not cost reply time under load: CI's saturated `bench-interactive` runs show it.
 8. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 

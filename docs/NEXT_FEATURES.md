@@ -96,6 +96,23 @@ should open with a click.
 - Much longer history (done: [50,000 lines in 3 to 8 MiB](evidence/2026-12-31-compact-history.md)).
 - Click to move the cursor and copy with formatting (done in `00078984`).
 - Memory kept by closed tabs (fixed, see the [soak note](evidence/2026-12-10-daily-use-soak.md)).
+- A mark on each tab that is thinking, needs you, failed or finished, asked for on
+  2027-01-01. Built (`native/tab_status.swift`); unit tests and an offscreen picture
+  pass, the live check (`make cocoa-workspace-e2e`) has not run yet. Claude Code
+  2.1.353 was recorded asking Kiwi for OSC 7501 support, then sending `idle`,
+  `working` and `done` by itself, so it needs no setup.
+
+## Suggested, not agreed
+
+Ideas from 2027-01-01 for the owner to choose from:
+
+1. **Next tab that needs you.** One key jumps to the pane that has waited longest.
+2. **Agent timeline.** How long each agent worked, waited for you and sat done.
+3. **Reply from the notification or menu bar.** Answer a permission question
+   without leaving the app you are in.
+4. **Files this agent changed.** A list per pane with a diff, from the folder's git
+   state since the prompt.
+5. **Keep awake while working.** Stop the Mac sleeping only while a tab is thinking.
 
 ## Order
 
