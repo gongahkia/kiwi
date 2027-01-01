@@ -19,6 +19,7 @@ local function shell(command) assert(os.execute(command) == 0, command) end
 local function output(command) local pipe = io.popen(command); local text = pipe:read("*a"); pipe:close(); return text end
 
 local api
+assert(Native.library().kiwi_browser_test_stay_behind() == 1)
 local windows, controllers, notices = {}, {}, {}
 local manager = { controllers = controllers }
 function manager:controller(id) return controllers[id] end
@@ -79,6 +80,7 @@ local function part(name, run)
   local ok, reason = xpcall(run, debug.traceback)
   io.stdout:flush()
   if not ok then io.stderr:write("FAIL ", name, "\n", reason, "\n"); os.exit(1) end
+  if windows[1] then assert(api.test(windows[1], "active") == "no", name .. ": the test became the active app") end
   io.stdout:write(("PASS %s (%.1f s)\n"):format(name, now() - started)); io.stdout:flush()
 end
 
@@ -297,7 +299,7 @@ part("windows that a page asks for", function()
   local function value(script) return ask(1, "run", "return " .. script).value end
   open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); if pictures then equal(test(1, "popup-picture " .. pictures .. "/popup.png"), "drawn") end
   test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); popup("very-long-name.localhost"); if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
-  equal(test(1, "popup-address"):sub(-10), ".localhost"); test(1, "popup-go " .. other .. "/login?back=" .. "http%3A%2F%2Flocalhost%3A" .. port); popup(other .. "/login")
+  equal(test(1, "popup-address"):sub(-10), ".localhost"); equal(test(1, "popup-close"), "closed"); test(1, "click #sign"); popup("/login")
   equal(browser:facts(1).popup, true) -- the address, and not the title it claims
   equal(test(1, "popup-click #save"), "clicked"); spin(0.4); popup("/login"); equal(test(1, "popup-click #yes"), "clicked")
   until_("the answer", function() return value("got") == "signed in who=me" end); popup("none"); equal(value("pop.closed"), true)
@@ -306,7 +308,9 @@ part("windows that a page asks for", function()
   test(1, "click #late"); until_("the timer", function() return value("window.tries") == 1 end, 20); equal(value("early"), false); equal(test(1, "popup"), "none")
   test(1, "click #two"); until_("both", function() return value("window.pair") ~= Json.null and value("window.pair") ~= "<null>" end); equal(value("pair"), "true,false"); popup("/new")
   equal(test(1, "popup-close"), "closed"); popup("none"); test(1, "click #blank"); title(1, "New"); equal(test(1, "popup"), "none") -- a plain link stays in the preview
-  open(1, app); test(1, "click #sign"); popup("/login"); open(1, tostring(port)); equal(test(1, "popup"), "none") -- it closes with its page
+  open(1, app); test(1, "click #sign"); popup("/login"); equal(test(1, "keyed"), "popup"); equal(test(1, "popup-close"), "closed"); equal(test(1, "keyed"), "terminal"); equal(api.has_focus(windows[1]), true)
+  test(1, "click #sign"); popup("/login"); open(1, tostring(port)); equal(test(1, "popup"), "none"); equal(test(1, "keyed"), "terminal") -- it closes with its page
+  browser:move(1, "window"); open(1, app); test(1, "click #sign"); popup("/login"); equal(test(1, "popup-close"), "closed"); equal(test(1, "keyed"), "page"); browser:move(1, "sidebar")
   assert(browser:open_text(1, app, work, false, nil, true)); loaded(1); test(1, "click #sign"); popup("/login"); test(1, "popup-click #yes"); until_("the answer", function() return value("got") == "signed in who=me" end)
   open(1, other .. "/cookie"); title(1, "who=me"); assert(browser:open_text(1, other .. "/cookie", work, false, nil, true)); title(1, "none") -- the private one kept nothing
   configure("browser-popups = false\nbrowser-scripts = true"); open(1, app); test(1, "click #sign"); strip(1, "Kiwi blocks those"); equal(test(1, "popup"), "none"); configure("browser-scripts = true")

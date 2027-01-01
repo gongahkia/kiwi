@@ -6,9 +6,11 @@ import WebKit
 @MainActor private var outside: [String] = []
 @MainActor private weak var keyed: NSWindow?
 
+/// Before anything else in a check: this process never becomes the active app, so it takes nobody's keyboard.
+@MainActor @_cdecl("kiwi_browser_test_stay_behind")
+public func kiwi_browser_test_stay_behind() -> Int32 { autoreleasepool { NSApplication.shared.setActivationPolicy(.prohibited); return NSApplication.shared.activationPolicy() == .prohibited ? 1 : 0 } }
 @MainActor @_cdecl("kiwi_browser_test_window")
 public func kiwi_browser_test_window(_ width: Double, _ height: Double, _ dark: Int32) -> UnsafeMutableRawPointer? { autoreleasepool { () -> UnsafeMutableRawPointer? in
-  NSApplication.shared.setActivationPolicy(.prohibited)
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
   window.isReleasedWhenClosed = false
   window.appearance = NSAppearance(named: dark != 0 ? .darkAqua : .aqua)
@@ -98,6 +100,8 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
     content.cacheDisplay(in: content.bounds, to: image)
     NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image); page?.draw(in: popup.web.frame); NSGraphicsContext.restoreGraphicsState()
     return browser.hand((try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: rest))) != nil ? "drawn" : "failed")
+  case "active": return browser.hand(NSApp.isActive || NSApp.activationPolicy() != .prohibited ? "yes" : "no")
+  case "keyed": return browser.hand(keyed == nil ? "none" : keyed === terminal ? "terminal" : keyed === view?.window ? "page" : keyed === view?.popup ? "popup" : "another")
   case "popup-go": if let url = URL(string: rest) { view?.popup?.web.load(URLRequest(url: url)) }
   case "popup-address": return browser.hand(view?.popup?.place.stringValue ?? "none")
   case "popup-close": return browser.hand(view?.popup?.edit("close") == true ? "closed" : "none")

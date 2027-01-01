@@ -20,6 +20,7 @@ const char* kiwi_browser_facts(void* window);
 int kiwi_browser_ask(void* window, int id, const char* verb, const char* argument);
 const char* kiwi_browser_take(void);
 int kiwi_browser_edit_action(void* window, const char* name);
+int kiwi_browser_test_stay_behind(void);
 void* kiwi_browser_test_window(double width, double height, int dark);
 const char* kiwi_browser_test(void* window, const char* request);
 void kiwi_cocoa_set_browser_edit(void* edit);
