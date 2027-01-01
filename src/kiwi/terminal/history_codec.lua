@@ -1,6 +1,6 @@
 -- Compact storage for history rows. A chunk holds up to rows_per_chunk rows:
 -- an index entry per row, the distinct styles they use, and one byte record
--- per row. Sealed chunks are immutable malloc blocks shared by reference, so
+-- per row. Sealed chunks are immutable blocks outside the Lua heap, shared by reference, so
 -- a configuration transaction can fork a long history without copying it.
 --
 -- A row record is [metadata][style runs][text]. Text is a token stream:
@@ -28,6 +28,7 @@ typedef struct {
 void *malloc(size_t);
 void free(void *);
 ]]
+local Slabs = require("kiwi.terminal.slabs")
 
 local Codec = { rows_per_chunk = 256, chunk_bytes = 64 * 1024 }
 local wrapped_flag, truncated_flag, regions_flag, kitty_flag, revision_flag, ascii_flag, irregular_flag = 1, 2, 4, 8, 16, 32, 64
@@ -500,9 +501,8 @@ end
 function Codec.seal(builder)
   local rows, styles = builder.rows * row_size, builder.style_count * style_size
   local bytes = rows + styles + builder.used
-  local block = ffi.C.malloc(math.max(1, bytes))
-  assert(block ~= nil, "history allocation failed")
-  block = ffi.gc(ffi.cast(bytes_pointer, block), ffi.C.free)
+  builder.slabs = builder.slabs or Slabs.new()
+  local block = Slabs.take(builder.slabs, bytes)
   ffi.copy(block, builder.index, rows)
   ffi.copy(block + rows, builder.styles, styles)
   ffi.copy(block + rows + styles, builder.body, builder.used)
@@ -520,7 +520,7 @@ end
 function Codec.release(chunk)
   chunk.references = chunk.references - 1
   if chunk.references > 0 or not chunk.block then return end
-  ffi.C.free(ffi.gc(chunk.block, nil))
+  Slabs.give(chunk.block)
   chunk.block, chunk.index, chunk.styles, chunk.body = nil, nil, nil, nil
 end
 
