@@ -202,6 +202,30 @@ own settings, in the file and in the Settings window.
 | Watch | A pane that reruns a command or follows a file, and shows how it changes | Built; not yet tried in a live window ([note](evidence/2027-01-01-watch.md)) |
 | Mascot | A small companion that reacts to builds. For fun | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 
+### Decided by the owner
+
+On 2 January 2027: windows join by dragging only with Shift held; command history is kept until Kiwi quits;
+notes stay in Kiwi's own folder; pasting asks about `sudo`, deleting and downloaded scripts too, with a
+lighter choice in Settings; scripting stays off until asked for, then has full access. In the browser
+preview, links to this Mac open in Kiwi, logins are kept, and a page can have a window of its own.
+
+### Deepening what is built
+
+Agreed on 2 January 2027, before any more new features. In order:
+
+1. **Reliability.** Live checks for everything not yet seen in a window, long runs with every feature
+   on, failure paths, and the two flaky tests.
+2. **Speed.** Rerun the Ghostty comparison on the merged build, then heavy colored and Unicode output,
+   startup, and what the new features cost while idle and typing.
+3. **Mac polish.** VoiceOver on every panel, the Mac's own double-click speed and display settings, and
+   settings for values that are fixed today.
+4. **Scripting.** Main menu items from Lua, AppleScript at the level of `kiwi ctl`, and a trial with a real
+   coding agent.
+5. **Browser preview.** Real development servers, find in page, page errors to the notes or an agent,
+   before and after pictures, and projects that reopen their page.
+
+Not now: a signed app that updates itself, which needs a paid Apple Developer account.
+
 Left out: a session recorder (rewind covers it) and snippets with blanks (aliases and history
 cover them). Still to be thought through with the owner: typing into several panes at once, and
 what makes SSH painful, such as dropped connections and slow links.

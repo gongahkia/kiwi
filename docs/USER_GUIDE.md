@@ -213,7 +213,7 @@ agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
-clipboard-paste-protection = true
+clipboard-paste-protection = careful
 watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
@@ -517,13 +517,13 @@ waits while the question is open. Kiwi knows only these tricks: no question does
 not mean that a text is harmless.
 
 ```
-clipboard-paste-protection = true      # or false, or careful
+clipboard-paste-protection = careful   # or true, which asks less, or false
 clipboard-paste-large = 1              # MB; 0 never asks about size
 clipboard-paste-suggest = true         # choose the text without hidden characters first
 clipboard-paste-strip-prompts = false  # at a prompt, leave out copied `$ ` without asking
 ```
 
-`careful` also asks about `sudo`, commands that can delete files, downloads that
+`careful`, the default, also asks about `sudo`, commands that can delete files, downloads that
 go straight into a shell, and no-break spaces. Text pasted into Find, programs
 that read the clipboard themselves (mode 5522) and `kiwi ctl ... send-text`
 never ask.

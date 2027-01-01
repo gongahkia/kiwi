@@ -240,7 +240,7 @@ Settings.pages = {
       switch("clipboard-toast", "\"Copied\" message"),
     } },
     { title = "Pasting", items = {
-      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "When risky" }, { "careful", "Careful" } }),
+      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "Fewer warnings" }, { "careful", "Careful" } }),
       switch("clipboard-paste-suggest", "Suggest the cleaner text", "When something in it is hidden, choose the text without it. You still decide.", { needs = "clipboard-paste-protection" }),
       number("clipboard-paste-large", "Ask about text over", nil, 0, 16, 1, { unit = "MB", zero = "Off", needs = "clipboard-paste-protection" }),
       switch("clipboard-paste-strip-prompts", "Leave out copied prompt signs", "Pastes `$ make` at a prompt as make."),
