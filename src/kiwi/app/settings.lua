@@ -240,7 +240,7 @@ Settings.pages = {
       switch("clipboard-toast", "\"Copied\" message"),
     } },
     { title = "Pasting", items = {
-      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "When risky" }, { "careful", "Careful" } }),
+      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "Fewer warnings" }, { "careful", "Careful" } }),
       switch("clipboard-paste-suggest", "Suggest the cleaner text", "When something in it is hidden, choose the text without it. You still decide.", { needs = "clipboard-paste-protection" }),
       number("clipboard-paste-large", "Ask about text over", nil, 0, 16, 1, { unit = "MB", zero = "Off", needs = "clipboard-paste-protection" }),
       switch("clipboard-paste-strip-prompts", "Leave out copied prompt signs", "Pastes `$ make` at a prompt as make."),
@@ -265,6 +265,28 @@ Settings.pages = {
       switch("compare-words", "Mark changed words"),
       number("compare-context", "Lines around a change", "The rest is folded. Click a fold to open it.", 0, 20, 1, { unit = "lines", zero = "All", top = 100 }),
       number("compare-font-size", "Text size", nil, 9, 24, 1, { unit = "pt", top = 48 }),
+    } },
+  } },
+  { id = "browser", title = "Preview", icon = "globe", color = "blue", groups = {
+    { items = {
+      switch("browser", "Browser preview", "Command-Shift-O shows a page or a file beside the terminal."),
+      choice("browser-place", "New pages open in", "The button in the page's bar moves it to the other place.", { { "sidebar", "The sidebar" }, { "window", "A window of their own" } }, { needs = "browser" }),
+      number("browser-width", "Width of the sidebar", "Or drag its edge.", 300, 1200, 20, { unit = "pt", top = 3000, needs = "browser" }),
+      choice("browser-page-width", "Pages look like on", "Wide pages are drawn smaller to fit.", { { "fit", "As wide as the preview" }, { "phone", "A phone" }, { "tablet", "A tablet" }, { "laptop", "A laptop" }, { "desktop", "A desktop" } }, { needs = "browser" }),
+      choice("browser-links", "Command-click opens here", "Other links open in your browser. Command-Shift-click always opens them here.", { { "local", "Servers on this Mac" }, { "all", "All web links" }, { "never", "Nothing" } }, { needs = "browser" }),
+      switch("browser-live-reload", "Reload by itself", "When a file changes or a server on this Mac restarts.", { needs = "browser" }),
+    } },
+    { title = "Website data", items = {
+      switch("browser-keep-data", "Keep cookies and logins", "On this Mac, apart from your browser's. The page's menu opens one page privately. Off, each page starts afresh. Files and piped HTML never use them.", { needs = "browser" }),
+      row("button", "browser-clear-data", "Website data", "What pages have kept so far.", { button = "Clear Website Data…" }),
+    } },
+    { title = "Safety", items = {
+      switch("browser-from-shell", "kiwi browse", "Lets commands you run open a page.", { needs = "browser" }),
+      switch("browser-stream-network", "Network for piped HTML", "Otherwise you allow it page by page.", { needs = "browser" }),
+    } },
+    { title = "Development", items = {
+      switch("browser-inspector", "Web inspector", "Right-click a page, then Inspect Element.", { needs = "browser" }),
+      switch("browser-scripts", "Scripts may run code in pages", "Through the control socket, as you wherever you are signed in. Scripts with the content permission can read pages even when this is off.", { needs = "browser" }),
     } },
   } },
   { id = "keyboard", title = "Keyboard", icon = "keyboard.fill", color = "gray", groups = {
@@ -318,6 +340,7 @@ end
 
 -- What a control shows for this configuration. Nil with a second value: only the file can say it.
 function Settings.value(item, configuration)
+  if item.kind == "button" then return nil end
   local value = configuration[(item.key:gsub("-", "_"))]
   if item.part then return value[item.part] == true end
   if item.kind == "switch" then return value == true end
@@ -495,7 +518,7 @@ function Settings:listing(problem)
       for position, item in ipairs(group.items) do
         local value, custom = Settings.value(item, configuration)
         local entry = { name = Settings.name(item), key = item.key, title = item.title, detail = item.detail, kind = item.kind, custom = custom,
-          minimum = item.minimum, maximum = item.maximum, step = item.step, unit = item.unit, zero = item.zero, percent = item.percent, written = written[item.key] == true }
+          minimum = item.minimum, maximum = item.maximum, step = item.step, button = item.button, unit = item.unit, zero = item.zero, percent = item.percent, written = written[item.key] == true }
         if value ~= nil then entry.value = item.kind == "number" and ("%.10g"):format(value) or tostring(value) end
         if item.options then
           local options = {}
@@ -584,6 +607,8 @@ function Settings:pump()
   elseif verb == "reset" then
     local item = Settings.find(name)
     if item then done, reason = self:write(item, nil) end
+  elseif verb == "press" and name == "browser-clear-data" then
+    done, reason = pcall(function() assert(self.manager:preview():native().clear(), "no window to ask in") end)
   elseif verb == "open" or verb == "reveal" then
     local path = self:file()
     done, reason = path ~= nil, "there is no place for a settings file"

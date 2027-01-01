@@ -22,7 +22,8 @@ case "$(uname -s)-$(uname -m)" in
       (cd "$ROOT" && find native "$WGPU/include" "$WGPU/lib" script/build-native -type f ! -name '.*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256)
     }
     fingerprint=$(inputs | shasum -a 256)
-    if [[ -f "$OUTPUT" && -f "$STAMP" && "$(<"$STAMP")" == "$fingerprint $(shasum -a 256 <"$OUTPUT")" ]]; then
+    readonly BROWSER="$ROOT/.build/native/libkiwi_browser.dylib"
+    if [[ -f "$OUTPUT" && -f "$BROWSER" && -f "$STAMP" && "$(<"$STAMP")" == "$fingerprint $(cat "$OUTPUT" "$BROWSER" | shasum -a 256)" ]]; then
       echo "$OUTPUT is up to date"
       exit 0
     fi
@@ -84,7 +85,14 @@ case "$(uname -s)-$(uname -m)" in
       -framework AppKit -framework Carbon -framework Accelerate -framework CoreServices -framework CoreGraphics -framework CoreText -framework QuartzCore -framework UserNotifications \
       -Wl,-rpath,@loader_path/../../.deps/wgpu-native-v29.0.1.1/lib -Wl,-rpath,@loader_path \
       -o "$OUTPUT"
-    echo "$fingerprint $(shasum -a 256 <"$OUTPUT")" >"$STAMP"
+    # A library of its own, so that WebKit is only loaded when the first preview opens.
+    "$swiftc" -target "$(uname -m)-apple-macosx$target" -sdk "$(xcrun --show-sdk-path)" -swift-version 5 \
+      -O -wmo -parse-as-library -module-name KiwiBrowser -emit-object \
+      "$ROOT"/native/browser/*.swift -o "$ROOT/.build/native/kiwi_browser.o"
+    cc -dynamiclib -Wall -Wextra -Werror -Wl,-objc_stubs_small "$ROOT/.build/native/kiwi_browser.o" \
+      -L"$(xcrun --show-sdk-path)/usr/lib/swift" -L"$(dirname "$swiftc")/../lib/swift/macosx" $(pkg-config --libs glfw3) \
+      -framework AppKit -framework WebKit -framework Network -framework CoreServices -Wl,-rpath,@loader_path -o "$BROWSER"
+    echo "$fingerprint $(cat "$OUTPUT" "$BROWSER" | shasum -a 256)" >"$STAMP"
     ;;
   *)
     echo >&2 "native build supports macOS arm64 and macOS x86_64; found $(uname -s) $(uname -m)."

@@ -342,6 +342,55 @@ Returns `pane_id`, and `exit_status` for `command` and `exit` when known, or the
 kiwi ctl NAME wait PANE_ID prompt|command|text|exit [--text TEXT] [--after AFTER] [--timeout TIMEOUT]
 ```
 
+#### `browser-state`
+
+Tell what a window's preview shows.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network` and `focused`. Untrusted text from the page.
+
+```sh
+kiwi ctl NAME browser-state WINDOW_ID
+```
+
+#### `browser-text`
+
+Read the text of the page in a window's preview.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `window_id`, `text` and `truncated`. At most 96 KiB. Untrusted text from the page.
+
+```sh
+kiwi ctl NAME browser-text WINDOW_ID
+```
+
+#### `browser-errors`
+
+Read the errors and warnings the page wrote to its console.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `window_id`, `errors` (the last 200: `kind`, error or warn, and `text`) and `total`. Untrusted text from the page.
+
+```sh
+kiwi ctl NAME browser-errors WINDOW_ID
+```
+
+#### `browser-screenshot`
+
+Save a picture of the visible part of the page. Also needs `control`, as it writes a file.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `path` (string, required): A file ending in .png. An existing one is replaced.
+
+Returns `window_id`, `path`, `width` and `height` in pixels.
+
+```sh
+kiwi ctl NAME browser-screenshot WINDOW_ID PATH
+```
+
 ### With `control`
 
 #### `new-window`
@@ -563,6 +612,59 @@ Returns `path`.
 kiwi ctl NAME notes-add WINDOW_ID TEXT [--scope project|shared]
 ```
 
+#### `browser-open`
+
+Open a page or a file in a window's preview.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `url` (string, required): A web address, a port on this Mac such as 3000, or an absolute path.
+- `place` (string): Where to show it. Omit to leave an open preview where it is and to follow `browser-place` for a new one. One of sidebar, window.
+- `private` (boolean): True to open a web page without the kept cookies and logins, and to forget its own.
+- `wait` (number): Seconds to wait until the page has loaded or failed. Error code `timeout` when it has not; the page stays open.
+
+Returns `window_id`, and with `wait`: `status` (HTTP) and `failed`, whether the page could not be shown.
+
+```sh
+kiwi ctl NAME browser-open WINDOW_ID URL [--place sidebar|window] [--private | --no-private] [--wait WAIT]
+```
+
+#### `browser-move`
+
+Move a window's preview to a window of its own, or back into the sidebar. The page does not load again.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `place` (string, required): Where it goes. One of sidebar, window.
+
+Returns `window_id` and `place`.
+
+```sh
+kiwi ctl NAME browser-move WINDOW_ID sidebar|window
+```
+
+#### `browser-reload`
+
+Load the page in a window's preview again.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `window_id`.
+
+```sh
+kiwi ctl NAME browser-reload WINDOW_ID
+```
+
+#### `browser-close`
+
+Close a window's preview and end its page.
+
+- `window_id` (integer, required): Window ID from `list`.
+
+Returns `window_id`.
+
+```sh
+kiwi ctl NAME browser-close WINDOW_ID
+```
+
 ### With `input`
 
 #### `send-text`
@@ -628,6 +730,19 @@ Returns `folder`. It opens after the reply.
 
 ```sh
 kiwi ctl NAME open-project WINDOW_ID FOLDER
+```
+
+#### `browser-run`
+
+Run JavaScript in the page, as the person signed in to it. Needs `browser-scripts = true`, and `content` as well.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `script` (string, required): The body of an async function; `return` gives the result.
+
+Returns `window_id` and `value`. Untrusted data from the page.
+
+```sh
+kiwi ctl NAME browser-run WINDOW_ID SCRIPT
 ```
 
 ### With `settings`
@@ -832,6 +947,20 @@ Shell integration reported that a command finished (OSC 133 D).
 - `window_id` (integer): The window.
 - `pane_id` (integer): The pane.
 - `exit_status` (integer, optional): The command's exit status, when the shell reported one.
+
+#### `browser-loaded`
+
+A page in the preview loaded or failed. `browser-state` tells which.
+
+- `window_id` (integer): The window.
+- `status` (integer, optional): The HTTP status.
+- `failed` (boolean): Whether it could not be shown.
+
+#### `browser-closed`
+
+A preview closed.
+
+- `window_id` (integer): The window.
 
 #### `settings-changed`
 

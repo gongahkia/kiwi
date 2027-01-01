@@ -9,7 +9,7 @@ private struct Option: Decodable, Equatable { var value: String, title: String }
 private struct Item: Decodable {
   var name: String, key: String, title: String, detail: String?, kind: String, value: String?, custom: String?, line: String?
   var minimum: Double?, maximum: Double?, step: Double?, unit: String?, zero: String?, percent: Bool?
-  var written: Bool, enabled: Bool, overridden: Bool?, options: [Option]?
+  var written: Bool, enabled: Bool, overridden: Bool?, options: [Option]?, button: String?
 }
 private struct Section: Decodable { var title: String?, items: [Item] }
 private struct Page: Decodable { var id: String, title: String, icon: String, color: String, preview: String?, file: Bool?, groups: [Section] }
@@ -126,6 +126,8 @@ private final class Recorder: NSButton {
       let made = NSSwitch(); made.controlSize = .small; made.target = self; made.action = #selector(flipped(_:)); control = made
     case "choice", "font", "file":
       let made = NSPopUpButton(frame: .zero, pullsDown: false); made.target = self; made.action = #selector(picked(_:)); control = made
+    case "button":
+      let made = NSButton(title: item.button ?? item.title, target: self, action: #selector(pressed)); made.bezelStyle = .rounded; made.controlSize = .small; control = made
     case "shortcut":
       let made = Recorder(title: "", target: nil, action: nil); made.bezelStyle = .rounded
       made.chosen = { [weak self] text in self?.send(text) }
@@ -182,6 +184,7 @@ private final class Recorder: NSButton {
 
   var dragging: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseDragged].contains($0.type) } ?? false }
   func send(_ value: String) { kiwiSettings.choose("set \(item.name) \(value)") }
+  @objc func pressed() { kiwiSettings.choose("press \(item.name)") }
   @objc func flipped(_ sender: NSSwitch) { send(sender.state == .on ? "true" : "false") }
   func files(_ value: String?) -> [Option] {
     let own = value == nil || value == "none" ? [] : [Option(value: value!, title: (value! as NSString).lastPathComponent)]

@@ -1211,6 +1211,8 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
 
 int kiwi_inbox_edit_action(void *window, const char *selector); // native/inbox.swift
 int kiwi_text_edit_action(void *window, const char *name); // native/notes.swift
+static int (*kiwi_browser_edit)(void *window, const char *name); // native/browser, once it is loaded
+void kiwi_cocoa_set_browser_edit(void *edit) { kiwi_browser_edit = (int (*)(void *, const char *))edit; }
 
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
@@ -1231,6 +1233,9 @@ int kiwi_text_edit_action(void *window, const char *name); // native/notes.swift
   const char *text_edit = action == KIWI_ACTION_COPY ? "copy" : action == KIWI_ACTION_PASTE ? "paste" : action == KIWI_ACTION_SELECT_ALL ? "selectAll"
     : action == KIWI_ACTION_SEARCH ? "search" : action == KIWI_ACTION_SEARCH_NEXT ? "search-next" : action == KIWI_ACTION_SEARCH_PREVIOUS ? "search-previous"
     : action == KIWI_COCOA_MENU_CLOSE_PANE ? "close" : NULL;
+  const char *browser_action = action == KIWI_ACTION_SHOW_BROWSER ? "show-browser" : action == KIWI_ACTION_FOCUS_BROWSER ? "focus-browser"
+    : action == KIWI_ACTION_MOVE_BROWSER ? "move-browser" : text_edit;
+  if (browser_action != NULL && kiwi_browser_edit != NULL && kiwi_browser_edit((__bridge void *)key_window, browser_action)) return;
   if (text_edit != NULL && kiwi_text_edit_action(key_window, text_edit)) return;
   SEL edit = action == KIWI_ACTION_COPY ? @selector(copy:)
     : action == KIWI_ACTION_PASTE ? @selector(paste:)
@@ -1618,6 +1623,9 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Inbox", KIWI_ACTION_SHOW_INBOX)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Notes", KIWI_ACTION_SHOW_NOTES)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Preview", KIWI_ACTION_SHOW_BROWSER)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Switch Between Page and Shell", KIWI_ACTION_FOCUS_BROWSER)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Preview in Its Own Window or Back", KIWI_ACTION_MOVE_BROWSER)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Show Pane Waiting for You", KIWI_ACTION_SHOW_WAITING_PANE)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Files Changed by Agent", KIWI_ACTION_SHOW_AGENT_CHANGES)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Agent Timeline", KIWI_ACTION_SHOW_AGENT_TIMELINE)];

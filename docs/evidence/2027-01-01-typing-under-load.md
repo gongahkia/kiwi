@@ -198,4 +198,8 @@ corner rows match CI's soak (p50 30, p95 53, 37 frames a second).
 - **Cost:** 45-49 frames a second instead of 36-44, each taking time from processing. The soak's kind
   of output moves about 20% slower. Ordinary output with frames drawn, 4 alternating runs: plain 320 to
   316 MiB/s, styled 208 to 199. `./script/debug output`, which draws none, is unchanged within noise.
-- Not yet checked: a live window, CI, and displays faster than 60 Hz.
+- **In a real window**, CI's 60 s soak run on this Mac while other work used it (load 4 to 8), p95: `424d95fa`
+  (before either fix) 89 and 112 ms, `0ec4a404` 45 ms, `1100f389` 44 and 43 ms. So the first fix made most of
+  the difference, and the second is not told apart from it here. A second run of `0ec4a404` was stopped by the
+  mouse moving.
+- Not yet checked: CI for the second fix, and displays faster than 60 Hz.
