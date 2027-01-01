@@ -33,7 +33,7 @@ final class KiwiQuickPanel: NSPanel {
   var hotKey: EventHotKeyRef?
   var handlerInstalled = false
   var pressedAt = 0.0
-  var yieldedAt = -1.0, reclaiming: NSObjectProtocol?
+  var yieldedAt = -1.0
   var watchesQuit = false, quitAsked = false
   var nextIsPanel = false, watchesAllocation = false
 }
@@ -230,24 +230,21 @@ public func kiwi_quick_hide(_ pointer: UnsafeMutableRawPointer?, _ edge: Int32, 
 }
 
 /// Another Kiwi window opens. For a moment after giving the keyboard to another app, Kiwi still counts
-/// as active, so the window would not ask for focus and then lose it. Ask once that app has it.
+/// as active, so the window would not ask for focus and then lose it. Ask once that app has it. AppKit
+/// posts no notification when it takes the keyboard from a panel like this one, hence the looking.
 @MainActor @_cdecl("kiwi_quick_reclaim")
 public func kiwi_quick_reclaim(_ pointer: UnsafeMutableRawPointer?) {
-  guard let pointer, NSApp.isActive, quick.yieldedAt >= 0, monotonic() - quick.yieldedAt < 0.5,
+  let until = quick.yieldedAt + 0.5 // a later switch is the user's
+  guard let pointer, NSApp.isActive, quick.yieldedAt >= 0, monotonic() < until,
         let window = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue() as? NSWindow else { return }
   quick.yieldedAt = -1
-  let stop = { @MainActor in
-    if let observer = quick.reclaiming { NotificationCenter.default.removeObserver(observer) }
-    quick.reclaiming = nil
+  @MainActor func look(_ window: NSWindow?) {
+    guard let window, window.isVisible else { return }
+    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); return }
+    guard monotonic() < until else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak window] in MainActor.assumeIsolated { look(window) } }
   }
-  stop()
-  quick.reclaiming = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: nil) { [weak window] _ in
-    MainActor.assumeIsolated {
-      stop()
-      DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
-    }
-  }
-  DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { stop() } } // a later switch is the user's
+  DispatchQueue.main.async { [weak window] in MainActor.assumeIsolated { look(window) } }
 }
 
 /// Bit 1: ordered in, and not on its way out. Bit 2: it, its sheet or its palette has the keyboard.
