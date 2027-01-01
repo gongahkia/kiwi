@@ -141,6 +141,16 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
         save(shader, value)
         Assert.truthy(not pcall(Config.load, path, function() return nil end))
       end
+      -- lines in one file run in order; another file's line, or "", starts again
+      save(shader, "source")
+      local line, environment = 'custom-shader = "' .. shader .. '"\n', function() return nil end
+      save(path, line .. line)
+      local chain = Config.load(path, environment)
+      Assert.equal(#chain.custom_shaders, 2); Assert.equal(chain.custom_shaders[2].path, shader); Assert.equal(chain.custom_shaders[2].source, "source")
+      Assert.equal(#Config.parse('custom-shader = "/b.glsl"', path, chain).custom_shaders, 1)
+      Assert.equal(Config.parse(line .. 'custom-shader = ""\ncustom-shader = "/c.glsl"', path).custom_shader, "/c.glsl")
+      Assert.equal(Config.parse('custom-shader = ""', path, chain).custom_shaders, nil)
+      Assert.truthy(not pcall(Config.parse, line:rep(Config.maximum_shaders + 1), path))
       os.remove(shader)
       Assert.truthy(not pcall(Config.load, path, function() return nil end))
       local disabled = Config.parse('custom-shader = ""', path, first)
