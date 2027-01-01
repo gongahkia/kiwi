@@ -3403,6 +3403,16 @@ function Controller.run(window, host, options)
         end
       end
       panel.looked_at = window_focused and active_session or nil
+      if panel.typing_at ~= panel.looked_at or panel.typing_entries ~= pane_entries then
+        panel.typing_at, panel.typing_entries = panel.looked_at, pane_entries
+        for _, entry in ipairs(pane_entries) do
+          local elsewhere = entry.model ~= (panel.typing_at and Terminal.state(panel.typing_at.terminal))
+          if (entry.model.typing_elsewhere or false) ~= elsewhere then
+            entry.model.typing_elsewhere = elsewhere
+            entry.renderer:invalidate("terminal")
+          end
+        end
+      end
       if window_focused then
         -- Finished or failed work in the pane being looked at is no longer news.
         if state.program_status:mark_seen() and options.application.control then

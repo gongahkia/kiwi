@@ -26,7 +26,7 @@ local cursor_styles = {
   [6] = { shape = "bar", blink = false },
 }
 
-local cursor_shape_values = { block = 0, underline = 1, bar = 2 }
+local cursor_shape_values = { block = 0, underline = 1, bar = 2, hollow = 3 }
 
 local function color_to_u32(color)
   return ffi.cast("uint32_t", color)
@@ -141,8 +141,8 @@ function PreparedFrame.cursor_descriptor(model)
     row = row,
     visible = model.cursor.visible ~= false,
     style = style,
-    shape = details.shape,
-    blink = details.blink and modes.cursor_blink ~= false,
+    shape = model.typing_elsewhere and "hollow" or details.shape, -- keys do not go to this pane
+    blink = not model.typing_elsewhere and details.blink and modes.cursor_blink ~= false,
     color = color,
   }
 end

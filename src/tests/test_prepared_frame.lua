@@ -193,4 +193,15 @@ return {
     assert(at("abcd", 4, 8) == "2,2") -- wrapped with the text
     assert(at("ab", 2, 8) == "9,1") -- never past the last column
   end,
+
+  the_cursor_is_an_outline_where_keys_do_not_go = function()
+    local PreparedFrame = require("kiwi.renderer.prepared_frame")
+    for style = 1, 6 do
+      local model = { modes = { cursor_style = style }, columns = 10, rows = 4, cursor = { column = 2, row = 1 }, typing_elsewhere = true }
+      local cursor = PreparedFrame.cursor_descriptor(model)
+      assert(cursor.shape == "hollow" and cursor.blink == false and cursor.visible)
+      model.typing_elsewhere = false
+      assert(PreparedFrame.cursor_descriptor(model).shape ~= "hollow")
+    end
+  end,
 }
