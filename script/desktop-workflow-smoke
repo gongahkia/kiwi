@@ -1037,9 +1037,8 @@ def exercise_agents(kiwi, root, work):
     kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
     kiwi.send(2, "action new-tab")
     kiwi.until(3, lambda v: v["bracketed"] == [True] and v.get("selected"), "third tab ready")
-    kiwi.send(1, f"shell cd '{repo}'; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/one.log' one")
-    kiwi.send(2, f"shell cd '{repo}'; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/two.log' two")
-    for name in ("one", "two"):
+    for window, name in ((1, "one"), (2, "two")):  # in turn: the timeline lists them as they came
+        kiwi.send(window, f"shell cd '{repo}'; python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/{name}.log' {name}")
         agent(name, lambda a: a["phase"] == "idle", f"{name} is idle")
     log = lambda name: (work / f"{name}.log").read_text().splitlines()
     assert sleepless() == 0, "the Mac is kept awake with nothing working"
