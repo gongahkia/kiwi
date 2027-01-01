@@ -982,7 +982,6 @@ function Controller.run(window, host, options)
     panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history, function(region, source)
       if options.application.command_log then options.application.command_log:observe(region, source) end
     end)
-    panel.mascot = window.mascot_place and not options.quick_terminal and require("kiwi.app.mascot").new(window) or nil
     panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
@@ -3609,7 +3608,8 @@ function Controller.run(window, host, options)
       panel.peek.enabled = configuration.peek
       if configuration.peek then panel.peek:watch(workspace.panes, now) end
       panel.peek:step(now)
-      if panel.mascot and (configuration.mascot or panel.mascot.place) then
+      if panel.mascot and (configuration.mascot or panel.mascot.place) or configuration.mascot and window.mascot_place and not options.quick_terminal then
+        panel.mascot = panel.mascot or require("kiwi.app.mascot").new(window) -- loaded once it is wanted
         local spot = pane_layouts[workspace:active_pane().id]
         panel.mascot:step({ panes = workspace.panes, state = Terminal.state(active_session.terminal), viewport = spot and spot.viewport, font = font, configuration = configuration, now = now,
           blocked = panel.view ~= nil or panel.rewound ~= nil or state.hints.active or state.search.editing or not window_visible })

@@ -181,19 +181,29 @@ return {
     end)
   end,
 
+  settings_load_when_they_are_first_asked_for = function()
+    local shown = {}
+    local manager = setmetatable({ options = {}, window_api = { settings_show = function(text) shown[#shown + 1] = text end } }, { __index = require("kiwi.app.window_manager") })
+    manager:configure_settings(Config.parse("", "test"), "/nowhere/config")
+    manager.settings_window:pump(); manager.settings_window:rejected("configuration line 1 is wrong")
+    Assert.truthy(getmetatable(manager.settings_window) ~= Settings, "nothing has asked for them")
+    Assert.truthy(manager:show_settings())
+    Assert.equal(getmetatable(manager.settings_window), Settings); Assert.equal(#shown, 1); Assert.equal(manager.settings_window.path, "/nowhere/config")
+  end,
+
   settings_are_offered_once_and_only_to_a_new_user_of_the_app = function()
     with_folder(function(home)
       local values = { HOME = home }
       local function environment(name) return values[name] end
-      Assert.equal(Settings.first_launch({}, environment), false)
+      Assert.equal(require("kiwi.app.first_launch").check({}, environment), false)
       values.__CFBundleIdentifier = "io.github.gongahkia.kiwi"
-      Assert.equal(Settings.first_launch({ "--config" }, environment), false)
-      Assert.equal(Settings.first_launch({}, environment), true)
-      Assert.equal(Settings.first_launch({}, environment), false)
+      Assert.equal(require("kiwi.app.first_launch").check({ "--config" }, environment), false)
+      Assert.equal(require("kiwi.app.first_launch").check({}, environment), true)
+      Assert.equal(require("kiwi.app.first_launch").check({}, environment), false)
     end)
     with_folder(function(home)
       os.execute("/bin/mkdir -p '" .. home .. "/.config/kiwi'"); write(home .. "/.config/kiwi/config", "")
-      Assert.equal(Settings.first_launch({}, function(name) return ({ HOME = home, __CFBundleIdentifier = "io.github.gongahkia.kiwi" })[name] end), false)
+      Assert.equal(require("kiwi.app.first_launch").check({}, function(name) return ({ HOME = home, __CFBundleIdentifier = "io.github.gongahkia.kiwi" })[name] end), false)
     end)
   end,
 }

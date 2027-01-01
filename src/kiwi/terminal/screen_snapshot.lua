@@ -4,6 +4,7 @@
 local ffi = require("ffi")
 local Attributes = require("kiwi.terminal.attributes")
 local Cell = require("kiwi.terminal.cell")
+local Slabs = require("kiwi.terminal.slabs")
 local bit = require("bit")
 local Codec = require("kiwi.terminal.history_codec")
 local State = require("kiwi.terminal.state")
@@ -33,13 +34,13 @@ local function allocate(size)
 end
 
 -- Bytes kept outside the Lua heap, compressed when that makes them smaller.
-function Snapshot.pack(source, size)
+function Snapshot.pack(source, size, slabs)
   if scratch.capacity < size then scratch.buffer, scratch.capacity = allocate(size), size end
   encode_scratch = encode_scratch or allocate(tonumber(compression.compression_encode_scratch_buffer_size(lzfse)))
   local stored = size > 0 and tonumber(compression.compression_encode_buffer(scratch.buffer, size, ffi.cast("const uint8_t *", source), size, encode_scratch, lzfse)) or 0
   local compressed = stored > 0
   if not compressed then stored = size end
-  local block = allocate(stored)
+  local block = Slabs.take(slabs, stored)
   ffi.copy(block, compressed and scratch.buffer or source, stored)
   return { block = block, stored = stored, size = size, compressed = compressed, references = 1 }
 end
@@ -60,7 +61,7 @@ function Snapshot.buffers() return { scratch.buffer, encode_scratch, decode_scra
 function Snapshot.release(packed)
   packed.references = packed.references - 1
   if packed.references > 0 or not packed.block then return 0 end
-  ffi.C.free(ffi.gc(packed.block, nil))
+  Slabs.give(packed.block)
   packed.block = nil
   return packed.stored
 end
@@ -69,7 +70,7 @@ local builder
 local row_scratch = { line_id = 0 }
 
 -- One screen's rows. Shares `previous` when nothing on that screen changed.
-local function pack_screen(state, screen, previous)
+local function pack_screen(state, screen, previous, slabs)
   builder = builder or Codec.Builder.new()
   local chunks, blank = {}, state.default_cell
   for first = 0, state.rows - 1, Codec.rows_per_chunk do
@@ -84,7 +85,7 @@ local function pack_screen(state, screen, previous)
       end
     end
     local sealed, chunk = Codec.seal(builder), nil
-    chunk = Snapshot.pack(sealed.block, sealed.bytes)
+    chunk = Snapshot.pack(sealed.block, sealed.bytes, slabs)
     chunk.rows, chunk.styles, chunk.used, chunk.columns = sealed.rows, builder.style_count, sealed.used, state.columns
     Codec.release(sealed)
     local same = previous and previous[#chunks + 1]
@@ -148,12 +149,12 @@ local function default_tabs(state)
 end
 
 -- Nil when a cell does not fit the compact format; terminal output makes none.
-function Snapshot.capture(state, previous)
+function Snapshot.capture(state, previous, slabs)
   local usable = previous and previous.columns == state.columns and previous.rows == state.rows
   local widgets, widget_bytes
   if state.widgets then widgets, widget_bytes = Widgets.save(state) end -- first, as it may show hidden text
-  local primary = pack_screen(state, state.primary, usable and previous.primary.chunks)
-  local alternate = primary and pack_screen(state, state.alternate, usable and previous.alternate.chunks)
+  local primary = pack_screen(state, state.primary, usable and previous.primary.chunks, slabs)
+  local alternate = primary and pack_screen(state, state.alternate, usable and previous.alternate.chunks, slabs)
   if not alternate then
     for _, chunk in ipairs(primary or {}) do Snapshot.release(chunk) end
     return nil

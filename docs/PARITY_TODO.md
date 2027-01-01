@@ -77,12 +77,16 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    [December 9 audit](evidence/2026-12-09-macos-native-audit.md) first.
 6. **Looks.** Background blur, a background image, and a full-screen action.
 7. **Output speed and memory.** Ghostty is the minimum
-   ([comparison](evidence/2026-12-31-ghostty-comparison.md#after-the-fixes)). In order of
-   the gap: memory after heavy output (281 against 158 MiB), short prints (about
-   40% of its speed for plain and Unicode, 65% for styled), long Unicode (half), reply time (0.39 against 0.22 ms),
-   idle memory (203 against 157 MiB). Start with `script/debug trace`. LuaJIT no
-   longer [drops its compiled code](evidence/2027-01-01-typing-under-load.md), which is not in those numbers yet. Speed must
-   not cost reply time under load: CI's saturated `bench-interactive` runs show it.
+   ([comparison](evidence/2026-12-31-ghostty-comparison.md#after-the-fixes), from before
+   the [January 2 work](evidence/2027-01-02-speed-and-memory.md)). Repeat it on a quiet
+   Mac first: `script/debug compare --trials 5`. Known to be left:
+   - Short prints: a screenful costs about 3.7 M instructions, mostly to encode rows that
+     leave the screen and to clear them. Rows unchanged since the lane showed
+     them could be copied to history, if every write to a row is sure to be noticed.
+   - LuaJIT rarely gives memory back to macOS, so a pane's peak stays until Kiwi quits.
+   - Loading Lua source is about half of startup's module cost. Bytecode would take a
+     sixth of that, but is tied to the LuaJIT version, which Homebrew changes.
+   - Speed must not cost reply time under load: CI's saturated `bench-interactive` runs show it.
 8. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
 

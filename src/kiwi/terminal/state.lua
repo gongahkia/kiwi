@@ -2,6 +2,7 @@ local Attributes = require("kiwi.terminal.attributes")
 local Base64 = require("kiwi.terminal.base64")
 local bit = require("bit")
 local Cell = require("kiwi.terminal.cell")
+local CharacterClass = require("kiwi.terminal.character_class")
 local ClusterPool = require("kiwi.terminal.cluster_pool")
 local CommandRegions = require("kiwi.terminal.command_regions")
 local Damage = require("kiwi.terminal.damage")
@@ -1382,26 +1383,37 @@ function State:configure_history(limit, memory_limit, ambiguous_width)
   self:reconcile_selection()
 end
 
--- Move the screen into history, then `passing` rows that a flood writes there,
--- and start again on an empty screen. See kiwi.terminal.flood.
-function State:flood(source, passing)
-  local screen, lane, regions = self.primary, source.lane, self.command_regions
-  local last_line = self.next_line_id -- the empty bottom row has this one
-  self:scroll_up(self.rows - 1)
-  lane.line_id, lane.region, lane.attached = last_line, regions:active_id() or 0, 0
-  self.scrollback:flood(source, self.columns)
-  if lane.attached > 0 then regions:attach_rows(lane.region, lane.attached) end
-  for row = 0, self.rows - 1 do screen.rows[row].line_id = last_line + passing + row end
-  self.next_line_id = last_line + passing + self.rows - 1
-  self.scrollback:trim_chunks(function(counts) regions:release_rows(counts) end)
-  local evicted = self.scrollback:trim()
-  while evicted do
-    self:release_command_regions(evicted)
-    self:release_kitty_placement_row("primary", evicted)
-    evicted = self.scrollback:trim()
+-- Scroll by `completed` rows, `passing` of which never show: a flood writes them to
+-- history or, where a scroll region or the alternate screen keeps none, nowhere.
+-- It then fills the rows above the cursor's. See kiwi.terminal.flood.
+function State:flood(source, completed, passing)
+  local screen, lane, regions = self.active_screen, source.lane, self.command_regions
+  local top, bottom, newest = screen.top_margin, screen.bottom_margin, self.next_line_id
+  local shown = completed - passing
+  lane.line_id, lane.region, lane.attached = screen.rows[bottom].line_id, regions:active_id() or 0, 0
+  self:scroll_up(shown)
+  if passing > 0 then
+    if source.keeps then self.scrollback:flood(source, self.columns)
+    else
+      local region = regions.by_id[lane.region]
+      if region then region.row_count = region.row_count + lane.passed end -- attached and released again
+      source:skip()
+    end
+    for row = top, bottom do screen.rows[row].line_id = newest + completed - bottom + row end
+    self.next_line_id = newest + completed
   end
-  self:set_cursor(0, 0)
-  self.damage:mark_all(); self.text_damage:mark_all()
+  source:show(screen.rows, bottom - shown)
+  if lane.attached > 0 then regions:attach_rows(lane.region, lane.attached) end
+  if passing > 0 and source.keeps then
+    self.scrollback:trim_chunks(function(counts) regions:release_rows(counts) end)
+    local evicted = self.scrollback:trim()
+    while evicted do
+      self:release_command_regions(evicted)
+      self:release_kitty_placement_row("primary", evicted)
+      evicted = self.scrollback:trim()
+    end
+  end
+  self:clear_grapheme_context()
 end
 
 function State:scroll_down(count)
@@ -1536,19 +1548,39 @@ function State:continuation_cell(anchor_column)
   return self:cell_from_attributes("", { width = 0, continuation = true, anchor_column = anchor_column })
 end
 
+-- The second cell of the wide character just written at `column`, in its style.
+function State:set_continuation(column, row)
+  local anchor, target = self.active_screen:get(column, row), self.active_screen:get(column + 1, row)
+  if target.continuation and target.anchor_column == column and target.glyph == "" and target.width == 0 and target.codepoints == nil and target.display_text == nil
+    and target.fg == anchor.fg and target.bg == anchor.bg and target.fg_slot == anchor.fg_slot and target.bg_slot == anchor.bg_slot and target.flags == anchor.flags
+    and target.underline_style == anchor.underline_style and target.underline_color == anchor.underline_color and target.underline_slot == anchor.underline_slot
+    and target.hyperlink_id == anchor.hyperlink_id then return end
+  target.glyph, target.fg, target.bg, target.fg_slot, target.bg_slot = "", anchor.fg, anchor.bg, anchor.fg_slot, anchor.bg_slot
+  target.flags, target.codepoints, target.width, target.continuation, target.anchor_column = anchor.flags, nil, 0, true, column
+  -- avoid adding storage for absent optional fields
+  if target.underline_style ~= anchor.underline_style then target.underline_style = anchor.underline_style end
+  if target.underline_color ~= anchor.underline_color then target.underline_color = anchor.underline_color end
+  if target.underline_slot ~= anchor.underline_slot then target.underline_slot = anchor.underline_slot end
+  if target.display_text ~= nil then target.display_text = nil end
+  if target.hyperlink_id ~= anchor.hyperlink_id then target.hyperlink_id = anchor.hyperlink_id end
+  self:mark_changed(column + 1, row)
+  local counters = self.text_counters
+  if counters then counters.cells_changed = (counters.cells_changed or 0) + 1 end
+end
+
 function State:clear_cluster_at(column, row)
   local screen = self.active_screen
   local cell = screen:get(column, row)
   local anchor_column = cell.continuation and cell.anchor_column or column
   local anchor = screen:get(anchor_column, row)
   if anchor.continuation then
-    self:set_cell(column, row, self:blank_cell())
+    self:set_cell(column, row, self.default_cell)
     return
   end
   local width = anchor.width
-  self:set_cell(anchor_column, row, self:blank_cell())
+  self:set_cell(anchor_column, row, self.default_cell)
   if width == 2 and anchor_column + 1 < self.columns then
-    self:set_cell(anchor_column + 1, row, self:blank_cell())
+    self:set_cell(anchor_column + 1, row, self.default_cell)
   end
 end
 
@@ -1586,7 +1618,8 @@ function State:prepare_cluster_write(width)
   return cursor, width
 end
 
-function State:write_new_cluster(glyph, codepoint, gcb)
+-- `known` is the width of a character whose class says so, which spares looking it up.
+function State:write_new_cluster(glyph, codepoint, gcb, known)
   self:clear_grapheme_context()
   local codepoints = unicode_clusters:intern(glyph, nil, codepoint)
   local counters = self.text_counters
@@ -1600,7 +1633,7 @@ function State:write_new_cluster(glyph, codepoint, gcb)
     or gcb == Properties.grapheme_break.spacing_mark
   local display_text = leading and Utf8.encode(0x25cc) .. glyph or nil
   local placeholder = codepoint == KittyPlaceholders.codepoint and self.kitty_graphics.unicode_placeholders
-  local cursor, width = self:prepare_cluster_write(placeholder and 1 or Width.columns(codepoints, self.width_policy))
+  local cursor, width = self:prepare_cluster_write(placeholder and 1 or known or Width.columns(codepoints, self.width_policy))
   local column, row = cursor.column, cursor.row
   self:attach_active_command_region(self.active_screen.rows[row])
   local occupied = self.active_screen:get(column, row)
@@ -1610,9 +1643,7 @@ function State:write_new_cluster(glyph, codepoint, gcb)
     if next_cell.continuation or next_cell.width == 2 then self:clear_cluster_at(column + 1, row) end
   end
   self:set_print_cell(column, row, glyph, codepoints, width, display_text)
-  if width == 2 and column + 1 < self.columns then
-    self:set_cell(column + 1, row, self:continuation_cell(column))
-  end
+  if width == 2 and column + 1 < self.columns then self:set_continuation(column, row) end
   local context = self.grapheme_context_storage
   context.screen = self.active_screen
   context.row = row
@@ -1728,6 +1759,16 @@ function State:write_codepoint(glyph, codepoint)
     self.last_print_glyph, self.last_print_codepoint = glyph, codepoint
     return
   end
+  if not counters and (context == nil or context.last_gcb == GCB.other or context.last_gcb == GCB.lv or context.last_gcb == GCB.lvt) then
+    local policy = self.width_policy
+    if self.class_policy ~= policy then self.class_policy, self.classes = policy, CharacterClass.table(policy) end
+    local class = self.classes[codepoint]
+    if class <= 2 then -- neither side joins
+      self:write_new_cluster(glyph, codepoint, codepoint >= 0xac00 and codepoint <= 0xd7a3 and Properties.gcb(codepoint) or GCB.other, class)
+      self.last_print_glyph, self.last_print_codepoint = glyph, codepoint
+      return
+    end
+  end
   local cell, context = self:current_grapheme_cluster()
   local gcb = Properties.gcb(codepoint)
   if cell and not Grapheme.should_break(context.codepoints, codepoint, context.last_gcb, gcb) then
@@ -1801,7 +1842,7 @@ function State:write_ascii_run(bytes, first, last)
       stats.mutations = stats.mutations + changed
       self:invalidate_search()
     end
-    self.damage:mark_range(base + column, count)
+    if changed > 0 or count > 1 or column ~= right then self.damage:mark_range(base + column, count) end -- else the cursor stays too
     index, column = index + count, column + count - 1
     if column < right or column < left then self:set_cursor(column + 1, row, true)
     else
@@ -1833,9 +1874,42 @@ function State:erase_cell(column, row, selective)
   return self:set_cell(column, row, self:cell_from_attributes(" "))
 end
 
+-- What erase_cell does to each of these cells, with the same damage and count of
+-- changes: a cell is blanked first, and then takes the style if there is one.
+function State:erase_cells(row, first, last)
+  self:clear_grapheme_context()
+  local source, blank, erased = self.active_screen.rows[row], self.default_cell, self:cell_from_attributes(" ")
+  local cells, styled = source.cells, not same_cell(blank, erased)
+  local fg, bg, fg_slot, bg_slot = blank.fg, blank.bg, blank.fg_slot, blank.bg_slot
+  local base, changed, run, column = self:index(0, row), 0, 0, first
+  while column <= last do
+    local cell = cells[column]
+    if cell.continuation or cell.width == 2 then -- its other half may be outside
+      if run > 0 then self.damage:mark_range(base + column - run, run); self.text_damage:mark_range(base + column - run, run); run = 0 end
+      self:clear_cluster_at(column, row)
+      cell = cells[column]
+    end
+    local was_blank = cell.glyph == " " and cell.codepoints == nil and cell.fg == fg and cell.bg == bg and cell.flags == 0 and cell.fg_slot == fg_slot and cell.bg_slot == bg_slot
+      and cell.width == 1 and cell.underline_style == nil and cell.underline_color == nil and cell.underline_slot == nil and cell.hyperlink_id == nil and cell.display_text == nil
+    if styled or not was_blank then
+      copy_cell(cell, erased)
+      changed, run = changed + (was_blank and 0 or 1) + (styled and 1 or 0), run + 1
+    elseif run > 0 then self.damage:mark_range(base + column - run, run); self.text_damage:mark_range(base + column - run, run); run = 0 end
+    column = column + 1
+  end
+  if run > 0 then self.damage:mark_range(base + column - run, run); self.text_damage:mark_range(base + column - run, run) end
+  if changed > 0 then
+    source.text_revision = (source.text_revision or 0) + changed
+    self.stats.mutations = self.stats.mutations + changed
+    self:invalidate_search()
+  end
+end
+
 -- A row erased to its end no longer continues on the next one.
 function State:erase_span(row, first, last, selective)
-  for column = first, last do self:erase_cell(column, row, selective) end
+  if selective or self.text_counters or first > last then
+    for column = first, last do self:erase_cell(column, row, selective) end
+  else self:erase_cells(row, first, last) end
   if last == self.columns - 1 and not selective then self.active_screen.rows[row].wrapped = false end
 end
 
@@ -1891,9 +1965,7 @@ end
 function State:erase_characters(count)
   local cursor = self.active_screen.cursor
   local last = math.min(self.columns - 1, cursor.column + (count or 1) - 1)
-  for column = cursor.column, last do
-    self:erase_cell(column, cursor.row)
-  end
+  if last >= cursor.column then self:erase_cells(cursor.row, cursor.column, last) end
   cursor.pending_wrap = false
 end
 

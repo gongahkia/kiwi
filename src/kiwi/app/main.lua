@@ -150,7 +150,7 @@ else
     end
     manager.project_plan = plan
   end
-  if require("kiwi.app.settings").first_launch(arg, os.getenv) then options.welcome = true end
+  if require("kiwi.app.first_launch").check(arg, os.getenv) then options.welcome = true end
   local transport
   if options.control_name then
     local reason

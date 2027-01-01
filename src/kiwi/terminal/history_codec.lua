@@ -1,6 +1,6 @@
 -- Compact storage for history rows. A chunk holds up to rows_per_chunk rows:
 -- an index entry per row, the distinct styles they use, and one byte record
--- per row. Sealed chunks are immutable malloc blocks shared by reference, so
+-- per row. Sealed chunks are immutable blocks outside the Lua heap, shared by reference, so
 -- a configuration transaction can fork a long history without copying it.
 --
 -- A row record is [metadata][style runs][text]. Text is a token stream:
@@ -28,6 +28,7 @@ typedef struct {
 void *malloc(size_t);
 void free(void *);
 ]]
+local Slabs = require("kiwi.terminal.slabs")
 
 local Codec = { rows_per_chunk = 256, chunk_bytes = 64 * 1024 }
 local wrapped_flag, truncated_flag, regions_flag, kitty_flag, revision_flag, ascii_flag, irregular_flag = 1, 2, 4, 8, 16, 32, 64
@@ -75,6 +76,7 @@ end
 Codec.put_varint, Codec.get_varint = put_varint, get_varint
 
 local function sequence_bytes(lead) return lead < 0x80 and 1 or lead < 0xe0 and 2 or lead < 0xf0 and 3 or 4 end
+Codec.sequence_bytes = sequence_bytes
 
 -- Exactly the arrays whose UTF-8 is the glyph; anything else is stored in full.
 local function canonical(glyph, codepoints)
@@ -210,19 +212,7 @@ local function rehash(self)
   for style = 0, self.style_count - 1 do hash_insert(self, style, read_style(self.styles[style])) end
 end
 
-local function add_style(self, fg, bg, fg_slot, bg_slot, flags, underline_style, underline_color, underline_slot, hyperlink)
-  if not (color(fg) and color(bg) and integer(flags, 0xffff)
-    and (fg_slot == -1 or integer(fg_slot, 0xffff)) and (bg_slot == -1 or integer(bg_slot, 0xffff))
-    and (underline_style == -1 or integer(underline_style, 0xff)) and (underline_color == no_color or color(underline_color))
-    and (underline_slot == -1 or integer(underline_slot, 0xffff)) and (hyperlink == -1 or integer(hyperlink, maximum))) then return nil end
-  local index = self.style_count
-  if index == self.style_capacity then
-    self.style_capacity = self.style_capacity * 2
-    local styles = style_array(self.style_capacity)
-    ffi.copy(styles, self.styles, index * style_size)
-    self.styles = styles
-  end
-  local style = self.styles[index]
+local function fill_style(style, fg, bg, fg_slot, bg_slot, flags, underline_style, underline_color, underline_slot, hyperlink)
   ffi.fill(style, style_size)
   style.fg, style.bg, style.flags = fg, bg, flags
   local present = 0
@@ -233,9 +223,49 @@ local function add_style(self, fg, bg, fg_slot, bg_slot, flags, underline_style,
   if underline_slot >= 0 then style.underline_slot, present = underline_slot, present + 16 end
   if hyperlink >= 0 then style.hyperlink, present = hyperlink, present + 32 end
   style.present = present
+end
+
+function Codec.store_style(style, cell)
+  fill_style(style, cell.fg, cell.bg, cell.fg_slot or -1, cell.bg_slot or -1, cell.flags, cell.underline_style or -1,
+    cell.underline_color or no_color, cell.underline_slot or -1, cell.hyperlink_id or -1)
+end
+
+function Builder:reserve_styles(needed)
+  if needed <= self.style_capacity then return self.styles end
+  self.style_capacity = grown(self.style_capacity, needed)
+  local styles = style_array(self.style_capacity)
+  ffi.copy(styles, self.styles, self.style_count * style_size)
+  self.styles = styles
+  return styles
+end
+
+-- Styles that native code added at the end. Equal ones may come twice, which only costs their bytes.
+function Builder:adopt_styles(count)
+  local first = self.style_count
+  self.style_count = count
+  for index = first, count - 1 do
+    local style = self.styles[index]
+    self.plain[index] = style.present == 3 and style.flags == 0 and style.fg_slot == 0 and style.bg_slot == 0
+      and style.fg == self.default_fg and style.bg == self.default_bg
+  end
+  if count * 2 > self.hash_size then
+    self.hash_size = grown(self.hash_size, count * 2)
+    self.hash = hash_array(self.hash_size)
+    rehash(self)
+  else for index = first, count - 1 do hash_insert(self, index, read_style(self.styles[index])) end end
+end
+
+local function add_style(self, fg, bg, fg_slot, bg_slot, flags, underline_style, underline_color, underline_slot, hyperlink)
+  if not (color(fg) and color(bg) and integer(flags, 0xffff)
+    and (fg_slot == -1 or integer(fg_slot, 0xffff)) and (bg_slot == -1 or integer(bg_slot, 0xffff))
+    and (underline_style == -1 or integer(underline_style, 0xff)) and (underline_color == no_color or color(underline_color))
+    and (underline_slot == -1 or integer(underline_slot, 0xffff)) and (hyperlink == -1 or integer(hyperlink, maximum))) then return nil end
+  local index = self.style_count
+  local style = self:reserve_styles(index + 1)[index]
+  fill_style(style, fg, bg, fg_slot, bg_slot, flags, underline_style, underline_color, underline_slot, hyperlink)
   self.style_count = index + 1
   -- The style of a default erased cell, which row ends may drop.
-  self.plain[index] = present == 3 and flags == 0 and fg_slot == 0 and bg_slot == 0
+  self.plain[index] = style.present == 3 and flags == 0 and fg_slot == 0 and bg_slot == 0
     and fg == self.default_fg and bg == self.default_bg
   if self.style_count * 2 > self.hash_size then
     self.hash_size = self.hash_size * 2
@@ -471,9 +501,8 @@ end
 function Codec.seal(builder)
   local rows, styles = builder.rows * row_size, builder.style_count * style_size
   local bytes = rows + styles + builder.used
-  local block = ffi.C.malloc(math.max(1, bytes))
-  assert(block ~= nil, "history allocation failed")
-  block = ffi.gc(ffi.cast(bytes_pointer, block), ffi.C.free)
+  builder.slabs = builder.slabs or Slabs.new()
+  local block = Slabs.take(builder.slabs, bytes)
   ffi.copy(block, builder.index, rows)
   ffi.copy(block + rows, builder.styles, styles)
   ffi.copy(block + rows + styles, builder.body, builder.used)
@@ -491,7 +520,7 @@ end
 function Codec.release(chunk)
   chunk.references = chunk.references - 1
   if chunk.references > 0 or not chunk.block then return end
-  ffi.C.free(ffi.gc(chunk.block, nil))
+  Slabs.give(chunk.block)
   chunk.block, chunk.index, chunk.styles, chunk.body = nil, nil, nil, nil
 end
 

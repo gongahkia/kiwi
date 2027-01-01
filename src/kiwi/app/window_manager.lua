@@ -316,9 +316,16 @@ function Manager:show_command_stats(source)
   return self.command_stats:show(source)
 end
 
+-- Stands in for the Settings window until something asks for it: its module is large, and most launches never do.
+local unopened = { configure = function(self, configuration, path, explicit) self.configuration, self.path, self.explicit = configuration, path, explicit end,
+  pump = function() end, rejected = function() end }
+local unopened_settings = { __index = function(self, key)
+  return unopened[key] or setmetatable(self, require("kiwi.app.settings"))[key]
+end }
+
 function Manager:configure_settings(configuration, path)
   if not self.window_api.settings_show then return end
-  self.settings_window = self.settings_window or require("kiwi.app.settings").new(self, self.window_api)
+  self.settings_window = self.settings_window or setmetatable({ manager = self, api = self.window_api }, unopened_settings)
   self.settings_window:configure(configuration, path, self.options.config)
 end
 

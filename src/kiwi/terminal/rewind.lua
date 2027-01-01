@@ -7,6 +7,7 @@
 local ffi = require("ffi")
 local Tuning = require("kiwi.tuning")
 local Parser = require("kiwi.terminal.parser")
+local Slabs = require("kiwi.terminal.slabs")
 local Snapshot = require("kiwi.terminal.screen_snapshot")
 local Status = require("kiwi.terminal.command_status")
 
@@ -23,7 +24,7 @@ local event_array = ffi.typeof("struct { float time; uint32_t finish; }[?]")
 function Rewind.now() return tonumber(ffi.C.clock_gettime_nsec_np(4)) / 1e9 end -- CLOCK_MONOTONIC_RAW
 
 function Rewind.new(options)
-  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = options.clock or Rewind.now, line_id = 0, spans = {} }, Rewind)
+  local self = setmetatable({ memory = options.memory or Rewind.default_memory, clock = options.clock or Rewind.now, line_id = 0, spans = {}, slabs = Slabs.new() }, Rewind)
   self:clear()
   return self
 end
@@ -63,7 +64,7 @@ local function seal(self, segment)
   if count > 0 then
     local text, events = table.concat(segment.pieces), event_array(count)
     for index = 1, count do events[index - 1].time, events[index - 1].finish = segment.times[index] - segment.time, segment.finishes[index] end
-    segment.data, segment.events = Snapshot.pack(text, #text), events
+    segment.data, segment.events = Snapshot.pack(text, #text, self.slabs), events
     self.used, segment.size = self.used + segment.data.stored + 8 * count, segment.size + segment.data.stored + 8 * count
   end
   segment.pieces, segment.times, segment.finishes, segment.activities, segment.bytes, segment.text = nil, nil, nil, nil, 0, nil
@@ -81,7 +82,7 @@ end
 -- Begin a stretch of output at the present screen.
 local function begin(self, state, time, replace)
   local previous = self.segments[self.last]
-  local snapshot = Snapshot.capture(state, previous and previous.snapshot)
+  local snapshot = Snapshot.capture(state, previous and previous.snapshot, self.slabs)
   if not snapshot then self:clear(); self.pending = true; return end
   if previous and previous.count == 0 and (replace and time - previous.time < Rewind.resize_seconds or time <= previous.time) then
     dispose(self, previous) -- a window being resized, or nobody could have seen it
