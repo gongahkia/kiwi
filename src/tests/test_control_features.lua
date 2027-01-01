@@ -162,6 +162,8 @@ return {
     local found, _, matches = Commands.select("Ok\nERROR one\nerror two\n", nil, nil, "error")
     Assert.equal(found, "2: ERROR one\n3: error two\n"); Assert.equal(matches, 2)
     Assert.equal(Commands.select("ERROR one\nerror two", nil, nil, "ERROR"), "1: ERROR one\n")
+    Assert.equal(Commands.select("one\ntwo\nthree\n", nil, nil, "two|thr"), "2: two\n3: three\n")
+    Assert.equal(Commands.select("one\n", nil, nil, "|"), "")
     Assert.equal(Commands.select("", 1, 5), "")
   end,
 

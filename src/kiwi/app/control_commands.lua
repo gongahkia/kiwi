@@ -22,7 +22,7 @@ function Commands.excerpt(text, maximum, hint)
   return head .. "[… " .. left .. " lines left out" .. (hint and "; " .. hint or "") .. " …]\n" .. tail, total, math.max(1, left)
 end
 
--- Lines `first` to `last` (negative from the end), or those with `query` in them, each after its number.
+-- Lines `first` to `last` (negative from the end), or those with `query` or one of its words between bars in them, each after its number.
 function Commands.select(text, first, last, query)
   local lines = {}
   for line in (text:sub(-1) == "\n" and text or text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
@@ -30,11 +30,16 @@ function Commands.select(text, first, last, query)
   first, last = first or 1, last or #lines
   if first < 0 then first = #lines + first + 1 end
   if last < 0 then last = #lines + last + 1 end
-  local found, lower = {}, query and query:lower() == query
+  local found, lower, words = {}, query and query:lower() == query, {}
+  for word in (query or ""):gmatch("[^|]+") do words[#words + 1] = word end
+  local function matches(line)
+    line = lower and line:lower() or line
+    for _, word in ipairs(words) do if line:find(word, 1, true) then return true end end
+  end
   for index = math.max(1, first), math.min(#lines, last) do
     local line = lines[index]
     if not query then found[#found + 1] = line
-    elseif (lower and line:lower() or line):find(query, 1, true) then found[#found + 1] = index .. ": " .. line end
+    elseif matches(line) then found[#found + 1] = index .. ": " .. line end
   end
   return #found > 0 and table.concat(found, "\n") .. "\n" or "", #lines, query and #found or nil
 end
@@ -138,7 +143,7 @@ function Commands.add(Schema, kit)
       local function finish()
         local read, problem = output(true)
         if not result.finished then read = read:gsub("%s+$", "\n") end
-        local excerpt, lines, left = Commands.excerpt(clean(read, Commands.maximum_output), request.maximum or Commands.maximum_reply, "command-output reads them by line or query")
+        local excerpt, lines, left = Commands.excerpt(clean(read, Commands.maximum_output), request.maximum or Commands.maximum_reply, "find lines with command-output and query, such as error|fail")
         result.output, result.lines, result.truncated = excerpt, lines, left > 0 or nil
         if problem then result.truncated, result.note = true, problem == "over-limit" and "the output is over 2 MiB; read it with get-text" or "the output has left the history" end
         if result.finished then result.exit_status = region and region.exit_status

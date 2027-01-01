@@ -193,7 +193,7 @@ Read what a finished command printed, all of it, some lines, or the lines with a
 - `command` (integer): Command ID from `commands`. Omit for the last one.
 - `first_line` (integer): From this line of the output; 1 is the first, -20 the 20th from the end.
 - `last_line` (integer): To this line, inclusive. -1 is the last.
-- `query` (string): Only lines with this text, each after its number. Without capitals it also finds capitals.
+- `query` (string): Only lines with this text, each after its number. Put | between several, as in error|fail. Without capitals it also finds capitals.
 - `maximum` (integer): At most this many bytes of output: its start and its end, with a line between that says how much is missing.
 
 Returns `output`, `lines` (how many the whole output has), and when they apply `label`, `exit_status`, `matches` and `truncated`. At most 128 KiB.

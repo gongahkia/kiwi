@@ -267,7 +267,7 @@ function Features.add(Schema, kit)
   action("command-output", "content", "Read what a finished command printed, all of it, some lines, or the lines with a word.", { pane_id(), command_id,
       field("first_line", { type = "integer", minimum = -1000000, maximum = 1000000, description = "From this line of the output; 1 is the first, -20 the 20th from the end." }),
       field("last_line", { type = "integer", minimum = -1000000, maximum = 1000000, description = "To this line, inclusive. -1 is the last." }),
-      text("query", 200, "Only lines with this text, each after its number. Without capitals it also finds capitals.", { min_length = 1, no_control = true }), Commands.output_params() },
+      text("query", 200, "Only lines with this text, each after its number. Put | between several, as in error|fail. Without capitals it also finds capitals.", { min_length = 1, no_control = true }), Commands.output_params() },
     "`output`, `lines` (how many the whole output has), and when they apply `label`, `exit_status`, `matches` and `truncated`. At most 128 KiB.",
     function(control, request)
       local adapter, pane, code = find(control, request)
@@ -277,7 +277,7 @@ function Features.add(Schema, kit)
       local total, matches
       output = clean(output, Commands.maximum_output)
       if request.first_line or request.last_line or request.query then output, total, matches = Commands.select(output, request.first_line, request.last_line, request.query) end
-      local excerpt, lines, left = Commands.excerpt(output, request.maximum or maximum_text, "first_line, last_line or query reads them")
+      local excerpt, lines, left = Commands.excerpt(output, request.maximum or maximum_text, "first_line, last_line or query, such as error|fail, reads them")
       return { pane_id = request.pane_id, output = excerpt, lines = total or lines, matches = matches, truncated = left > 0 or nil, label = details and clean(details.label, 2048), exit_status = details and details.exit_status }
     end, { mcp = { maximum = 8000 } })
   action("compare-runs", "content", "Compare a command's output with the run before it in the same pane.", { pane_id(), command_id },
