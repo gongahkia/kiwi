@@ -300,7 +300,10 @@ part("windows that a page asks for", function()
   local function popup(wanted) until_("the pop-up " .. wanted, function() return test(1, "popup"):find(wanted, 1, true) end) end
   local function value(script) return ask(1, "run", "return " .. script).value end
   open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); if pictures then equal(test(1, "popup-picture " .. pictures .. "/popup.png"), "drawn") end
-  test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); until_("the end of a long name", function() return test(1, "popup-address"):sub(-25) == ".very-long-name.localhost" end); if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
+  test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); 
+  if system >= 26 then until_("the end of a long name", function() return test(1, "popup-address"):sub(-25) == ".very-long-name.localhost" end)
+  else popup("very-long-name.localhost cannot be opened") end -- older ones do not know such names
+  if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
   equal(test(1, "popup-close"), "closed"); test(1, "click #sign"); popup("/login")
   equal(browser:facts(1).popup, true) -- the address, and not the title it claims
   equal(test(1, "popup-click #save"), "clicked"); spin(0.4); popup("/login"); equal(test(1, "popup-click #yes"), "clicked")
