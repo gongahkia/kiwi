@@ -1300,7 +1300,11 @@ def exercise_browser(kiwi, work, root, port):
         return kiwi.last_reply["native_text"]
 
     def told(request, test, description, seconds=8):
-        return wait_for(lambda: (lambda t: (t or "yes") if test(t) else None)(asked(request)), description, seconds=seconds)
+        seen = []
+        try:
+            return wait_for(lambda: (lambda t: seen.append(t) or ((t or "yes") if test(t) else None))(asked(request)), description, seconds=seconds)
+        except AssertionError as error:
+            raise AssertionError(f"{error}: {request} gave {list(dict.fromkeys(seen))}") from error
 
     def state(**wanted):
         return wait_for(lambda: (lambda s: s if all(s.get(k) == v for k, v in wanted.items()) else None)(kiwi.ctl("browser-state", 1)), f"the preview is {wanted}")
@@ -1337,6 +1341,9 @@ def exercise_browser(kiwi, work, root, port):
     click(f"http://{home}/new", command)
     state(title="New", focused=False)
     kiwi.shot(1, "101-clicked-link")
+    kiwi.send(1, f"shell clear; echo {home}/cookie") # as some servers print it, without http://
+    click(f"{home}/cookie", command)
+    wait_for(lambda: kiwi.ctl("browser-state", 1)["url"].endswith("/cookie"), "an address without http:// opens")
     kiwi.send(1, f"shell cd {shlex.quote(str(root))}; {shlex.quote(kiwi.lua)} src/kiwi/app/main.lua browse {port}")
     state(title="Home")
     (work / "report.html").write_text("<title>Report</title><h1>From a pipe</h1>")
@@ -1390,7 +1397,7 @@ def exercise_browser(kiwi, work, root, port):
     kiwi.until(2, lambda v: v["bracketed"] == [True], "the second window is ready")
     kiwi.ctl("browser-open", 2, f"http://{home}/", "--place", "window", "--wait", 4)
     assert asked("live", 2) == "1"
-    kiwi.send(2, "action close-window")
+    kiwi.ctl("close-window", 2)
     told("live", lambda t: t == "0", "the page closed with its terminal window")
     kiwi.ctl("browser-open", 1, f"http://{home}/", "--place", "window", "--wait", 4) # Kiwi quits with it open
 
