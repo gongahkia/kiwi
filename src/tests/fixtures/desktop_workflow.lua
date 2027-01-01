@@ -226,7 +226,7 @@ local function agent_state(manager)
 end
 local function status(manager)
   forget_closed()
-  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text, agents = agent_state(self) }
+  local result = { windows = {}, lua_heap_kib = lua_heap_kib, native_text = native_text, agents = agent_state(manager) }
   local quick = manager.quick
   if quick then
     local live = quick.window and quick.window.handle and quick:controller()
