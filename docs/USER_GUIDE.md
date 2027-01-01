@@ -112,8 +112,8 @@ If no default source was loaded, that explicit action creates only the
 highest-precedence default path (the macOS Application Support path), with a comment-only template. It creates missing
 parents with user-only permissions and creates the file exclusively with
 user-only permissions; it never overwrites an existing file. macOS asks the
-system text editor to open the path. This is a text-file configuration workflow, not a graphical
-preferences editor. The normal launch path remains non-mutating.
+system text editor to open the path. [Features…](#features-window) has switches for the settings that
+turn parts of Kiwi on or off. Launching Kiwi never changes the configuration file.
 
 ```ini
 # ~/.config/kiwi/config; see the named themes below
@@ -157,6 +157,9 @@ quick-terminal-autohide = true
 quick-terminal-animation-duration = 0
 menu-bar-item = false
 menu-bar-commands = true
+notch-panel = false
+notch-show = commands, results, pins, passwords
+notch-when = away
 inbox = false
 agent-changes = true
 keep-awake-while-working = true
@@ -1744,6 +1747,41 @@ messages of programs out of the menu too.
 Running and failed commands need shell integration, which is on by default. The
 item is not shown for a launch with a command, directory or `--record` unless
 you toggle it. Kiwi still quits with its last window.
+
+## Notch panel
+
+```ini
+notch-panel = true
+notch-show = commands, results, pins, passwords
+notch-when = away
+```
+
+A black panel grows out of the MacBook's notch while something happens in a pane you are
+not looking at. On a Mac without a notch it hangs from the top of the screen with the
+menu bar. It never takes the keyboard, and with nothing to say it is invisible.
+
+- **Beside the notch:** the most pressing thing, as an icon and a time. A ring shows the
+  progress a program reports, or how far a command is compared with its usual time.
+- **For a moment, by itself:** when a command of ten seconds or more ends, a pinned
+  command starts to fail or passes again, or a pane asks for a password.
+- **Point at it or click:** everything it knows, plus New Window, Quick Terminal and
+  Overview. Click a row to go to its pane.
+
+`notch-show` lists what it may show: `commands`, `results`, `pins`, `passwords`, `bells`
+and `agents`, or `none`. Bells and coding agents are off unless you add them. `notch-when
+= always` also shows the pane you are looking at. A command that has run for an hour, such
+as a server, stays in the list but no longer stands beside the notch.
+
+Command text is visible in the opened panel, also on a shared screen.
+`menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
+**Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
+
+## Features window
+
+**Kiwi > Features…** (`show-features`) has a switch for each part of Kiwi that can be left
+out. A switch changes its own line in the settings file, and adds the line if there is
+none; everything else in the file stays as it is. It is offered once when the app is
+opened for the first time without a settings file.
 
 ## Inbox and search
 

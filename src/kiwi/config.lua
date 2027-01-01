@@ -661,8 +661,8 @@ local function apply_value(config, key, raw, line)
     local show = { commands = false, results = false, pins = false, passwords = false, bells = false, agents = false }
     for name in (parse_string(raw, line) .. ","):gmatch("%s*([^,]*),") do
       name = name:gsub("%s+$", "")
-      if show[name] == nil then error("configuration line " .. line .. " notch-show lists commands, results, pins, passwords, bells and agents") end
-      show[name] = true
+      if name == "none" then name = nil elseif show[name] == nil then error("configuration line " .. line .. " notch-show lists commands, results, pins, passwords, bells and agents") end
+      if name then show[name] = true end
     end
     config.notch_show = show
   elseif key == "notch-when" then

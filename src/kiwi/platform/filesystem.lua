@@ -12,6 +12,8 @@ int rmdir(const char *path);
 char *mkdtemp(char *template);
 int access(const char *path, int mode);
 char *realpath(const char *path, char *resolved_path);
+int rename(const char *oldpath, const char *newpath);
+int copyfile(const char *from, const char *to, void *state, unsigned int flags);
 ]]
 
 local Filesystem = {}
@@ -121,6 +123,23 @@ function Filesystem.write_new_file(path, contents)
     written = false
     reason = ffi.errno() == errno_exists and "A file already exists at this path." or "Could not save the file to this path."
   end
+  ffi.C.unlink(temporary)
+  ffi.C.rmdir(directory)
+  return written, reason
+end
+
+-- Put new contents in an existing file in one step, so a crash leaves the old or the new ones.
+-- A link keeps pointing where it did, and permissions and attributes stay.
+function Filesystem.replace_file(path, contents)
+  local target = valid_path(path) and Filesystem.realpath(path)
+  if not target or Filesystem.kind(target) ~= "file" then return nil, "no such file: " .. tostring(path) end
+  if ffi.C.access(target, 2) ~= 0 then return nil, "the file is read-only" end
+  local directory = ffi.new("char[?]", #target + 24, target:match("^(.*)/[^/]+$") .. "/.kiwi-save-XXXXXX")
+  if ffi.C.mkdtemp(directory) == nil then return nil, "the folder is read-only" end
+  local temporary = ffi.string(directory) .. "/file"
+  local written, reason = system_create(temporary, contents)
+  if written and ffi.C.copyfile(target, temporary, nil, 7) ~= 0 then written, reason = false, "could not keep the file's permissions" end -- ACL, mode and attributes
+  if written and ffi.C.rename(temporary, target) ~= 0 then written, reason = false, "could not replace the file" end
   ffi.C.unlink(temporary)
   ffi.C.rmdir(directory)
   return written, reason

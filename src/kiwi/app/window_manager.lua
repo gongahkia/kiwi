@@ -242,6 +242,23 @@ function Manager:configure_notch(configuration)
   self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
 end
 
+function Manager:configure_features(configuration, path)
+  if not self.window_api.features_show then return end
+  self.features = self.features or require("kiwi.app.features").new(self, self.window_api)
+  self.features:configure(configuration, path, self.options.config)
+end
+
+function Manager:show_features()
+  if not self.features then return nil, "the Features window is unavailable" end
+  return self.features:show()
+end
+
+function Manager:reload_configuration()
+  for _, controller in ipairs(self.controllers) do
+    if controller.adapter and controller.adapter.reload_configuration then controller.adapter.reload_configuration() end
+  end
+end
+
 function Manager:toggle_notch()
   if not self.notch then return nil, "the notch panel is unavailable" end
   self.notch:toggle()
@@ -772,6 +789,7 @@ local function run(self)
     if self.overview then self.overview:pump() end
     if self.menu_bar then self.menu_bar:pump() end
     if self.notch then self.notch:pump() end
+    if self.features then self.features:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.control then self.control:drain() end
@@ -781,6 +799,10 @@ local function run(self)
     if self.inbox then self.inbox:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.notch then self.notch:update() end
+    if self.options.welcome and self.features then
+      self.options.welcome, self.features.welcome = nil, true
+      self.features:show()
+    end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end
     local written, write_reason = self:_write_layout()

@@ -651,6 +651,8 @@ local function dispatch(line)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
   elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
+  elseif verb == "notch" then native_text = Window.notch_test(value) or ""
+  elseif verb == "features" then native_text = Window.features_test(value) or ""
   elseif verb == "inbox" then native_text = window:inbox_test(value) or ""
   elseif verb == "timeline" then native_text = Window.timeline_test(value) or ""
   elseif verb == "notification-answer" then

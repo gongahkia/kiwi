@@ -116,6 +116,31 @@ colors and sections; no code was taken) and a search through every pane.
 only for agents: the sidebar lists commands too, and the next features should be useful
 without any.
 
+## Notch panel and Features window, agreed 2027-01-01
+
+The owner wants a polished panel like Alcove's for all of Kiwi, not for agents, with sensible
+defaults and a choice for everything. Each feature was judged by one question: would
+somebody who is in another app want to know this now?
+
+| Feature | In the notch | Why |
+| --- | --- | --- |
+| Slow commands, with progress or the usual time | on | The main thing people wait for |
+| How a slow command ended | on | Saves going back to look |
+| Pinned commands | on | Only when one starts to fail or passes again |
+| Password prompts | on | Work stands still until somebody notices |
+| Bells | off | Many programs ring for nothing |
+| Coding agents | off | The owner does not want the panel to be about them |
+| New window, quick terminal, overview | buttons | Useful from any app |
+| Inbox, menu bar item | no | They show the same things in another place |
+| Projects, profiles, search in all tabs | not yet | Would fit the open panel, but need a list or a field there |
+| Quick commands, servers | no | Over at once, or never over |
+| Copying, secure input, Mac kept awake | no | Shown where they happen, or not worth a place |
+| Peek, rewind, folds, widgets, find, hints, vi mode, command views | no | Only useful in the pane itself |
+| Themes, fonts, shaders, splits, tmux, layouts, scripting | no | Settings or arrangement, not news |
+
+Built: `src/kiwi/app/notch.lua` and `native/notch.swift`; `src/kiwi/app/features.lua` and
+`native/features.swift`. [Evidence](evidence/2027-01-01-notch-and-features.md).
+
 ## Order
 
 1. Output speed and idle memory. Much better, not level with Ghostty: the

@@ -1760,6 +1760,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   kiwi_menu_bar_menu_item = kiwi_cocoa_menu_item(@"Show in Menu Bar", KIWI_ACTION_TOGGLE_MENU_BAR_ITEM);
   kiwi_menu_bar_menu_item.state = kiwi_menu_bar_checked;
   [application_menu addItem:kiwi_menu_bar_menu_item];
+  [application_menu addItem:kiwi_cocoa_menu_item(@"Features…", KIWI_ACTION_SHOW_FEATURES)];
   kiwi_notch_menu_item = kiwi_cocoa_menu_item(@"Show in the Notch", KIWI_ACTION_TOGGLE_NOTCH_PANEL);
   kiwi_notch_menu_item.state = kiwi_notch_checked;
   [application_menu addItem:kiwi_notch_menu_item];

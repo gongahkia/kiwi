@@ -61,7 +61,7 @@ class Kiwi:
             env["KIWI_DESKTOP_WORKFLOW_CONTROL"] = control
         if template is not None:
             env["KIWI_DESKTOP_WORKFLOW_TEMPLATE"] = str(template)
-        self.log_path = artifacts / f"{name}.log"
+        self.artifacts, self.log_path = artifacts, artifacts / f"{name}.log"
         with self.log_path.open("w") as log:
             self.process = subprocess.Popen(
                 [self.lua, "src/tests/fixtures/desktop_workflow.lua"],
@@ -1183,6 +1183,44 @@ def exercise_inbox(kiwi, root, work):
     kiwi.send(2, "text q")
 
 
+def exercise_notch(kiwi, config):
+    """The Features window switches the notch panel on; it shows a slow command, opens when that ends, and leads to the pane."""
+    kiwi.file("ready", "yes")
+    kiwi.until(1, lambda v: v["bracketed"] == [True], "first window ready")
+    kiwi.send(1, "action new-tab")
+    kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
+
+    def told(what, test, description, seconds=8):
+        return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(2, what + " describe") and kiwi.last_reply["native_text"]), description, seconds)
+
+    told("notch", lambda t: t == "closed", "no panel by default")
+    kiwi.send(2, "action show-features")
+    told("features", lambda t: t.startswith("open") and "notch-panel off" in t and "notch-show.pins on disabled" in t, "the Features window opened")
+    kiwi.send(2, "features flip notch-panel")
+    told("features", lambda t: "notch-panel on" in t and "notch-show.pins on disabled" not in t, "the switch stayed on")
+    assert config.read_text().endswith("notch-panel = true\n"), config.read_text()
+    told("notch", lambda t: t.startswith("idle"), "the panel is there and shows nothing")
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "80-features.png")], check=False)
+    kiwi.send(2, "features close")
+    kiwi.send(1, "shell sleep 14; false")
+    print("notch:", *told("notch", lambda t: t.startswith("compact\nbeside: sleep 14; false 0:1"), "a slow command stands beside the notch", 20).split("\n"), sep="\n  ", flush=True)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "81-notch-compact.png")], check=False)
+    kiwi.send(2, "notch enter")
+    told("notch", lambda t: t.startswith("open") and "|running|sleep 14; false|" in t, "the pointer opens it")
+    time.sleep(0.6)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "82-notch-open.png")], check=False)
+    kiwi.send(2, "notch leave")
+    told("notch", lambda t: t.startswith("compact"), "it closes when the pointer leaves")
+    told("notch", lambda t: t.startswith("peek") and "|failed|" in t and "Exit 1 after 14 s" in t, "it opens when the command ends", 20)
+    subprocess.run(["/usr/sbin/screencapture", "-x", str(kiwi.artifacts / "83-notch-ended.png")], check=False)
+    kiwi.until(2, lambda v: v.get("selected"), "the panel took nothing away from the tab in front")
+    kiwi.send(2, "notch press 1")
+    kiwi.until(1, lambda v: v.get("selected"), "a click shows the pane")
+    told("notch", lambda t: t.startswith("idle"), "what was seen leaves the panel")
+    kiwi.send(1, "action toggle-notch-panel")
+    told("notch", lambda t: t == "closed", "the menu item hides it")
+
+
 def run_agents(root, work, report):
     config = work / "kiwi.conf"
     config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
@@ -1191,6 +1229,9 @@ def run_agents(root, work, report):
         kiwi.quit()
     with Kiwi(root, work, report.parent, "inbox") as kiwi:
         exercise_inbox(kiwi, root, work)
+        kiwi.quit()
+    with Kiwi(root, work, report.parent, "notch") as kiwi:
+        exercise_notch(kiwi, config)
         kiwi.quit()
 
 

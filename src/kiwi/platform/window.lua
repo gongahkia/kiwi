@@ -180,6 +180,9 @@ void kiwi_cocoa_menu_bar_checked(int checked);
 void kiwi_cocoa_notch_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
+int kiwi_features_show(const char* json, int front);
+const char* kiwi_features_take(void);
+const char* kiwi_features_test(const char* request);
 const char* kiwi_notch_take(void);
 const char* kiwi_notch_test(const char* request);
 const char* kiwi_menu_bar_take(void);
@@ -1516,6 +1519,9 @@ local function text(value) if value ~= nil then return ffi.string(value) end end
 function Window.menu_bar_set(listing) assert(native.kiwi_menu_bar_set(listing) ~= 0, "the menu bar item rejected its listing") end
 -- Show the notch panel with this JSON listing, or remove it for nil.
 function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "the notch panel rejected its listing") end
+function Window.features_show(listing, front) assert(native.kiwi_features_show(listing, front and 1 or 0) ~= 0, "the Features window rejected its listing") end
+function Window.features_take() return text(native.kiwi_features_take()) end
+function Window.features_test(request) return text(native.kiwi_features_test(request)) end
 function Window.notch_take() return text(native.kiwi_notch_take()) end
 function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
