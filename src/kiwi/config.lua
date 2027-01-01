@@ -59,7 +59,7 @@ Config.edit_template = [[# Kiwi configuration
 # mascot-sleep = 300
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
-# clipboard-paste-protection = true
+# clipboard-paste-protection = careful
 # clipboard-paste-large = 1
 # clipboard-paste-suggest = true
 # clipboard-paste-strip-prompts = false
@@ -405,7 +405,7 @@ local function defaults()
     mascot_sleep = 300,
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
-    clipboard_paste_protection = true, -- or false, or "careful"
+    clipboard_paste_protection = "careful", -- or true, which asks less, or false
     clipboard_paste_large = 1,
     clipboard_paste_suggest = true,
     clipboard_paste_strip_prompts = false,

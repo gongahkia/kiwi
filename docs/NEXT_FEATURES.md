@@ -202,6 +202,13 @@ own settings, in the file and in the Settings window.
 | Watch | A pane that reruns a command or follows a file, and shows how it changes | Built; not yet tried in a live window ([note](evidence/2027-01-01-watch.md)) |
 | Mascot | A small companion that reacts to builds. For fun | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 
+### Decided by the owner
+
+On 2 January 2027: windows join by dragging only with Shift held; command history is kept until Kiwi quits;
+notes stay in Kiwi's own folder; pasting asks about `sudo`, deleting and downloaded scripts too, with a
+lighter choice in Settings; scripting stays off until asked for, then has full access. In the browser
+preview, links to this Mac open in Kiwi, logins are kept, and a page can have a window of its own.
+
 ### Deepening what is built
 
 Agreed on 2 January 2027, before any more new features. In order:
