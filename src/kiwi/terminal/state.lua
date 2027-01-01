@@ -1328,6 +1328,19 @@ local function discard_row(state, screen, row)
   state:release_kitty_placement_row(screen == state.primary and "primary" or "alternate", row)
 end
 
+-- Moves the top row of the main screen into the history.
+local function keep_top_row(self, screen)
+  local scrollback = self.scrollback
+  -- History copies the row, so the screen reuses it and its cells.
+  local evicted, used = scrollback:push(screen.rows[0])
+  while evicted do
+    self:release_command_regions(evicted)
+    self:release_kitty_placement_row("primary", evicted)
+    evicted = scrollback:trim()
+  end
+  screen:recycle_top_row(used or self.columns, self.default_cell)
+end
+
 function State:scroll_up(count)
   self:clear_grapheme_context()
   local screen = self.active_screen
@@ -1342,17 +1355,7 @@ function State:scroll_up(count)
     return
   end
   if screen == self.primary and top == 0 and bottom == self.rows - 1 then
-    local scrollback = self.scrollback
-    for _ = 1, count do
-      -- History copies the row, so the screen reuses it and its cells.
-      local evicted, used = scrollback:push(screen.rows[0])
-      while evicted do
-        self:release_command_regions(evicted)
-        self:release_kitty_placement_row("primary", evicted)
-        evicted = scrollback:trim()
-      end
-      screen:recycle_top_row(used or self.columns, self.default_cell)
-    end
+    for _ = 1, count do keep_top_row(self, screen) end
   else
     screen:scroll_up(top, bottom, count, discard_row)
   end
@@ -2580,6 +2583,20 @@ function State:reflow_primary(columns, rows)
   return lifted
 end
 
+-- A lower screen loses rows at its bottom, so the rows with text move up into the history first, as far as the cursor allows.
+function State:make_room_for_shrinking(rows)
+  local screen, last = self.primary, self.primary.cursor.row
+  for row = self.rows - 1, last + 1, -1 do
+    if not row_fits(self, screen.rows[row], 0) then last = row; break end
+  end
+  local count = math.min(last - rows + 1, screen.cursor.row)
+  if count <= 0 then return end
+  for _ = 1, count do keep_top_row(self, screen) end
+  screen.cursor.row = screen.cursor.row - count
+  screen.saved_cursor.row = math.max(0, screen.saved_cursor.row - count)
+  if self.history_offset > 0 then self.history_offset = self.history_offset + count end -- the same lines stay in view
+end
+
 function State:resize(columns, rows, options)
   self:clear_grapheme_context()
   assert(columns > 0 and rows > 0, "terminal dimensions must be positive")
@@ -2588,6 +2605,7 @@ function State:resize(columns, rows, options)
   assert(options.reflow == nil or type(options.reflow) == "boolean", "terminal resize reflow option must be a boolean")
   local reflow_primary = columns ~= self.columns and self.reflow_on_resize and options.reflow ~= false
   if rows < self.rows then
+    if not reflow_primary then self:make_room_for_shrinking(rows) end
     for row = rows, self.rows - 1 do
       if not reflow_primary then self:release_kitty_placement_row("primary", self.primary.rows[row]) end
       self:release_kitty_placement_row("alternate", self.alternate.rows[row])
