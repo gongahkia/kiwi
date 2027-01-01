@@ -1239,6 +1239,55 @@ def exercise_settings_and_notch(kiwi, config):
     told("notch", lambda t: t == "closed", "the menu item hides it")
 
 
+def exercise_notes(kiwi, work):
+    """Notes beside the shell: typing stays out of it, a line goes to the prompt without running, two windows agree, and two outputs are compared."""
+    def told(verb, request, test, description, window=1):
+        return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(window, f"{verb} {request}") and kiwi.last_reply["native_text"]), description)
+
+    wide = kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("panes"), "the shell is ready")["panes"][0]
+    kiwi.send(1, "appkit-key 45 %d N" % ((1 << 20) | (1 << 17)))
+    told("notes", "describe", lambda t: t.startswith("open focused 320"), "Command-Shift-N opened the notes and gave them the keyboard")
+    kiwi.until(1, lambda v: v["panes"][0]["columns"] < wide["columns"], "the terminal made room")
+    kiwi.send(1, r"notes insert\necho from-the-notes")
+    kiwi.shot(1, "90-notes")
+    assert not any("from-the-notes" in line for line in kiwi.send(0, "status")["1"]["previews"][0]), "the note was typed into the shell"
+    kiwi.send(1, "notes key undo"); told("notes", "describe", lambda t: "from-the-notes" not in t, "Command-Z undid it")
+    kiwi.send(1, "notes key redo"); told("notes", "describe", lambda t: "from-the-notes" in t, "Shift-Command-Z brought it back")
+    kiwi.send(1, "notes key return")
+    kiwi.until(1, lambda v: any("echo from-the-notes" in line for line in v["previews"][0]), "the line is at the prompt")
+    told("notes", "describe", lambda t: t.startswith("open 320"), "the terminal has the keyboard again")
+    time.sleep(0.5)
+    assert sum("from-the-notes" in line for line in kiwi.send(0, "status")["1"]["previews"][0]) == 1, "the line ran"
+    kiwi.send(1, "shell ")
+    kiwi.until(1, lambda v: sum("from-the-notes" in line for line in v["previews"][0]) >= 2, "Return ran it")
+    kiwi.send(1, "action add-output-to-notes")
+    told("notes", "describe", lambda t: t.rstrip().endswith("$ echo from-the-notes\nfrom-the-notes"), "the command and its output were added")
+    kiwi.send(1, "action new-window")
+    kiwi.until(2, lambda v: v["bracketed"] == [True], "the second window is ready")
+    told("notes", "describe", lambda t: "$ echo from-the-notes" in t, "the second window shows the same note", window=2)
+    wait_for(lambda: any("$ echo from-the-notes" in path.read_text() for path in (work / "notes").glob("*.txt")), "the note is in its file")
+
+    kiwi.send(1, "shell printf 'one\\ntwo words\\n'"); kiwi.until(1, lambda v: any(line.strip() == "two words" for line in v["previews"][0]), "the first output")
+    kiwi.send(1, "action compare-from")
+    kiwi.until(1, lambda v: v.get("toast") == 100, "it says what to do next")
+    kiwi.send(1, "shell printf 'one\\ntwo other\\n'"); kiwi.until(1, lambda v: any(line.strip() == "two other" for line in v["previews"][0]), "the second output")
+    kiwi.send(1, "action compare-with")
+    told("compare", "wait", lambda t: "1 change" in t, "the two outputs were compared")
+    told("compare", "marks", lambda t: t == "words > other", "the changed word is marked")
+    told("compare", "shown", lambda t: t == "open", "the compare window is open")
+    kiwi.send(1, "compare close")
+    kiwi.send(1, "action show-notes"); kiwi.send(1, "action show-notes")
+    kiwi.until(1, lambda v: v["panes"][0]["columns"] == wide["columns"], "the room came back")
+
+
+def run_notes(root, work, report):
+    config = work / "kiwi.conf"
+    config.write_text(config.read_text() + f"confirm-close = false\nnotes-folder = {work}/notes\n")
+    with Kiwi(root, work, report.parent, "notes") as kiwi:
+        exercise_notes(kiwi, work)
+        kiwi.quit()
+
+
 def run_agents(root, work, report):
     config = work / "kiwi.conf"
     config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
@@ -2672,6 +2721,10 @@ finally:
             run_agents(root, work, report)
             report.write_text(json.dumps({"status": "passed", "agents": "passed"}) + "\n")
             return
+        if args.notes_only:
+            run_notes(root, work, report)
+            report.write_text(json.dumps({"status": "passed", "notes_and_compare": "passed"}) + "\n")
+            return
         if args.menu_bar_only or args.projects_only:
             (run_menu_bar if args.menu_bar_only else run_projects)(root, work, report)
             report.write_text(json.dumps({"status": "passed", "menu_bar" if args.menu_bar_only else "projects": "passed"}) + "\n")
@@ -2752,6 +2805,7 @@ def main():
     modes.add_argument("--overview-peek-only", action="store_true", help="run the pane overview and peek in both appearances; leave the mouse alone meanwhile")
     modes.add_argument("--menu-bar-only", action="store_true", help="run the menu bar item workflow; opens its menu for four seconds")
     modes.add_argument("--agents-only", action="store_true", help="run two stand-in agents: answers, changed files, timeline and sleep")
+    modes.add_argument("--notes-only", action="store_true", help="run the notes sidebar and the compare window")
     modes.add_argument("--projects-only", action="store_true", help="save, open, reopen and move a project space")
     modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--rewind-only", action="store_true", help="run the rewind timeline workflow")
