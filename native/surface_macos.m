@@ -2150,6 +2150,8 @@ int kiwi_cocoa_menu_invoke_smoke(GLFWwindow *window, uint32_t action) {
   }
 }
 
+extern void kiwi_quick_reclaim(void *window); // native/quick_terminal.swift
+
 int kiwi_cocoa_window_present(GLFWwindow *window, GLFWwindow *source, int tabs_enabled) {
   @autoreleasepool {
     NSWindow *native_window = kiwi_cocoa_native_window(window);
@@ -2173,7 +2175,7 @@ int kiwi_cocoa_window_present(GLFWwindow *window, GLFWwindow *source, int tabs_e
       [source_window addTabbedWindow:native_window ordered:NSWindowAbove];
       native_window.tabGroup.selectedWindow = native_window;
     }
-    if (![NSApp isActive]) [NSApp activateIgnoringOtherApps:YES];
+    if (![NSApp isActive]) [NSApp activateIgnoringOtherApps:YES]; else kiwi_quick_reclaim((__bridge void *)native_window);
     [native_window makeKeyAndOrderFront:nil];
     native_window.animationBehavior = behavior;
     return 1;
