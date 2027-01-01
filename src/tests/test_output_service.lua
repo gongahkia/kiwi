@@ -233,9 +233,9 @@ return {
     pty.gather = function(_, bytes) gathered[#gathered + 1] = bytes end
     local read = pty.read_available
     pty.read_available = function(self, bytes) local output = read(self, bytes); self.last_read_bytes = #output; return output end
-    local rate = 200 * 1024 * 1024
+    local rate, suited = 200 * 1024 * 1024, true
     local service = Service.new({ clock = function() return now end })
-    local function turn() return (service:drain({ stream }, function(target, output) consume(target, output); now = now + #output / rate end)) end
+    local function turn() return (service:drain({ stream }, function(target, output) consume(target, output); now = now + #output / rate; return suited and #output or nil end)) end
     turn()
     Assert.truthy(pty.reader, "a thread reads ahead")
     for _ = 1, 4 do turn() end
@@ -248,6 +248,20 @@ return {
     Assert.truthy(pty.block < before_slowdown, "less once it takes too long")
     rate = 1024 * 1024 -- now it prints something slow to process
     for _ = 1, 5 do turn() end
+    Assert.equal(pty.block, Service.minimum_block)
+    suited = false -- the fast lane cannot take it, so a large block only keeps typing waiting
+    for _ = 1, 3 do turn() end
+    Assert.equal(pty.block, Service.least_block)
+    rate = 10 * 1024 * 1024
+    for _ = 1, 6 do turn() end
+    for _ = 1, 6 do
+      local before, block = now, turn()
+      Assert.truthy(now - before < Service.block_seconds * 1.1, "a block that just fits is not followed by one four times as long")
+      Assert.truthy(block > 32 * 1024, "and it still uses its time")
+    end
+    rate = 1024 * 1024
+    suited = true
+    turn()
     Assert.equal(pty.block, Service.minimum_block)
     pty.bytes = "echo"
     turn()

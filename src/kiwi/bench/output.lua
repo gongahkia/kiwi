@@ -51,7 +51,7 @@ started, total = nil, 0
 local processing, largest, turns = 0, 0, 0
 while not pty.eof do
   local before = clock()
-  local count = service:exchange({ session }, function(endpoint) endpoint:flush() end, function(target, output) target.terminal:write(output) end)
+  local count = service:exchange({ session }, function(endpoint) endpoint:flush() end, function(target, output) target.terminal:write(output); return target.terminal:take_suited() end)
   if count > 0 then
     started, total, turns = started or before, total + count, turns + 1
     processing, largest = processing + service.stats.processing, math.max(largest, service.stats.block)

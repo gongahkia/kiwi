@@ -161,6 +161,15 @@ function Terminal:set_cell_metrics(width, height)
   self._state:set_cell_metrics(width, height)
 end
 
+-- Bytes written since the last call that the fast lane took or could take.
+function Terminal:take_suited()
+  local lane = self._parser.flood
+  if not lane then return 0 end
+  local bytes = lane.suited
+  lane.suited = 0
+  return bytes
+end
+
 function Terminal.state(terminal)
   terminal:assert_open()
   return terminal._state

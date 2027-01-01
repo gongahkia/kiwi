@@ -12,12 +12,14 @@ Service.stream_bytes = 512 -- a shorter read is typing or a finished program, no
 
 -- A pane that prints more than reader_bytes in a turn gets a thread that reads
 -- ahead, and then one large block a turn: as much as was processed lately in
--- block_seconds. Every block costs a screenful of ordinary work however large it
--- is (see kiwi.terminal.flood), and only the last one before a frame is seen. The
+-- block_seconds. In the fast lane (kiwi.terminal.flood) every block costs a screenful
+-- of ordinary work however large it is, and only the last one before a frame is seen;
+-- output it cannot take, such as a scroll region, costs the same per byte. The
 -- thread holds one block at most: a reply to typing waits behind all of it.
 Service.reader_bytes = 2 * 1024
 Service.first_block = 64 * 1024 -- until its speed is known
-Service.minimum_block = 64 * 1024 -- smaller ones would mostly pay for their screenful, on a slow Mac above all
+Service.minimum_block = 64 * 1024 -- in the lane: smaller ones would mostly pay for their screenful, on a slow Mac above all
+Service.least_block = 8 * 1024 -- outside it, where a large one only keeps typing waiting
 Service.maximum_block = 2 * 1024 * 1024
 Service.block_seconds = 0.006
 Service.gather_seconds = 0.004
@@ -82,17 +84,19 @@ function Service:drain(sessions, consume)
       -- turns. Advance before parsing so the next hot pane gets the next turn.
       -- Extra image reads must not take away the next ordinary pane's turn.
       if ordinary then self.next_pty = sessions[index].pty end
-      if #output > 0 then consume(session, output) end
+      local suited = #output > 0 and consume(session, output) or 0 -- bytes the fast lane could take
       local now = self.clock()
       stats.processing, stats.block = stats.processing + now - previous, math.max(stats.block, #output)
       assert(now >= previous, "output service clock moved backwards")
       if block and #output >= Service.chunk_bytes then
-        -- The screenful makes small blocks look slow, and so does a processor waking up:
-        -- grow fourfold while there is time to spare, and shrink no faster than that.
+        -- In the lane the screenful makes small blocks look slow, so grow fourfold while half the
+        -- time is to spare. Nowhere else: a block that just fits would be followed by one of four
+        -- times the target. A processor waking up looks slow too, so shrink no faster than fourfold.
         local target, took = Service.block_seconds / math.max(1, streams), math.max(now - previous, 1e-5)
-        local size = #output * target / took
-        if took <= target then size = math.max(block, size, #output * 4) else size = math.max(size, block / 4) end
-        session.pty:set_block(math.floor(math.max(Service.minimum_block, math.min(Service.maximum_block, size))))
+        local size, lane = #output * target / took, suited * 2 >= #output
+        if took > target then size = math.max(size, block / 4)
+        else size = math.max(block, size, lane and took * 2 <= target and #output * 4 or 0) end
+        session.pty:set_block(math.floor(math.max(lane and Service.minimum_block or Service.least_block, math.min(Service.maximum_block, size))))
       elseif ordinary and not block then self:read_ahead(session.pty, #output) end
       previous = now
       if now - started >= (block and Service.gather_seconds or Service.max_seconds) then break end

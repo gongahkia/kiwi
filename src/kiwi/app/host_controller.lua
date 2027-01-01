@@ -3198,6 +3198,7 @@ function Controller.run(window, host, options)
         if session.renderer and (session_state.damage.dirty_count > 0 or kitty_graphics_changed) then
           session.renderer:invalidate(kitty_graphics_changed and "kitty_images" or "terminal")
         end
+        return session.terminal:take_suited()
       end
 
       local sessions = {}

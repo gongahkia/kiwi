@@ -123,3 +123,37 @@ The Intel measurement was skipped after the failure above.
 
 One `make cocoa-input-e2e` failed when Kiwi stopped being the active app after the paste sheet.
 It passed twice afterwards with no change to that code. The cause is not known.
+
+## Typing delay, later on 2027-01-01
+
+CI run 53094804140 (`424d95fa`) passed. In its 60-second soak the reply p95 was still 130 ms on
+Apple Silicon and 555 ms on Intel; the shorter runs have four samples each and say little.
+Its slowest replies waited behind three to five blocks of 64 KiB, each taking 33 ms (Intel 80-390).
+Three causes, all in Kiwi:
+
+1. **Blocks seesawed, on every Mac.** A block that took 5.6 of its 6 ms counted as having time
+   to spare, so the next was four times as large and took 24 ms. Growing fourfold now needs half
+   the time left, and the fast lane.
+2. **The 64 KiB minimum applied to text the fast lane cannot take**, such as scroll regions (both CI
+   workloads, editors, `tmux`). A large block saves nothing there. Its minimum is now 8 KiB.
+3. **Every scroll inside a region created a function**, which LuaJIT does not compile, so 39% of the
+   time ran interpreted. Plain text in a region went from 9-11 to 14-15 MiB/s. The fast
+   lane also stops asking after eight refusals in one block.
+
+Without a window, with the benchmark's own child, 7.5 ms of sleep for drawing and 40 samples; p95 of a
+reply. "Slowed" stretches processing eight times. Two runs after, one before:
+
+| | Before | After | Slowed, before | Slowed, after |
+| --- | --- | --- | --- | --- |
+| Plain, region | 57 ms | 28 ms | 120 ms | 39-42 ms |
+| Plain, corner repainted | 49 ms | 41-43 ms | 181 ms | 61 ms |
+| Styled Unicode, region | 47 ms | 30 ms | 326 ms | 87-118 ms |
+| Styled Unicode, corner repainted | 96 ms | 33-34 ms | 333 ms | 123-126 ms |
+
+- **Cost:** smaller blocks mean more frames, so this kind of output moves slower in that test: plain in
+  a region 5.8 to 5.7 MiB/s, styled Unicode 2.3 to 1.0-1.5.
+- Output the fast lane takes is not slower: `./script/debug output`, two alternating runs, plain 231
+  to 230 MiB/s, styled 82 to 89, Unicode 100 to 113.
+- Not yet checked: a live window, and CI.
+- Left: styled Unicode outside the lane runs at about 3.5 MiB/s, with no single hot spot. That is
+  what still holds slow Macs above 46 ms.

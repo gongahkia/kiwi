@@ -38,7 +38,7 @@ void kiwi_flood_new_chunk(KiwiFlood *);
 void kiwi_flood_know(KiwiFlood *, int32_t style, int32_t number);
 ]]
 
-local Flood = { minimum = 4096, least_rows = 8, maximum_styles = 4096, rest = 64 }
+local Flood = { minimum = 4096, least_rows = 8, maximum_styles = 4096, rest = 64, tries = 8 }
 Flood.__index = Flood
 local root = os.getenv("KIWI_ROOT") or "."
 local loaded, native = pcall(ffi.load, os.getenv("KIWI_SURFACE_LIB") or root .. "/.build/native/libkiwi_surface.dylib")
@@ -51,7 +51,7 @@ function Flood.new(state)
   if not loaded or type(state.scrollback) ~= "table" then return nil end
   local lane = native.kiwi_flood_new()
   if lane == nil then return nil end
-  return setmetatable({ state = state, lane = ffi.gc(lane, native.kiwi_flood_free), resting = 0, attributes = {}, ids = {}, cells = {}, count = 0 }, Flood)
+  return setmetatable({ state = state, lane = ffi.gc(lane, native.kiwi_flood_free), resting = 0, suited = 0, tried = 0, attributes = {}, ids = {}, cells = {}, count = 0 }, Flood)
 end
 
 local function describe(value)
@@ -172,7 +172,13 @@ function Flood:run(bytes, index)
     end
   end
   local passing, stop = lane.starts - rows, lane.stop + 1
-  if passing < Flood.least_rows then return index, math.max(stop, index) + 1 end
+  -- Bytes the lane takes, or would if more had come at once: kiwi.process.output_service sizes blocks by it.
+  if passing >= Flood.least_rows or length - lane.stop < 256 then self.suited = self.suited + lane.stop - index + 1 end
+  if passing < Flood.least_rows then
+    self.tried = index > 1 and self.tried + 1 or 1 -- a program that moves the cursor on every line: stop asking until the next block
+    return index, self.tried >= Flood.tries and length + 1 or math.max(stop, index) + 1
+  end
+  self.tried = 0
   lane.at, lane.style, lane.last_size = index - 1, start, 0
   state:flood(self, passing)
   if lane.last_size > 0 then
