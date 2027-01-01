@@ -449,6 +449,50 @@ function Parser:process_byte(byte)
   end
 end
 
+local finals = {}
+for byte = 0x40, 0x7e do finals[byte] = string.char(byte) end
+
+-- A whole control sequence of plain numbers, as almost all are: what the bytes would come to one by one.
+-- Returns where it ends, or nil to read it that way.
+function Parser:feed_csi(bytes, index, length)
+  local at, parameters, count, value = index + 2, {}, 0, nil
+  while at <= length do
+    local byte = bytes:byte(at)
+    if byte >= 0x30 and byte <= 0x39 then
+      value = (value or 0) * 10 + byte - 0x30
+      if value > self.max_parameter_value then return nil end
+    elseif byte == 0x3b then
+      count, parameters[count + 1], value = count + 1, value or 0, nil
+      if count >= self.max_parameters then return nil end
+    elseif byte >= 0x40 and byte <= 0x7e then
+      if value or count > 0 then parameters[count + 1] = value or 0 end
+      self:emit_action(Actions.csi(parameters, "", "", finals[byte], false, nil))
+      return at
+    else return nil end
+    at = at + 1
+  end
+end
+
+-- A whole well-formed character beyond ASCII. Returns where it ends, or nil.
+function Parser:feed_character(bytes, index)
+  local a, b, c, d = bytes:byte(index, index + 3)
+  local codepoint, size
+  if not b or b < 0x80 or b > 0xbf then return nil end
+  if a < 0xe0 then codepoint, size = (a - 0xc0) * 0x40 + b - 0x80, 2
+  elseif not c or c < 0x80 or c > 0xbf then return nil
+  elseif a < 0xf0 then
+    codepoint, size = (a - 0xe0) * 0x1000 + (b - 0x80) * 0x40 + c - 0x80, 3
+    if codepoint < 0x800 or codepoint >= 0xd800 and codepoint <= 0xdfff then return nil end
+  elseif not d or d < 0x80 or d > 0xbf then return nil
+  else
+    codepoint, size = (a - 0xf0) * 0x40000 + (b - 0x80) * 0x1000 + (c - 0x80) * 0x40 + d - 0x80, 4
+    if codepoint < 0x10000 or codepoint > 0x10ffff then return nil end
+  end
+  self.stats.actions = self.stats.actions + 1
+  self.print_sink:write_codepoint(bytes:sub(index, index + size - 1), codepoint)
+  return index + size - 1
+end
+
 function Parser:feed(bytes)
   assert(type(bytes) == "string", "parser input must be a byte string")
   local index, length = 1, #bytes
@@ -486,7 +530,14 @@ function Parser:feed(bytes)
       self.stats.actions = self.stats.actions + last - index + 1
       self.ascii_sink:write_ascii_run(bytes, index, last)
       index = last
-    elseif byte then self:process_byte(byte) end
+    elseif byte then
+      local whole
+      if self.mode == "ground" and self.utf8.remaining == 0 then
+        if byte == 0x1b then whole = bytes:byte(index + 1) == 0x5b and self:feed_csi(bytes, index, length)
+        elseif byte >= 0xc2 and byte <= 0xf4 and self.ascii_sink then whole = self:feed_character(bytes, index) end
+      end
+      if whole then index = whole else self:process_byte(byte) end
+    end
     index = index + 1
   end
 end
