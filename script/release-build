@@ -59,6 +59,7 @@ else
   fi
 fi
 
+rm -f "$ROOT/.build/native/stamp" # always compile a release; release-check compares two builds
 "$ROOT/script/build-native"
 "$ROOT/script/build-terminfo"
 

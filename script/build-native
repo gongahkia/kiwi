@@ -14,6 +14,19 @@ case "$(uname -s)-$(uname -m)" in
       exit 1
     }
     mkdir -p "$(dirname "$OUTPUT")"
+    # Every make target starts here, so skip the build when its sources, tools and result are the same as last time.
+    readonly STAMP="$ROOT/.build/native/stamp"
+    inputs() {
+      echo "$ROOT $(uname -m) ${MACOSX_DEPLOYMENT_TARGET-} $(xcrun --show-sdk-path) $(xcrun --show-sdk-version)"
+      cc --version; xcrun swiftc --version 2>&1; pkg-config --modversion --cflags --libs glfw3
+      (cd "$ROOT" && find native "$WGPU/include" "$WGPU/lib" script/build-native -type f ! -name '.*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256)
+    }
+    fingerprint=$(inputs | shasum -a 256)
+    if [[ -f "$OUTPUT" && -f "$STAMP" && "$(<"$STAMP")" == "$fingerprint $(shasum -a 256 <"$OUTPUT")" ]]; then
+      echo "$OUTPUT is up to date"
+      exit 0
+    fi
+    rm -f "$STAMP"
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       -I"$WGPU/include" $(pkg-config --cflags glfw3) \
       "$ROOT/native/surface.c" -o "$ROOT/.build/native/surface.o"
@@ -70,6 +83,7 @@ case "$(uname -s)-$(uname -m)" in
       -framework AppKit -framework Carbon -framework Accelerate -framework CoreServices -framework CoreGraphics -framework CoreText -framework QuartzCore -framework UserNotifications \
       -Wl,-rpath,@loader_path/../../.deps/wgpu-native-v29.0.1.1/lib -Wl,-rpath,@loader_path \
       -o "$OUTPUT"
+    echo "$fingerprint $(shasum -a 256 <"$OUTPUT")" >"$STAMP"
     ;;
   *)
     echo >&2 "native build supports macOS arm64 and macOS x86_64; found $(uname -s) $(uname -m)."
