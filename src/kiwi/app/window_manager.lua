@@ -236,8 +236,7 @@ end
 
 function Manager:configure_notch(configuration)
   if not self.window_api.notch_set then return end
-  self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
-  self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api, self.clock)
+  self.notch = self.notch or require("kiwi.app.notch").new(self, self.window_api)
   local wanted = configuration.notch_panel and not (self.options.command or self.options.initial_cwd or self.options.record)
   self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
 end

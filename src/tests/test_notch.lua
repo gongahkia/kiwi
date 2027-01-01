@@ -20,7 +20,7 @@ local function world(count, show, always)
     focus_pane = function(id) w.log[#w.log + 1] = "focus " .. id; return true end, bring_forward = function() w.log[#w.log + 1] = "forward" end } }
   w.manager = { controllers = { controller }, command_history = w.history, toggle_quick_terminal = function() w.log[#w.log + 1] = "quick"; return true end }
   w.notch = Notch.new(w.manager, { notch_set = function(text) w.sent[#w.sent + 1] = text and Json.decode(text) or "removed" end,
-    notch_take = function() local choice = w.choice; w.choice = nil; return choice end }, function() return w.now end)
+    notch_take = function() local choice = w.choice; w.choice = nil; return choice end, clock = function() return w.now end })
   local chosen = {}
   for name, on in pairs(Notch.defaults) do chosen[name] = on end
   for name, on in pairs(show or {}) do chosen[name] = on end

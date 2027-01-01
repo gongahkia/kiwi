@@ -26,8 +26,9 @@ local function shorten(text, maximum)
   return text:sub(1, maximum) .. "…"
 end
 
-function Notch.new(manager, api, clock)
-  return setmetatable({ manager = manager, api = api, clock = clock, next_at = 0, serial = 0, sessions = {},
+function Notch.new(manager, api)
+  return setmetatable({ manager = manager, api = api, clock = api.clock, -- the clock command regions use, not the time since the Mac started
+    next_at = 0, serial = 0, sessions = {},
     seen = setmetatable({}, { __mode = "k" }) }, Notch)
 end
 
