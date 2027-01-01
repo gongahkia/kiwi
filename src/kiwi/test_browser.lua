@@ -367,7 +367,7 @@ end)
 part("waiting for a server, and its restart", function()
   local own = base + 2
   has(open(1, tostring(own)).problem, "Nothing answers"); has(test(1, "notice"), "Nothing answers")
-  serve("late", own); title(1, "Home")
+  serve("late", own); until_("the late server to start", function() return answers(own) end, 30); title(1, "Home")
   equal(test(1, "holders " .. own), (read(work .. "/late.pid"):gsub("%s", "")))
   local first = ask(1, "text").text
   spin(0.5); local before = #read(work .. "/late.log"); spin(1.5); equal(#read(work .. "/late.log"), before) -- a running server is left alone

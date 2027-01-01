@@ -94,3 +94,12 @@ Real windows, in this order, with the Mac left alone: `make mistake-check`, `pas
 `integrated_fish_inserts_runs_and_captures_multiline_output` failed once on a GitHub Apple Silicon runner: the block
 did not hold the command's exact output. It passed there in the three runs before, and in 300 runs here, 240 of them
 under heavy load. The cause is not known; it may be Kiwi's. The test now says what the block held.
+
+The rerun of that job passed the fish test, then hung in `script/search-smoke` until the step's limit of 6 minutes, after
+"invalid pattern". It did not hang here. The likely cause, not proven, is the check itself: it looks at Kiwi only when
+Kiwi wakes, and an idle Kiwi can sleep until a key arrives, so its own limit of 20 seconds could not run. It now wakes at
+least every 0.1 seconds, so a stall would fail and name its stage.
+
+On GitHub's Intel runner two checks failed once. The AppleScript check looked before `sleep 1; echo slow` had started; it
+now waits for the output. The browser check waited 15 seconds in vain for a page whose server started late; whether the
+server or Kiwi was late is not known. It now waits for the server first, so another failure would point to Kiwi.
