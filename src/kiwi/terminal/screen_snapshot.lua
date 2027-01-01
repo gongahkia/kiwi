@@ -25,6 +25,7 @@ local row_size, style_size = ffi.sizeof("kiwi_history_row"), ffi.sizeof("kiwi_hi
 local Snapshot = {}
 local scratch, encode_scratch, decode_scratch = { capacity = 0 }, nil, nil
 
+-- From malloc, for 16-byte alignment: libcompression's Intel code crashes on ffi.new's 8.
 local function allocate(size)
   local block = ffi.C.malloc(math.max(1, size))
   assert(block ~= nil, "rewind allocation failed")
@@ -33,8 +34,8 @@ end
 
 -- Bytes kept outside the Lua heap, compressed when that makes them smaller.
 function Snapshot.pack(source, size)
-  if scratch.capacity < size then scratch.buffer, scratch.capacity = ffi.new("uint8_t[?]", size), size end
-  encode_scratch = encode_scratch or ffi.new("uint8_t[?]", tonumber(compression.compression_encode_scratch_buffer_size(lzfse)))
+  if scratch.capacity < size then scratch.buffer, scratch.capacity = allocate(size), size end
+  encode_scratch = encode_scratch or allocate(tonumber(compression.compression_encode_scratch_buffer_size(lzfse)))
   local stored = size > 0 and tonumber(compression.compression_encode_buffer(scratch.buffer, size, ffi.cast("const uint8_t *", source), size, encode_scratch, lzfse)) or 0
   local compressed = stored > 0
   if not compressed then stored = size end
@@ -46,11 +47,14 @@ end
 function Snapshot.unpack(packed)
   local block = allocate(packed.size)
   if not packed.compressed then ffi.copy(block, packed.block, packed.size); return block end
-  decode_scratch = decode_scratch or ffi.new("uint8_t[?]", tonumber(compression.compression_decode_scratch_buffer_size(lzfse)))
+  decode_scratch = decode_scratch or allocate(tonumber(compression.compression_decode_scratch_buffer_size(lzfse)))
   local size = tonumber(compression.compression_decode_buffer(block, packed.size, packed.block, packed.stored, decode_scratch, lzfse))
   assert(size == packed.size, "rewind data is damaged")
   return block
 end
+
+-- For the test: every buffer handed to libcompression.
+function Snapshot.buffers() return { scratch.buffer, encode_scratch, decode_scratch } end
 
 -- Returns the bytes given back.
 function Snapshot.release(packed)

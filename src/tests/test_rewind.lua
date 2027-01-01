@@ -100,6 +100,17 @@ local function generator(seed)
 end
 
 local tests = {
+  ["compression gets buffers that Intel's aligned instructions accept"] = function()
+    local ffi, Snapshot = require("ffi"), require("kiwi.terminal.screen_snapshot")
+    local text = ("the same line again "):rep(200)
+    local packed = Snapshot.pack(ffi.cast("const uint8_t *", text), #text)
+    Assert.truthy(packed.compressed)
+    Assert.equal(ffi.string(Snapshot.unpack(packed), #text), text)
+    local buffers = Snapshot.buffers()
+    Assert.equal(#buffers, 3)
+    for _, buffer in ipairs(buffers) do Assert.equal(tonumber(ffi.cast("uintptr_t", buffer) % 16), 0) end
+    Snapshot.release(packed)
+  end,
   ["any moment is rebuilt exactly as it was recorded live"] = function()
     for seed = tonumber(os.getenv("KIWI_REWIND_FROM")) or 1, tonumber(os.getenv("KIWI_REWIND_SEEDS")) or 8 do
       local terminal, rewind, write, clock, state = recorded({ memory = seed % 3 == 0 and 96 * 1024 or nil, state_options = { cell_width = 8, cell_height = 16 } })
