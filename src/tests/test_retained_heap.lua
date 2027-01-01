@@ -24,7 +24,7 @@ return {
     for index = 1, 10000 do retained[index] = { index, index + 1, index + 2, index + 3 } end
     recording:capture("final")
     local grown = recording:observations()
-    Assert.truthy(grown.growth_kib > 512, "retained allocations were not observed")
+    Assert.truthy(grown.growth_kib > 512, "retained allocations were not observed: " .. grown.growth_kib .. " KiB")
     local stable = RetainedHeap.new(function() now = now + 1; return now end)
     stable:capture("initial")
     for _ = 1, 3 do
@@ -32,7 +32,8 @@ return {
       for index = 1, 10000 do temporary[index] = { index, index + 1, index + 2, index + 3 } end
     end
     stable:capture("final")
-    Assert.truthy(stable:observations().growth_kib < 128, "temporary allocations were retained")
+    local growth = stable:observations().growth_kib
+    Assert.truthy(growth < 128, "temporary allocations were retained: " .. growth .. " KiB")
     Assert.equal(retained[10000][1], 10000) -- Keep the deliberately retained root live.
   end,
   retained_heap_keeps_bounded_independent_checkpoints_and_collection_cost = function()
