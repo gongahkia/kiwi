@@ -8,6 +8,7 @@
 static NSHashTable<NSWindow *> *shown;
 static __weak NSWindow *key;
 static __weak NSView *pressed; // gets the drag and the release too
+static NSPointerArray *keys; // the windows that had the keyboard, newest last
 static NSMutableArray<NSNumber *> *stack; // window numbers, front first
 static const char sheet_key, handler_key, parent_key;
 
@@ -25,6 +26,7 @@ static void focus(NSWindow *window) {
   key = nil;
   if (before != nil) { [before resignKeyWindow]; [before resignMainWindow]; }
   key = window;
+  if (window != nil) [keys addPointer:(__bridge void *)window];
   if (window != nil) { [window becomeKeyWindow]; if (window.canBecomeMainWindow) [window becomeMainWindow]; }
 }
 
@@ -43,13 +45,17 @@ static void hide(NSWindow *window) {
   [shown removeObject:window]; [stack removeObject:@(window.windowNumber)];
   if (key != window) return;
   focus(nil);
+  for (NSUInteger index = keys.count; index-- > 0;) {
+    NSWindow *next = (__bridge NSWindow *)[keys pointerAtIndex:index];
+    if (next != nil && next != window && [shown containsObject:next] && (next.tabGroup.windows.count < 2 || next.tabGroup.selectedWindow == next)) { focus(next); return; }
+  }
   for (NSWindow *next in NSApp.orderedWindows) if (next != window && [shown containsObject:next] && next.canBecomeKeyWindow) { focus(next); return; }
   for (NSWindow *next in NSApp.windows) if (next != window && [shown containsObject:next] && next.canBecomeKeyWindow) { focus(next); return; }
 }
 
 __attribute__((constructor)) static void unseen_install(void) {
   @autoreleasepool {
-    shown = [NSHashTable weakObjectsHashTable]; stack = [NSMutableArray array];
+    shown = [NSHashTable weakObjectsHashTable]; stack = [NSMutableArray array]; keys = [NSPointerArray weakObjectsPointerArray];
     Class window = NSWindow.class, application = NSApplication.class;
     SEL make = @selector(initWithContentRect:styleMask:backing:defer:);
     typedef void (*SetAlpha)(id, SEL, CGFloat);
@@ -57,10 +63,13 @@ __attribute__((constructor)) static void unseen_install(void) {
     typedef id (*Make)(id, SEL, NSRect, NSWindowStyleMask, NSBackingStoreType, BOOL);
     typedef void (*SetIgnores)(id, SEL, BOOL);
     __block SetIgnores set_ignores = (SetIgnores)replace(window, @selector(setIgnoresMouseEvents:), ^(NSWindow *self, BOOL value) { (void)self; (void)value; });
+    // Behind the desktop, so one that AppKit orders in is under no other app's pointer.
+    typedef void (*SetLevel)(id, SEL, NSInteger);
+    __block SetLevel set_level = (SetLevel)replace(window, @selector(setLevel:), ^(NSWindow *self, NSInteger level) { (void)self; (void)level; });
     __block Make made = (Make)replace(window, make, ^id(__unsafe_unretained id self, NSRect rect, NSWindowStyleMask style, NSBackingStoreType backing, BOOL defer) {
       (void)defer;
       NSWindow *it = made(self, make, rect, style, backing, NO);
-      set_alpha(it, @selector(setAlphaValue:), 0); set_ignores(it, @selector(setIgnoresMouseEvents:), YES); it.animationBehavior = NSWindowAnimationBehaviorNone;
+      set_alpha(it, @selector(setAlphaValue:), 0); set_ignores(it, @selector(setIgnoresMouseEvents:), YES); set_level(it, @selector(setLevel:), CGWindowLevelForKey(kCGDesktopWindowLevelKey) - 1); it.animationBehavior = NSWindowAnimationBehaviorNone;
       return it;
     });
     replace(window, @selector(orderWindow:relativeTo:), ^(NSWindow *self, NSWindowOrderingMode mode, NSInteger other) { (void)other; if (mode == NSWindowOut) hide(self); else show(self, NO); });
@@ -89,6 +98,15 @@ __attribute__((constructor)) static void unseen_install(void) {
     // A child follows its parent; AppKit would order it in.
     replace(window, @selector(addChildWindow:ordered:), ^(NSWindow *self, NSWindow *child, NSWindowOrderingMode mode) { (void)self; (void)mode; show(child, NO); });
     replace(window, @selector(removeChildWindow:), ^(NSWindow *self, NSWindow *child) { (void)self; (void)child; });
+    // The keyboard goes with the tab in front.
+    void (^follow)(NSWindowTabGroup *) = ^(NSWindowTabGroup *group) {
+      NSWindow *front = group.selectedWindow;
+      if (front != nil && key != front && key.tabGroup == group) { [shown addObject:front]; focus(front); }
+    };
+    for (NSString *name in @[@"selectNextTab:", @"selectPreviousTab:"]) {
+      typedef void (*Turn)(id, SEL, id);
+      __block Turn turn = (Turn)replace(window, NSSelectorFromString(name), ^(NSWindow *self, id sender) { turn(self, NSSelectorFromString(name), sender); follow(self.tabGroup); });
+    }
     typedef void (^Done)(NSModalResponse);
     replace(window, @selector(beginSheet:completionHandler:), ^(NSWindow *self, NSWindow *sheet, Done done) {
       objc_setAssociatedObject(self, &sheet_key, sheet, OBJC_ASSOCIATION_RETAIN);

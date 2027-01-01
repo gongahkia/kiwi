@@ -87,7 +87,24 @@ private struct Review: Decodable {
   var answer = 0
   @objc func stop(_ sender: NSButton) { answer = sender.tag == 1 ? max(popup.indexOfSelectedItem, 0) + 1 : 0; NSApp.stopModal() }
 
+  static var armed: (choice: String, delay: Double)?, seen = ""
+  /// What the sheet says, line by line: title, reasons, the chosen way and its preview, then the other ways.
+  func describe() -> String {
+    ([review.title] + review.reasons.map(\.title) + ["chosen: " + (popup.titleOfSelectedItem ?? ""), "preview: " + text.string.replacingOccurrences(of: "\n", with: "\\n")]
+      + popup.itemTitles.map { "way: " + $0 }).joined(separator: "\n")
+  }
+  private func answerForTest(_ test: (choice: String, delay: Double)) {
+    let timer = Timer(timeInterval: test.delay, repeats: false) { [self] _ in MainActor.assumeIsolated {
+      if test.choice != "cancel", !test.choice.isEmpty { popup.selectItem(withTitle: test.choice); choose() }
+      Self.seen = describe()
+      func button(_ view: NSView) -> NSButton? { (view as? NSButton).flatMap { $0.action == #selector(stop(_:)) && ($0.tag == 1) == (test.choice != "cancel") ? $0 : nil } ?? view.subviews.lazy.compactMap(button).first }
+      panel.contentView.flatMap(button)?.performClick(nil)
+    } }
+    RunLoop.current.add(timer, forMode: .modalPanel)
+  }
+
   func ask(_ window: NSWindow) -> Int {
+    if let test = Self.armed { Self.armed = nil; answerForTest(test) }
     NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
     window.beginSheet(panel)
     NSApp.runModal(for: panel)
@@ -105,6 +122,16 @@ public func kiwi_paste_review(_ pointer: UnsafeMutableRawPointer?, _ json: Unsaf
   guard window.isVisible, window.attachedSheet == nil else { return -1 }
   return Int32(PasteReview(review).ask(window))
 }
+
+/// "answer SECONDS WAY" answers the next sheet, with the way it has already for an empty one, or cancel. "seen" is what the last one said.
+@MainActor @_cdecl("kiwi_paste_review_test")
+public func kiwi_paste_review_test(_ request: UnsafePointer<CChar>) -> UnsafePointer<CChar>? {
+  let parts = String(cString: request).split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+  if parts[0] == "answer", parts.count == 3, let delay = Double(parts[1]) { PasteReview.armed = (parts[2], delay); PasteReview.seen = "" }
+  handedOver.map { free($0) }; handedOver = strdup(PasteReview.seen)
+  return UnsafePointer(handedOver)
+}
+@MainActor private var handedOver: UnsafeMutablePointer<CChar>?
 
 /// Draws the sheet for the tests, without showing it, as it looks with choice `chosen`.
 @MainActor @_cdecl("kiwi_paste_review_picture")

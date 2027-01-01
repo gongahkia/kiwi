@@ -208,6 +208,7 @@ int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
 int kiwi_settings_show(const char* json, int front);
 int kiwi_paste_review(void* window, const char* json);
+const char* kiwi_paste_review_test(const char* request);
 char* kiwi_choose_file(void* window, const char* prompt, const char* message, const char* directory);
 void free(void* pointer);
 int kiwi_paste_review_picture(const char* json, int dark, const char* path);
@@ -1622,6 +1623,7 @@ function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "
 function Window.settings_show(listing, front) assert(native.kiwi_settings_show(listing, front and 1 or 0) ~= 0, "the Settings window rejected its listing") end
 function Window.settings_open(path, reveal) if reveal then native.kiwi_settings_reveal(path) else native.kiwi_open_text_file(path) end end
 function Window.palette_fill(entries, heading) return native.kiwi_palette_show(nil, Window.palette_listing(entries, heading), nil, nil) ~= 0 end
+function Window.paste_review_test(request) return text(native.kiwi_paste_review_test(request)) end
 function Window.palette_test(request) return text(native.kiwi_palette_test(request)) end
 function Window.stats_show(listing, front) assert(native.kiwi_stats_show(listing, front and 1 or 0) ~= 0, "the Command Stats window rejected its listing") end
 function Window.stats_take() return text(native.kiwi_stats_take()) end

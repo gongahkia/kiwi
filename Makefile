@@ -75,6 +75,17 @@ menu-bar-check: native terminfo
 projects-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/projects/screenshots)" ./script/desktop-workflow-smoke --projects-only --report .build/projects/report.json
 
+FEATURE_CHECKS := watch-check paste-check ambient-check mascot-check palette-check shaders-check settings-check scripting-check
+.PHONY: feature-checks unseen-checks $(FEATURE_CHECKS)
+$(FEATURE_CHECKS): %-check: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/feature-checks $*
+
+feature-checks: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/feature-checks
+
+unseen-checks: native terminfo
+	KIWI_UNSEEN=1 LUAJIT="$(LUAJIT)" ./script/feature-checks
+
 .PHONY: cocoa-parity-e2e cocoa-workspace-e2e cocoa-input-e2e cocoa-graphics-e2e
 cocoa-parity-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-parity-only --report .build/cocoa-parity-e2e/report.json
