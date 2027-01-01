@@ -57,6 +57,7 @@ local suites = {
   "tests.test_peek",
   "tests.test_menu_bar",
   "tests.test_search_all",
+  "tests.test_tuning",
   "tests.test_inbox",
   "tests.test_notes",
   "tests.test_browser",

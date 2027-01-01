@@ -380,7 +380,7 @@ end
 
 function Context:prepare_effects(options)
   local shaders = options.custom_shaders or options.custom_shader_source
-  local translucent = (options.background_opacity or 1) < 1
+  local translucent = not options.solid and (options.background_opacity or 1) < 1
   if shaders or (translucent and self.surface_alpha_mode == 3) then
     if type(shaders) == "table" then require("kiwi.renderer.shader_runner").verify(shaders, translucent) end
     local effect = require("kiwi.renderer.postprocess").new(self, shaders, { translucent = translucent })

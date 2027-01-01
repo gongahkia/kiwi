@@ -1,4 +1,5 @@
 local Color = require("kiwi.renderer.color")
+local Tuning = require("kiwi.tuning")
 local FontDefaults = require("kiwi.font.defaults")
 local Actions = require("kiwi.app.actions")
 local Filesystem = require("kiwi.platform.filesystem")
@@ -29,10 +30,15 @@ Config.edit_template = [[# Kiwi configuration
 # diagnostics-report = false
 # cursor-style = block
 # cursor-style-blink = true
+# cursor-blink-interval = 0.5
 # minimum-contrast = 1
 # window-padding-x = 6
 # window-padding-y = 6
 # mouse-hide-while-typing = false
+# mouse-scroll-multiplier = 1
+# word-separators = paths
+# peek-delay = 0.25
+# peek-show = files, images, colors, commits
 # clipboard-toast = true
 # copy-on-select = false
 # copy-format = rich
@@ -89,12 +95,22 @@ Config.edit_template = [[# Kiwi configuration
 # compare-context = 3
 # compare-font-size = 12
 # undo-close-seconds = 10
+# undo-close-count = 8
+# rewind-pause = 3
+# command-map-show = all
+# pin-delay = 0.3
+# key-sequence-timeout = 1
+# search-all-length = 20
+# inbox-after = 10
+# inbox-width = 272
+# inbox-show = waiting, working, settled
 # quick-terminal-key = ctrl+grave
 # quick-terminal-position = top
 # quick-terminal-size = 50%
 # quick-terminal-autohide = true
 # quick-terminal-animation-duration = 0.2
 # menu-bar-item = false
+# menu-bar-after = 2
 # menu-bar-commands = true
 # menu-bar-icon = filled
 # menu-bar-badge = color
@@ -126,6 +142,7 @@ Config.edit_template = [[# Kiwi configuration
 # command-history-days = 90
 # agent-changes = true
 # keep-awake-while-working = true
+# keep-awake-quiet-minutes = 10
 # bell = system
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
@@ -329,7 +346,7 @@ function Config.parse_color(value, line)
 end
 
 local function defaults()
-  return {
+  return Tuning.defaults({
     theme = "kiwi",
     theme_mode = "named",
     theme_dark = "kiwi",
@@ -494,7 +511,7 @@ local function defaults()
     notify_on_command_finish_after = 5,
     shell_integration = "auto",
     macos_applescript = true,
-  }
+  })
 end
 
 local function assert_builtin_theme(name, line)
@@ -753,6 +770,12 @@ local function sentence(names, last)
   return #names < 2 and names[1] or table.concat(names, ", ", 1, #names - 1) .. " " .. last .. " " .. names[#names]
 end
 
+local decimals = {}
+for key, choices in pairs(Tuning.words) do words[key] = choices end
+for key, names in pairs(Tuning.lists) do Config.lists[key] = names end
+for _, one in ipairs(Tuning.integers) do bounds[one[1]] = { one[3], one[4] } end
+for _, one in ipairs(Tuning.numbers) do decimals[one[1]] = { one[3], one[4] } end
+
 local function apply_choice(config, key, raw, line)
   local field = key:gsub("-", "_")
   if words[key] then
@@ -772,6 +795,14 @@ local function apply_choice(config, key, raw, line)
     end
     config[field] = chosen
   elseif bounds[key] then config[field] = parse_integer(raw, line, bounds[key][1], bounds[key][2])
+  elseif decimals[key] then
+    local value, least, most = tonumber(parse_string(raw, line)), decimals[key][1], decimals[key][2]
+    if not value or not (value >= least and value <= most) then error("configuration line " .. line .. " " .. key .. " must be " .. least .. " to " .. most) end
+    config[field] = value
+  elseif key == "word-separators" then
+    local value = parse_string(raw, line)
+    if not Tuning.word_breaks(value) then error("configuration line " .. line .. " word-separators must be paths, words, or the characters themselves, without letters and digits") end
+    config.word_separators = value
   else return false end
   return true
 end

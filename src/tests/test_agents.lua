@@ -1,4 +1,5 @@
 local Agents = require("kiwi.app.agents")
+local Tuning = require("kiwi.tuning")
 local Assert = require("tests.assert")
 local Terminal = require("kiwi.session.terminal")
 
@@ -129,12 +130,12 @@ return {
     w.report(1, "working"); w.step()
     Assert.equal(w.awake, nil) -- off
     w.agents.keep_awake = true
-    w.step(); Assert.equal(w.awake, true); Assert.equal(w.agents:timeout(math.huge), Agents.quiet_after)
+    w.step(); Assert.equal(w.awake, true); Assert.equal(w.agents:timeout(math.huge), Tuning.keep_awake_quiet_minutes * 60)
     w.report(2, "working"); w.report(1, "blocked:kind=question"); w.step(5); Assert.equal(w.awake, true)
     w.report(2, "done"); w.step(5); Assert.equal(w.awake, false)
     Assert.equal(w.agents:timeout(math.huge), math.huge)
     w.report(1, "working"); w.step(1); Assert.equal(w.awake, true)
-    w.step(Agents.quiet_after - 1); Assert.equal(w.awake, true)
+    w.step(Tuning.keep_awake_quiet_minutes * 60 - 1); Assert.equal(w.awake, true)
     w.step(1); Assert.equal(w.awake, false) -- it has printed nothing for ten minutes
     w.panes[1].session.pty.bytes_read = 1e6; w.step(1); Assert.equal(w.awake, true)
     w.agents.keep_awake = false; w.step(); Assert.equal(w.awake, false)

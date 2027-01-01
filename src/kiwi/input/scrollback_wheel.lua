@@ -1,5 +1,6 @@
 -- Maps host wheel deltas to primary-screen history navigation without
 -- interfering with terminal mouse reporting or alternate-screen scroll mode.
+local Tuning = require("kiwi.tuning")
 local Wheel = {}
 Wheel.__index = Wheel
 
@@ -7,6 +8,13 @@ Wheel.maximum_lines_per_event = 16
 
 local function finite_number(value)
   return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+-- The setting mouse-scroll-multiplier, for the terminal and the programs in it.
+function Wheel.scale(event)
+  local factor = Tuning.mouse_scroll_multiplier
+  if event.kind ~= "wheel" or factor == 1 then return end
+  event.delta, event.precise_points, event.horizontal_delta = event.delta and event.delta * factor, event.precise_points and event.precise_points * factor, event.horizontal_delta and event.horizontal_delta * factor
 end
 
 function Wheel.new()

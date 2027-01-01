@@ -1,4 +1,5 @@
 local Agents = require("kiwi.app.agents")
+local Tuning = require("kiwi.tuning")
 local Assert = require("tests.assert")
 local Config = require("kiwi.config")
 local Inbox = require("kiwi.app.inbox")
@@ -44,6 +45,16 @@ local function names(items) local out = {}; for index, item in ipairs(items) do 
 local permission = "\27]7501;state=blocked:kind=permission:app=claude-code:msg=cm0gLXJmIGJ1aWxk\27\\\27[H\27[2JProceed?\r\n ❯ 1. Yes\r\n   2. Yes, always\r\n   3. No"
 
 return {
+  inbox_shows_only_the_sections_and_commands_asked_for = function()
+    local w = world({ 2 })
+    w.inbox:configure(true)
+    w.start(1, "make"); w.step(5); w.finish(1, 0); w.start(2, "sleep 90")
+    local list = w.step(3)
+    Assert.equal(names(list.needs), ""); Assert.equal(names(list.working), "sleep 90/Working") -- five seconds are not worth a row
+    Tuning.apply(Config.parse("inbox-after = 5\ninbox-show = waiting", "test")); list = w.step(1); Tuning.apply(Config.parse("", "test"))
+    Assert.equal(names(list.needs), "make/Completed"); Assert.equal(names(list.working), "")
+  end,
+
   inbox_is_off_by_default = function()
     Assert.equal(Config.parse("", "test").inbox, false); Assert.equal(Config.parse("inbox = true", "test").inbox, true)
     local w = world({ 1 })
@@ -83,8 +94,8 @@ return {
     local one, two = w.windows[1], w.windows[2]
     Assert.equal(w.inbox:place(1, one, 2), 0)
     w.inbox:toggle(1, one)
-    Assert.equal(w.inbox:place(1, one, 2), Inbox.width * 2); Assert.equal(w.inbox:place(2, two, 2), Inbox.width * 2)
-    Assert.equal(table.concat(one.log, " "), Inbox.width .. " list"); Assert.equal(table.concat(two.log, " "), tostring(Inbox.width)) -- only one gets the keyboard
+    Assert.equal(w.inbox:place(1, one, 2), Tuning.inbox_width * 2); Assert.equal(w.inbox:place(2, two, 2), Tuning.inbox_width * 2)
+    Assert.equal(table.concat(one.log, " "), Tuning.inbox_width .. " list"); Assert.equal(table.concat(two.log, " "), tostring(Tuning.inbox_width)) -- only one gets the keyboard
     two.width = 400; Assert.equal(w.inbox:place(2, two, 2), 0); Assert.equal(two.log[2], 0)
     w.inbox:toggle(1, one); Assert.equal(w.inbox:place(1, one, 2), 0) -- it had the keyboard
   end,
@@ -92,7 +103,7 @@ return {
     local w = world({ 1, 1 })
     w.feed(1, "alpha needle\r\n" .. ("x\r\n"):rep(50)); w.feed(2, "beta NEEDLE two")
     w.inbox:open_search(2)
-    Assert.equal(w.inbox:place(2, w.windows[2], 2), 0); Assert.equal(table.concat(w.windows[2].log, " "), Inbox.width .. " search") -- over the terminal
+    Assert.equal(w.inbox:place(2, w.windows[2], 2), 0); Assert.equal(table.concat(w.windows[2].log, " "), Tuning.inbox_width .. " search") -- over the terminal
     w.choose("query needle"); Assert.equal(w.found.pending, true); Assert.equal(w.inbox:timeout(9), 0)
     w.step()
     Assert.equal(w.found.pending, false); Assert.equal(#w.found.groups, 2); Assert.equal(w.found.groups[1].matches[1].before, "beta "); Assert.equal(w.found.groups[1].matches[1].match, "NEEDLE")

@@ -4,8 +4,8 @@
 -- Docked, it takes room from the terminals in every window. Opened only to search, it lies over
 -- the one in front and goes away again, so nothing is redrawn for a quick look.
 local Activity = require("kiwi.app.activity")
+local Tuning = require("kiwi.tuning")
 local Json = require("kiwi.json")
-local MenuBar = require("kiwi.app.menu_bar")
 local PaneText = require("kiwi.app.pane_text")
 local Reply = require("kiwi.app.agent_reply")
 local SearchAll = require("kiwi.app.search_all")
@@ -13,7 +13,7 @@ local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
 
-local Inbox = { width = 272, minimum_window = 560, interval = 0.2, finished_after = 10, maximum_bytes = 400 }
+local Inbox = { minimum_window = 560, interval = 0.2, maximum_bytes = 400 }
 Inbox.__index = Inbox
 
 local labels = { permission = "Pending Approval", question = "Awaiting Input", auth = "Needs You", failed = "Failed", done = "Completed",
@@ -101,7 +101,7 @@ function Inbox:describe(pane, now, wall)
     end
     local elapsed = Status.elapsed(region, now)
     if region.full_screen or not elapsed then return nil end
-    if elapsed < MenuBar.running_after then return nil, MenuBar.running_after - elapsed end
+    if elapsed < Tuning.menu_bar_after then return nil, Tuning.menu_bar_after - elapsed end
     local about = self.manager.command_history and Status.about(self.manager.command_history:estimate(Status.key(region)))
     item.title, item.label, item.state, item.since = region.title or "Command", labels.working, "working", region.sidebar_since or math.floor(wall - elapsed)
     region.sidebar_since = item.since -- the two clocks drift apart a little
@@ -112,7 +112,7 @@ function Inbox:describe(pane, now, wall)
   if not region or not region.finished_at or region.full_screen then return nil end
   local outcome, took = Status.outcome(region), Status.elapsed(region)
   local failed = outcome == "failed" and region.exit_status ~= 130 -- Control-C is the user's choice
-  if not failed and not (outcome == "succeeded" and took and took >= Inbox.finished_after) then return nil end
+  if not failed and not (outcome == "succeeded" and took and took >= Tuning.inbox_after) then return nil end
   region.sidebar_since = region.sidebar_finished or math.floor(wall - math.max(0, now - region.finished_at))
   region.sidebar_finished = region.sidebar_since
   item.title, item.since = region.title or "Command", region.sidebar_since
@@ -150,14 +150,14 @@ function Inbox:listing()
     local last = pane.adapter.looked_at() == session and Status.last(state.command_regions)
     if last then last.looked_at = true end
     local section, item = self:describe(pane, now, wall)
-    if section then
+    if section and Tuning.inbox_show[section == "needs" and "waiting" or section] then
       if not self.ids[session] then self.last_id = self.last_id + 1; self.ids[session] = self.last_id end
       item.id = self.ids[session]
       sessions[item.id], item.region = { session = session, region = item.region }, nil
       item.title = shorten(item.title, 200)
       if not item.token then item.note = shorten(item.note, Inbox.maximum_bytes) end
       table.insert(sections[section], item)
-    elseif item then wait = math.min(wait or item, item) end
+    elseif item and not section then wait = math.min(wait or item, item) end
   end
   for name, items in pairs(sections) do table.sort(items, sorted[name]); Json.array(items) end
   return sections, sessions, wait
@@ -166,7 +166,7 @@ end
 function Inbox:shown() return self.docked or self.floating ~= nil end
 
 -- How many points a window gives up for it.
-function Inbox:room(window_width) return self.docked and window_width >= Inbox.minimum_window and Inbox.width or 0 end
+function Inbox:room(window_width) return self.docked and window_width >= Inbox.minimum_window and Tuning.inbox_width or 0 end
 
 -- Shows it and gives it the keyboard, or puts it away when it has the keyboard already.
 function Inbox:toggle(id, window)
@@ -199,7 +199,7 @@ function Inbox:place(id, window, scale)
   if width <= 0 or height <= 0 then return 0 end
   local points = width / scale
   local room = self:room(points)
-  local wanted = room > 0 and room or self.floating == id and math.min(Inbox.width, points) or 0
+  local wanted = room > 0 and room or self.floating == id and math.min(Tuning.inbox_width, points) or 0
   if wanted ~= (window.inbox_width or 0) then
     window:inbox_place(wanted)
     window.inbox_width = wanted

@@ -208,6 +208,7 @@ int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
 int kiwi_notch_focus(void);
 int kiwi_display(int which);
+double kiwi_double_click_seconds(void);
 void kiwi_display_watch(void);
 void kiwi_say_soon(const char* topic, const char* text);
 const char* kiwi_display_test(const char* settings);
@@ -416,7 +417,7 @@ function Window.new(width, height, title, options)
     self.modifiers = modifiers
     if self.on_pointer then
       local x, y = self:cursor_position()
-      self.on_pointer({ kind = "button", button = button, action = action == glfw.constants.press and "press" or action == glfw.constants.release and "release" or "unknown", time = glfw.lib.glfwGetTime(), x = x, y = y, modifiers = modifiers })
+      self.on_pointer({ kind = "button", button = button, action = action == glfw.constants.press and "press" or action == glfw.constants.release and "release" or "unknown", time = glfw.lib.glfwGetTime(), double_click = native_ok and native.kiwi_double_click_seconds() or nil, x = x, y = y, modifiers = modifiers })
     end
   end)
   self.callbacks.scroll = ffi.cast("GLFWscrollfun", function(_, xoffset, yoffset)
@@ -1643,6 +1644,7 @@ function Window.notch_set(listing) assert(native.kiwi_notch_set(listing) ~= 0, "
 function Window.notch_focus() return native.kiwi_notch_focus() ~= 0 end
 -- The Mac's accessibility settings for the display. The checks can pretend others, and read what was said since.
 function Window.reduce_transparency() return native.kiwi_display(1) ~= 0 end
+function Window.steady_cursor() return native.kiwi_display(4) ~= 0 end
 function Window.display_watch() native.kiwi_display_watch() end
 function Window.display_test(settings) return ffi.string(native.kiwi_display_test(settings)) end
 -- To VoiceOver, once this topic's text has stopped changing.

@@ -4,6 +4,7 @@
 -- AppKit gets a new list only when something changed, never for time passing: the
 -- Swift side counts the seconds itself, and only while its menu is open.
 local Activity = require("kiwi.app.activity")
+local Tuning = require("kiwi.tuning")
 local Config = require("kiwi.config")
 local Json = require("kiwi.json")
 local PaneText = require("kiwi.app.pane_text")
@@ -12,7 +13,7 @@ local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
 
-local MenuBar = { running_after = 2, interval = 0.2, maximum_bytes = 200, maximum_question = 1200 }
+local MenuBar = { interval = 0.2, maximum_bytes = 200, maximum_question = 1200 }
 MenuBar.__index = MenuBar
 
 local needs = { permission = "Needs your permission", question = "Has a question", auth = "Needs you to sign in" }
@@ -81,7 +82,7 @@ function MenuBar.describe(state, now, history, commands)
     if not record then
       if region.full_screen or state.program_status:summary() then return nil end -- an editor, or a program idle at its prompt
       if not elapsed then return nil end
-      if elapsed < MenuBar.running_after then return nil, MenuBar.running_after - elapsed end
+      if elapsed < Tuning.menu_bar_after then return nil, Tuning.menu_bar_after - elapsed end
     end
     local estimate = region and history and Status.about(history:estimate(Status.key(region)))
     local progress = record and record.progress or (Activity.progress(state) or {}).progress

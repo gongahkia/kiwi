@@ -1,5 +1,6 @@
 // How the user wants the Mac to look, from System Settings > Accessibility > Display, and what Kiwi says to VoiceOver.
 // Everything asks here, and everything is drawn again as soon as one of them changes.
+import Accessibility
 import AppKit
 
 @_silgen_name("glfwPostEmptyEvent") private func glfwPostEmptyEvent()
@@ -8,12 +9,14 @@ import AppKit
 @objc protocol KiwiRestyled { @MainActor func kiwiRestyle() }
 
 @MainActor enum KiwiDisplay {
-  static var pretend: Set<String>? // for the checks, instead of what the Mac is set to: "still", "solid", "contrast", "shapes"
+  static var pretend: Set<String>? // for the checks, instead of what the Mac is set to: "still", "solid", "contrast", "shapes", "steady"
   private static func asked(_ name: String, _ real: @autoclosure () -> Bool) -> Bool { pretend.map { $0.contains(name) } ?? real() }
   static var still: Bool { asked("still", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) } // Reduce Motion
   static var solid: Bool { asked("solid", NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) } // Reduce Transparency
   static var contrast: Bool { asked("contrast", NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) } // Increase Contrast
   static var shapes: Bool { asked("shapes", NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor) } // Differentiate Without Color
+
+  static var steady: Bool { asked("steady", { if #available(macOS 15, *) { AccessibilitySettings.prefersNonBlinkingTextInsertionIndicator } else { false } }()) } // Prefer non-blinking cursor
 
   private static var watching = false
   static func watch() {
@@ -21,6 +24,7 @@ import AppKit
     watching = true
     let changed: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { restyle() } }
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main, using: changed)
+    if #available(macOS 15, *) { NotificationCenter.default.addObserver(forName: AccessibilitySettings.prefersNonBlinkingTextInsertionIndicatorDidChangeNotification, object: nil, queue: .main, using: changed) }
     NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main, using: changed) // the accent color too
   }
   static func restyle() {
@@ -128,8 +132,9 @@ final class KiwiSpokenRow: NSAccessibilityElement {
 /// 0 Reduce Motion, 1 Reduce Transparency, 2 Increase Contrast, 3 Differentiate Without Color.
 @MainActor @_cdecl("kiwi_display")
 public func kiwi_display(_ which: Int32) -> Int32 {
-  switch which { case 0: KiwiDisplay.still ? 1 : 0; case 1: KiwiDisplay.solid ? 1 : 0; case 2: KiwiDisplay.contrast ? 1 : 0; default: KiwiDisplay.shapes ? 1 : 0 }
+  switch which { case 0: KiwiDisplay.still ? 1 : 0; case 1: KiwiDisplay.solid ? 1 : 0; case 2: KiwiDisplay.contrast ? 1 : 0; case 4: KiwiDisplay.steady ? 1 : 0; default: KiwiDisplay.shapes ? 1 : 0 }
 }
+@_cdecl("kiwi_double_click_seconds") public func kiwi_double_click_seconds() -> Double { NSEvent.doubleClickInterval }
 @MainActor @_cdecl("kiwi_display_watch") public func kiwi_display_watch() { KiwiDisplay.watch() }
 @MainActor @_cdecl("kiwi_say_soon") public func kiwi_say_soon(_ topic: UnsafePointer<CChar>, _ text: UnsafePointer<CChar>) { kiwiSaySoon(String(cString: topic), String(cString: text)) }
 /// For the checks: the names of the settings to pretend, or NULL for what the Mac has. Returns what was said since the last call.
