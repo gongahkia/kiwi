@@ -173,6 +173,9 @@ int kiwi_framebuffer_capture_poll(KiwiFramebufferCapture* capture, KiwiFramebuff
 uint32_t kiwi_framebuffer_capture_pending(const KiwiFramebufferCapture* capture);
 uint32_t kiwi_framebuffer_capture_dropped(const KiwiFramebufferCapture* capture);
 WGPUShaderModule kiwi_shader_from_wgsl(WGPUDevice device, const char* source_code);
+WGPUShaderModule kiwi_shader_from_glsl(WGPUDevice device, const char* source_code);
+int kiwi_texture_read(WGPUInstance instance, WGPUDevice device, WGPUQueue queue, WGPUTexture texture, uint32_t width, uint32_t height, uint8_t* pixels, double timeout);
+int kiwi_run_bounded(const char* const* arguments, const char* input, size_t input_size, char* output, size_t output_size, double timeout);
 const char* kiwi_surface_last_error(void);
 void kiwi_surface_clear_error(void);
 uint32_t kiwi_native_backend_type(void);

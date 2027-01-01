@@ -18,6 +18,7 @@ typedef struct {
 int png_image_begin_read_from_memory(png_image *image, const void *memory, size_t size);
 int png_image_finish_read(png_image *image, const void *background, void *buffer, png_int_32 row_stride, void *colormap);
 void png_image_free(png_image *image);
+int png_image_write_to_file(png_image *image, const char *file, int convert_to_8bit, const void *buffer, png_int_32 row_stride, const void *colormap);
 ]]
 
 local ok, libpng = pcall(require("kiwi.ffi.library").load, "png16", "libpng")
@@ -27,6 +28,17 @@ end
 
 local Png = {}
 Png.format_rgba = 3
+
+-- `pixels` are 8-bit B, G, R, A rows from the top; alpha is not written.
+function Png.write_bgra(path, pixels, width, height)
+  local image = ffi.new("png_image", { version = 1, width = width, height = height, format = 2 }) -- RGB
+  local rgb = ffi.new("uint8_t[?]", width * height * 3)
+  for index = 0, width * height - 1 do
+    rgb[index * 3], rgb[index * 3 + 1], rgb[index * 3 + 2] = pixels[index * 4 + 2], pixels[index * 4 + 1], pixels[index * 4]
+  end
+  local written = libpng.png_image_write_to_file(image, path, 0, rgb, 0, nil) ~= 0
+  return written or nil, not written and ffi.string(image.message) or nil
+end
 
 function Png.decode_rgba(bytes, expected_width, expected_height, expected_bytes)
   local image = ffi.new("png_image")

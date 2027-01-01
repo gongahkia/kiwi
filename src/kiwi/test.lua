@@ -180,6 +180,7 @@ local suites = {
   "tests.test_timestamp_probe",
   "tests.test_renderer_resources",
   "tests.test_shader_loader",
+  "tests.test_glsl",
   "tests.test_shader_reloader",
   "tests.test_color",
   "tests.test_json",
