@@ -22,7 +22,7 @@ return {
       if item.kind == "button" then return end -- it does something, and the file says nothing about it
       Assert.equal(Settings.find(name), item)
       for _, need in ipairs(type(item.needs) == "table" and item.needs or { item.needs }) do Assert.truthy(Settings.find(need:match("^[^=]+")), name .. " needs an unknown setting") end
-      local tries = item.kind == "switch" and { "true", "false", "true" } or item.kind == "shortcut" and { "ctrl+grave", "cmd+alt+k", "" } or item.kind == "font" and { "Menlo", 'Odd "Name"' } or item.kind == "file" and { '/a b/odd "x".wgsl', "none" }
+      local tries = item.kind == "switch" and { "true", "false", "true" } or item.kind == "shortcut" and { "ctrl+grave", "cmd+alt+k", "" } or item.kind == "color" and { "#12abef" } or item.kind == "text" and { "ss01, -zero, cv02=3" } or item.kind == "font" and { "Menlo", 'Odd "Name"' } or item.kind == "file" and { '/a b/odd "x".wgsl', "none" }
         or item.kind == "number" and { item.minimum, item.maximum, math.min(item.maximum, item.minimum + item.step) } or {}
       if item.options then for index, option in ipairs(item.options) do tries[index] = option[1] end end
       Assert.truthy(#tries > 0, name)

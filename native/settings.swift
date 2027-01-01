@@ -95,6 +95,35 @@ private final class Recorder: NSButton {
   return NSFont(name: name, size: 12)?.isFixedPitch == true
 }
 
+/// A color that is told about once the choice rests, because each one is written to the file.
+@MainActor private final class ColorWell: NSColorWell {
+  var chosen: (String) -> Void = { _ in }
+  private var shown = "", due: DispatchWorkItem?
+  private static func text(_ color: NSColor) -> String? {
+    guard let plain = color.usingColorSpace(.sRGB) else { return nil }
+    let part = { (value: CGFloat) in Int((min(1, max(0, value)) * 255).rounded()) }
+    return String(format: "#%02x%02x%02x", part(plain.redComponent), part(plain.greenComponent), part(plain.blueComponent))
+  }
+  func show(_ value: String?) {
+    guard due == nil else { return }
+    shown = value ?? "none"
+    color = shown == "none" ? .clear : KiwiNative.color(shown)
+    say()
+    target = self; action = #selector(changed)
+  }
+  private func say() { for part in [self, cell].compactMap({ $0 }) as [NSAccessibilityProtocol] { part.setAccessibilityValue(shown == "none" ? "From the theme" : shown) } }
+  @objc private func changed() {
+    due?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.due = nil
+      if let text = Self.text(self.color), text != self.shown { self.shown = text; self.say(); self.chosen(text) }
+    }
+    due = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+  }
+}
+
 /// One setting: its words, its control, and how it stands in the file.
 @MainActor private final class Row: NSView {
   override var isFlipped: Bool { true }
@@ -115,7 +144,7 @@ private final class Recorder: NSButton {
     key.alphaValue = 0
     [title, detail, key, control, reset].forEach(addSubview)
     if let label { addSubview(label) }
-    if let control = control as? NSControl { kiwiName(control, item.title) }
+    if let control = control as? NSControl { kiwiName(control, item.button ?? item.title) }
     kiwiDecoration(title, detail, key) // the control's name and help
     let menu = NSMenu()
     let copy = NSMenuItem(title: "Copy Line for Settings File", action: #selector(copyLine), keyEquivalent: ""); copy.target = self
@@ -131,6 +160,13 @@ private final class Recorder: NSButton {
       let made = NSSwitch(); made.controlSize = .small; made.target = self; made.action = #selector(flipped(_:)); control = made
     case "choice", "font", "file":
       let made = NSPopUpButton(frame: .zero, pullsDown: false); made.target = self; made.action = #selector(picked(_:)); control = made
+    case "color":
+      let made = ColorWell(frame: .zero); made.colorWellStyle = .minimal; made.supportsAlpha = false
+      made.chosen = { [weak self] text in self?.send(text) }
+      control = made
+    case "text":
+      let made = NSTextField(string: ""); made.font = .monospacedSystemFont(ofSize: 11, weight: .regular); made.alignment = .right; made.lineBreakMode = .byTruncatingTail
+      made.target = self; made.action = #selector(wrote(_:)); made.placeholderString = item.zero; control = made
     case "button":
       let made = NSButton(title: item.button ?? item.title, target: self, action: #selector(pressed)); made.bezelStyle = .rounded; made.controlSize = .small; control = made
     case "shortcut":
@@ -163,13 +199,14 @@ private final class Recorder: NSButton {
     detail.textColor = next.overridden == true ? .systemOrange : .secondaryLabelColor
     detail.isHidden = notes.isEmpty
     title.textColor = next.enabled ? .labelColor : .tertiaryLabelColor
-    if let control = control as? NSControl { kiwiName(control, next.title, control is Recorder ? [detail.stringValue, "Press Space, then the keys"].filter { !$0.isEmpty }.joined(separator: " ") : detail.stringValue) }
+    if let control = control as? NSControl { kiwiName(control, next.button ?? next.title, control is Recorder ? [detail.stringValue, "Press Space, then the keys"].filter { !$0.isEmpty }.joined(separator: " ") : detail.stringValue) }
     reset.isHidden = !next.written
     (control as? NSControl)?.isEnabled = next.enabled
     switch control {
     case let made as NSSwitch: let state: NSControl.StateValue = next.value == "true" ? .on : .off; if made.state != state { made.state = state }
     case let made as NSPopUpButton:
       var options = item.kind == "file" ? files(next.value) : next.options ?? monospacedFamilies.map { Option(value: $0, title: $0) }
+      if item.kind == "font", let zero = next.zero { options.insert(Option(value: "none", title: zero), at: 0) }
       if let value = next.value, !options.contains(where: { $0.value == value }) { options.insert(Option(value: value, title: value), at: 0) }
       if let custom = next.custom { options.insert(Option(value: "", title: custom), at: 0) }
       if made.itemArray.map({ $0.representedObject as? String }) != options.map({ $0.value }) {
@@ -177,6 +214,8 @@ private final class Recorder: NSButton {
         for option in options { made.menu?.addItem({ let entry = NSMenuItem(title: option.title, action: nil, keyEquivalent: ""); entry.representedObject = option.value; return entry }()) }
       }
       made.selectItem(at: options.firstIndex { $0.value == (next.value ?? "") } ?? 0)
+    case let made as ColorWell: made.show(next.value)
+    case let made as NSTextField where item.kind == "text": if made.currentEditor() == nil { made.stringValue = next.value == "none" ? "" : next.value ?? "" }
     case let made as Recorder: made.text = next.value ?? ""
     case let made as NSSlider:
       let value = Double(next.value ?? "") ?? made.minValue
@@ -191,6 +230,10 @@ private final class Recorder: NSButton {
 
   var dragging: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseDragged].contains($0.type) } ?? false }
   func send(_ value: String) { kiwiSettings.choose("set \(item.name) \(value)") }
+  @objc func wrote(_ sender: NSTextField) {
+    let text = sender.stringValue.trimmingCharacters(in: .whitespaces)
+    if (text.isEmpty ? "none" : text) != item.value { send(text.isEmpty ? "none" : text) }
+  }
   @objc func pressed() { kiwiSettings.choose("press \(item.name)") }
   @objc func flipped(_ sender: NSSwitch) { send(sender.state == .on ? "true" : "false") }
   func files(_ value: String?) -> [Option] {
@@ -234,6 +277,8 @@ private final class Recorder: NSButton {
     switch control {
     case is NSSwitch: return control.intrinsicContentSize.width
     case is NSSlider: return 210
+    case is ColorWell: return 44
+    case is NSTextField: return 180
     default: return min(240, max(120, control.intrinsicContentSize.width))
     }
   }
@@ -257,7 +302,7 @@ private final class Recorder: NSButton {
       label.frame = NSRect(x: bounds.width - 14 - 72, y: (bounds.height - 17) / 2, width: 72, height: 17)
       control.frame = NSRect(x: x, y: (bounds.height - 20) / 2, width: wide - 78, height: 20)
     } else {
-      let tall = control.intrinsicContentSize.height
+      let tall = control is ColorWell ? 24 : control.intrinsicContentSize.height
       control.frame = NSRect(x: x, y: (bounds.height - tall) / 2, width: wide, height: tall)
     }
   }
