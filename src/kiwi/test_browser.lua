@@ -412,6 +412,14 @@ part("the control API", function()
   assert(seen["browser-loaded"] and seen["browser-closed"])
 end)
 
+part("a loaded page has its title", function()
+  for turn = 1, tonumber(os.getenv("KIWI_TITLE_TURNS") or 20) do
+    browser:close(1); assert(browser:open_text(1, "localhost:" .. port .. "/?n=" .. turn, work)); place(1)
+    until_("the page", function() return not browser:facts(1).loading end); equal(browser:facts(1).title, "Home")
+  end
+  write(work .. "/bare.html", "<p>no title</p>"); local began = now(); open(1, work .. "/bare.html"); equal(browser:facts(1).title, ""); assert(now() - began < 5) -- and one without does not wait for long
+end)
+
 part("kiwi browse from a shell", function()
   local Pty, Terminal = require("kiwi.process.pty"), require("kiwi.session.terminal")
   local function run(script, environment)

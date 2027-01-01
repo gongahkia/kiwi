@@ -357,7 +357,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   var drawer: BrowserErrors?
   var kept: BrowserShot?, measuring: BrowserShot?, comparison: BrowserCompare? // `measuring`: the page has its size for a moment
   private var stream: BrowserStream?, files: BrowserFiles?, server: BrowserServer?, watches: [NSKeyValueObservation] = [], responder: NSKeyValueObservation?
-  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false, down = false // `down`: waits for its server
+  private var pending: Timer?, wanted: URL?, stripAction: (() -> Void)?, committed = false, setup = 0, settling = false, down = false, untitled: Timer? // `down`: waits for its server; `untitled`: loaded, but its title may be on its way
   private(set) var deviceName = browser.style.device, showing = true // `showing`: the notice and not a page
   override var isFlipped: Bool { true }
 
@@ -473,6 +473,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     stream?.changed = {}; stream?.stop(); stream = nil
     find?.removeFromSuperview(); find = nil
     popup?.finish(); clicking = nil
+    untitled?.invalidate(); untitled = nil
     forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false; down = false
     hideStrip()
   }
@@ -553,7 +554,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     self.web = web
     page.addSubview(web)
     watches = [web.observe(\.estimatedProgress) { [weak self] _, _ in MainActor.assumeIsolated { self?.showProgress() } },
-      web.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } }, web.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } },
+      web.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } }, web.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.titled() } },
       web.observe(\.isLoading) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } },
       web.observe(\.canGoBack) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } }, web.observe(\.canGoForward) { [weak self] _, _ in MainActor.assumeIsolated { self?.refresh() } }]
     fitPage()
@@ -658,7 +659,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
   // MARK: Loading and failing
 
-  func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { settling = true; refresh() }
+  func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { untitled?.invalidate(); untitled = nil; settling = true; refresh() }
   func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
     forgetErrors(); problem = nil; committed = true
     popup?.finish() // it belonged to the page before
@@ -670,7 +671,10 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
     down = false
     watchServer()
-    settled()
+    if (view.title ?? "").isEmpty { // on a busy Mac the title comes a moment after the page
+      untitled?.invalidate()
+      untitled = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.settled() } }
+    } else { settled() }
     find?.look(0)
   }
   func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fell(error as NSError) }
@@ -751,7 +755,11 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     notice.say("globe", "Preview", "Type an address, a port such as 3000, or a file.\nIn the shell: kiwi browse page.html", button: nil, waits: false)
     notice.isHidden = false; showing = true
   }
+  private func titled() {
+    if untitled != nil, web?.title?.isEmpty == false { settled() } else { refresh() }
+  }
   private func settled() {
+    untitled?.invalidate(); untitled = nil
     settling = false
     refresh()
     if comparison != nil { if showing { endComparison() } else { comparePage() } }
