@@ -13,7 +13,6 @@ local Terminal = require("kiwi.session.terminal")
 local WindowTitle = require("kiwi.app.window_title")
 
 local Notch = { after = 10, long_running = 3600, interval = 0.2, secret_interval = 0.5, maximum_bytes = 200, maximum_question = 1200,
-  kinds = { "commands", "results", "pins", "passwords", "bells", "agents" },
   defaults = { commands = true, results = true, pins = true, passwords = true, bells = false, agents = false } }
 Notch.__index = Notch
 

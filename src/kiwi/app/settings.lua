@@ -27,6 +27,7 @@ local function choice(key, title, detail, options, more)
   return item
 end
 local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
+local function bar(name, part, title, detail) return switch("menu-bar-" .. name, title, detail, { part = part, needs = "menu-bar-item" }) end
 
 local themes = {}
 for _, name in ipairs(Config.theme_names()) do
@@ -105,12 +106,33 @@ Settings.pages = {
       shown("agents", "Coding agents", "Questions, with their choices as buttons."),
     } },
   } },
-  { id = "bar", title = "Menu Bar & Tabs", icon = "menubar.rectangle", color = "teal", groups = {
-    { title = "Menu bar", items = {
-      switch("menu-bar-item", "Menu bar item", "An icon that says what runs, failed or waits, with a list of it."),
-      switch("menu-bar-commands", "Show commands by name", "In the menu bar item and the notch. Turn it off if commands can hold secrets."),
+  { id = "bar", title = "Menu Bar", icon = "menubar.rectangle", color = "teal", preview = "menu-bar", groups = {
+    { items = {
+      switch("menu-bar-item", "Show Kiwi in the menu bar", "An icon that says what runs, failed or waits, with a list of it."),
+      switch("menu-bar-hide-when-idle", "Hide it when nothing is going on", nil, { needs = "menu-bar-item" }),
     } },
-    { title = "Window", items = {
+    { title = "Icon", items = {
+      choice("menu-bar-icon", "Style", nil, { { "filled", "Filled" }, { "outline", "Outline" } }, { needs = "menu-bar-item" }),
+      choice("menu-bar-badge", "Badge", "When something failed or needs you.", { { "color", "In color" }, { "plain", "Like the icon" } }, { needs = "menu-bar-item" }),
+      choice("menu-bar-text", "Beside the icon", nil, { { "none", "Nothing" }, { "count", "How many" }, { "time", "Time or progress of a command" } }, { needs = "menu-bar-item" }),
+      switch("menu-bar-animation", "Moving dots", "While a command runs, for up to an hour.", { needs = "menu-bar-item" }),
+    } },
+    { title = "The icon changes when something", items = {
+      bar("states", "waiting", "Needs you"), bar("states", "failed", "Failed"), bar("states", "running", "Runs"),
+    } },
+    { title = "Lists in its menu", items = {
+      bar("show", "waiting", "Waiting for you"), bar("show", "running", "Running"), bar("show", "failed", "Recently failed"),
+      number("menu-bar-list-length", "Entries in each list", nil, 1, 30, 1, { needs = "menu-bar-item" }),
+      number("menu-bar-failed-minutes", "Keep failures you have seen", nil, 0, 120, 5, { unit = "min", top = 1440, zero = "Not at all", needs = "menu-bar-item" }),
+      switch("menu-bar-commands", "Show commands by name", "Here and in the notch. Turn it off if commands can hold secrets."),
+    } },
+    { title = "Buttons in its menu", items = {
+      bar("show", "show-kiwi", "Show Kiwi"), bar("show", "new-window", "New Window"), bar("show", "quick-terminal", "Quick Terminal"),
+      bar("show", "overview", "Pane Overview"), bar("show", "about", "About Kiwi", "Settings and Quit are always there."),
+    } },
+  } },
+  { id = "window", title = "Tabs & Dock", icon = "macwindow", color = "teal", groups = {
+    { items = {
       switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
       switch("activity-indicators", "Marks on tabs", "What works, waits or failed in a tab you are not looking at."),
       switch("dock-badge", "Number on the Dock icon", "How many panes wait for you."),
@@ -180,6 +202,16 @@ function Settings.find(name)
   return found
 end
 
+-- Whether what a control needs is so: `needs` is a setting that must be on, "setting=value", or a list of these.
+function Settings.met(item, configuration)
+  for _, need in ipairs(type(item.needs) == "table" and item.needs or { item.needs }) do
+    local key, wanted = need:match("^([^=]+)=?(.*)$")
+    local value = configuration[(key:gsub("-", "_"))]
+    if wanted ~= "" and value ~= wanted or not value then return false end
+  end
+  return true
+end
+
 -- What a control shows for this configuration. Nil with a second value: only the file can say it.
 function Settings.value(item, configuration)
   local value = configuration[(item.key:gsub("-", "_"))]
@@ -208,8 +240,8 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(require("kiwi.app.notch").kinds) do
-      local on = configuration.notch_show[name]
+    for _, name in ipairs(Config.lists[item.key]) do
+      local on = configuration[(item.key:gsub("-", "_"))][name]
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end
     end
@@ -311,7 +343,7 @@ function Settings:listing(problem)
           for number_, option in ipairs(item.options) do options[number_] = { value = option[1], title = option[2] } end
           entry.options = Json.array(options)
         end
-        entry.enabled = (not item.needs or configuration[(item.needs:gsub("-", "_"))] == true)
+        entry.enabled = Settings.met(item, configuration)
           and (not item.system_theme or configuration.theme_mode == "system")
         if last[item.key] then -- the file says one thing and Kiwi does another
           local ok, own = parsed(last[item.key], "file")
@@ -331,6 +363,7 @@ function Settings:listing(problem)
   local palette = {}
   for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
   return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+    menu_bar = require("kiwi.app.menu_bar").look(configuration),
     theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
       size = configuration.font_size, opacity = configuration.background_opacity, cursor = configuration.cursor_style } }
 end

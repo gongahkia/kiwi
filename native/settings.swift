@@ -13,7 +13,7 @@ private struct Item: Decodable {
 private struct Section: Decodable { var title: String?, items: [Item] }
 private struct Page: Decodable { var id: String, title: String, icon: String, color: String, preview: String?, file: Bool?, groups: [Section] }
 private struct Theme: Decodable { var foreground: String, background: String, palette: [String], font: String, size: Double, opacity: Double, cursor: String }
-private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme }
+private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme, menu_bar: MenuBarLook }
 
 private func color(_ hex: String) -> NSColor {
   let value = Int(hex.dropFirst(), radix: 16) ?? 0
@@ -295,7 +295,7 @@ private final class ThemePreview: NSView {
 @MainActor private final class PageView: NSView {
   override var isFlipped: Bool { true }
   static let width: CGFloat = 560
-  var rows: [Row] = [], theme: ThemePreview?, shape = ""
+  var rows: [Row] = [], theme: ThemePreview?, bar: MenuBarSample?, shape = ""
 
   /// Build the page again only if its rows changed, so that no control jumps while it is used.
   func show(_ pages: [Page], _ listing: Listing, searching: Bool) {
@@ -304,13 +304,13 @@ private final class ThemePreview: NSView {
     let items = pages.flatMap(\.groups).flatMap(\.items)
     let before = rows.map { $0.high(Self.width - 40) }
     for (row, item) in zip(rows, items) { row.update(item) }
-    theme?.theme = listing.theme
+    theme?.theme = listing.theme; bar?.look = listing.menu_bar
     if before != rows.map({ $0.high(Self.width - 40) }) { build(pages, listing, searching) } // a note came or went
   }
 
   private func build(_ pages: [Page], _ listing: Listing, _ searching: Bool) {
     subviews.forEach { $0.removeFromSuperview() }
-    rows = []; theme = nil
+    rows = []; theme = nil; bar = nil
     let inner = Self.width - 40
     var y: CGFloat = 12
     func place(_ view: NSView, _ tall: CGFloat, _ x: CGFloat = 20, _ wide: CGFloat? = nil) { view.frame = NSRect(x: x, y: y, width: wide ?? inner, height: tall); addSubview(view); y += tall }
@@ -321,6 +321,7 @@ private final class ThemePreview: NSView {
     }
     for page in pages {
       if page.preview == "theme" && !searching { let made = ThemePreview(); made.theme = listing.theme; theme = made; place(made, 130); y += 20 }
+      if page.preview == "menu-bar" && !searching { let made = MenuBarSample(frame: .zero); made.look = listing.menu_bar; bar = made; place(made, 76); y += 20 }
       if page.preview == "notch" && !searching { place(kiwiNotchPreview(NSSize(width: inner, height: 120)), 120); y += 20 }
       for group in page.groups where !group.items.isEmpty {
         if let title = searching ? page.title : group.title { heading(title) }
@@ -501,7 +502,9 @@ public func kiwi_settings_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     window.appearance = NSAppearance(named: parts[2] == "dark" ? .darkAqua : .aqua)
     it.page = parts[1]; it.search.stringValue = ""
     if parts[1].hasPrefix("?") { it.search.stringValue = String(parts[1].dropFirst()) }
-    it.refresh(); content.layoutSubtreeIfNeeded(); it.table.layoutSubtreeIfNeeded()
+    it.refresh()
+    window.setFrameAutosaveName(""); window.setContentSize(NSSize(width: 211 + PageView.width, height: min(1600, max(600, it.view.frame.height + 60)))) // all of the page
+    content.layoutSubtreeIfNeeded(); it.table.layoutSubtreeIfNeeded()
     guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { break }
     window.appearance?.performAsCurrentDrawingAppearance {
       NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)

@@ -157,6 +157,15 @@ quick-terminal-autohide = true
 quick-terminal-animation-duration = 0
 menu-bar-item = false
 menu-bar-commands = true
+menu-bar-icon = filled
+menu-bar-badge = color
+menu-bar-animation = true
+menu-bar-states = waiting, failed, running
+menu-bar-text = none
+menu-bar-hide-when-idle = false
+menu-bar-show = waiting, running, failed, show-kiwi, new-window, quick-terminal, overview, about
+menu-bar-list-length = 8
+menu-bar-failed-minutes = 10
 notch-panel = false
 notch-show = commands, results, pins, passwords
 notch-when = away
@@ -1722,10 +1731,10 @@ that names the setting.
 menu-bar-item = true
 ```
 
-This puts Kiwi in the menu bar, where its icon shows the most pressing thing in
-any window: an exclamation mark when something waits for you, a cross for a
-failure you have not looked at, a dot while something runs. **Kiwi > Show in
-Menu Bar** and the `toggle-menu-bar-item` action show or hide it until you quit
+This puts Kiwi in the menu bar. Its icon is a solid terminal that shows the most pressing
+thing in any window: an orange badge when something waits for you, a red one for a failure
+you have not looked at, and moving dots or a filling bar while something runs. **Kiwi >
+Show in Menu Bar** and the `toggle-menu-bar-item` action show or hide it until you quit
 or change the setting.
 
 Its menu lists panes in three groups. Choose one to go to that pane.
@@ -1738,7 +1747,21 @@ Its menu lists panes in three groups. Choose one to go to that pane.
   looked at leave after ten minutes. Stopping a command with Control-C is not a
   failure.
 
-New Window and Quick Terminal are at the end.
+Below them are Show Kiwi, which brings back the window you used last, New Window, Quick
+Terminal, Pane Overview, About Kiwi, Settings and Quit Kiwi. Quit asks first when a
+command still runs, as it does in the app menu.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `menu-bar-hide-when-idle` | `false` | Take the item away while nothing waits, runs or failed unseen |
+| `menu-bar-icon` | `filled` | `filled` or `outline` |
+| `menu-bar-badge` | `color` | `color`, or `plain` for the color of the icon |
+| `menu-bar-text` | `none` | Beside the icon: `none`, `count`, or `time` for the progress or time of the command that has run longest, up to an hour |
+| `menu-bar-animation` | `true` | Move the dots. Reduce Motion stops them too |
+| `menu-bar-states` | all | What changes the icon: `waiting`, `failed`, `running`, or `none` |
+| `menu-bar-show` | all | What the menu has: `waiting`, `running`, `failed`, `show-kiwi`, `new-window`, `quick-terminal`, `overview`, `about`, or `none`. Settings and Quit always stay |
+| `menu-bar-list-length` | `8` | Entries in each list, 1 to 30 |
+| `menu-bar-failed-minutes` | `10` | How long a failure you have looked at stays; 0 to 1440 |
 
 Commands can contain secrets. They appear only in the opened menu, shortened,
 and never in the icon's tooltip. `menu-bar-commands = false` keeps them and the
