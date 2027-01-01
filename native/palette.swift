@@ -293,6 +293,7 @@ private final class PaletteCell: NSTableCellView {
     parent?.removeChildWindow(panel)
     panel.orderOut(nil)
     entries = []; rows = []
+    table.reloadData() // or a late layout asks for rows that are gone
   }
   func windowDidResignKey(_ notification: Notification) { if panel.isVisible { close() } } // it goes away when the user clicks elsewhere
 

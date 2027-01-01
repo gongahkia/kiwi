@@ -59,7 +59,10 @@ daily-use-soak: native terminfo
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
 
-.PHONY: menu-bar-check projects-check agents-check notes-check
+.PHONY: menu-bar-check projects-check agents-check notes-check window-merge-check
+window-merge-check: native terminfo
+	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/window-merge/screenshots)" ./script/desktop-workflow-smoke --merge-only --report .build/window-merge/report.json
+
 notes-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/notes/screenshots)" ./script/desktop-workflow-smoke --notes-only --report .build/notes/report.json
 
