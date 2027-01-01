@@ -25,6 +25,21 @@ static int same_user(int fd) {
   return getpeereid(fd, &uid, &gid) == 0 && uid == geteuid();
 }
 
+/* A Kiwi that was killed leaves its socket file behind, and nobody answers there. A busy one can refuse too, so ask more than once. */
+static int abandoned(const struct sockaddr_un *address) {
+  struct stat information;
+  if (lstat(address->sun_path, &information) != 0 || !S_ISSOCK(information.st_mode) || information.st_uid != geteuid()) return 0;
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    if (attempt > 0) usleep(50000);
+    int fd = configure(socket(AF_UNIX, SOCK_STREAM, 0));
+    if (fd < 0) return 0;
+    int refused = connect(fd, (const struct sockaddr *)address, address->sun_len) < 0 && errno == ECONNREFUSED;
+    close(fd);
+    if (!refused) return 0;
+  }
+  return 1;
+}
+
 int kiwi_darwin_control_open(const char *name, int server, char *path, size_t size) {
   char directory[64];
   snprintf(directory, sizeof(directory), "/tmp/kiwi-control-%lu", (unsigned long)geteuid());
@@ -41,7 +56,9 @@ int kiwi_darwin_control_open(const char *name, int server, char *path, size_t si
   int fd = configure(socket(AF_UNIX, SOCK_STREAM, 0));
   if (fd < 0) return -1;
   if (server) {
-    if (bind(fd, (struct sockaddr *)&address, address.sun_len) == 0) {
+    int bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
+    if (bound < 0 && errno == EADDRINUSE && abandoned(&address) && unlink(path) == 0) bound = bind(fd, (struct sockaddr *)&address, address.sun_len);
+    if (bound == 0) {
       if (listen(fd, 16) == 0) return fd;
       unlink(path);
     }

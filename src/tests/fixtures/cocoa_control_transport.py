@@ -50,6 +50,27 @@ def request(*chunks):
             return reply.read()
 
 
+def start():
+    return subprocess.Popen([LUA, "-e", SERVER], env=dict(os.environ, KIWI_TEST_CONTROL=NAME))
+
+
+def wait_for_reply(process):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and process.poll() is None:
+        try:
+            return request(b"p" * 4096)
+        except (ConnectionRefusedError, FileNotFoundError):
+            time.sleep(0.01)
+    raise AssertionError("the control server did not start")
+
+
+def killed():
+    with start() as first:
+        assert wait_for_reply(first) == b"limit"
+        first.kill()
+    assert PATH.is_socket(), "a killed server should leave its socket behind"
+
+
 def exercise(process):
     deadline = time.monotonic() + 5
     while not PATH.exists() and process.poll() is None and time.monotonic() < deadline:
@@ -69,12 +90,14 @@ def exercise(process):
     assert process.wait(timeout=5) == 0 and not PATH.exists()
 
 
-with subprocess.Popen([LUA, "-e", SERVER], env=dict(os.environ, KIWI_TEST_CONTROL=NAME)) as child:
+killed()
+with start() as child:
     try:
+        assert wait_for_reply(child) == b"limit", "a name left by a killed server should work again"
         exercise(child)
     finally:
         if child.poll() is None:
             child.terminate()
             child.wait(timeout=5)
         PATH.unlink(missing_ok=True)
-print("Cocoa control passed: real CLI, framing, size limits, connection expiry, duplicate name and socket cleanup.")
+print("Cocoa control passed: real CLI, framing, size limits, connection expiry, duplicate name, a name left by a killed server, and socket cleanup.")
