@@ -2034,7 +2034,7 @@ function Controller.run(window, host, options)
     function panel.own_title()
       local WindowTitle = require("kiwi.app.window_title")
       local Status = require("kiwi.terminal.command_status")
-      Status.observe(state, panel.command_timer.history)
+      panel.command_timer:observe(state)
       local running = Status.running(state.command_regions)
       return running and WindowTitle.command(running.title) or WindowTitle.shown(active_working_directory(), os.getenv("HOME"))
     end

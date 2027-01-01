@@ -11,9 +11,12 @@ function Timer.new(window, history, finished)
   return setmetatable({ window = window, history = history, finished = finished, text = "" }, Timer)
 end
 
+-- Every look at a pane's finished commands goes through here: each is reported once, to whoever looks first.
+function Timer:observe(state) return Status.observe(state, self.history, self.finished) end
+
 -- Learns from every pane, and sets `due`, the next time the text will change by itself.
 function Timer:step(panes, state, configuration, now, visible)
-  for _, pane in pairs(panes) do Status.observe(Terminal.state(pane.session.terminal), self.history, self.finished) end
+  for _, pane in pairs(panes) do self:observe(Terminal.state(pane.session.terminal)) end
   self.due = nil
   if not visible then return end
   local text, wait

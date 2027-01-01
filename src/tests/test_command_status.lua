@@ -158,6 +158,16 @@ return {
     Assert.equal(shell.state:reveal_command(1), false)
   end,
 
+  command_timer_reports_a_command_once_whoever_looks_first = function()
+    local state, heard = State.new(20, 3), {}
+    local terminal = { _state = state, assert_open = function() end }
+    local timer = Timer.new({}, Status.new_history(), function(region) heard[#heard + 1] = region.exit_status end)
+    Parser.new(state):feed("\27]133;A\a$ \27]133;B\amake\r\n\27]133;C\a\27]133;D;3\a")
+    timer:observe(state) -- the title is asked first for the pane in front
+    timer:step({ { session = { terminal = terminal } } }, state, {}, 1, true)
+    Assert.equal(table.concat(heard, ","), "3")
+  end,
+
   command_timer_wakes_only_for_a_visible_running_command = function()
     local shell, texts, covered = session(), {}, false
     local window = { set_subtitle = function(_, text) texts[#texts + 1] = text end, is_covered = function() return covered end }
