@@ -610,7 +610,7 @@ Press keys in a pane, such as enter, ctrl+c or up, as its program expects them.
 Returns `pane_id` and the number of `bytes` sent.
 
 ```sh
-kiwi ctl NAME send-keys PANE_ID KEYS
+kiwi ctl NAME send-keys PANE_ID KEY...
 ```
 
 #### `answer`

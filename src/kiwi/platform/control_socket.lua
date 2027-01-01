@@ -6,6 +6,7 @@ ffi.cdef[[
 int kiwi_darwin_control_open(const char *name, int server, char *path, size_t size);
 int kiwi_darwin_control_accept(int listener);
 int kiwi_darwin_control_gone(int fd);
+int kiwi_darwin_control_names(char *names, size_t size);
 struct kiwi_darwin_control_poll { int fd; short events; short revents; };
 int poll(struct kiwi_darwin_control_poll *fds, unsigned int count, int timeout);
 int shutdown(int fd, int how);
@@ -97,6 +98,15 @@ function Socket.request(name, packet, timeout)
   local reply, failure = exchange(fd, packet, timeout)
   C.close(fd)
   return reply, failure
+end
+
+-- Every control name in use, sorted. One may be left over from a Kiwi that was killed.
+function Socket.names()
+  local buffer, names = ffi.new("char[16384]"), {}
+  if require("kiwi.ffi.wgpu").surface.kiwi_darwin_control_names(buffer, 16384) == 0 then return names end
+  for name in ffi.string(buffer):gmatch("[^\n]+") do if #name <= 32 and name:match("^[A-Za-z0-9][A-Za-z0-9_-]*$") then names[#names + 1] = name end end
+  table.sort(names)
+  return names
 end
 
 function Socket.listen(name)

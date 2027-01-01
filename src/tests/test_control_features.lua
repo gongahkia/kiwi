@@ -88,6 +88,12 @@ return {
     Assert.equal(params.name, "font-size"); Assert.equal(params.value, "13"); Assert.equal(params.add, true)
     Assert.equal(assert(Cli.params(spec, { "--", "a", "--b" }, 1)).value, "--b")
     for _, words in ipairs({ { "a" }, { "a", "b", "c" }, { "a", "b", "--nope" } }) do Assert.equal(Cli.params(spec, words, 1), nil) end
+    Assert.equal(Cli.usage(Schema.by_name["send-keys"]), "send-keys PANE_ID KEY...")
+    Assert.equal(table.concat(assert(Cli.params(Schema.by_name["send-keys"], { "1", "up", "up", "enter" }, 1)).keys, " "), "up up enter")
+    Assert.equal(Cli.near("run-comand")[1], "run-command"); Assert.equal(Cli.near("setting-list")[1], "settings-list"); Assert.equal(#Cli.near("teleport"), 0)
+    Assert.truthy(Cli.welcome({}):find("kiwi --control dev", 1, true))
+    Assert.truthy(Cli.welcome({ { name = "x", windows = { { tabs = { { panes = { {}, {} } } } } } }, { name = "y" } }):find("x +1 window, 2 panes\n  y +its panes may not be listed"))
+    Assert.equal(Cli.tree({ { id = 1, tabs = { { id = 2, active = true, panes = { { id = 3, active = true, title = "a\27[31mb", cwd = "/h/me/x" }, { id = 4 } } } } } }, "/h/me"), "Window 1\n  Tab 2 (shown)\n   * pane 3    a [31mb  ~/x\n     pane 4\n")
     Assert.equal(assert(Cli.params(Schema.by_name.rewind, { "3", "--ago", "1.5" }, 1)).ago, 1.5)
     Assert.equal(Cli.params(Schema.by_name.rewind, { "three" }, 1), nil)
   end,

@@ -178,7 +178,10 @@ Deferred unless asked: a native Windows build, and Linux.
   permissions, Lua extensions and MCP. [Notes](evidence/2027-01-01-programmable.md)
 - [ ] See the parts of it that need a window: script lines in the right-click menu, script text in the
   title, `notify`, and `show` for each part of Kiwi.
-- [ ] Give scripts items in the main menu bar; today they get the palette, keys and the right-click menu.
+- [x] Menus of their own for scripts, `run-command` and `send-keys`, and a control socket that survives
+  broken and abandoned requests. Tried with Claude Code and Codex. [Notes](evidence/2027-01-02-agents-and-control.md)
+- [ ] A setting for `--control NAME`, so that a Kiwi opened from the Dock can listen. Off by default; the
+  owner decides, because every program of the same user could then use it.
 - [ ] Command views: match on the exact command line. Zsh can send it with the
   OSC 133 `C` mark; Kiwi drops it and reads the command from the screen.
 ## Desktop platform coverage

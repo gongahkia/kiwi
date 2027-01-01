@@ -12,7 +12,7 @@ LUA = os.environ.get("LUAJIT", "luajit")
 MAIN = [LUA, "src/kiwi/app/main.lua"]
 ZSHRC = r"""
 PS1='%% '; unsetopt PROMPT_SP
-precmd() { local code=$?; [[ -n $ran ]] && printf '\e]133;D;%s\a' $code; ran=; printf '\e]7;file://%s\a\e]133;A\a' "$PWD" }
+precmd() { local code=$?; [[ -n $ran ]] && printf '\e]133;D;%s\a' $code; ran=; printf '\e]7;file://%s\a\e]133;A\a' "${PWD// /%20}" }
 preexec() { ran=1; local text=${1//\%/%25}; text=${text//;/%3B}; text=${text//$'\n'/%0A}; printf '\e]133;C;cmdline_url=%s\a' "${text// /%20}" }
 PS1=$'%% %{\e]133;B\a%}'
 """

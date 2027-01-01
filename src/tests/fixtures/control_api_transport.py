@@ -3,6 +3,7 @@ no window."""
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -124,6 +125,20 @@ def running(kiwi, pane):
     kiwi("close", beside)
 
 
+def welcome(kiwi, pane):
+    """What `kiwi ctl` says to somebody who does not know it yet."""
+    def run(*words):
+        return subprocess.run([*MAIN, "ctl", *words], capture_output=True, text=True, timeout=20)
+    first = run()
+    assert first.returncode == 0 and re.search(rf"^  {kiwi.name} +1 window, 1 pane$", first.stdout, re.M) and "run-command 1" in first.stdout, first
+    tree = run(kiwi.name)
+    assert tree.returncode == 0 and tree.stdout.startswith("Window 1\n  Tab 1 (shown)\n   * pane 1 "), tree
+    lost = run("nobody-here", "list")
+    assert lost.returncode == 2 and "no Kiwi is listening as nobody-here; these are: " in lost.stderr and kiwi.name in lost.stderr, lost
+    assert "did you mean run-command?" in run(kiwi.name, "run-comand", "1", "x").stderr
+    assert "see kiwi ctl help" in run(kiwi.name, "zzz").stderr
+
+
 def surfaces(kiwi, pane):
     cursor = kiwi.cursor()
     assert kiwi("show", "notch", "--shown")["shown"] is True and kiwi("notch")["shown"] is True
@@ -178,7 +193,30 @@ def examples(kiwi, pane):
     environment = dict(os.environ, KIWI=" ".join(MAIN))
     ran = subprocess.run(["examples/automation/run-and-read.sh", kiwi.name, str(pane), "echo from-example; (exit 4)"], capture_output=True, text=True, env=environment, timeout=30)
     assert ran.returncode == 4 and ran.stdout.strip() == "from-example", ran
-    (kiwi.directory / "notifications").unlink()
+    # A project with a server, its tests and a flaky test.
+    project = kiwi.directory / "web project"
+    project.mkdir()
+    (project / "Makefile").write_text("serve:\n\t@echo starting; sleep 0.3; echo listening on http://x; sleep 30\ntest:\n\t@echo all good\nflaky:\n\t@echo x >> runs; test $$(wc -l < runs) -lt 3 || { echo 'lost the race'; exit 1; }\n")
+    laid = subprocess.run(["examples/automation/work-layout.sh", kiwi.name, "1", str(project), "make serve", "http://", "make test"], capture_output=True, text=True, env=environment, timeout=60)
+    assert laid.returncode == 0, laid
+    own = json.loads(laid.stdout)["pane_id"]
+    kiwi("wait", own, "prompt", "--timeout", 20)
+    tab = next(tab for tab in kiwi("list")["windows"][0]["tabs"] if any(item["id"] == own for item in tab["panes"]))
+    titles = {item.get("title"): item["id"] for item in tab["panes"]}
+    assert len(tab["panes"]) == 3 and {"Server", "Tests"} <= set(titles) and all(Path(item["cwd"]).resolve() == project.resolve() for item in tab["panes"]), tab
+    assert kiwi("commands", titles["Server"])["commands"][-1]["state"] == "running"
+    kiwi("wait", titles["Tests"], "text", "--text", "all good")
+    (kiwi.directory / "notifications").unlink(missing_ok=True)
+    again = kiwi.raw("lua", "examples/automation/until-it-fails.lua", str(own), "make flaky")
+    assert again.returncode == 0, again
+    assert "make flaky failed on run 3 with exit 2:\nlost the race" in kiwi("notes-read", 1)["text"], kiwi("notes-read", 1)
+    assert "Failed on run 3: make flaky" in (kiwi.directory / "notifications").read_text()
+    (project / "runs").unlink()
+    assert kiwi.raw("lua", "examples/automation/until-it-fails.lua", str(own), "make flaky", "2").stdout == "It passed 2 times.\n"
+    for item in tab["panes"][1:]:  # the stand-in window keeps the last one
+        kiwi("close", item["id"])
+    kiwi("focus", pane)
+    (kiwi.directory / "notifications").unlink(missing_ok=True)
     watching = subprocess.Popen([*MAIN, "ctl", kiwi.name, "lua", "examples/automation/tell-me-when-it-fails.lua", "1"])
     time.sleep(0.5)
     kiwi.run(pane, "echo fine")
@@ -226,6 +264,16 @@ def menus(kiwi, pane):
         kiwi("settings-set", "script", script)
         kiwi("reload")
         return kiwi.event(kind, cursor)
+
+    load(Path("examples/automation/work-menu.lua").read_text())
+    assert [line.strip() for line in kiwi.menu()[kiwi.menu().index("Work") + 1:]][:5] == ["Test [$@y]", "Build", "What Changed", "-", "Focus Time"], kiwi.menu()
+    (kiwi.directory / "Makefile").write_text("test:\n\t@echo from-the-menu\n")
+    kiwi("focus", pane)
+    kiwi.menu("choose Test")
+    kiwi("wait", pane, "text", "--text", "from-the-menu")
+    kiwi.menu("choose Focus Time")
+    time.sleep(0.3)
+    assert any("Focus Time" in line and line != "  Focus Time" for line in kiwi.menu()), kiwi.menu()
 
     load('''local on = false
       local function show()
@@ -304,6 +352,7 @@ with Kiwi() as kiwi:
     pane = kiwi("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
     settings(kiwi)
     commands(kiwi, pane)
+    welcome(kiwi, pane)
     running(kiwi, pane)
     surfaces(kiwi, pane)
     panes(kiwi, pane)

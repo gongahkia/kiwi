@@ -1,4 +1,5 @@
 #define _DARWIN_C_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -74,6 +75,29 @@ int kiwi_darwin_control_gone(int fd) {
   struct sockaddr_un address;
   socklen_t size = sizeof(address);
   return getpeername(fd, (struct sockaddr *)&address, &size) != 0;
+}
+
+/* The names in this user's folder, one per line. Nobody may answer there any more. Returns how many fit. */
+int kiwi_darwin_control_names(char *names, size_t size) {
+  char directory[64];
+  snprintf(directory, sizeof(directory), "/tmp/kiwi-control-%lu", (unsigned long)geteuid());
+  struct stat information;
+  if (lstat(directory, &information) != 0 || !S_ISDIR(information.st_mode) || information.st_uid != geteuid()) return 0;
+  DIR *opened = opendir(directory);
+  if (!opened) return 0;
+  int count = 0;
+  size_t used = 0;
+  for (struct dirent *entry; (entry = readdir(opened)) != NULL;) {
+    size_t length = strlen(entry->d_name);
+    if (length < 6 || strcmp(entry->d_name + length - 5, ".sock") != 0 || used + length - 4 >= size) continue;
+    memcpy(names + used, entry->d_name, length - 5);
+    used += length - 5;
+    names[used++] = '\n';
+    ++count;
+  }
+  closedir(opened);
+  names[used] = 0;
+  return count;
 }
 
 int kiwi_darwin_control_accept(int listener) {
