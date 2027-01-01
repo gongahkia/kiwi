@@ -89,6 +89,8 @@ entry, copy and paste, and cursor, contrast, padding and font settings are done
    - Speed must not cost reply time under load: CI's saturated `bench-interactive` runs show it.
 8. **A signed, notarized app and automatic updates.** Needs a paid Apple
    Developer account.
+9. **A rare stall in the browser preview.** Kiwi sometimes stops answering after Command-Option-O in a page's own
+   window; see the end of `docs/evidence/2027-01-01-browser-preview.md`. Read `*.no-answer.txt` when it happens again.
 
 Done from the Rex audit: pane zoom, directional focus and resize in the
 control API; OSC 9;4 progress and OSC 7501 program status (revision 0.4) as
@@ -97,8 +99,6 @@ notifications and sound ([notes](evidence/2026-12-30-program-status-alerts.md));
 ([notes](evidence/2026-12-30-pane-swap.md)).
 
 Deferred unless asked: a native Windows build, and Linux.
-12. **A rare stall in the browser preview.** Kiwi sometimes stops answering after Command-Option-O in a page's own
-   window; see the end of `docs/evidence/2027-01-01-browser-preview.md`. Read `*.no-answer.txt` when it happens again.
 
 ## Terminal compatibility
 
