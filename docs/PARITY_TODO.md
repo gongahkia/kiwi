@@ -39,6 +39,10 @@ The agreed new features, their order and the reasoning are in
    after about 45,000 lines of 180 characters, and complex regexes sooner. See
    the [compact history note](evidence/2026-12-31-compact-history.md).
 
+10. **Notes and comparing texts in a live window.** Run `make notes-check`, which was
+    written without being run. By hand: dragging, find, spelling, VoiceOver and input
+    methods ([note](evidence/2027-01-01-notes-and-compare.md)).
+
 ### Closer to Ghostty on macOS
 
 From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)
