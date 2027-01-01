@@ -3832,6 +3832,7 @@ function Controller.run(window, host, options)
   if compositor then compositor:destroy() end
   if context then context:destroy() end
   window:destroy()
+  configuration.host_effects = nil -- it holds the window, and the Settings window can still show these settings
   if lifecycle and lifecycle.stages["first-present"] and not lifecycle.reported then
     lifecycle.reported = true
     io.stdout:write(string.format("Kiwi lifecycle: first-present-ms=%.3f teardown-ms=%.3f\n",
