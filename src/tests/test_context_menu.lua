@@ -32,6 +32,12 @@ return {
     Assert.equal(ContextMenu.items(false, { fold = "closed" })[11].title, "Open Output")
   end,
 
+  context_menu_compares_and_notes_a_selection_or_a_command = function()
+    for _, items in ipairs({ ContextMenu.items(true), ContextMenu.items(false, {}) }) do
+      Assert.equal(items[#items].action, "add-to-notes"); Assert.equal(items[#items - 3].action, "compare-from")
+    end
+  end,
+
   context_menu_spec_drops_unknown_actions_and_extra_separators = function()
     local spec = ContextMenu.spec({ "separator", { action = "copy", title = "Copy", enabled = false }, "separator",
       { action = "unknown", title = "Unknown", enabled = true }, "separator",

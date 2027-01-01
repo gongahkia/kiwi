@@ -43,7 +43,7 @@ local function dimensions(window, font, configuration)
     return nil
   end
   local aside = PaneLayout.sidebar(window, font.content_scale or 1)
-  width = width - aside
+  width = width - aside - PaneLayout.right_sidebar(window, font.content_scale or 1)
   local inset, inset_y = PaneLayout.inset(width, height, font, configuration.window_padding_x, configuration.window_padding_y)
   local gutter = PaneLayout.gutter(configuration, font.content_scale or 1,
     configuration.scrollbar == "always" and window:scrollers_stay_visible())
@@ -234,6 +234,13 @@ function Controller.run(window, host, options)
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
+  end
+  if options.application.configure_text then options.application:configure_text(configuration) end
+  if options.application.notes then
+    options.application.notes:register(options.controller_id, window)
+    if not options.quick_terminal then
+      PaneLayout.right_sidebars[window] = function(scale) return options.application.notes:place(options.controller_id, window, scale) end
+    end
   end
   local started_at = window:time()
   if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
@@ -1098,6 +1105,7 @@ function Controller.run(window, host, options)
       reload_configuration = function() configuration_reload_requested = true end,
       directory = function() return require("kiwi.app.workspace_template").directory(active_session) end,
       running_jobs = function() return running_jobs() end,
+      insert_text = function(text) return panel.insert_text(text) end,
       accept_transfer = not options.quick_terminal and accept_transfer or nil,
       configuration_error = function(reason) configuration_status:set_error(reason) end,
       quick = options.quick_terminal and {
@@ -1507,7 +1515,8 @@ function Controller.run(window, host, options)
       -- At the window's edges the timeline covers the padding too.
       local aside = PaneLayout.sidebar(window, scale)
       local left = rect.x <= inset and aside or rect.x
-      local right = rect.x + rect.width + inset - aside + gutter + font.cell_width > context.width and context.width or rect.x + rect.width
+      local edge = context.width - PaneLayout.right_sidebar(window, scale)
+      local right = rect.x + rect.width + inset - aside + gutter + font.cell_width > edge and edge or rect.x + rect.width
       local bottom = rect.y + rect.height + inset_y + font.cell_height > context.height and context.height or rect.y + rect.height
       return panel.rewound:place({ x = left, y = rect.y, width = right - left, height = bottom - rect.y }, placement.viewport, scale,
         math.max(1, math.floor(configuration.font_size * scale + 0.5)), function(action, value)
@@ -1795,6 +1804,17 @@ function Controller.run(window, host, options)
       if window.confirm_close then answer = window:confirm_close(message, informative, "Paste") end
       if answer == nil then io.stderr:write("Kiwi clipboard paste rejected: could not ask about risky text\n") end
       return answer == true and session == active_session and not session.pty.exited
+    end
+
+    -- From the notes: at the prompt, but never run.
+    function panel.insert_text(text)
+      if panel.rewound then return nil, "Close Rewind first." end
+      if panel.view then panel.close() end
+      local bytes, reason = require("kiwi.app.notes").typed(text, state.modes)
+      if not bytes then return nil, reason end
+      if not enqueue_input(bytes) then return nil, "The program is not reading input." end
+      if state:scroll_history(-state.scrollback:size()) then renderer:invalidate("terminal") end
+      return true
     end
 
     function panel.paste_event()
@@ -2102,6 +2122,9 @@ function Controller.run(window, host, options)
         if inbox and action == "search-all-tabs" then return inbox:open_search(options.controller_id) end
         if action == "show-agent-changes" then return panel.show_changes() end
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
+        if options.application.notes and require("kiwi.app.notes").actions[action] then
+          return options.application.notes:perform(action, options.controller_id, state, panel.commands.target)
+        end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
         if action == "show-settings" then return options.application:show_settings() end
@@ -3102,6 +3125,7 @@ function Controller.run(window, host, options)
             end
             if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
+            if options.application.configure_text then options.application:configure_text(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")
             io.stdout:write("Kiwi configuration reloaded", configuration_path and ": " .. configuration_path or " (defaults)", "\n")
@@ -3420,7 +3444,7 @@ function Controller.run(window, host, options)
       sync_text_input_caret()
       if native_chrome then
         native_chrome:sync({ workspace = workspace, state = state, layouts = panel.rewound and panel.chrome_layouts() or pane_layouts, font = font,
-          dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width, scrollbar = configuration.scrollbar,
+          dividers = dividers, inset = inset, inset_y = inset_y, gutter = gutter, width = context.width - PaneLayout.right_sidebar(window, font.content_scale or 1), scrollbar = configuration.scrollbar,
           command_map = configuration.command_map, now = now,
           visible = window_visible and panel.view == nil }, workspace_chrome_action)
       end

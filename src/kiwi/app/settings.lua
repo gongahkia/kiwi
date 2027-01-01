@@ -141,6 +141,23 @@ Settings.pages = {
       choice("osc52-read", "Programs may read the clipboard", "Also those on other computers, over SSH.", { { "deny", "Never" }, { "allow", "Allow" } }),
     } },
   } },
+  { id = "text", title = "Notes & Compare", icon = "note.text", color = "green", groups = {
+    { title = "Notes", items = {
+      switch("notes-sidebar", "Notes sidebar from the start", "Command-Shift-N shows it at any time."),
+      choice("notes-scope", "Open", nil, { { "project", "The project's note" }, { "shared", "The shared note" } }),
+      number("notes-width", "Width", "Or drag its edge.", 220, 600, 10, { unit = "pt", top = 800 }),
+      choice("notes-font", "Font", nil, { { "mono", "Fixed width" }, { "system", "System" } }),
+      number("notes-font-size", "Text size", nil, 9, 24, 1, { unit = "pt", top = 48 }),
+      switch("notes-spelling", "Check spelling"),
+    } },
+    { title = "Comparing texts", items = {
+      choice("compare-view", "Layout", nil, { { "side", "Side by side" }, { "inline", "Inline" } }),
+      choice("compare-whitespace", "Spaces", nil, { { "exact", "Compare them" }, { "ends", "Ignore them at line ends" }, { "ignore", "Ignore them all" } }),
+      switch("compare-words", "Mark changed words"),
+      number("compare-context", "Lines around a change", "The rest is folded. Click a fold to open it.", 0, 20, 1, { unit = "lines", zero = "All", top = 100 }),
+      number("compare-font-size", "Text size", nil, 9, 24, 1, { unit = "pt", top = 48 }),
+    } },
+  } },
   { id = "keyboard", title = "Keyboard", icon = "keyboard.fill", color = "gray", groups = {
     { items = {
       choice("macos-option-as-alt", "Option key", "As Alt it works in Emacs and shells, but types no accents.", { { "false", "Types accents" }, { "true", "Acts as Alt" }, { "left", "Left one acts as Alt" }, { "right", "Right one acts as Alt" } }),

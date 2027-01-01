@@ -1,0 +1,7 @@
+#!/usr/bin/env zsh
+# The notes' files and the comparing, natively and without a window. Uses a folder and a pasteboard of its own.
+set -euo pipefail
+cd "${0:A:h:h}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/kiwi-text-tools.XXXXXX"); work=${work:A}
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+LUA_PATH='src/?.lua;src/?/init.lua;;' "${LUAJIT:-luajit}" src/kiwi/test_text_tools.lua "$work" ${1:-}

@@ -7,6 +7,12 @@ function Layout.sidebar(window, scale)
   return place and place(scale) or 0
 end
 
+Layout.right_sidebars = setmetatable({}, { __mode = "k" }) -- the same for the notes on the right
+function Layout.right_sidebar(window, scale)
+  local place = Layout.right_sidebars[window]
+  return place and place(scale) or 0
+end
+
 -- Pixels kept clear beside the text: for the command map, and for a scroll bar that stays visible.
 function Layout.gutter(configuration, scale, bar_stays_visible)
   local map = configuration.command_map and math.ceil(Layout.map_width * scale) or 0

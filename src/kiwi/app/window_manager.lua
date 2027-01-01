@@ -286,6 +286,19 @@ function Manager:configure_agents(configuration)
   self.agents.keep_awake, self.track_changes = configuration.keep_awake_while_working, configuration.agent_changes
 end
 
+-- The notes sidebar and the compare window.
+function Manager:configure_text(configuration)
+  local api = self.window_api
+  if not api.notes_place then return end
+  if not self.notes then
+    self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+    self.compare = require("kiwi.app.text_compare").new(self, api)
+    self.notes = require("kiwi.app.notes").new(self, api, { clock = self.clock })
+  end
+  self.compare:configure(configuration)
+  self.notes:configure(configuration)
+end
+
 -- An answer from a notification or the menu bar item.
 function Manager:answer(token, text)
   local sent, reason = self.agents:answer(token, text)
@@ -703,6 +716,7 @@ function Manager:_wait_for_controllers()
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   if self.inbox then timeout = self.inbox:timeout(timeout) end
+  if self.notes then timeout = self.notes:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -795,11 +809,13 @@ local function run(self)
     if self.settings_window then self.settings_window:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
+    if self.notes then self.notes:pump(); self.compare:pump() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     if self.agents then self.agents:update(); self.timeline:update() end
     if self.inbox then self.inbox:update() end
+    if self.notes then self.notes:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.notch then self.notch:update() end
     if self.options.welcome and self.settings_window then
@@ -822,6 +838,7 @@ function Manager:run()
   if self.child_shutdown then self.child_shutdown:finish() end
   if self.menu_bar then self.menu_bar:remove() end
   if self.notch then self.notch:remove() end
+  if self.notes then self.window_api.notes_finish() end
   if self.agents then self.window_api.keep_awake(false); self.window_api.changes_finish() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end
