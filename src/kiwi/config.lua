@@ -74,6 +74,7 @@ Config.edit_template = [[# Kiwi configuration
 # command-map = true
 # progress-bar = true
 # overview-pinch = true
+# drag-to-merge = shift
 # peek = true
 # command-timer = true
 # command-timer-after = 5
@@ -277,6 +278,7 @@ local function defaults()
     command_map = true,
     progress_bar = true,
     overview_pinch = true,
+    drag_to_merge = "shift",
     peek = true,
     command_timer = true,
     command_timer_after = 5,
@@ -707,6 +709,10 @@ local function apply_value(config, key, raw, line)
     config.scrollbar = parse_scrollbar_policy(raw, line)
   elseif key == "peek" then
     config.peek = parse_boolean(raw, line)
+  elseif key == "drag-to-merge" then
+    local value = parse_string(raw, line)
+    if value ~= "shift" and value ~= "pause" and value ~= "never" then error("configuration line " .. line .. " drag-to-merge must be shift, pause or never") end
+    config.drag_to_merge = value
   elseif key == "overview-pinch" then
     config.overview_pinch = parse_boolean(raw, line)
   elseif key == "progress-bar" then

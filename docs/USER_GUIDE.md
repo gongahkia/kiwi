@@ -127,6 +127,7 @@ rewind-memory = 8
 scrollbar = always
 command-map = true
 progress-bar = true
+drag-to-merge = shift
 overview-pinch = true
 peek = true
 command-timer = true
@@ -450,6 +451,14 @@ hidden. The tab keeps its split layout, running shells, and scrollback. Use
 **Move Session to New Window** to move only the active pane. AppKit manages
 window movement and transitions, and Kiwi follows the system Reduce Motion
 setting when presenting a window.
+
+To join two windows, hold **Shift** while you drag one by its title bar over the
+other. Glass shows where it will land: near a side of a pane it becomes a split
+there, anywhere else its tabs are added to that window. Let go of the mouse to
+join, or of Shift, or press Escape, to keep them apart. Shells keep running
+either way. Only a window with one pane can become a split.
+`drag-to-merge = pause` joins after holding still for half a second instead of
+Shift, and `never` turns it off.
 
 Tabs are always at the top. The `tab-bar-position` setting was removed:
 `tab-bar-position = top` still loads, and any other edge is a configuration

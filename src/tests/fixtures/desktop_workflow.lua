@@ -618,6 +618,10 @@ local function dispatch(line)
     if verb == "chrome-probe" then tool_probe[window] = ok else assert(ok, "native pane control unavailable") end
   elseif verb == "select" then window:cocoa_select_window_tab(assert(tonumber(value)))
   elseif verb == "drag" or verb == "cancel-drag" or verb == "divider" then drag(window, verb)
+  elseif verb == "merge" then -- a window dragged over another: "merge OTHER drag X Y", "merge OTHER release"
+    local other, request = value:match("^(%d+) (.+)$")
+    local target = assert(windows[tonumber(other)])
+    tool_probe[window] = require("kiwi.platform.window").merge_test(request, window, target)
   elseif verb == "pane-drag" then
     local phase, entry, fraction = value:match("^(%d) (%d+) ([%d.]+)$")
     local viewport = assert(frames[window].entries[tonumber(entry)]).viewport

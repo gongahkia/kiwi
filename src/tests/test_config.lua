@@ -58,6 +58,8 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(Config.parse("", "test").widgets, true); Assert.equal(Config.parse("widgets = false", "test").widgets, false)
     Assert.equal(Config.parse("", "test").command_map, true); Assert.equal(Config.parse("", "test").command_timer_after, 5)
     Assert.equal(Config.parse("", "test").fold_long_output, 0); Assert.equal(Config.parse("fold-long-output = 200", "test").fold_long_output, 200)
+    Assert.equal(Config.parse("", "test").drag_to_merge, "shift"); Assert.equal(Config.parse("drag-to-merge = pause", "test").drag_to_merge, "pause")
+    Assert.truthy(not pcall(Config.parse, "drag-to-merge = yes", "test"))
     Assert.equal(Config.parse("", "test").progress_bar, true); Assert.equal(Config.parse("progress-bar = false", "test").progress_bar, false)
     for _, bad in ipairs({ "command-map = 1", "progress-bar = 2", "command-timer-after = 0", "fold-long-output = -1" }) do Assert.truthy(not pcall(Config.parse, bad, "test")) end
     Assert.equal(Config.cursor_style(Config.parse("", "test")), 1)

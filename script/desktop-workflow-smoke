@@ -1706,6 +1706,40 @@ def exercise_pin(kiwi):
     kiwi.until(1, lambda v: v["tree"]["kind"] == "leaf", "the third pin closed")
 
 
+def exercise_merge(kiwi):
+    """Drag windows over the first one: Escape, a split on the right and a tab. Every shell must keep running."""
+    def panes(window):
+        return [pane["pid"] for entry in kiwi.ctl("list", window)["windows"] for tab in entry["tabs"] for pane in tab["panes"]]
+
+    def opened(number):
+        kiwi.send(1, "action new-window")
+        kiwi.until(number, lambda v: v["bracketed"] == [True] and v.get("frame"), f"window {number} ready")
+        return panes(number)[0]
+
+    def over(window, x, y, landing):
+        assert kiwi.send(window, f"merge 1 drag {x} {y}")[str(window)]["tool_probe"] == f"dragging {landing}", kiwi.send(0, "status")[str(window)]["tool_probe"]
+
+    kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("frame"), "first window ready")
+    first, second = panes(1)[0], opened(2)
+    view = kiwi.send(0, "status")["1"]
+    width, height = view["geometry"]["width"], view["geometry"]["height"]
+    over(2, width - 20, height // 2, "right")
+    kiwi.shot(1, "90-merge-split")
+    kiwi.send(2, "merge 1 escape")
+    assert panes(1) == [first] and panes(2) == [second], "Escape moved a pane"
+    over(2, width - 20, height // 2, "right")
+    kiwi.send(1, "merge 1 release")
+    kiwi.until(1, lambda v: v["tree"]["kind"] == "split", "the window became a split")
+    wait_for(lambda: "2" not in kiwi.send(0, "status"), "the emptied window closed")
+    assert panes(1) == [first, second], "a split changed the shells"
+    third = opened(3)
+    over(3, width // 4, height // 2, "tab")
+    kiwi.shot(1, "91-merge-tab")
+    kiwi.send(3, "merge 1 release")
+    views = wait_for(lambda: (lambda v: v if v["1"]["group"] == v["3"]["group"] and v["3"]["count"] == 2 else None)(kiwi.send(0, "status")), "the window became a tab")
+    assert views["3"]["selected"] == views["3"]["index"] and panes(3) == [third] and panes(1) == [first, second]
+
+
 def run_folds_and_pins(root, work, report):
     config = work / "kiwi.conf"
     original, rc = config.read_text(), (work / ".zshrc").read_text()
@@ -2686,6 +2720,12 @@ finally:
                 kiwi.quit()
             report.write_text(json.dumps({"status": "passed", "rewind": "passed"}) + "\n")
             return
+        if args.merge_only:
+            with Kiwi(root, work, report.parent, "merge", control="desktop-" + uuid.uuid4().hex[:20]) as kiwi:
+                exercise_merge(kiwi)
+                kiwi.quit()
+            report.write_text(json.dumps({"status": "passed", "merge": "passed"}) + "\n")
+            return
         if args.folds_and_pins_only:
             run_folds_and_pins(root, work, report)
             report.write_text(json.dumps({"status": "passed", "folds": "passed", "pins": "passed"}) + "\n")
@@ -2756,6 +2796,7 @@ def main():
     modes.add_argument("--widgets-only", action="store_true", help="run the widget workflow")
     modes.add_argument("--rewind-only", action="store_true", help="run the rewind timeline workflow")
     modes.add_argument("--folds-and-pins-only", action="store_true", help="run the folded output and pinned command workflow")
+    modes.add_argument("--merge-only", action="store_true", help="drag windows over another: Escape, a split and a tab")
     modes.add_argument("--native-workspace-only", action="store_true", help="run Cocoa automation, configuration and history workflows")
     modes.add_argument("--native-input-only", action="store_true", help="send mouse, wheel, key and composition events through AppKit")
     args = parser.parse_args()

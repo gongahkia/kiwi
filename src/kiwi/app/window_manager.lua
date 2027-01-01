@@ -224,7 +224,14 @@ function Manager:pane_overview()
 end
 
 function Manager:configure_overview(configuration)
+  self:configure_merge(configuration)
   if self.window_api.overview_watch_pinch then self:pane_overview():configure(configuration.overview_pinch) end
+end
+
+function Manager:configure_merge(configuration)
+  if not self.window_api.merge_configure then return end
+  self.merge = self.merge or require("kiwi.app.window_merge").new(self)
+  self.window_api.merge_configure(self.options.record and "never" or configuration.drag_to_merge, function(...) return self.merge:handle(...) end)
 end
 
 -- Every window applies the configuration. A launch for one command shows no item unless asked.

@@ -112,6 +112,8 @@ Settings.pages = {
       switch("menu-bar-commands", "Show commands by name", "In the menu bar item and the notch. Turn it off if commands can hold secrets."),
     } },
     { title = "Window", items = {
+      choice("drag-to-merge", "Join windows by dragging", "Drop a window on another to add it as a tab, or near a side to split.",
+        { { "shift", "While holding Shift" }, { "pause", "After a short pause" }, { "never", "Never" } }),
       switch("inbox", "Inbox sidebar from the start", "Command-I shows it at any time."),
       switch("activity-indicators", "Marks on tabs", "What works, waits or failed in a tab you are not looking at."),
       switch("dock-badge", "Number on the Dock icon", "How many panes wait for you."),
