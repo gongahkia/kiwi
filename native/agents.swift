@@ -32,6 +32,9 @@ private func duration(_ seconds: Double) -> String {
   static let row: CGFloat = 46, top: CGFloat = 30, names: CGFloat = 190, totals: CGFloat = 130, margin: CGFloat = 16
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
+  private var focused: Bool { window?.firstResponder === self && window?.isKeyWindow == true }
+  override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+  override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
 
   var bars: NSRect { NSRect(x: Self.names + Self.margin, y: Self.top, width: max(40, bounds.width - Self.names - Self.totals - Self.margin * 2), height: CGFloat(tracks.count) * Self.row) }
   /// From the first thing that happened, at most twelve hours ago, to now.
@@ -88,10 +91,11 @@ private func duration(_ seconds: Double) -> String {
       let row = NSRect(x: 0, y: Self.top + CGFloat(index) * Self.row, width: bounds.width, height: Self.row)
       guard row.intersects(dirty) else { continue }
       if selected == track.id {
-        NSColor.selectedContentBackgroundColor.withAlphaComponent(0.18).setFill()
+        NSColor.selectedContentBackgroundColor.wash(0.18).setFill()
         NSBezierPath(roundedRect: row.insetBy(dx: 6, dy: 2), xRadius: 6, yRadius: 6).fill()
+        if focused { kiwiRing(row.insetBy(dx: 6, dy: 2), 6) }
       }
-      let faded: CGFloat = track.closed ? 0.5 : 1
+      let faded: CGFloat = track.closed && !KiwiDisplay.contrast ? 0.5 : 1
       let (_, color) = track.closed ? ("", NSColor.tertiaryLabelColor) : looks[track.phase ?? "idle"] ?? ("", .quaternaryLabelColor)
       (track.title as NSString).draw(in: NSRect(x: Self.margin, y: row.minY + 6, width: Self.names - 8, height: 17), withAttributes: [
         .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor.withAlphaComponent(faded), .paragraphStyle: clip])
@@ -100,7 +104,7 @@ private func duration(_ seconds: Double) -> String {
       let place = [state(track) == "Finished, not looked at" ? "Finished" : state(track), track.place.map { ($0 as NSString).lastPathComponent }].compactMap { $0 }.joined(separator: " · ")
       (place as NSString).draw(in: NSRect(x: Self.margin + 12, y: row.minY + 24, width: Self.names - 20, height: 15), withAttributes: small.merging([.paragraphStyle: clip]) { $1 })
       let lane = NSRect(x: bars.minX, y: row.minY + 13, width: bars.width, height: 20)
-      NSColor.quaternaryLabelColor.withAlphaComponent(0.06).setFill()
+      NSColor.labelColor.wash(0.05).setFill()
       NSBezierPath(roundedRect: lane, xRadius: 4, yRadius: 4).fill()
       NSGraphicsContext.saveGraphicsState()
       NSBezierPath(roundedRect: lane, xRadius: 4, yRadius: 4).addClip()
@@ -108,7 +112,9 @@ private func duration(_ seconds: Double) -> String {
         let start = x(span.start), end = x(span.finish ?? to)
         (looks[span.phase]?.1 ?? .quaternaryLabelColor).withAlphaComponent(span.phase == "idle" ? 0.15 : faded).setFill()
         let height = span.phase == "idle" ? 4.0 : lane.height
-        NSRect(x: start, y: lane.midY - height / 2, width: max(end - start, span.phase == "idle" ? 0 : 2), height: height).fill()
+        let bar = NSRect(x: start, y: lane.midY - height / 2, width: max(end - start, span.phase == "idle" ? 0 : 2), height: height)
+        bar.fill()
+        if KiwiDisplay.shapes && (span.phase == "blocked" || span.phase == "error") { kiwiHatch(NSBezierPath(rect: bar)) } // it waited here
       }
       NSGraphicsContext.restoreGraphicsState()
       (describe(track) as NSString).draw(in: NSRect(x: bounds.width - Self.totals, y: row.minY + 8, width: Self.totals - 10, height: 32), withAttributes: digits)
@@ -116,6 +122,7 @@ private func duration(_ seconds: Double) -> String {
   }
 
   func refresh() {
+    spokenRows()
     removeAllToolTips()
     for (index, track) in tracks.enumerated() {
       for span in track.spans.suffix(200) where (span.finish ?? range.to) > range.from {
@@ -145,6 +152,7 @@ private func duration(_ seconds: Double) -> String {
     let index = tracks.firstIndex { $0.id == selected }
     switch event.keyCode {
     case 53: window?.performClose(nil)
+    case 48: if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(nil) } else { window?.selectNextKeyView(nil) }
     case 125: if !tracks.isEmpty { selected = tracks[min(tracks.count - 1, (index ?? -1) + 1)].id }
     case 126: if !tracks.isEmpty { selected = tracks[max(0, (index ?? 1) - 1)].id }
     case 36, 76: if let index, !tracks[index].closed { kiwiTimeline.choose(tracks[index].id) }
@@ -152,25 +160,36 @@ private func duration(_ seconds: Double) -> String {
     }
     if let index = tracks.firstIndex(where: { $0.id == selected }) { scrollToVisible(NSRect(x: 0, y: Self.top + CGFloat(index) * Self.row, width: 1, height: Self.row)) }
     needsDisplay = true
+    if event.keyCode == 125 || event.keyCode == 126, let selected { kiwiMoved(to: rows[selected]) }
   }
 
-  override func isAccessibilityElement() -> Bool { false }
+  override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }
-  override func accessibilityChildren() -> [Any]? {
-    tracks.enumerated().map { index, track in
-      let element = KiwiTimelineRow()
-      element.pick = { if !track.closed { kiwiTimeline.choose(track.id) } }
-      element.setAccessibilityParent(self)
-      element.setAccessibilityRole(.button)
-      element.setAccessibilityLabel(([track.title, state(track), track.place] as [String?]).compactMap { $0 }.joined(separator: ", ") + ". " + describe(track).replacingOccurrences(of: "\n", with: ", "))
-      element.setAccessibilityFrameInParentSpace(NSRect(x: 0, y: bounds.height - Self.top - CGFloat(index + 1) * Self.row, width: bounds.width, height: Self.row))
-      return element
+  override func accessibilityLabel() -> String? { tracks.isEmpty ? "No agent has reported its work yet" : "Agents" }
+  override func accessibilityHelp() -> String? { "Arrow keys choose an agent. Return shows it." }
+  override func accessibilityChildren() -> [Any]? { spokenRows() }
+  override func accessibilitySelectedChildren() -> [Any]? { selected.flatMap { id in spokenRows(); return rows[id].map { [$0] } } ?? [] }
+  override var accessibilityFocusedUIElement: Any? { selected.flatMap { rows[$0] } ?? self }
+  /// The same element for an agent every time, or VoiceOver would lose its place each second.
+  private var rows: [Int: KiwiSpokenRow] = [:]
+  @discardableResult private func spokenRows() -> [KiwiSpokenRow] {
+    rows = rows.filter { id, _ in tracks.contains { $0.id == id } }
+    return tracks.map { track in
+      let id = track.id, closed = track.closed
+      let row = rows[id] ?? KiwiSpokenRow(self, .button, "", nil) { [weak self] in
+        guard let self, let index = self.tracks.firstIndex(where: { $0.id == id }) else { return .zero }
+        return NSRect(x: 0, y: Self.top + CGFloat(index) * Self.row, width: self.bounds.width, height: Self.row)
+      }
+      rows[id] = row
+      row.setAccessibilityRole(closed ? .staticText : .button)
+      row.chosen = { [weak self] in self?.selected == id }
+      row.press = { if !closed { kiwiTimeline.choose(id) } }
+      row.setAccessibilityLabel(track.title)
+      row.setAccessibilityValue([state(track), track.place, describe(track).replacingOccurrences(of: "\n", with: ", ")].compactMap { $0 }.joined(separator: ", "))
+      row.setAccessibilityHelp(closed ? "This pane is closed" : "Press Return to show its pane")
+      return row
     }
   }
-}
-final class KiwiTimelineRow: NSAccessibilityElement {
-  var pick: () -> Void = {}
-  override func accessibilityPerformPress() -> Bool { pick(); return true }
 }
 
 @MainActor final class KiwiTimelineWindow: NSObject, NSWindowDelegate {
@@ -245,13 +264,9 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
   let text = String(cString: request), view = kiwiTimeline.view
   var answer = ""
   if text.hasPrefix("choose "), let row = Int(text.dropFirst(7)), row >= 1, row <= view.tracks.count { kiwiTimeline.choose(view.tracks[row - 1].id) }
-  else if text.hasPrefix("picture "), let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-    NSColor.windowBackgroundColor.setFill(); view.bounds.fill()
-    NSGraphicsContext.restoreGraphicsState()
-    view.cacheDisplay(in: view.bounds, to: image)
-    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(text.dropFirst(8))))
+  else if text.hasPrefix("picture ") {
+    let parts = text.split(separator: " ", maxSplits: 2).map(String.init)
+    answer = drawOffscreen(view, look: parts[1], to: parts.count > 2 ? parts[2] : "") ? "drawn" : "failed"
   } else {
     answer = ([kiwiTimeline.window?.isVisible == true ? "open" : "closed"] + view.tracks.map { track in
       [track.title, view.state(track), track.spans.map(\.phase).joined(separator: " "), view.describe(track).replacingOccurrences(of: "\n", with: ", ")].joined(separator: "|")
@@ -269,9 +284,7 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
   private var send: ((String?) -> Void)?
   private var origin: NSWindow?, previous: NSRunningApplication? // where the user was typing
 
-  func ask(_ title: String, _ question: String, send: @escaping (String?) -> Void) {
-    close()
-    self.send = send
+  private func make(_ title: String, _ question: String) -> NSPanel {
     let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 140), styleMask: [.titled, .closable], backing: .buffered, defer: false)
     panel.title = "Reply to " + title
     panel.isReleasedWhenClosed = false
@@ -282,6 +295,7 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     label.preferredMaxLayoutWidth = 360
     field.stringValue = ""
     field.placeholderString = "Your answer"
+    kiwiName(field, "Your answer to \(title)", question)
     field.target = self
     field.action = #selector(submit)
     let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel)), button = NSButton(title: "Send", target: self, action: #selector(submit))
@@ -296,6 +310,14 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
     panel.contentView = stack
     panel.setContentSize(stack.fittingSize)
     panel.center()
+    return panel
+  }
+  /// For the checks.
+  func picture(_ title: String, _ question: String, _ look: String, _ path: String) -> Bool { drawOffscreen(make(title, question).contentView!, look: look, to: path) }
+  func ask(_ title: String, _ question: String, send: @escaping (String?) -> Void) {
+    close()
+    self.send = send
+    let panel = make(title, question)
     self.panel = panel
     origin = NSApp.isActive ? NSApp.keyWindow ?? NSApp.mainWindow : nil
     previous = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
@@ -333,3 +355,8 @@ public func kiwi_timeline_test(_ request: UnsafePointer<CChar>) -> UnsafePointer
   }
 }
 @MainActor let kiwiReplyPanel = KiwiReplyPanel()
+
+@MainActor @_cdecl("kiwi_reply_picture")
+public func kiwi_reply_picture(_ title: UnsafePointer<CChar>, _ question: UnsafePointer<CChar>, _ look: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>) -> Int32 {
+  kiwiReplyPanel.picture(String(cString: title), String(cString: question), String(cString: look), String(cString: path)) ? 1 : 0
+}

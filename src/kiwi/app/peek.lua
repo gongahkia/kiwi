@@ -1,12 +1,13 @@
 -- Peek: hold Command over a path, color or commit to see it in a small panel. This side finds what is
 -- under the pointer and decides whether it is on this Mac; native/peek.swift reads and shows it.
 local bit = require("bit")
+local Tuning = require("kiwi.tuning")
 local Items = require("kiwi.app.output_items")
 local Json = require("kiwi.json")
 local LocalDirectory = require("kiwi.process.local_directory")
 local Terminal = require("kiwi.session.terminal")
 
-local Peek = { delay = 0.25, still_delay = 0.45, next_delay = 0.08, maximum_rows = 6, maximum_line = 4096, maximum_paths = 6, sample_seconds = 0.25 }
+local Peek = { still_delay = 0.2, next_delay = 0.08, maximum_rows = 6, maximum_line = 4096, maximum_paths = 6, sample_seconds = 0.25 }
 Peek.__index = Peek
 
 local tracking = { x10 = true, normal = true, button = true, any = true } -- as for hyperlinks: the program owns the mouse
@@ -158,6 +159,21 @@ function Peek.find(line, at, here)
   return { paths = Json.array(paths), hash = hash }, first, last
 end
 
+local pictures = {}
+for ending in ("png jpg jpeg gif webp heic heif avif tif tiff bmp ico icns"):gmatch("%a+") do pictures[ending] = true end
+
+-- What is left of a find after the setting peek-show, or nil.
+function Peek.wanted(found)
+  local show = Tuning.peek_show
+  if found.color then return show.colors and found or nil end
+  local paths = {}
+  for _, path in ipairs(found.paths) do
+    if show[pictures[(path.path:match("%.(%w+)$") or ""):lower()] and "images" or "files"] then paths[#paths + 1] = path end
+  end
+  found.paths, found.hash = Json.array(paths), show.commits and found.hash or nil
+  return (#paths > 0 or found.hash) and found or nil
+end
+
 -- The text line under a cell, with soft-wrapped rows joined, and the byte of each of its cells.
 function Peek.line(state, row, column)
   local top, bottom = row, row
@@ -253,7 +269,7 @@ function Peek:pointer(event, session, viewport, font, now, command)
   if pending and pending.session == session and pending.cell == cell then return end
   self:cancel()
   self.pending = { session = session, row = row, column = column, cell = cell, since = now, viewport = viewport, font = font }
-  self.due = now + (hopped and Peek.next_delay or event.still and Peek.still_delay or Peek.delay)
+  self.due = now + (hopped and Peek.next_delay or Tuning.peek_delay + (event.still and Peek.still_delay or 0))
 end
 
 function Peek:show(pending, now)
@@ -264,6 +280,7 @@ function Peek:show(pending, now)
   local text, bytes, at = Peek.line(state, pending.row, pending.column)
   local here, base = self:place(session, pending.row)
   local found, first, last = Peek.find(text, at, here)
+  found = found and Peek.wanted(found)
   if not found then return end
   found.base, found.home = base, os.getenv("HOME")
   local left, right = pending.column, pending.column
@@ -317,6 +334,8 @@ function Peek:row(view, viewport, font)
     if not color then return end
     found = { color = color }
   end
+  found = Peek.wanted(found)
+  if not found then return end
   local first, last = row.text:find(data.item or "", 1, true)
   local plain = first and last >= first and not row.text:find("[\128-\255]")
   self:place_panel(found, { font = font, viewport = viewport, row = view.index - view.offset + 1 }, plain and first - 1 or 0, plain and last - 1 or 0, true)

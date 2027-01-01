@@ -1,4 +1,5 @@
 local Assert = require("tests.assert")
+local Tuning = require("kiwi.tuning")
 local HistoryText = require("kiwi.terminal.history_text")
 local SearchAll = require("kiwi.app.search_all")
 local Terminal = require("kiwi.session.terminal")
@@ -45,7 +46,7 @@ return {
     local pane = terminal(20, 3, 5000)
     pane:write(("match\r\n"):rep(300) .. ("long "):rep(200) .. "needle" .. (" tail"):rep(200))
     local result = run(searcher(pane), "match")[1]
-    Assert.equal(#result.matches, SearchAll.maximum_shown); Assert.equal(result.total, 300)
+    Assert.equal(#result.matches, Tuning.search_all_length); Assert.equal(result.total, 300)
     local match = run(searcher(pane), "needle")[1].matches[1]
     Assert.truthy(#match.text < 200); Assert.equal(match.text:sub(match.match + 1, match.match + match.length), "needle")
   end,

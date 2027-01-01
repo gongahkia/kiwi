@@ -2,6 +2,7 @@
 -- long, how long it should take, which failed, and where each one sits in the
 -- history. Views share this. It draws nothing and reads no clock; callers pass the time.
 local Folds = require("kiwi.terminal.folds")
+local Tuning = require("kiwi.tuning")
 local Status = { history_limit = 256, sample_limit = 8, minimum_samples = 3, mark_step = 4 }
 local History = {}
 History.__index = History
@@ -156,7 +157,7 @@ function Status.marks(state, height)
   for _, region in ipairs(state.command_regions.regions) do
     local kind = Status.outcome(region)
     local start = region.prompt_start or region.start
-    if start and newest[start.line_id] ~= region then kind = nil end
+    if start and newest[start.line_id] ~= region or Tuning.command_map_show == "failed" and kind ~= "failed" then kind = nil end
     local row = kind and (row_of(region.prompt_start or region.start) or row_of(region.output_start))
     if row then
       local step = math.min(steps - 1, math.floor((Folds.shown(state, row) - 1) / total * height / Status.mark_step))

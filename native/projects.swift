@@ -67,6 +67,7 @@ private func shortPath(_ path: String, _ home: String?) -> String {
     view.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular))
     view.contentTintColor = color
     view.setContentHuggingPriority(.required, for: .horizontal)
+    kiwiDecoration(view)
     return view
   }
 
@@ -194,6 +195,7 @@ private func shortPath(_ path: String, _ home: String?) -> String {
     use.alignment = .left
     use.font = .systemFont(ofSize: 11)
     use.toolTip = running
+    kiwiName(use, "Use running command: \(running)", "For the pane in \(shown)")
     use.tag = suggestions.count
     suggestions.append((use, field, running))
     let both = NSStackView(views: [line, use])
@@ -313,6 +315,14 @@ public func kiwi_project_begin(_ pointer: UnsafeMutableRawPointer?, _ json: Unsa
     }
   }
   return 1
+}
+
+/// Draws the sheet for the checks, without showing it.
+@MainActor @_cdecl("kiwi_project_picture")
+public func kiwi_project_picture(_ json: UnsafePointer<CChar>, _ look: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>) -> Int32 {
+  guard let request = try? JSONDecoder().decode(KiwiProjectRequest.self, from: Data(String(cString: json).utf8)) else { return 0 }
+  let sheet = KiwiProjectSheet(request) { _, _ in }
+  return drawOffscreen(sheet.panel.contentView!, look: String(cString: look), to: String(cString: path)) ? 1 : 0
 }
 
 /// The window is closing: take its sheet away. Lua no longer waits for the answer.

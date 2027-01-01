@@ -7,6 +7,11 @@
 #include <math.h>
 #include <stdint.h>
 
+extern int kiwi_display(int which);  // native/display.swift
+extern void kiwi_say_soon(const char *topic, const char *text);
+@protocol KiwiRestyled <NSObject>
+- (void)kiwiRestyle;
+@end
 extern void kiwi_cocoa_accessibility_set_chrome(NSView *view, NSView *chrome);
 
 typedef int (*KiwiCocoaChromeAction)(int kind, int id, int action, double x, double y);
@@ -67,7 +72,7 @@ enum { MAX_CONTROLS = 512 };
   NSRect line = self.kind == VERTICAL_DIVIDER
     ? NSMakeRect(NSMidX(bounds), NSMinY(bounds), 1, NSHeight(bounds))
     : NSMakeRect(NSMinX(bounds), NSMidY(bounds), NSWidth(bounds), 1);
-  [NSColor.separatorColor setFill];
+  [kiwi_display(2) ? [NSColor.labelColor colorWithAlphaComponent:0.65] : NSColor.separatorColor setFill];
   NSRectFill(NSIntersectionRect(line, dirty));
 }
 
@@ -159,7 +164,7 @@ int kiwi_cocoa_scrollers_stay_visible(void) {
   if (NSIsEmptyRect(knob)) return;
   const CGFloat width = hovering || self.dragging ? 9 : 6;
   knob = NSMakeRect(NSMaxX(self.bounds) - width - 2, NSMinY(knob) + 1, width, fmax(width, NSHeight(knob) - 2));
-  [[NSColor colorWithWhite:0.55 alpha:0.75] setFill];
+  [[NSColor colorWithWhite:0.55 alpha:kiwi_display(2) ? 1 : 0.75] setFill];
   [[NSBezierPath bezierPathWithRoundedRect:knob xRadius:width / 2 yRadius:width / 2] fill];
 }
 
@@ -194,7 +199,7 @@ int kiwi_cocoa_scrollers_stay_visible(void) {
 
 - (void)fade {
   if (!self.overlay || hovering || self.dragging) return;
-  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+  if (kiwi_display(0)) {
     self.alphaValue = 0;
     return;
   }
@@ -394,8 +399,13 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
     if (!NSIntersectsRect(rect, dirty)) continue;
     // The gray of the scroll bar's thumb, which shows on light and dark terminals.
     NSColor *color = values[index].state == MARK_FAILED ? NSColor.systemRedColor
-      : values[index].state == MARK_RUNNING ? NSColor.systemBlueColor : [NSColor colorWithWhite:0.55 alpha:0.75];
+      : values[index].state == MARK_RUNNING ? NSColor.systemBlueColor : [NSColor colorWithWhite:0.55 alpha:kiwi_display(2) ? 1 : 0.75];
     [color setFill];
+    if (values[index].state == MARK_RUNNING && kiwi_display(3)) {  // two dots, not a line: it still runs
+      [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMinX(rect), NSMinY(rect), 2.5, 3)] fill];
+      [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMinX(rect) + 3.5, NSMinY(rect), 2.5, 3)] fill];
+      continue;
+    }
     [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:1.5 yRadius:1.5] fill];
   }
 }
@@ -418,12 +428,13 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
 
 // A program's progress along the top of its pane. Core Animation moves the
 // segment by itself, so waiting costs the terminal nothing.
-@interface KiwiCocoaProgress : NSView
+@interface KiwiCocoaProgress : NSView <KiwiRestyled>
 - (void)show:(int)state percent:(double)percent;
 @end
 
 @implementation KiwiCocoaProgress {
   CALayer *track, *fill;
+  CAShapeLayer *gaps;
   int state;
   double percent;
 }
@@ -434,27 +445,22 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
   self.layer.masksToBounds = YES;
   track = [CALayer layer];
   fill = [CALayer layer];
-  track.opacity = 0.22;
+  gaps = [CAShapeLayer layer];
   fill.anchorPoint = CGPointMake(0, 0.5);
   [self.layer addSublayer:track];
   [self.layer addSublayer:fill];
+  [self.layer addSublayer:gaps];
   [self setAccessibilityElement:YES];
   [self setAccessibilityRole:NSAccessibilityProgressIndicatorRole];
   [self setAccessibilityLabel:@"Program progress"];
-  [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(place)
-    name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
   return self;
 }
-
-- (void)dealloc {
-  [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
-  [super dealloc];
-}
+- (void)kiwiRestyle { if (state != 0) [self place]; }
 
 - (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
 
 - (void)place {
-  BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  BOOL still = kiwi_display(0);
   NSRect bounds = self.bounds;
   CGFloat width = NSWidth(bounds), middle = NSMidY(bounds);
   BOOL moving = state == 1 && percent < 0;
@@ -467,7 +473,17 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
   [CATransaction begin];
   [CATransaction setDisableActions:still || fill.bounds.size.width == 0 || moving];
   [CATransaction setAnimationDuration:0.25];
+  track.opacity = kiwi_display(2) ? 0.5 : 0.22;
   track.backgroundColor = fill.backgroundColor = color.CGColor;
+  gaps.path = NULL;
+  if (kiwi_display(3) && (state == 2 || state == 3)) {  // dashes for waiting, dots for failed, a whole line while it works
+    CGMutablePathRef cuts = CGPathCreateMutable();
+    CGFloat step = state == 2 ? 6 : 18;
+    for (CGFloat x = step - 3; x < width; x += step) CGPathAddRect(cuts, NULL, CGRectMake(x, 0, 3, NSHeight(bounds)));
+    gaps.path = cuts;
+    CGPathRelease(cuts);
+    gaps.fillColor = NSColor.windowBackgroundColor.CGColor;
+  }
   track.frame = bounds;
   fill.bounds = CGRectMake(0, 0, length, NSHeight(bounds));
   fill.position = CGPointMake(0, middle);
@@ -501,6 +517,7 @@ typedef struct { int region, state, y; } KiwiCocoaMark;
   percent = value;
   [self setAccessibilityValue:value >= 0 ? @(value / 100) : nil];
   [self setAccessibilityLabel:next == 2 ? @"Program failed" : next == 3 ? @"Program waiting" : @"Program progress"];
+  [self setAccessibilityValueDescription:value >= 0 ? [NSString stringWithFormat:@"%.0f percent", value] : @"no percentage"];
   [self place];
 }
 @end
@@ -548,6 +565,39 @@ static void cancel_divider(KiwiCocoaChrome *chrome, NSView *control) {
   divider.dragging = NO;
 }
 
+static NSNumber *place_control(KiwiCocoaChrome *chrome, const KiwiCocoaChromeItem *item) {
+  NSNumber *key = @(((uint64_t)item->kind << 32) | (uint32_t)item->id);
+  NSView *control = chrome.controls[key];
+  if (control == nil) {
+    control = control_for(chrome, item);
+    chrome.controls[key] = control;
+    [chrome addSubview:control positioned:item->kind == HINT ? NSWindowAbove : NSWindowBelow relativeTo:nil];
+  }
+  control.frame = NSMakeRect(item->x, item->y, item->width, item->height);
+  if (item->kind == SCROLLBAR) {
+    KiwiCocoaScrollback *scroller = (KiwiCocoaScrollback *)control;
+    scroller.maximum = fmax(0, item->upper - item->page);
+    scroller.knobProportion = item->upper > 0 ? fmin(1, fmax(0, item->page / item->upper)) : 1;
+    double value = scroller.maximum > 0 ? fmin(1, fmax(0, item->value / scroller.maximum)) : 0;
+    if (!scroller.dragging && value != scroller.doubleValue) {
+      scroller.doubleValue = value;
+      [scroller reveal];
+    }
+  } else if (item->kind == COMMAND_MAP) {
+    [(KiwiCocoaCommandMap *)control setMarks:item->marks count:item->marks != NULL ? item->mark_count : 0];
+  } else if (item->kind == PROGRESS) {
+    [(KiwiCocoaProgress *)control show:(int)item->upper percent:item->value];
+  } else if (item->kind == HINT) {
+    NSButton *hint = (NSButton *)control;
+    hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";
+    hint.contentTintColor = item->value != 0 ? NSColor.controlAccentColor : NSColor.labelColor;
+    NSString *name = [NSString stringWithFormat:@"Hint %@", hint.title], *help = [NSString stringWithFormat:@"Press %@", hint.title];
+    hint.accessibilityLabel = hint.cell.accessibilityLabel = name;
+    hint.accessibilityHelp = hint.cell.accessibilityHelp = help;
+  }
+  return key;
+}
+
 void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *items, size_t count,
                                 KiwiCocoaChromeAction callback) {
   @autoreleasepool {
@@ -581,34 +631,7 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
     for (size_t index = 0; index < count; ++index) {
       const KiwiCocoaChromeItem *item = &items[index];
       if (item->kind < SCROLLBAR || item->kind > PROGRESS || item->id <= 0 || item->width <= 0 || item->height <= 0) continue;
-      NSNumber *key = @(((uint64_t)item->kind << 32) | (uint32_t)item->id);
-      [seen addObject:key];
-      NSView *control = chrome.controls[key];
-      if (control == nil) {
-        control = control_for(chrome, item);
-        chrome.controls[key] = control;
-        [chrome addSubview:control positioned:item->kind == HINT ? NSWindowAbove : NSWindowBelow relativeTo:nil];
-      }
-      control.frame = NSMakeRect(item->x, item->y, item->width, item->height);
-      if (item->kind == SCROLLBAR) {
-        KiwiCocoaScrollback *scroller = (KiwiCocoaScrollback *)control;
-        scroller.maximum = fmax(0, item->upper - item->page);
-        scroller.knobProportion = item->upper > 0 ? fmin(1, fmax(0, item->page / item->upper)) : 1;
-        double value = scroller.maximum > 0 ? fmin(1, fmax(0, item->value / scroller.maximum)) : 0;
-        if (!scroller.dragging && value != scroller.doubleValue) {
-          scroller.doubleValue = value;
-          [scroller reveal];
-        }
-      } else if (item->kind == COMMAND_MAP) {
-        [(KiwiCocoaCommandMap *)control setMarks:item->marks count:item->marks != NULL ? item->mark_count : 0];
-      } else if (item->kind == PROGRESS) {
-        [(KiwiCocoaProgress *)control show:(int)item->upper percent:item->value];
-      } else if (item->kind == HINT) {
-        NSButton *hint = (NSButton *)control;
-        hint.title = item->label != NULL ? [NSString stringWithUTF8String:item->label] ?: @"" : @"";
-        hint.contentTintColor = item->value != 0 ? NSColor.controlAccentColor : NSColor.labelColor;
-        [hint setAccessibilityLabel:[NSString stringWithFormat:@"Terminal hint %@", hint.title]];
-      }
+      [seen addObject:place_control(chrome, item)];
     }
     for (NSNumber *key in chrome.controls.allKeys) {
       if ([seen containsObject:key]) continue;
@@ -617,6 +640,25 @@ void kiwi_cocoa_workspace_chrome(GLFWwindow *window, const KiwiCocoaChromeItem *
       [control removeFromSuperview];
       [chrome.controls removeObjectForKey:key];
     }
+  }
+}
+
+// Every control beside the text, for the checks, in no window. The caller keeps it.
+NSView *kiwi_cocoa_chrome_sample(void) {
+  @autoreleasepool {
+    KiwiCocoaChrome *chrome = [[KiwiCocoaChrome alloc] initWithFrame:NSMakeRect(0, 0, 420, 150)];
+    [chrome setAccessibilityElement:YES];
+    [chrome setAccessibilityRole:NSAccessibilityGroupRole];
+    [chrome setAccessibilityLabel:@"Terminal controls"];
+    chrome.controls = [NSMutableDictionary dictionary];
+    static const KiwiCocoaMapMark marks[] = { { 1, MARK_QUIET, 20, "ls" }, { 2, MARK_FAILED, 50, "make test, failed" }, { 3, MARK_RUNNING, 100, "npm run dev, running" } };
+    const KiwiCocoaChromeItem items[] = {
+      { PROGRESS, 1, 0, 0, 400, 3, 60, 1, 0, NULL, NULL, 0 }, { PROGRESS, 2, 0, 12, 400, 3, 60, 2, 0, NULL, NULL, 0 }, { PROGRESS, 3, 0, 24, 400, 3, 60, 3, 0, NULL, NULL, 0 },
+      { SCROLLBAR, 4, 406, 0, 14, 150, 100, 400, 100, NULL, NULL, 0 }, { COMMAND_MAP, 5, 396, 0, 9, 150, 0, 0, 0, NULL, marks, 3 },
+      { HINT, 6, 20, 60, 26, 18, 1, 0, 0, "a", NULL, 0 }, { HINT, 7, 60, 60, 26, 18, 0, 0, 0, "s", NULL, 0 }, { VERTICAL_DIVIDER, 8, 200, 40, 8, 110, 0, 0, 0, NULL, NULL, 0 },
+    };
+    for (size_t index = 0; index < sizeof(items) / sizeof(items[0]); ++index) place_control(chrome, &items[index]);
+    return chrome;
   }
 }
 

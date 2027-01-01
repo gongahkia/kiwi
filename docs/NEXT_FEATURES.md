@@ -179,7 +179,7 @@ For each new or changed feature:
 
 The menu bar item, notch panel and shaders follow this.
 [The inventory](evidence/2027-01-01-configurable-features.md) lists what the other features
-still lack, with proposed settings. None of those are built yet.
+got on 2 January 2027, and what stays in the file only.
 
 ## Live review and next batch, agreed 2027-01-01
 
@@ -218,7 +218,8 @@ Agreed on 2 January 2027, before any more new features. In order:
 2. **Speed.** Rerun the Ghostty comparison on the merged build, then heavy colored and Unicode output,
    startup, and what the new features cost while idle and typing.
 3. **Mac polish.** VoiceOver on every panel, the Mac's own double-click speed and display settings, and
-   settings for values that are fixed today.
+   settings for values that are fixed today. Built on 2 January; listening with VoiceOver and trying each
+   display setting in a window are left ([note](evidence/2027-01-02-panels-and-display-settings.md)).
 4. **Scripting.** Main menu items from Lua, AppleScript at the level of `kiwi ctl`, and a trial with a real
    coding agent.
 5. **Browser preview.** Real development servers, find in page, page errors to the notes or an agent,

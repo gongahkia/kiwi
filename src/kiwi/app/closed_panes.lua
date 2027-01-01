@@ -13,9 +13,9 @@
 --   destroy(session)       terminate a session for good
 --   restore(session)       rebind a returning session to the window
 --   restored(pane_id)      refresh the layout and focus the pane
+local Tuning = require("kiwi.tuning")
 local ClosedPanes = {}
 ClosedPanes.__index = ClosedPanes
-ClosedPanes.maximum = 8
 
 function ClosedPanes.new(context)
   return setmetatable({ context = context, entries = {} }, ClosedPanes)
@@ -42,7 +42,7 @@ local function keep(self, entry)
   entry.closed_at = self.context.now()
   entry.deadline = entry.closed_at + self.context.seconds()
   self.entries[#self.entries + 1] = entry
-  while #self.entries > ClosedPanes.maximum do discard(self, table.remove(self.entries, 1)) end
+  while #self.entries > Tuning.undo_close_count do discard(self, table.remove(self.entries, 1)) end
   return true
 end
 

@@ -13,6 +13,7 @@ local function set(permission, names) for name in names:gmatch("%S+") do Feature
 Features.product, Features.refused = {}, {
   ["quit-application"] = "it asks in a dialog that would hold up every window; use close-window",
   ["toggle-secure-input"] = "only the person at the keyboard may turn the password protection on or off",
+  ["focus-notch-panel"] = "it takes the keyboard; use toggle-notch-panel to show it",
   ["follow-file"] = "it opens a file dialog; use pin with file",
 }
 set("control", [[add-output-to-notes add-to-notes browse-command-blocks clear-scrollback close-pane command-palette compare-clipboard

@@ -240,8 +240,15 @@ final class NotesText: NSTextView {
   override func resignFirstResponder() -> Bool { panel?.note?.save(); return super.resignFirstResponder() }
 }
 
-/// The left edge, which changes the width.
+/// The left edge, which changes the width. From the keyboard, Settings does.
 private final class NotesEdge: NSView {
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .splitter }
+  override func accessibilityLabel() -> String? { "Width of the notes" }
+  override func accessibilityValue() -> Any? { superview.map { Int($0.bounds.width) } }
+  private func wider(_ by: CGFloat) -> Bool { kiwiNotes.report("width \(Int((superview?.bounds.width ?? 0) + by))"); return true }
+  override func accessibilityPerformIncrement() -> Bool { wider(20) }
+  override func accessibilityPerformDecrement() -> Bool { wider(-20) }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
   override func mouseDown(with event: NSEvent) {}
   override func mouseUp(with event: NSEvent) {}
@@ -264,10 +271,10 @@ private final class NotesEdge: NSView {
     material = .sidebar; blendingMode = .withinWindow; state = .followsWindowActiveState
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Notes")
     scope.segmentStyle = .rounded; scope.controlSize = .small; scope.font = .systemFont(ofSize: 11); scope.target = self; scope.action = #selector(picked)
-    scope.setAccessibilityLabel("Which notes")
+    kiwiName(scope, "Which notes")
     for (button, symbol, label, action) in [(send, "text.insert", "Put at Prompt (⌘↩)", #selector(insert)), (more, "ellipsis.circle", "More", #selector(showMore)), (close, "xmark", "Close Notes", #selector(shut))] {
       button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-      button.isBordered = false; button.contentTintColor = .secondaryLabelColor; button.toolTip = label; button.setAccessibilityLabel(label)
+      button.isBordered = false; button.contentTintColor = .secondaryLabelColor; button.toolTip = label; kiwiName(button, label)
       button.target = self; button.action = action
       addSubview(button)
     }
@@ -329,7 +336,7 @@ private final class NotesEdge: NSView {
     text.usesFindBar = true; text.isIncrementalSearchingEnabled = true
     text.isAutomaticQuoteSubstitutionEnabled = false; text.isAutomaticDashSubstitutionEnabled = false // a command must stay as typed
     text.isAutomaticTextReplacementEnabled = false; text.isAutomaticSpellingCorrectionEnabled = false; text.isAutomaticLinkDetectionEnabled = false
-    text.setAccessibilityLabel("Note")
+    text.setAccessibilityLabel(shared ? "Shared note" : "Note for \(place?.title ?? "this project")"); text.setAccessibilityHelp(hint)
     style()
     text.frame = NSRect(origin: .zero, size: scroll.contentSize)
     scroll.documentView = text
@@ -341,11 +348,12 @@ private final class NotesEdge: NSView {
     text.isContinuousSpellCheckingEnabled = kiwiNotes.style.spelling; text.isGrammarCheckingEnabled = false
   }
   func refresh() {
+    if let problem = note?.problem, problem != message.stringValue, window != nil { kiwiSay(problem, urgent: true) }
     message.stringValue = note?.problem ?? ""; message.isHidden = message.stringValue.isEmpty
     text.isEditable = note?.readOnly != true
     needsLayout = true
   }
-  func say(_ words: String) { message.stringValue = words; message.isHidden = false; needsLayout = true }
+  func say(_ words: String) { kiwiSay(words); message.stringValue = words; message.isHidden = false; needsLayout = true }
 
   func focus() { window?.makeFirstResponder(text) }
   func leave() { window?.makeFirstResponder(window?.contentView) }
@@ -567,7 +575,7 @@ public func kiwi_notes_test(_ pointer: UnsafeMutableRawPointer?, _ request: Unsa
     let parts = rest.split(separator: " ", maxSplits: 3).map(String.init), size = NSSize(width: Double(parts[0])!, height: Double(parts[1])!)
     guard let place = try? JSONDecoder().decode(NotesPlace.self, from: Data(body.utf8)) else { return nil }
     let view = NotesPanel(frame: NSRect(origin: .zero, size: size)); kiwiNotes.panels.add(view)
-    return kiwiNotes.hand(drawOffscreen(view, dark: parts[2] == "dark", to: parts[3]) { view.show(place); view.refresh() } ? "drawn" : "failed")
+    return kiwiNotes.hand(drawOffscreen(view, look: parts[2], to: parts[3]) { view.show(place); view.refresh() } ? "drawn" : "failed")
   default: // in the window
     guard let view = panel(owner(pointer)), view.superview != nil else { return kiwiNotes.hand("closed") }
     if verb == "insert" { view.text.insertText(body, replacementRange: NSRange(location: NSNotFound, length: 0)) }
@@ -578,22 +586,3 @@ public func kiwi_notes_test(_ pointer: UnsafeMutableRawPointer?, _ request: Unsa
   return kiwiNotes.hand("")
 }
 
-/// Draws a view into a PNG file without showing a window.
-@MainActor func drawOffscreen(_ view: NSView, dark: Bool, to path: String, prepare: () -> Void) -> Bool {
-  let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.frame.size), styleMask: [.borderless], backing: .buffered, defer: true)
-  window.isReleasedWhenClosed = false
-  window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-  window.contentView = view
-  prepare()
-  view.layoutSubtreeIfNeeded()
-  guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return false }
-  image.size = view.bounds.size
-  window.appearance?.performAsCurrentDrawingAppearance {
-    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-    NSColor.windowBackgroundColor.setFill(); view.bounds.fill()
-    NSGraphicsContext.restoreGraphicsState()
-  }
-  view.cacheDisplay(in: view.bounds, to: image)
-  return (try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
-}

@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local Tuning = require("kiwi.tuning")
 local Packing = require("kiwi.renderer.packing")
 local Paths = require("kiwi.paths")
 local Passes = require("kiwi.renderer.passes")
@@ -38,8 +39,6 @@ end
 local function string_view(value)
   return ffi.new("WGPUStringView", { data = value, length = #value })
 end
-
-local cursor_blink_interval = 0.5
 
 Renderer.select_glyph = PreparedFrame.select_glyph
 Renderer.pack_cell = PreparedFrame.pack_cell
@@ -418,9 +417,13 @@ function Renderer:can_present(model)
   return not self.context.window.minimized and (model.modes == nil or model.modes.synchronized_output ~= true)
 end
 
-function Renderer:cursor_blink_delay(model)
+-- Seconds until the cursor appears or disappears.
+function Renderer:cursor_blink_delay(model, time)
   local cursor = Renderer.cursor_descriptor(self, model)
-  if cursor.visible and cursor.blink and Renderer.can_present(self, model) then return cursor_blink_interval end
+  if cursor.visible and cursor.blink and Renderer.can_present(self, model) then
+    local wait = time and self.prepared_frame and select(2, self.prepared_frame:blink(cursor, time))
+    return wait or Tuning.cursor_blink_interval
+  end
   return nil
 end
 
@@ -778,7 +781,7 @@ function Renderer:finish_frame(model, time)
   self.invalidation:consume_success(time)
   if self.prepared_frame.shine_started then self.invalidation:request("selection") end
   self.extension_manager:consume_animations(time)
-  local cursor_blink_delay = self:cursor_blink_delay(model)
+  local cursor_blink_delay = self:cursor_blink_delay(model, time)
   if cursor_blink_delay then self:schedule_animation("cursor", time, cursor_blink_delay) end
   if model.kitty_graphics and type(model.kitty_graphics.animation_delay) == "function" then
     local kitty_animation_delay = model.kitty_graphics:animation_delay(time)

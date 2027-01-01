@@ -126,10 +126,14 @@ scrollback-limit = 4000
 rewind-memory = 8
 scrollbar = always
 command-map = true
+command-map-show = all
+rewind-pause = 3
 progress-bar = true
 drag-to-merge = shift
 overview-pinch = true
 peek = true
+peek-delay = 0.25
+peek-show = files, images, colors, commits
 command-timer = true
 command-timer-after = 5
 widgets = true
@@ -153,12 +157,17 @@ dock-badge = true
 notify-on-program-status = never
 program-status-sound = false
 undo-close-seconds = 10
+undo-close-count = 8
+pin-delay = 0.3
+key-sequence-timeout = 1
+search-all-length = 20
 quick-terminal-position = top
 quick-terminal-size = 50%
 quick-terminal-autohide = true
 quick-terminal-animation-duration = 0.2
 menu-bar-item = false
 menu-bar-commands = true
+menu-bar-after = 2
 menu-bar-icon = filled
 menu-bar-badge = color
 menu-bar-animation = true
@@ -188,6 +197,9 @@ palette-recent-commands = 8
 command-history = session
 command-history-days = 90
 inbox = false
+inbox-after = 10
+inbox-width = 272
+inbox-show = waiting, working, settled
 notes-sidebar = false
 notes-scope = project
 notes-width = 320
@@ -211,6 +223,7 @@ compare-context = 3
 compare-font-size = 12
 agent-changes = true
 keep-awake-while-working = true
+keep-awake-quiet-minutes = 10
 macos-option-as-alt = false
 macos-applescript-access = state, control
 macos-auto-secure-input = true
@@ -218,10 +231,13 @@ clipboard-paste-protection = careful
 watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
+cursor-blink-interval = 0.5
 minimum-contrast = 1
 window-padding-x = 6
 window-padding-y = 6
 mouse-hide-while-typing = false
+mouse-scroll-multiplier = 1
+word-separators = paths
 copy-on-select = false
 copy-format = rich
 cursor-click-to-move = true
@@ -281,7 +297,8 @@ uses the main family's own. `font-features` lists OpenType features, for example
 turns it off, and `=` picks a variant.
 
 `cursor-style` is `block`, `bar`, or `underline`, and `cursor-style-blink` sets
-whether it blinks. A program such as vim can still choose its own, and gives
+whether it blinks. It is on for `cursor-blink-interval` seconds and off for as many, and
+always shown while it moves; **Prefer non-blinking cursor** in macOS keeps it still. A program such as vim can still choose its own, and gives
 yours back when it resets the cursor.
 
 `minimum-contrast` keeps text readable against its background. It is a ratio
@@ -292,6 +309,12 @@ hidden, and box drawing keeps its colors.
 `window-padding-x` and `window-padding-y` are the space beside and above and
 below the panes, in points. `mouse-hide-while-typing = true` hides the pointer
 until the mouse moves. All of these apply on reload.
+
+`mouse-scroll-multiplier` is how far the wheel or trackpad scrolls, here and in the programs
+in the terminal: 1 is what macOS says, 0.1 to 10. A double click is as fast as macOS is set to.
+It selects a word, and `word-separators` says what ends one: with `paths` a whole path, link or
+flag is selected, with `words` only letters, digits and `_`, or list the characters yourself, as in
+`word-separators = "/.:"`. Spaces always end a word.
 
 `mouse-shift-capture` chooses what a primary-button Shift drag does while an
 application has enabled DEC mouse tracking. The default `false` makes Shift a
@@ -332,7 +355,8 @@ command, its exit status and how long it took. When several commands share a
 place, a failure is the one shown. The strip keeps 8 points clear beside each
 pane's text, part of which is the window's padding, so it covers neither text
 nor the scroll bar. It is hidden on the alternate screen. The map covers the last
-256 commands that are still in the history. `command-map = false` turns it off
+256 commands that are still in the history. `command-map-show = failed` marks
+only failures, and `command-map = false` turns it off
 and gives the room back.
 
 The **command timer** shows how long the active pane's command has been running,
@@ -387,7 +411,7 @@ last run, and what it will do next.
 
 While the command runs, other keys go to it. The rules:
 
-- It watches the command's folder and everything below it, and runs about 0.3 s
+- It watches the command's folder and everything below it, and runs `pin-delay` seconds (0.3; 0.1 to 10)
   after the last change (2 s at most while files keep changing), one run at a time.
 - Changes in `.git`, `node_modules` and editor swap files do not count, nor does
   whatever `.gitignore` covers. Outside a git repository Kiwi skips usual build and
@@ -532,7 +556,7 @@ never ask.
 ### Undo close
 
 Closing a pane or tab whose shell is idle keeps it, out of sight, for
-`undo-close-seconds` (default 10, at most 600). Undo Close
+`undo-close-seconds` (default 10, at most 600), and up to `undo-close-count` of them (default 8, 1 to 32). Undo Close
 (`Ctrl+Shift+Alt+T`, `⇧⌘T` on macOS, the command palette, or `kiwi ctl NAME undo-close
 WINDOW`) brings back the most recent one with its scrollback and shell intact:
 a pane returns beside the pane it was next to, or in a new tab when that pane
@@ -629,7 +653,7 @@ sequence to `none` to remove it, or use
 `keybind = clear` before later directives to start from an empty local action
 map. Kiwi rejects bindings where one sequence is a prefix of another, rather
 than delay an action ambiguously. A prefix is consumed locally and must be
-completed within one second; an unmatched later chord clears it and can begin a
+completed within `key-sequence-timeout` seconds (1; 0.2 to 5) of the one before; an unmatched later chord clears it and can begin a
 new configured sequence. Pending input clears on focus loss, a successful
 configuration reload, or Kitty keyboard flag 8. Product actions are not consumed while the
 terminal has negotiated Kitty keyboard flag 8, so disambiguated application
@@ -1958,7 +1982,10 @@ and external diff programs. Large files are read only in part.
 so Peek shows only colors there. The same goes for text a remote command left
 behind, and for tmux, screen and Zellij, which do not say where a pane's text
 comes from. A program that uses the mouse itself, such as an editor, gets no
-peeks. `peek = false` turns it off.
+peeks.
+
+`peek-delay` is how long to point first, 0 to 2 seconds. `peek-show` lists what is shown: `files` (and
+folders), `images`, `colors` and `commits`. `peek = false` turns it off.
 
 ## Rewind
 
@@ -1974,7 +2001,8 @@ the bottom of the pane, and the pane shows what was on screen at that moment.
 | Go to the previous or next change on screen | `Left`, `Right`; hold to go faster |
 | Go to the previous or next command | `Option+Left`, `Option+Right`, or click a mark |
 | Go to the oldest moment, or to now | `Home`, `End` |
-| Play or pause | `Space`, or the play button; the button beside it switches between 1×, 4× and 16× |
+| Play or pause | `Space`, or the play button |
+| Play at 1×, 4× or 16× | `S`, or the button beside it |
 | Return to the present | `Esc`, `Command+Shift+R`, or **Now** |
 
 The label says how far back you are, for example "Viewing 2 minutes ago", with
@@ -1987,7 +2015,7 @@ gray is anything else, as in the command map. Marks need shell integration.
   shown, and keeps its query as you move.
 - The text is drawn a little smaller, so the whole screen fits above the timeline.
 - Pauses longer than 3 seconds are shortened to 3 seconds on the timeline and
-  in playback. The times in the labels are the real ones.
+  in playback. `rewind-pause` changes that for what is recorded afterwards; 0 keeps them whole. The times in the labels are the real ones.
 - Choosing another pane, opening a command tool or reloading the configuration
   returns to the present.
 
@@ -2086,6 +2114,7 @@ command still runs, as it does in the app menu.
 | `menu-bar-states` | all | What changes the icon: `waiting`, `failed`, `running`, or `none` |
 | `menu-bar-show` | all | What the menu has: `waiting`, `running`, `failed`, `show-kiwi`, `new-window`, `quick-terminal`, `overview`, `about`, or `none`. Settings and Quit always stay |
 | `menu-bar-list-length` | `8` | Entries in each list, 1 to 30 |
+| `menu-bar-after` | `2` | Seconds a command must run to be listed, here and under Working in the inbox; 1 to 3600 |
 | `menu-bar-failed-minutes` | `10` | How long a failure you have looked at stays; 0 to 1440 |
 
 Commands can contain secrets. They appear only in the opened menu, shortened,
@@ -2141,6 +2170,10 @@ promise that.
 Command text is visible in the opened panel, also on a shared screen.
 `menu-bar-commands = false` hides it here too. Passwords are never typed in the panel.
 **Kiwi > Show in the Notch** (`toggle-notch-panel`) shows or hides it until you quit.
+
+**Kiwi > Focus Notch** (`focus-notch-panel`) opens it with the keyboard in it: arrows or Tab
+choose, Return shows the pane or presses the button, a number gives that answer, and Escape
+goes back to where you typed. Otherwise the panel never takes the keyboard.
 
 ## Mascot
 
@@ -2208,7 +2241,7 @@ has three parts, for ordinary commands as well as coding agents:
 - **Settled:** failures you have seen and agents at their prompt.
 
 Click a row to go to its pane. By keyboard: the arrows select, Return goes to the pane or
-into the reply field, `A` approves, `D` declines, a digit takes that choice, `S` settles
+into the reply field, `A` approves, `D` declines, `M` shows more choices, a digit takes that choice, `S` settles
 a finished one, `/` searches and Escape goes back to the terminal. Press Command+I
 again there to close it. Windows under 560 points wide do not show it, and neither
 does the quick terminal. `inbox = true` opens it when Kiwi starts.
@@ -2218,6 +2251,13 @@ without capitals also finds capitals. Up to 20 of the latest matches are listed 
 pane; Return opens the first, and a click goes to the line and selects it. If a
 full-screen program such as an editor is open, only its screen is searched. Accented
 letters match only in the same case.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `inbox-show` | all | The parts shown: `waiting` (Needs You), `working`, `settled` |
+| `inbox-after` | `10` | Seconds a finished command must have taken to be listed; 1 to 3600 |
+| `inbox-width` | `272` | 220 to 480 points |
+| `search-all-length` | `20` | Matches listed for each pane, 5 to 100 |
 
 The actions are `show-inbox` and `search-all-tabs`.
 
@@ -2274,8 +2314,9 @@ or text. The notes have the same three commands in their own menu.
 
 Texts are shown side by side or inline. Changed words are marked, unchanged stretches are
 folded (click to open), and spaces can be ignored at line ends or everywhere. Command+G and
-Shift+Command+G, or `n` and `p`, go to the next and previous change. Drag over lines and press
-Command+C to copy from that side; the buttons at the top copy a whole side. What you choose in
+Shift+Command+G, or `n` and `p`, go to the next and previous change. The up and down arrows
+choose a line, with Shift several, left and right change sides, and Return opens a fold. Drag over
+lines or choose them and press Command+C to copy from that side; the buttons at the top copy a whole side. What you choose in
 the window lasts until you quit or change the setting.
 
 | Setting | Values |
@@ -2398,7 +2439,7 @@ this off.
 
 **Staying awake.** While an agent works the Mac does not go to sleep by itself. The
 display still turns off, and closing the lid still sleeps. It ends when the agent
-finishes, asks something or prints nothing for ten minutes.
+finishes, asks something or prints nothing for ten minutes (`keep-awake-quiet-minutes`, 1 to 120).
 `keep-awake-while-working = false` turns it off.
 
 ## Project spaces
@@ -2658,6 +2699,26 @@ panes. It does not enable background blur or change window decorations.
 The GLFW host requests an alpha-capable framebuffer and selects a supported
 surface alpha mode. macOS/Metal is verified locally. An unsupported surface rejects the configuration instead of silently ignoring it.
 Native GPU readback is available with `make appearance-smoke`.
+
+## Accessibility
+
+Kiwi follows what is set in **System Settings > Accessibility > Display**, and changes as soon
+as you change it there:
+
+| macOS setting | In Kiwi |
+| --- | --- |
+| Reduce motion | Panels appear without moving, marks and the mascot stand still, scroll bars go without a fade |
+| Reduce transparency | `background-opacity` is ignored and the terminal is solid |
+| Increase contrast | Lines around cards, fields and panes, darker small text, a thicker mark for the keyboard |
+| Differentiate without color | Failed and waiting parts of charts, timelines and progress lines are hatched or broken, and changed words in Compare are underlined |
+
+The accent color, the scroll bar setting and the double-click speed follow macOS too.
+
+Every panel works by keyboard. Turn on **Keyboard navigation** in System Settings > Keyboard to
+reach buttons with Tab, as in other apps. VoiceOver reads each control with its name and state,
+and the key that does the same where there is one. What changes by itself, such as the number of
+results, is said once it stops changing. What a person hears has not been tried with VoiceOver
+yet; `docs/ACCESSIBILITY.md` says what is checked.
 
 ## Custom shaders
 

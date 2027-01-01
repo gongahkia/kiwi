@@ -277,6 +277,11 @@ test-core:
 test-palette: native
 	$(LUAJIT) src/kiwi/test_palette.lua
 
+.PHONY: test-panels
+test-panels: native # draws every panel without a window into .build/panels, and checks names and keyboard access
+	@mkdir -p .build/panels
+	$(LUAJIT) src/kiwi/test_panels.lua .build/panels
+
 .PHONY: test-compiled-code
 test-compiled-code:
 	$(LUAJIT) src/kiwi/test_compiled_code.lua
@@ -425,7 +430,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-palette test-agent-changes test-text-tools test-browser test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-control-api test-cocoa-pane-gesture test-regex-oracle test-shaders terminfo
+check: test test-compiled-code test-palette test-panels test-agent-changes test-text-tools test-browser test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-control-api test-cocoa-pane-gesture test-regex-oracle test-shaders terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

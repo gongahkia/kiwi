@@ -17,7 +17,8 @@ The agreed new features, their order and the reasoning are in
    ([notes](evidence/2026-12-30-macos-scroll-bar.md)). Try an input method
    inside a key mode.
 3. **Accessibility.** The external client needs an existing Accessibility
-   grant, and VoiceOver needs a person. Commands are under
+   grant, and VoiceOver needs a person, also for the panels
+   ([what to listen for](evidence/2027-01-02-panels-and-display-settings.md)). Commands are under
    [MacBook verification](#macbook-verification-on-resume).
 4. **Smaller CLI items** from the [Rex audit](evidence/2026-12-16-rex-audit.md):
    distinct exit statuses, shell completion, and sending a named key.

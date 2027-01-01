@@ -1,4 +1,5 @@
 local Activity = require("kiwi.app.activity")
+local Tuning = require("kiwi.tuning")
 local PaneLayout = require("kiwi.app.pane_layout")
 local Status = require("kiwi.terminal.command_status")
 local Terminal = require("kiwi.session.terminal")
@@ -35,7 +36,7 @@ function Chrome:update_map(id, model, height, spec)
     return map ~= nil and #map.marks > 0
   end
   local size, bottom = model.scrollback:size(), model.primary.rows[model.rows - 1].line_id
-  if map and map.regions == regions and map.revision == regions.revision and map.height == height and map.rows == model.rows then
+  if map and map.regions == regions and map.revision == regions.revision and map.height == height and map.rows == model.rows and map.shown == Tuning.command_map_show then
     if map.size == size and map.bottom == bottom then return false end
     if #regions.regions == 0 then return false end
     local due = map.at + Chrome.map_seconds
@@ -43,7 +44,7 @@ function Chrome:update_map(id, model, height, spec)
   end
   local marks = Status.marks(model, height)
   for _, mark in ipairs(marks) do mark.label = describe(mark) end
-  self.maps[id] = { regions = regions, revision = regions.revision, height = height, rows = model.rows, size = size,
+  self.maps[id] = { regions = regions, revision = regions.revision, height = height, rows = model.rows, shown = Tuning.command_map_show, size = size,
     bottom = bottom, at = spec.now or 0, marks = marks }
   return #marks > 0 or map ~= nil and #map.marks > 0
 end

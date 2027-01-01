@@ -107,6 +107,7 @@ private final class PaletteEntry {
     kind = String(parts[0]); title = String(parts[1]); detail = String(parts[2]); shortcut = String(parts[3]); icon = String(parts[4])
     weight = Int(parts[5]) ?? 0; first = parts[6] == "1"
   }
+  var spoken: String { [title, detail, label].filter { !$0.isEmpty }.joined(separator: ", ") }
   var isPath: Bool { detail.hasPrefix("/") || detail.hasPrefix("~") }
   var label: String { shortcut.isEmpty ? ["command": "Recent", "tab": "Tab", "project": "Project", "setting": "Settings"][kind] ?? "" : shortcut }
 }
@@ -173,6 +174,8 @@ private final class PaletteCell: NSTableCellView {
     key.alignment = .right
     icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
     addSubview(icon)
+    kiwiDecoration(icon, title, detail, key) // the cell says all of it at once
+    setAccessibilityElement(true); setAccessibilityRole(.staticText)
   }
   required init?(coder: NSCoder) { fatalError("not used") }
   override var backgroundStyle: NSView.BackgroundStyle { didSet { paint() } }
@@ -186,7 +189,7 @@ private final class PaletteCell: NSTableCellView {
     detail.stringValue = entry.detail; detail.lineBreakMode = entry.isPath ? .byTruncatingMiddle : .byTruncatingTail
     key.stringValue = words.isEmpty ? entry.shortcut : entry.label; // the headings say the kind
     key.font = .systemFont(ofSize: entry.shortcut.isEmpty ? 11 : 13)
-    setAccessibilityLabel([entry.title, entry.detail, entry.label].filter { !$0.isEmpty }.joined(separator: ", "))
+    setAccessibilityLabel(entry.spoken)
     paint(); needsLayout = true
   }
   private func paint() {
@@ -242,6 +245,7 @@ private final class PaletteCell: NSTableCellView {
     content.material = .menu; content.blendingMode = .behindWindow; content.state = .active
     panel.contentView = content
     let lens = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil) ?? NSImage())
+    kiwiDecoration(lens, hint) // what Return does is the field's help
     lens.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular); lens.contentTintColor = .secondaryLabelColor
     search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none; search.font = .systemFont(ofSize: 20); search.delegate = self
     search.cell?.isScrollable = true; search.cell?.wraps = false
@@ -312,8 +316,10 @@ private final class PaletteCell: NSTableCellView {
     } else { rows = paletteSearch(entries, query).map { .entry($0) } }
     table.reloadData()
     empty.isHidden = !rows.isEmpty
+    if rows.isEmpty, panel.isVisible { kiwiSaySoon("palette", "Nothing found") }
     glass.stringValue = words.isEmpty ? "" : rows.count == 200 ? "First 200 results" : rows.count == 1 ? "1 result" : "\(rows.count) results"
     if let first = rows.firstIndex(where: { if case .entry = $0 { return true }; return false }) { select(first) } else { hint.stringValue = "" }
+    glass.isHidden = glass.stringValue.isEmpty
     if !rows.isEmpty { table.scrollRowToVisible(0) }
   }
   fileprivate var chosen: PaletteEntry? { if rows.indices.contains(table.selectedRow), case .entry(let entry) = rows[table.selectedRow] { return entry }; return nil }
@@ -330,8 +336,9 @@ private final class PaletteCell: NSTableCellView {
       if !rows.indices.contains(row) { break }
       last = row
     }
-    select(last)
+    moving = true; select(last); moving = false
   }
+  private var moving = false // with the arrows, not by typing
   func invoke() {
     guard let entry = chosen else { NSSound.beep(); return }
     let index = UInt32(entry.index)
@@ -357,10 +364,11 @@ private final class PaletteCell: NSTableCellView {
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
     guard let entry = chosen else { return }
-    hint.stringValue = "↩  " + (paletteVerbs[entry.kind] ?? "Choose")
-    if NSWorkspace.shared.isVoiceOverEnabled, panel.isVisible { // the keyboard is in the field, so nobody would say it
-      NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [.announcement: entry.title, .priority: NSAccessibilityPriorityLevel.high.rawValue])
-    }
+    let verb = paletteVerbs[entry.kind] ?? "Choose"
+    hint.stringValue = "↩  " + verb
+    search.setAccessibilityHelp("Arrow keys choose a result, Return: \(verb)")
+    guard panel.isVisible else { return } // the keyboard is in the field, so nobody else would say it
+    if moving { kiwiSay(entry.spoken, urgent: true) } else { kiwiSaySoon("palette", words.isEmpty ? entry.spoken : "\(entry.spoken), \(glass.stringValue)", after: 0.5) }
   }
   @objc func clicked() { if table.clickedRow >= 0, table.clickedRow == table.selectedRow { invoke() } }
   func controlTextDidChange(_ notification: Notification) { refresh() }
@@ -387,17 +395,8 @@ private final class PaletteCell: NSTableCellView {
     }).joined(separator: "\n")
   }
   func picture(_ name: String, _ path: String) {
-    panel.appearance = NSAppearance(named: name == "dark" ? .darkAqua : .aqua)
     guard let content = panel.contentView else { return }
-    content.layoutSubtreeIfNeeded(); table.layoutSubtreeIfNeeded()
-    guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
-    panel.effectiveAppearance.performAsCurrentDrawingAppearance { // the material needs a window on screen
-      NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-      NSColor.windowBackgroundColor.setFill(); content.bounds.fill()
-      NSGraphicsContext.restoreGraphicsState()
-    }
-    content.cacheDisplay(in: content.bounds, to: image)
-    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    _ = drawOffscreen(content, look: name, to: path) { content.layoutSubtreeIfNeeded(); table.layoutSubtreeIfNeeded() }
   }
 }
 @MainActor private let kiwiPalette = KiwiPalette()

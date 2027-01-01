@@ -456,8 +456,8 @@ private func frosted(_ view: PeekView) -> NSVisualEffectView {
     panel.alphaValue = 0
     window.addChildWindow(panel, ordered: .above)
     self.panel = panel
-    NSAnimationContext.runAnimationGroup { $0.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12; panel.animator().alphaValue = 1 }
-    if stays { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: view.spoken, .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+    NSAnimationContext.runAnimationGroup { $0.duration = KiwiDisplay.still ? 0 : 0.12; panel.animator().alphaValue = 1 }
+    if stays { kiwiSay(view.spoken, urgent: true) }
   }
 
   /// Any key, click, scroll, or letting go of Command ends it, before the event goes where it was going.
@@ -552,6 +552,7 @@ public func kiwi_peek_picture(_ json: UnsafePointer<UInt8>, _ bytes: Int, _ path
   guard let request = try? JSONDecoder().decode(Request.self, from: Data(bytes: json, count: bytes)), let preview = Reader.load(request) else { return 0 }
   let view = PeekView(preview)
   view.appearance = NSAppearance(named: dark != 0 ? .darkAqua : .aqua)
+  kiwiAudit(view)
   let size = view.bounds.size
   guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return 0 }

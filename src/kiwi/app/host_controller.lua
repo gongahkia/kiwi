@@ -107,7 +107,7 @@ local function renderer_options(runtime_options, configuration, native_chrome)
     pass_budgets_enabled = not release_mode and os.getenv("KIWI_PASS_BUDGETS") == "1",
     inspector_enabled = not release_mode and os.getenv("KIWI_RENDER_INSPECTOR") == "1",
     inspector_selected_pass = not release_mode and os.getenv("KIWI_RENDER_INSPECTOR_PASS") or nil,
-    background_opacity = configuration.background_opacity,
+    background_opacity = configuration.solid and 1 or configuration.background_opacity,
     selection_color = configuration.selection_color,
     search_color = configuration.search_color,
     hyperlink_color = configuration.hyperlink_color,
@@ -214,8 +214,10 @@ function Controller.run(window, host, options)
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
     if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    candidate.solid = window.reduce_transparency ~= nil and window.reduce_transparency() -- Reduce Transparency
     return candidate, path
   end
+  if window.display_watch then window.display_watch() end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
     return candidate, path, ProductActions.new(candidate.keybindings, glfw, host.platform)
@@ -224,6 +226,7 @@ function Controller.run(window, host, options)
     window:destroy()
     error(configuration, 0)
   end
+  require("kiwi.tuning").apply(configuration)
   if options.lifecycle then options.lifecycle:mark("configuration-loaded") end
   if host.set_appearance then host.set_appearance(window, Config.window_appearance(configuration)) end
   if configuration.diagnostics_report then require("kiwi.diagnostics.usage_report").enable() end
@@ -278,7 +281,7 @@ function Controller.run(window, host, options)
     local PollSchedule = require("kiwi.app.poll_schedule")
     local OutputService = require("kiwi.process.output_service")
     local context_options = {
-      background_opacity = configuration.background_opacity,
+      background_opacity = configuration.background_opacity, solid = configuration.solid,
       custom_shaders = configuration.custom_shaders,
       custom_shader_animation = configuration.custom_shader_animation,
       framebuffer_capture = os.getenv("KIWI_FRAMEBUFFER_CAPTURE") == "1",
@@ -1728,12 +1731,13 @@ function Controller.run(window, host, options)
       panel.release()
       plan:activate()
       context:set_effects(effect)
-      context_options.background_opacity = reloaded.background_opacity
+      context_options.background_opacity, context_options.solid = reloaded.background_opacity, reloaded.solid
       context_options.custom_shaders = reloaded.custom_shaders
       context_options.custom_shader_animation = reloaded.custom_shader_animation
       font = plan.font
       local previous_effects = configuration.host_effects
       configuration, configuration_path = reloaded, path
+      require("kiwi.tuning").apply(configuration)
       if window.clipboard_toast and not reloaded.clipboard_toast then window:clipboard_toast() end
       if host.set_option_as_alt then host.set_option_as_alt(window, reloaded.macos_option_as_alt) end
       if host.set_appearance then host.set_appearance(window, Config.window_appearance(reloaded)) end
@@ -2241,6 +2245,7 @@ function Controller.run(window, host, options)
         end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
+        if action == "focus-notch-panel" then return options.application:focus_notch() end
         if action == "show-command-stats" then return options.application:show_command_stats(options.controller_id) end
         if action == "show-settings" then return options.application:show_settings() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
@@ -2859,6 +2864,7 @@ function Controller.run(window, host, options)
     end, function(event)
       if event.kind ~= "motion" or panel.view then panel.peek:cancel() end
       if event.kind == "wheel" and zoom_from_wheel(event) then return end
+      scrollback_wheel.scale(event)
       if panel.view then
         if panel.view.native then return end
         local active = workspace:active_pane()
@@ -3226,6 +3232,14 @@ function Controller.run(window, host, options)
         configuration_reload_requested = true
       end
       panel.step_ambient(system_appearance)
+      if window.reduce_transparency and window.reduce_transparency() ~= configuration.solid and panel.solid_asked ~= window.reduce_transparency() then
+        panel.solid_asked, configuration_reload_requested = window.reduce_transparency(), true
+      end
+      if window.steady_cursor and window.steady_cursor() ~= (panel.steady_cursor or false) then -- Prefer non-blinking cursor
+        panel.steady_cursor = window.steady_cursor()
+        require("kiwi.tuning").steady_cursor = panel.steady_cursor
+        for _, entry in ipairs(panel.entries()) do entry.renderer:invalidate("terminal") end
+      end
       if configuration_reload_requested then
         configuration_reload_requested = false
         configuration_status:acknowledge()
