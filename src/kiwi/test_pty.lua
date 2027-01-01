@@ -1481,7 +1481,8 @@ for _, shell in ipairs({ "zsh", "fish", "nu" }) do
         Assert.equal(entries[2].status, 1); Assert.equal(entries[3].command, "/bin/echo  'two  spaces'")
         local saved = assert(io.open(file, "rb")); local text = saved:read("*a"); saved:close()
         Assert.truthy(not text:find("unseen", 1, true) and not text:find("hunter2", 1, true))
-        local regions = #state.command_regions.regions
+        local function finished() local count = 0; for _, region in ipairs(state.command_regions.regions) do if region.finished_at then count = count + 1 end end; return count end
+        local before = finished() -- Nushell can draw its prompt again, which is a region too
         child:enqueue(assert(Panel.submission({ kind = "edit" }, state, Panel.prompt(state, child:is_foreground(), true), true, false, entries[1].command)))
         wait("the command at the prompt", function()
           for row = 0, state.rows - 1 do
@@ -1490,7 +1491,7 @@ for _, shell in ipairs({ "zsh", "fish", "nu" }) do
             if row == state.active_screen.cursor.row and table.concat(line):find("/bin/sleep 0.3", 1, true) then return true end
           end
         end)
-        Assert.equal(#state.command_regions.regions, regions); Assert.truthy(Panel.prompt(state, child:is_foreground()))
+        Assert.equal(finished(), before); Assert.truthy(Panel.prompt(state, child:is_foreground()))
       end)
       os.remove(file); os.remove(file .. ".lock")
       assert(ok, problem)

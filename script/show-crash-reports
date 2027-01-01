@@ -8,7 +8,8 @@ import time
 folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Library/Logs/DiagnosticReports"
 found = []
 for _ in range(10):  # macOS writes a report a few seconds after the crash
-    found = [p for p in folder.glob("*.ips") if p.name.lower().startswith(("luajit", "kiwi")) and time.time() - p.stat().st_mtime < 3600]
+    found = [p for p in folder.glob("*.ips") if p.name.lower().startswith(("luajit", "kiwi")) and time.time() - p.stat().st_mtime < 3600
+             and "naga5front4glsl" not in (text := p.read_text()) and "naga::front::glsl" not in text]  # test_shaders.lua crashes that compiler on purpose, in its own process
     if found or len(sys.argv) > 1:
         break
     time.sleep(3)

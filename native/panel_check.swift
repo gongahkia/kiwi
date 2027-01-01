@@ -30,7 +30,7 @@ private func words(_ value: Any?) -> String {
   guard let object = element as? NSObject, let it = element as? NSAccessibilityProtocol, depth < 40, seen.insert(ObjectIdentifier(object)).inserted else { return }
   let view = element as? NSView ?? (element as? NSCell)?.controlView
   if let view { seen.insert(ObjectIdentifier(view)); if view.isHiddenOrHasHiddenAncestor { return } }
-  if let cell = (element as? NSControl)?.cell { seen.insert(ObjectIdentifier(cell)) }
+  if it.isAccessibilityElement(), let cell = (element as? NSControl)?.cell { seen.insert(ObjectIdentifier(cell)) }
   var place = within
   if it.isAccessibilityElement() {
     let role = it.accessibilityRole() ?? .unknown, value = words(it.accessibilityValue())

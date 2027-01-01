@@ -303,7 +303,7 @@ private final class Note: Row {
     if !choices.isEmpty { y += 4 }
     field?.frame = NSRect(x: inner.minX, y: y, width: inner.width, height: 24)
   }
-  override func accessibilityChildren() -> [Any]? { [quote?.label].compactMap { $0 } + buttons + choices as [NSView] + ([more, field] as [NSView?]).compactMap { $0 } }
+  override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: [quote?.label].compactMap { $0 } + buttons + choices as [NSView] + ([more, field] as [NSView?]).compactMap { $0 }) } // on macOS 15 a button's cell speaks for it
   override func accessibilityValue() -> Any? {
     let parts = [item.progress.map { "\(Int($0)) percent" }, item.since.map { spokenAge(kiwiInbox.clock() - $0) }].compactMap { $0 }
     return parts.isEmpty ? nil : parts.joined(separator: ", ")

@@ -150,7 +150,7 @@ private extension Entry {
   }
   required init?(coder: NSCoder) { fatalError() }
   override func accessibilityRole() -> NSAccessibility.Role? { buttons.isEmpty ? .button : .group }
-  override func accessibilityChildren() -> [Any]? { buttons }
+  override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: buttons) }
   /// Numbers on the answers, while they are keys.
   func number(_ on: Bool) { for button in buttons { button.title = (on ? "\(button.tag)  " : "") + (button.toolTip ?? "") }; needsLayout = true }
   /// A question that can be answered here is shown whole, and so are its choices: nobody should approve half a command.
