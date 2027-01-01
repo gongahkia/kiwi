@@ -3447,7 +3447,7 @@ function Controller.run(window, host, options)
           end
         end
         shown = panel.entries()
-        local frame_paced = not window.resized and not frame_pacer:ready(now)
+        local frame_paced = not window.resized and not frame_pacer:ready(window:time()) -- not now: this turn's output took milliseconds of the wait
         if not frame_paced and compositor:needs_render(shown, now) and compositor:can_present(shown) then
           local frame_start = now
           local invalidation = (pacing or power) and renderer:invalidation_snapshot() or nil
