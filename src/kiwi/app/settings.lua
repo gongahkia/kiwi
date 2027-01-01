@@ -272,7 +272,7 @@ Settings.pages = {
       switch("browser", "Browser preview", "Command-Shift-O shows a page or a file beside the terminal."),
       number("browser-width", "Width", "Or drag its edge.", 300, 1200, 20, { unit = "pt", top = 3000, needs = "browser" }),
       choice("browser-page-width", "Pages look like on", "Wide pages are drawn smaller to fit.", { { "fit", "The sidebar's width" }, { "phone", "A phone" }, { "tablet", "A tablet" }, { "laptop", "A laptop" }, { "desktop", "A desktop" } }, { needs = "browser" }),
-      choice("browser-links", "Open clicked links here", "Command-Shift-click always does.", { { "never", "Never" }, { "local", "Those on this Mac" }, { "all", "All web links" } }, { needs = "browser" }),
+      choice("browser-links", "Command-click opens here", "Other links open in your browser. Command-Shift-click always opens them here.", { { "local", "Servers on this Mac" }, { "all", "All web links" }, { "never", "Nothing" } }, { needs = "browser" }),
       switch("browser-live-reload", "Reload by itself", "When a file changes or a server on this Mac restarts.", { needs = "browser" }),
     } },
     { title = "Safety", items = {

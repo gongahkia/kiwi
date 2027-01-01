@@ -75,7 +75,7 @@ Config.edit_template = [[# Kiwi configuration
 # browser = true
 # browser-width = 480
 # browser-page-width = fit
-# browser-links = never
+# browser-links = local
 # browser-live-reload = true
 # browser-from-shell = true
 # browser-stream-network = false
@@ -473,7 +473,7 @@ local function defaults()
     browser = true,
     browser_width = 480,
     browser_page_width = "fit",
-    browser_links = "never",
+    browser_links = "local",
     browser_live_reload = true,
     browser_from_shell = true,
     browser_stream_network = false,

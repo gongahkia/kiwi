@@ -72,8 +72,9 @@ return {
     Assert.equal(select(2, world("browser = false").browser:open_text(1, "3000")), "The preview is off: see browser in the settings")
   end,
   browser_takes_clicked_links_only_when_asked = function()
-    falsy(world().browser:takes("http://localhost:1/"))
-    local own = world("browser-links = local").browser; Assert.truthy(own:takes("http://localhost:1/")); Assert.truthy(own:takes("http://[::1]:1/")); falsy(own:takes("https://example.com/")); falsy(own:takes("http://localhost.evil.com/"))
+    falsy(world("browser-links = never").browser:takes("http://localhost:1/"))
+    local own = world().browser; -- servers on this Mac, unless told otherwise
+    Assert.truthy(own:takes("http://localhost:1/")); Assert.truthy(own:takes("http://[::1]:1/")); falsy(own:takes("https://example.com/")); falsy(own:takes("http://localhost.evil.com/"))
     local all = world("browser-links = all").browser; Assert.truthy(all:takes("https://example.com/")); falsy(all:takes("mailto:a@b"))
   end,
   browser_printed_text_alone_opens_nothing = function()
