@@ -622,8 +622,10 @@ def exercise(kiwi):
         latency.append(round((rendered["time"] - rendered["resize_requested"]["time"]) * 1000, 2))
         generations.append(tuple(rendered["renderers"]))
     gaps = [round((last - first) * 1000, 2) for first, last in zip(times, times[1:])]
-    assert all(0 < gap < 750 for gap in gaps), gaps
-    assert all(0 < delay < 750 for delay in latency), latency
+    # Kiwi's own delay, then the time from frame to frame, which also holds several replies to this script.
+    resizing = f"request to frame {latency} ms, frame to frame {gaps} ms"
+    assert all(0 < delay < 750 for delay in latency), resizing
+    assert all(0 < gap < 750 for gap in gaps), resizing
     assert any(first == second for first, second in zip(generations, generations[1:])), generations
     kiwi.send(2, "shell stty size > ~/resize-grid")
     grid = [int(value) for value in kiwi.file("resize-grid").split()]

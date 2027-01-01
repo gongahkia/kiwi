@@ -35,7 +35,8 @@ that compresses a snapshot. Kiwi gave libcompression working memory from
 `ffi.new`, which LuaJIT aligns to 8 bytes, never 16 (40 of 40 tries). Intel's
 aligned instructions fault on that; ARM does not care, and Rosetta does not
 enforce it, so neither could reproduce it. The buffers now come from `malloc`,
-with a test of their alignment. The Intel runner has not confirmed this yet.
+with a test of their alignment. The Intel runner confirmed it in run 53070323785: `make test` and the PTY
+tests pass there.
 
 Ruled out on the way: the 1,163 unit tests pass with AddressSanitizer on Kiwi's
 native code and on LuaJIT, with the compiler on and off.
@@ -67,3 +68,16 @@ the comparison with Ghostty.
 - `retained_heap_measures_live_roots_and_discards_temporary_garbage` failed once
   in a full run. It then passed 90 repeats of the suites up to it, growing 1144 to
   1147 KiB where it needs 512. It now prints its numbers.
+
+## Two CI failures after that fix
+
+- Intel, run 53070323785: `make cocoa-smoke` reached its 6-minute limit. Every check that
+  ran had passed; each make target compiled the same native library again, about 40 s a
+  time there. `script/build-native` now skips the build when the sources, tools and result
+  are unchanged (0.5 s here instead of about 30 s). Release builds always compile.
+- Apple Silicon, run 53074067784: one of seven resize steps in `desktop-workflow-smoke`
+  took 947 ms from frame to frame; the limit is 750. **Unexplained.** The run did not save
+  Kiwi's own delay for that step; the check now prints both. The median step went from
+  about 220 to 310-460 ms between runs 52888411494 and 52957450100. Kiwi's own delay did
+  not rise there (34 and 23 ms), no commit between them touches resizing, and tool versions
+  are the same. Compiling also took 45% longer, so slower runners are likely, not proven.
