@@ -439,6 +439,18 @@ local function input_method(window, operation, value)
 end
 jit.off(input_method)
 
+-- The other apps whose windows lie over a point of the content, such as a permission question from macOS.
+-- A drag that AppKit routes by what is under the pointer never reaches Kiwi there.
+local function covers(window, x, y)
+  if os.getenv("KIWI_UNSEEN") == "1" then return "" end
+  local at = window:geometry()
+  return require("tests.fixtures.window_covers")(assert(window:cocoa_desktop_probe()).window_number, at.x + x, at.y + y)
+end
+local function require_uncovered(window, x, y)
+  local over = covers(window, x, y)
+  assert(over == "", "another app's window covers Kiwi's where the drag ends: " .. over .. ". Close it, then run this check again")
+end
+
 -- Count the text pixels macOS shows for a window: those unlike the background in
 -- the left half of its first three rows. The renderer's own readback cannot tell
 -- when a layer never shows its frames. A process may capture its own windows
@@ -522,6 +534,7 @@ local function drag(window, verb)
   local x, y = point(window, first, 0.5, 0.5)
   local target, target_y = point(window, second, 0.5, 0.5)
   if verb ~= "divider" then
+    require_uncovered(window, x, y); require_uncovered(window, target, target_y)
     assert(window:cocoa_pane_drag_test(0, x, y))
     assert(window:cocoa_pane_drag_test(1, target, target_y))
     assert(window:cocoa_pane_drag_test(verb == "cancel-drag" and 2 or 3, target, target_y))
@@ -626,6 +639,7 @@ local function dispatch(line)
     local phase, entry, fraction = value:match("^(%d) (%d+) ([%d.]+)$")
     local viewport = assert(frames[window].entries[tonumber(entry)]).viewport
     local x, y = point(window, viewport, tonumber(fraction), 0.5)
+    require_uncovered(window, x, y)
     assert(window:cocoa_pane_drag_test(tonumber(phase), x, y), "native pane gesture was rejected")
   elseif verb == "precise-scroll" then
     local entry = assert(frames[window]).entries[1]
@@ -654,6 +668,13 @@ local function dispatch(line)
     local ok = window:cocoa_tools_test_input(operation, payload)
     if verb == "tools-probe" then tool_probe[window] = ok
     else assert(ok, "AppKit command tool input failed: " .. operation) end
+  elseif verb == "covers" then
+    local x, y = value:match("^(-?[%d.]+) (-?[%d.]+)$")
+    local probe = assert(window:cocoa_desktop_probe())
+    native_text = covers(window, tonumber(x) or probe.width / 2, tonumber(y) or probe.height / 2)
+  elseif verb == "palette" then native_text = Window.palette_test(value) or ""
+  elseif verb == "stats" then native_text = Window.stats_test(value) or ""
+  elseif verb == "mascot" then native_text = window:mascot_state(value == "click") or ""
   elseif verb == "menu-bar" then native_text = Window.menu_bar_test(value) or ""
   elseif verb == "notch" then native_text = Window.notch_test(value) or ""
   elseif verb == "settings" then native_text = Window.settings_test(value) or ""

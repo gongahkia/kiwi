@@ -165,12 +165,16 @@ __attribute__((constructor)) static void unseen_install(void) {
 
 // C functions, replaced in every library loaded later.
 static void quiet_beep(void) {}
-static OSStatus quiet_secure(void) { return noErr; }
+static int secure;
+static OSStatus quiet_secure(void) { secure++; return noErr; }
+static OSStatus quiet_unsecure(void) { secure--; return noErr; }
+static Boolean quiet_is_secure(void) { return secure > 0; }
 static OSStatus quiet_hot_key(UInt32 code, UInt32 modifiers, EventHotKeyID identifier, EventTargetRef target, OptionBits options, EventHotKeyRef *made) {
   (void)code; (void)modifiers; (void)identifier; (void)target; (void)options; if (made != NULL) *made = NULL; return noErr;
 }
 #define INTERPOSE(new, old) __attribute__((used, section("__DATA,__interpose"))) static const struct { const void *to, *from; } interpose_##old = { (const void *)new, (const void *)old }
 INTERPOSE(quiet_beep, NSBeep);
 INTERPOSE(quiet_secure, EnableSecureEventInput);
-INTERPOSE(quiet_secure, DisableSecureEventInput);
+INTERPOSE(quiet_unsecure, DisableSecureEventInput);
+INTERPOSE(quiet_is_secure, IsSecureEventInputEnabled);
 INTERPOSE(quiet_hot_key, RegisterEventHotKey);

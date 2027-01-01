@@ -14,8 +14,9 @@ import uuid
 
 
 def wait_for(predicate, description, seconds=8):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
+    began = time.monotonic()
+    # More runnable work than cores makes everything slower, so wait longer then, four times at most.
+    while time.monotonic() - began < seconds * min(4, max(1, os.getloadavg()[0] / os.cpu_count())):
         result = predicate()
         if result:
             return result
@@ -168,7 +169,21 @@ class Kiwi:
             return wait_for(observe, description, seconds=seconds)
         except AssertionError as error:
             self.record(window, "wait", "failed", began, candidate)
-            raise AssertionError(f"{error}. Last window state: {candidate}") from error
+            over = self.covers(window)
+            raise AssertionError(f"{error}. " + (f"Another app's window covers Kiwi's: {over}. " if over else "") + f"Last window state: {candidate}") from error
+
+    def covers(self, window, x="", y=""):
+        """The other apps whose windows lie over a point of this one, or over its middle."""
+        try:
+            self.send(window, f"covers {x} {y}")
+            return self.last_reply.get("native_text", "")
+        except (AssertionError, OSError, ValueError):
+            return ""
+
+    def uncovered(self, window, *points):
+        for x, y in points:
+            over = self.covers(window, x, y)
+            assert not over, f"another app's window covers Kiwi's where the drag goes: {over}. Close it, then run this check again"
 
     def file(self, name, expected=None):
         path = self.work / name
@@ -186,12 +201,18 @@ class Kiwi:
         wait_for(lambda: self.send(window, command)[str(window)].get("tool_probe"), description)
 
     def choose_palette(self, window, title):
-        self.probe_until(window, "palette-probe " + title, "native palette row " + title)
+        try:
+            self.probe_until(window, "palette-probe " + title, "native palette row " + title)
+        except AssertionError as error:
+            self.send(window, "palette describe")
+            raise AssertionError(f"{error}. The palette says: {self.last_reply['native_text'][:600]!r}") from error
         self.send(window, "palette-entry " + title)
 
     def shown(self, window, description):
         """Require text on screen in a selected tab: a tab can render every frame and still show none."""
         self.until(window, lambda v: v.get("frame") and v.get("selected") is not False, f"{description} rendered")
+        if os.environ.get("KIWI_UNSEEN") == "1":
+            return  # macOS shows nothing to count
         ink = None
 
         def visible():
@@ -2559,6 +2580,7 @@ def exercise_native_input(kiwi):
 
     def pane_drag():
         left, right = pane_identity(view()["tree"])
+        kiwi.uncovered(1, at(12, 14), at(12, 14, 1))
         drag(at(12, 14), at(12, 14, 1), COMMAND | OPTION)
         kiwi.until(1, lambda v: pane_identity(v["tree"]) == [right, left], "Command-Option-drag swapped the panes")
         assert not any(pane["selection"] for pane in view()["panes"]), "the pane drag selected text"
