@@ -49,6 +49,9 @@ jobs:
           ./script/bench-interactive --mode saturated --traffic styled-unicode --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing-unicode.json
           ./script/bench-interactive --mode saturated --traffic styled-unicode --pty-reader threaded --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing-threaded.json
           ./script/bench-interactive --keep-visible --mode saturated --traffic styled-unicode --trials 1 --samples 20 --warmup 5 --soak-seconds 60 --scroll-mode history --heap-measurement retained --report .build/interactive-evidence/soak.json
+      - name: show crash reports
+        if: failure()
+        run: ./script/show-crash-reports
       - name: upload interactive application evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -144,6 +147,9 @@ jobs:
           ./script/bench-interactive --mode saturated --traffic styled-unicode --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing-unicode.json
           ./script/bench-interactive --mode saturated --traffic styled-unicode --pty-reader threaded --trials 1 --samples 4 --warmup 1 --report .build/interactive-evidence/timing-threaded.json
           ./script/bench-interactive --keep-visible --mode saturated --traffic styled-unicode --trials 1 --samples 20 --warmup 5 --soak-seconds 60 --scroll-mode history --heap-measurement retained --report .build/interactive-evidence/soak.json
+      - name: show crash reports
+        if: failure()
+        run: ./script/show-crash-reports
       - name: upload compatibility report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

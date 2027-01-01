@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Print what macOS recorded about recent crashes of Kiwi or LuaJIT: why, where and the registers. For CI."""
+import json
+from pathlib import Path
+import sys
+import time
+
+folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Library/Logs/DiagnosticReports"
+found = []
+for _ in range(10):  # macOS writes a report a few seconds after the crash
+    found = [p for p in folder.glob("*.ips") if p.name.lower().startswith(("luajit", "kiwi")) and time.time() - p.stat().st_mtime < 3600]
+    if found or len(sys.argv) > 1:
+        break
+    time.sleep(3)
+print(f"{len(found)} crash reports in the last hour")
+for path in sorted(found, key=lambda p: p.stat().st_mtime)[-3:]:
+    report = json.loads(path.read_text().split("\n", 1)[1])
+    images = report.get("usedImages", [])
+    print(f"\n{path.name}: {report.get('exception')}\n  {report.get('termination', {}).get('indicator')}  {report.get('vmRegionInfo', '')[:600]}")
+    thread = report["threads"][report.get("faultingThread", 0)]
+    for index, frame in enumerate(thread["frames"][:25]):
+        image = images[frame["imageIndex"]].get("name", "?") if frame.get("imageIndex", -1) < len(images) else "?"
+        print(f"  {index:>2} {image} {frame.get('symbol', '')}+{frame.get('symbolLocation', frame.get('imageOffset'))}")
+    state = thread.get("threadState", {})
+    print("  " + " ".join(f"{name}={value['value']:x}" for name, value in state.items() if isinstance(value, dict) and "value" in value))
+    print("  " + json.dumps(report.get("instructionByteStream", {})))
+sys.exit(1 if found else 0)  # a failed step is one whose log script/debug ci reads

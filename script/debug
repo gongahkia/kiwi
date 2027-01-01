@@ -315,6 +315,9 @@ def ci(args):
                 print("  " + lines[index][:300])
     elif not found:
         print("\nGitHub gives out logs once the whole run ends.")
+    crash = re.findall(r"\n([^\n]*\d+ crash reports in the last hour.*?)(?=\n[^\n]*##\[|\Z)", "\n" + "\n".join(lines), re.S) if view["status"] == "completed" else []
+    for text in crash:
+        print("\n" + text[:4000])
     print(f"\nSaved reports: {folder}" if folder.exists() else "\nThe run saved no reports.")
 
 
