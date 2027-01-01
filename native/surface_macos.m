@@ -1374,6 +1374,7 @@ static char kiwi_cocoa_clipboard_toast_key;
   self.state = NSVisualEffectStateActive;
   self.wantsLayer = YES;
   self.layer.cornerRadius = 8;
+  self.layer.cornerCurve = kCACornerCurveContinuous;
   self.layer.masksToBounds = YES;
   [self setAccessibilityElement:NO];
   _message = [NSTextField labelWithString:@""];
@@ -1394,7 +1395,13 @@ static char kiwi_cocoa_clipboard_toast_key;
 }
 
 - (void)expired:(NSTimer *)timer {
-  if (timer == _expiry) [self dismiss];
+  if (timer != _expiry) return;
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) { [self dismiss]; return; }
+  _expiry = nil;
+  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+    context.duration = 0.25;
+    self.animator.alphaValue = 0;
+  } completionHandler:^{ if (self->_expiry == nil) [self dismiss]; }]; // unless another message came meanwhile
 }
 
 - (void)presentInView:(NSView *)view kind:(int)kind {
@@ -1421,7 +1428,14 @@ static char kiwi_cocoa_clipboard_toast_key;
   self.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin |
     (view.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
   _message.frame = NSMakeRect(0, floor((height - NSHeight(_message.frame)) / 2), width, NSHeight(_message.frame));
-  if (self.superview == nil) [view addSubview:self];
+  if (self.superview == nil) {
+    self.alphaValue = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 1 : 0;
+    [view addSubview:self];
+  }
+  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+    context.duration = 0.12;
+    self.animator.alphaValue = 1;
+  } completionHandler:nil];
   _expiry = [NSTimer timerWithTimeInterval:1.7 target:self selector:@selector(expired:) userInfo:nil repeats:NO];
   [[NSRunLoop mainRunLoop] addTimer:_expiry forMode:NSRunLoopCommonModes];
   NSAccessibilityPostNotificationWithUserInfo(view, NSAccessibilityAnnouncementRequestedNotification, @{
