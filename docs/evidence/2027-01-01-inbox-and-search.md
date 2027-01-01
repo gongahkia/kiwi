@@ -18,5 +18,7 @@
 - The native text of rows equals the Lua text for 40 random terminals with wide and joined
   characters, links, erased cells and resizes.
 - Drawn without a window in light and dark and looked at.
-- `make agents-check`, in a window: not run yet.
+- `make agents-check`, in a window: passes, three times in a row. It found that Search All Tabs did
+  not search at all: the sidebar removed the search field's observer with its own; fixed.
+- Pasting into the search field is not checked: AppKit's field reads the user's own clipboard.
 - Not checked: VoiceOver, input methods in the search and reply fields, several displays.

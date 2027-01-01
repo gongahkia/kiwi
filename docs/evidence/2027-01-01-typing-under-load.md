@@ -102,3 +102,24 @@ slowest step was 550 ms on Apple Silicon and 585 on Intel, with Kiwi's own delay
 Replies under heavy output on Apple Silicon: p95 67 ms (plain), 97 (styled), 92 (threaded)
 and 93 (60-second soak). That is far below 268-877 but still above the 30-46 of `3b4b52cd`.
 The Intel measurement was skipped after the failure above.
+
+## On the development Mac
+
+`script/bench-interactive --mode saturated`, 20 samples, four trials each, p95 of a reply:
+
+| | `ce12a837` | `4e4f9fb1` | `79800ccb` |
+| --- | --- | --- | --- |
+| Plain | 138-176 ms | 46-55 ms | 50-53 ms |
+| Styled | 445-803 ms | 34-59 ms | 35-48 ms |
+
+`./script/debug compare --trials 3`, medians, Kiwi then Ghostty; runs varied a lot:
+
+| | Kiwi | Ghostty |
+| --- | --- | --- |
+| Reply when idle, p95 | 0.38 ms | 0.22 ms |
+| Long plain / styled / Unicode, MiB/s | 242 / 114 / 136 | 213 / 99 / 227 |
+| Short plain / styled / Unicode, MiB/s | 79 / 56 / 81 | 142 / 95 / 144 |
+| Memory idle / after output, MiB | 203 / 300 | 157 / 159 |
+
+One `make cocoa-input-e2e` failed when Kiwi stopped being the active app after the paste sheet.
+It passed twice afterwards with no change to that code. The cause is not known.
