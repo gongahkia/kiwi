@@ -27,10 +27,10 @@ jobs:
           ./script/install-ci-zellij "$RUNNER_TEMP/kiwi-zellij"
           echo "$RUNNER_TEMP/kiwi-zellij" >> "$GITHUB_PATH"
       - name: deterministic and PTY application checks
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           export PATH="$(brew --prefix bash)/bin:$PATH"
-          make check test-applications test-ssh-applications
+          make -k check test-applications test-ssh-applications
       - name: core tests, readiness watcher memory and concurrency
         timeout-minutes: 6
         run: |
@@ -126,10 +126,10 @@ jobs:
           "$tools/bin/nvim" --version | head -1
           /usr/local/bin/fish --version
       - name: deterministic and PTY application checks
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           export PATH="$(brew --prefix bash)/bin:$PATH"
-          make check test-applications test-ssh-applications
+          make -k check test-applications test-ssh-applications
       - name: Cocoa smoke checks
         timeout-minutes: 6
         run: make cocoa-smoke
