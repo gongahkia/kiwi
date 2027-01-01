@@ -55,6 +55,10 @@ The agreed new features, their order and the reasoning are in
     signing in to a real site, VoiceOver and the packaged app
     ([note](evidence/2027-01-01-browser-preview.md#not-verified)).
 
+12. **Everyday features in a live window.** Run `make feature-checks`; all nine passed without
+    showing windows. What is left is in the
+    [reliability note](evidence/2027-01-02-reliability.md#still-open).
+
 ### Closer to Ghostty on macOS
 
 From comparing Ghostty's [settings](https://ghostty.org/docs/config/reference)

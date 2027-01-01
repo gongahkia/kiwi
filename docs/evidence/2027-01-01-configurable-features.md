@@ -83,7 +83,7 @@ secure input, and restoring history.
 
 ## Not checked
 
-No window was opened, because the Mac was in use. Still to look at in a running Kiwi:
+`make settings-check` passed without showing windows ([reliability note](2027-01-02-reliability.md)). Still to look at in a running Kiwi:
 
 - The menu bar item itself: text beside the icon, hiding when idle, and each new button,
   above all Settings coming to the front of another app.

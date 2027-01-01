@@ -25,6 +25,7 @@ Limits:
   while. Kiwi lets it jump, at the background where white and black read equally well.
 - Several colors of `light` start below 4.5:1 on their own background. Ambient mode keeps
   that; `minimum-contrast` raises it.
+- `make ambient-check` passed without showing windows ([reliability note](2027-01-02-reliability.md)).
 - Not checked in a live window: the redraw while drifting, the title bar turning dark, and
   macOS switching between light and dark with `ambient-schedule = macos`.
 
@@ -44,5 +45,5 @@ Limits:
 - Every animation ends by itself. Between two of them one Swift timer waits, 2.5 to 6 seconds
   by default. Asleep, hidden or in a covered window there is no timer and no animation.
 
-Not checked: the pane, title bar and notch in a live window, the click, timers while the window is
+`make mascot-check` passed without showing windows. Not checked: the pane, title bar and notch in a live window, the click, timers while the window is
 covered, Reduce Motion, and the power it uses while awake.

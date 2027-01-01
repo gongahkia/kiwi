@@ -318,6 +318,13 @@ A `vmmap` breakdown by region type is saved after cycle 5 and at the end. The ru
 The cycle times, memory samples and summary are written to
 `.build/daily-soak/report.json`.
 
+`make feature-soak` switches everything on and repeats one feature at a time for
+`SOAK_MINUTES` (20 by default), such as opening and closing the notes. Around each
+block it takes Kiwi's memory, Lua heap, open files, threads and child processes. It
+fails if whole rounds leave something behind, and names the feature that left most.
+`FEATURES=tab,notes` runs only those. With `KIWI_UNSEEN=1` it shows no window. The report is
+`.build/feature-soak/report.json`.
+
 `make window-lifetime-probe` (`src/kiwi/window_lifetime_probe.lua`, macOS only)
 opens and closes 200 windows, adding one piece of what a Kiwi tab owns at a
 time. It fits the physical-footprint growth per window and reports the WGPU

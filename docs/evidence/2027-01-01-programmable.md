@@ -44,11 +44,12 @@ Requests may now be 64 KiB instead of 4, and `send-text` 24,576 bytes instead of
 ## Flaky
 
 - The PTY test `foreground tells the folder of a program started after cd on the same line`
-  failed once in a full `make check` and then passed 12 times alone. It probably looked
-  before zsh had run the `cd`. The test is older than this work and was left as it is.
+  failed once in a full `make check`. Found and fixed in the test: see the
+  [reliability note](2027-01-02-reliability.md).
 
 ## Not checked
 
+- `make scripting-check` passed without showing windows ([reliability note](2027-01-02-reliability.md)).
 - Nothing was looked at in a window: script lines in the right-click menu, script text in the
   title, notifications, pins opened by `pin`, and `show`.
 - MCP was driven by a test client, not by Claude Code or another real one.

@@ -55,6 +55,10 @@ frame-probe: native terminfo
 daily-use-soak: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --minutes "$(or $(SOAK_MINUTES),30)" $(if $(SOAK_STEPS),--steps "$(SOAK_STEPS)") --report .build/daily-soak/report.json
 
+.PHONY: feature-soak
+feature-soak: native terminfo
+	LUAJIT="$(LUAJIT)" ./script/daily-use-soak --features --minutes "$(or $(SOAK_MINUTES),20)" $(if $(FEATURES),--only "$(FEATURES)") --report .build/feature-soak/report.json
+
 .PHONY: cocoa-command-tools-e2e
 cocoa-command-tools-e2e: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/desktop-workflow-smoke --native-tools-only --report .build/cocoa-command-tools-e2e/report.json
