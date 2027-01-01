@@ -33,7 +33,7 @@ local function type_query(window, text)
 end
 local started, stage, max_step_work, steps, keyboard_flags = nil, 0, 0, 0, 0
 Host.await_events = function(application, window, timeout)
-  await(application, window, timeout)
+  await(application, window, math.min(timeout or 0.1, 0.1)) -- an idle Kiwi may sleep until a key, and this looks at it from outside
   local now, state = window:time(), Terminal.state(live)
   started = started or now
   assert(now - started < 20, "search smoke timed out at stage " .. stage)

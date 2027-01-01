@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 from kiwi_harness import LUA, Kiwi
 
@@ -75,8 +76,9 @@ def commands(kiwi, tell):
     assert tell("get output pane id 1 from line -2") == "49\n50" and tell('get output pane id 1 matching "7|50"') == "7: 7\n17: 17\n27: 27\n37: 37\n47: 47\n50: 50"
     # A question that waits holds up neither the others nor Kiwi.
     assert tell('ignoring application responses\nrun command "sleep 1; echo slow" in pane id 1\nend ignoring\nget name') == "Kiwi"
-    while tell("busy of pane id 1") == "true":
-        pass
+    deadline = time.monotonic() + 30
+    while tell("get output pane id 1") != "slow" or tell("busy of pane id 1") == "true":  # a slow Mac may not have started it yet
+        assert time.monotonic() < deadline, "echo slow did not finish"
     assert tell('tell window 1 to add note "from a script é"\nread notes in window 1') == "from a script é"
     tell('notify "Done" with title "Build" for pane id 1')
     assert (kiwi.directory / "notifications").read_text() == "Build: Done\n"
