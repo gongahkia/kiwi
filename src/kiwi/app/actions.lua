@@ -603,6 +603,9 @@ function Actions:bindings_view()
   return values
 end
 
+-- Whether a key, a palette entry or a menu item can have this action.
+function Actions.known(action) return known_actions[action] == true or parameterized(action) end
+
 function Actions.names()
   local names = {}
   for name in pairs(known_actions) do names[#names + 1] = name end

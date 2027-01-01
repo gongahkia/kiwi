@@ -223,6 +223,9 @@ void kiwi_mascot_notch(int liveliness);
 const char* kiwi_mascot_test(void* window, int click);
 int kiwi_mascot_picture(const char* path, double side);
 const char* kiwi_menu_bar_take(void);
+int kiwi_script_menu_set(const char* json);
+const char* kiwi_script_menu_take(void);
+const char* kiwi_script_menu_test(const char* request);
 const char* kiwi_menu_bar_test(const char* request);
 int kiwi_project_begin(void* window, const char* json);
 void kiwi_project_cancel(void* window);
@@ -776,6 +779,7 @@ end
 -- Show the given shortcuts, from Actions:menu_shortcuts(), as menu key equivalents.
 function Window:set_cocoa_menu_shortcuts(shortcuts)
   assert(type(shortcuts) == "table", "Cocoa menu shortcuts must be a table")
+  Window.menu_keys = shortcuts -- the script's menus show them too
   for identifier, name in pairs(cocoa_menu_actions) do
     local shortcut = shortcuts[name]
     native.kiwi_cocoa_menu_set_shortcut(identifier, shortcut and shortcut.key or nil, shortcut and shortcut.modifiers or 0)
@@ -1640,6 +1644,11 @@ function Window.notch_take() return text(native.kiwi_notch_take()) end
 function Window.notch_test(request) return text(native.kiwi_notch_test(request)) end
 function Window.menu_bar_take() return text(native.kiwi_menu_bar_take()) end
 function Window.menu_bar_test(request) return text(native.kiwi_menu_bar_test(request)) end
+-- The Lua script's menus in the main menu: a JSON array, and the action of each item that was chosen.
+function Window.menu_shortcuts() return Window.menu_keys end
+function Window.script_menu_set(menus) assert(native.kiwi_script_menu_set(menus) ~= 0, "the main menu rejected the script's menus") end
+function Window.script_menu_take() return text(native.kiwi_script_menu_take()) end
+function Window.script_menu_test(request) return text(native.kiwi_script_menu_test(request)) end
 function Window.notification_take_answer() return text(native.kiwi_cocoa_notification_take_answer()) end
 function Window.notification_answer_smoke(token, answer) native.kiwi_cocoa_notification_answer_smoke(token, answer) end
 function Window.changes_start(id, directory, base) native.kiwi_changes_start(id, directory, base) end

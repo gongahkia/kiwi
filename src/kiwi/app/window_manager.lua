@@ -188,6 +188,32 @@ function Manager:run_script_action(name, context)
   return self.scripting:queue_action(name, context)
 end
 
+-- The script's menus in the main menu. A choice goes through the window used last, as a key would.
+function Manager:pump_script_menu()
+  local action = self.window_api.script_menu_take()
+  while action do
+    local controller, best = nil, 0
+    for _, candidate in ipairs(self.controllers) do
+      local perform = candidate.adapter and candidate.adapter.control and candidate.adapter.control.run_action
+      local rank = perform and (candidate.adapter.looked_at() and 3 or candidate == self.last_used and 2 or 1) or 0
+      if rank > best then controller, best = candidate, rank end
+    end
+    local name = require("kiwi.app.actions").lua_action(action)
+    if controller then controller.adapter.control.run_action(action)
+    elseif name then self.scripting:queue_action(name, {})
+    elseif action == "new-window" then self:request_window(self.options.config, { kind = "standalone" }) end
+    action = self.window_api.script_menu_take()
+  end
+end
+
+function Manager:show_script_menu()
+  local scripting, keys = self.scripting, self.window_api.menu_shortcuts()
+  if self.script_menu_shown == scripting.menu_generation and self.script_menu_keys == keys then return end
+  if scripting.menu_generation == 0 then return end -- it never had one
+  self.script_menu_shown, self.script_menu_keys = scripting.menu_generation, keys
+  self.window_api.script_menu_set(require("kiwi.json").encode(scripting:main_menu(keys or {})))
+end
+
 local function quick_terminal(self)
   if not self.quick then
     self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
@@ -874,6 +900,7 @@ local function run(self)
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end
+    if self.scripting then self:pump_script_menu() end
     if self.control then self.control:drain() end
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
@@ -887,7 +914,7 @@ local function run(self)
       self.settings_window:show()
     end
     if self.control then self.control:flush() end
-    if self.scripting then self.scripting:run() end
+    if self.scripting then self.scripting:run(); self:show_script_menu() end
     local written, write_reason = self:_write_layout()
     if not written then io.stderr:write("Kiwi layout persistence failed: ", write_reason or "unavailable", "\n") end
     if pool then window_api.end_turn(pool) end

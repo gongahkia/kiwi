@@ -21,6 +21,11 @@ local function read(name) local file = io.open(name, "rb"); local text = file an
 local api = setmetatable({ clock = clock, notes_text = function(file) return read(file) end, notes_add = function(file, text)
   local out = io.open(file, "ab"); if not out then return false end; out:write(text, "\n"); out:close(); return true end }, { __index = function() return none end })
 api.quick_screen = nil
+local Window = require("kiwi.platform.window") -- the script's menus are the real ones, in a stand-in menu bar
+for _, name in ipairs({ "script_menu_set", "script_menu_take" }) do api[name] = Window[name] end
+local menu_keys
+api.menu_shortcuts = function() return menu_keys end
+assert(Window.script_menu_test("stand-in"))
 
 local manager = Manager.new(none, { config = path }, { window_api = api, clock = clock })
 local transport = assert(require("kiwi.platform.control_socket").listen(os.getenv("KIWI_TEST_CONTROL")))
@@ -85,6 +90,7 @@ local function window(id)
   manager.controllers[#manager.controllers + 1] = controller
 end
 
+local menu_generation
 local function configure()
   local ok, loaded = pcall(Config.load, path, none, { appearance = "dark" })
   if not ok then return manager:settings_rejected(loaded) end
@@ -125,7 +131,17 @@ while not Filesystem.kind(directory .. "/quit") do
   for _, controller in ipairs(manager.controllers) do read_panes(controller) end
   manager.agents:update()
   manager.control:flush()
-  if manager.scripting then manager.scripting:run() end
+  if manager.scripting then
+    manager:pump_script_menu()
+    manager.scripting:run()
+    if menu_generation ~= manager.scripting.generation then
+      menu_generation = manager.scripting.generation
+      menu_keys = require("kiwi.app.actions").new(manager.scripting:keys(configuration.keybindings), require("kiwi.ffi.glfw").constants, "OSX"):menu_shortcuts()
+    end
+    manager:show_script_menu()
+  end
+  local asked = read(directory .. "/menu-request") -- what a test wants of the menu bar
+  if asked then os.remove(directory .. "/menu-request"); write("menu-answer.part", Window.script_menu_test(asked) or "none"); os.rename(directory .. "/menu-answer.part", directory .. "/menu-answer") end
   ffi.C.usleep(2000)
 end
 assert(manager.control.waiting == 0 and manager.control.looking == 0, "waiting clients leaked")

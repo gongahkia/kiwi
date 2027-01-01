@@ -308,4 +308,76 @@ return {
     t.scripting.deadline = 1
     Assert.equal(select(2, t.scripting:call_view(logs, logs.parse, "one", info)), "a script is already running")
   end,
+  menus_keep_their_items_keys_and_failures_apart = function()
+    local t = setup()
+    assert(t.scripting:configure("/config/kiwi.lua", [[
+      function show(on) kiwi.menu("Deploy", {
+        { title = "Staging", key = "cmd+shift+d", checked = on, run = function(at) kiwi.log("staging", at.pane_id); show(true) end },
+        "separator",
+        { title = "More", items = { { title = "Fails", run = function() error("no") end }, { title = "Tab", action = "new-tab", key = "cmd+alt+t", enabled = false } } },
+      }) end
+      show(false)
+      kiwi.menu("File", { { title = "Again", action = "lua:again" } })
+      kiwi.action("again", function() kiwi.menu("Deploy") end)
+    ]]))
+    local keys = Actions.new(t.scripting:keys({}), require("kiwi.ffi.glfw").constants, "OSX"):menu_shortcuts()
+    local menus = t.scripting:main_menu(keys)
+    Assert.equal(#menus, 2)
+    Assert.equal(menus[1].items[1].key, "d")
+    Assert.equal(menus[1].items[1].checked, false)
+    Assert.equal(next(menus[1].items[2]), nil)
+    Assert.equal(menus[1].items[3].items[2].action, "new-tab")
+    Assert.equal(menus[1].items[3].items[2].enabled, false)
+    local generation, shown = t.scripting.generation, t.scripting.menu_generation
+    local name = menus[1].items[1].action:sub(5)
+    Assert.truthy(t.scripting:queue_action(name, { pane_id = 7 }))
+    t.scripting:run()
+    Assert.equal(t.reports[1], "staging 7")
+    Assert.equal(t.scripting:main_menu(keys)[1].items[1].checked, true)
+    Assert.equal(t.scripting.generation, generation) -- no window has to learn its keys again
+    Assert.truthy(t.scripting.menu_generation > shown)
+    -- What the earlier menu held can no longer run, and says nothing.
+    Assert.equal(t.scripting:queue_action(menus[1].items[3].items[1].action:sub(5), {}), false)
+    local fails = t.scripting:main_menu(keys)[1].items[3].items[1].action:sub(5)
+    for _ = 1, Scripting.failures_before_disable do t.scripting:queue_action(fails, {}); t.scripting:run() end
+    Assert.equal(t.scripting:main_menu(keys)[1].items[3].items[1].enabled, false)
+    t.scripting:queue_action("again", {}); t.scripting:run()
+    Assert.equal(#t.scripting:main_menu(keys), 1)
+    Assert.truthy(t.scripting.generation > generation)
+    Assert.equal(#t.scripting:action_list(), 1) -- items are not actions of their own
+    assert(t.scripting:configure(nil, nil))
+    Assert.equal(#t.scripting:main_menu(keys), 0)
+  end,
+  menus_reject_mistakes_and_keep_what_was_there = function()
+    local t = setup()
+    assert(t.scripting:configure("/config/kiwi.lua", [[
+      local function run() end
+      kiwi.menu("Mine", { { title = "One", run = run, key = "cmd+shift+1" } })
+      local function bad(wanted, ...)
+        local ok, reason = pcall(kiwi.menu, ...)
+        if ok or not reason:find(wanted, 1, true) then kiwi.log("WRONG", wanted, reason) end
+      end
+      bad("one line", "", {}); bad("one line", "a\nb", {}); bad("one line", ("x"):rep(81), {}); bad("use another title", "Kiwi", {})
+      bad("a list of items", "A", "x"); bad("a table or", "A", { "line" }); bad("needs a title", "A", { {} })
+      bad("no field runs", "A", { { title = "x", runs = run } }); bad("one of run", "A", { { title = "x", run = run, action = "copy" } })
+      bad("must be true or false", "A", { { title = "x", run = run, checked = 1 } }); bad("unknown action fly", "A", { { title = "x", action = "fly" } })
+      bad("must be a function", "A", { { title = "x", run = "copy" } }); bad("its key", "A", { { title = "x", run = run, key = "cmd+nokey" } })
+      bad("its key", "A", { { title = "x", run = run, key = "" } })
+      bad("another item has the key", "A", { { title = "x", run = run, key = "cmd+1" }, { title = "y", run = run, key = "cmd+1" } })
+      bad("another menu has the key", "A", { { title = "x", run = run, key = "cmd+shift+1" } })
+      bad("no key", "A", { { title = "x", items = {}, key = "cmd+1" } })
+      bad("levels deep", "A", { { title = "1", items = { { title = "2", items = { { title = "3", items = { { title = "4", run = run } } } } } } } })
+      local circle = { title = "round" }; circle.items = { circle }; bad("levels deep", "A", { circle })
+      local many = {}; for index = 1, 128 do many[index] = { title = "x", run = run } end; bad("at most 128", "A", many)
+      for index = 2, 8 do kiwi.menu("M" .. index, { { title = "x", run = run } }) end
+      bad("at most 8 menus", "A", { { title = "x", run = run } })
+      local ok, reason = pcall(kiwi.action, "_menu-x", run); if ok then kiwi.log("WRONG reserved") end
+    ]]))
+    Assert.equal(t.reports[1], nil)
+    Assert.equal(#t.scripting.menus, 8)
+    Assert.equal(t.scripting:main_menu({})[1].items[1].title, "One")
+    -- A mistake at load leaves the menus of the running script.
+    Assert.equal((t.scripting:configure("/config/kiwi.lua", "kiwi.menu('A', { { title = 'x' } })")), nil)
+    Assert.equal(#t.scripting.menus, 8)
+  end,
 }

@@ -1075,6 +1075,7 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
 | `kiwi.action(NAME, { run = fn, title =, description =, key =, menu =, palette = })` | The same, with its own palette entry, key and, with `menu = true`, a line in the right-click menu. `palette = false` keeps it out of the palette |
 | `kiwi.bind(KEY, ACTION)` | Give a key to any action. A `keybind` in the configuration wins |
+| `kiwi.menu(TITLE, items)` | Put a [menu in the menu bar](#menus-of-your-own), or add items to one of Kiwi's. `nil` takes it away |
 | `kiwi.every(SECONDS, fn)` | Call `fn` every so often, from once a second to once a day. At most 16 |
 | `kiwi.status(TEXT, { name =, pane_id = })` | Put up to 80 bytes before the window's title, always or while that pane is active. `nil` takes it away. At most 8, told apart by `name` |
 | `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
@@ -1083,6 +1084,31 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | `kiwi.call(ACTION, params)` | The same, by action name |
 | `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
 | `kiwi.version`, `kiwi.platform`, `kiwi.events`, `kiwi.actions` | The protocol version, `OSX` (LuaJIT's `jit.os`), and the known event and action names |
+
+#### Menus of your own
+
+```lua
+local vpn = false
+local function show()
+  kiwi.menu("Work", {
+    { title = "Deploy to Staging", key = "cmd+shift+y", run = function(at)
+        kiwi.send_text({ pane_id = at.pane_id, text = "make deploy\r", paste = false })
+      end },
+    { title = "VPN", checked = vpn, run = function() vpn = not vpn; show() end },
+    "separator",
+    { title = "More", items = { { title = "Zoom Pane", action = "toggle-pane-zoom" } } },
+  })
+end
+show()
+```
+
+Each item has a `title` and one of `run` (a function that gets the focused `window_id`, `tab_id` and
+`pane_id`), `action` (anything a `keybind` can name, such as `new-tab` or `lua:NAME`) or `items` (a submenu,
+at most three levels). `key`, `enabled = false` and `checked = true` are optional. Calling `kiwi.menu` again
+with the same title replaces the menu, which is how a tick or a title changes. With the title `File`, `Edit`,
+`View`, `Window` or `Help` the items go into that menu of Kiwi's. A `keybind` in the configuration wins over
+`key`. There can be 8 menus and 128 items. An item whose function fails five times in a row is greyed out, a
+reload takes the old menus away, and a script with a mistake leaves them as they were.
 
 Hooks run on Kiwi's main thread between frames, so the script runs in a
 restricted environment: `string`, `table`, `math`, `bit` and `os.time`,

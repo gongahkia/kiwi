@@ -66,6 +66,18 @@ class Kiwi:
         assert batch["events"], "no " + kind
         return batch["events"][0]
 
+    def menu(self, request="describe"):
+        (self.directory / "menu-request.part").write_text(request)
+        (self.directory / "menu-request.part").rename(self.directory / "menu-request")
+        answer = self.directory / "menu-answer"
+        for _ in range(500):
+            if answer.exists():
+                text = answer.read_text()
+                answer.unlink()
+                return text.rstrip("\n").split("\n")
+            time.sleep(0.01)
+        raise AssertionError("no answer about the menu")
+
     def run(self, pane, command):
         cursor = self.cursor()
         self("send-text", pane, "--no-paste", command + "\r")
@@ -227,6 +239,50 @@ def examples(kiwi, pane):
     assert kiwi("list")["windows"], "the shells outlive every reload"
 
 
+def menus(kiwi, pane):
+    """The script's menus, as AppKit holds them."""
+    before = kiwi.menu()
+    script = kiwi.directory / "menus.lua"
+
+    def load(text, kind="script-loaded"):
+        cursor = kiwi.cursor()
+        script.write_text(text)
+        kiwi("settings-set", "script", script)
+        kiwi("reload")
+        return kiwi.event(kind, cursor)
+
+    load('''local on = false
+      local function show()
+        kiwi.menu("Deploy", {
+          { title = "Staging", key = "cmd+shift+f12", run = function(at) kiwi.rename({ pane_id = at.pane_id, title = "deployed" }) end },
+          { title = "Dry run", checked = on, run = function() on = not on; show() end },
+          "separator",
+          { title = "More", items = { { title = "Never", enabled = false, action = "new-tab" }, { title = "Fails", run = function() error("oh no") end } } },
+        })
+      end
+      kiwi.menu("File", { { title = "Another Tab", key = "cmd+shift+y", action = "new-tab" } })
+      show()''')
+    shown = kiwi.menu()
+    wanted = ["Kiwi", "  Own Kiwi", "File", "  Own File", "  -", "  Another Tab [$@y]", "Deploy", "  Staging", "  Dry run", "  -", "  More", "    Never (off)", "    Fails", "Window", "  Own Window"]
+    assert [line.replace(" (off)", "") if "Own" in line else line for line in shown] == wanted, shown
+    cursor = kiwi.cursor()
+    kiwi.menu("choose Staging")
+    assert kiwi.event("pane-renamed", cursor)
+    kiwi.menu("choose Dry run")
+    time.sleep(0.1)
+    assert "  ✓Dry run" in kiwi.menu()
+    assert kiwi.menu("choose Never") == ["none"]
+    for _ in range(5):
+        kiwi.menu("choose Fails")
+        time.sleep(0.05)
+    assert "    Fails (off)" in kiwi.menu(), "an item that always fails is turned off"
+    # A mistake keeps the old menus; a script without menus takes them away.
+    assert "needs one of run, action or items" in load('kiwi.menu("Broken", { { title = "x" } })', "script-rejected")["message"]
+    assert "Deploy" in kiwi.menu()
+    load("kiwi.log('no menus')")
+    assert kiwi.menu() == before, kiwi.menu()
+
+
 def read_only():
     with Kiwi("read-only") as kiwi:
         pane = kiwi("list")["windows"][0]["tabs"][0]["panes"][0]["id"]
@@ -276,6 +332,7 @@ with Kiwi() as kiwi:
     panes(kiwi, pane)
     mcp(kiwi, pane)
     examples(kiwi, pane)
+    menus(kiwi, pane)
 read_only()
 print("Control API passed: settings, themes, commands, waits, folds, search, rewind, history, surfaces, inbox and answers, notes, pins, "
       "actions, Lua hooks and their reload, MCP, permissions and the examples, over the real socket with real shells.")
