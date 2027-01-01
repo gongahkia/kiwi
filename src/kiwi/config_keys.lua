@@ -50,7 +50,7 @@ now("notes-sidebar", "true", "notes-scope", "shared", "notes-folder", "/tmp/kiwi
   "notes-font-size", "15", "notes-spelling", "false", "compare-view", "inline", "compare-whitespace", "ends", "compare-words", "false",
   "compare-context", "9", "compare-font-size", "15")
 now("browser", "false", "browser-place", "window", "browser-width", "600", "browser-page-width", "phone", "browser-links", "all", "browser-live-reload", "false", "browser-from-shell", "false",
-  "browser-stream-network", "true", "browser-keep-data", "false", "browser-popups", "false", "browser-inspector", "false", "browser-scripts", "true")
+  "browser-stream-network", "true", "browser-keep-data", "false", "browser-popups", "false", "browser-in-projects", "false", "browser-inspector", "false", "browser-scripts", "true")
 now("macos-applescript", "false", "macos-option-as-alt", "left", "macos-auto-secure-input", "false", "live-config-reload", "false",
   "diagnostics-report", "true", "script", "@script")
 many("keybind", "ctrl+shift+f9 = new-tab", "command-palette-entry", 'title:"Again", action:reload-config', "hint-regex", "copy | KIWI-[0-9]+",

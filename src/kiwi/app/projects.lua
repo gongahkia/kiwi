@@ -111,7 +111,7 @@ function Projects.templates(space)
 end
 
 local function plain(folder)
-  return { version = Store.version, folder = folder, opened_at = 0, save_on_close = false,
+  return { version = 1, folder = folder, opened_at = 0, save_on_close = false,
     workspace = { active_tab_id = 1, tabs = { { id = 1, active_pane_id = 1, root = { kind = "leaf", pane_id = 1 } } } },
     panes = { { id = 1, directory = "." } } }
 end
@@ -179,9 +179,14 @@ end
 
 -- Describe a window as a space, and list its sessions by the pane numbers used there.
 function Projects:capture(group, selected, folder, save_on_close)
-  local tabs, panes, sessions, active = {}, {}, {}, nil
+  local tabs, panes, sessions, pages, active = {}, {}, {}, {}, nil
   for _, controller in ipairs(group) do
     local workspace, snapshot = controller.adapter.workspace(), controller.adapter.snapshot().workspace
+    local page = self.manager.browser and self.manager.browser:remembered(controller.id)
+    if page then
+      page.tab, page.path = #tabs + 1, page.path and Projects.relative(folder, page.path)
+      pages[#pages + 1] = page
+    end
     for _, tab in ipairs(snapshot.tabs) do
       local numbers = {}
       local function visit(node)
@@ -200,7 +205,7 @@ function Projects:capture(group, selected, folder, save_on_close)
     end
   end
   local geometry = selected.adapter.snapshot().geometry
-  local space = { version = Store.version, folder = folder, bookmark = self.api.project_bookmark(folder), opened_at = self.now(),
+  local space = { version = pages[1] and 2 or 1, pages = pages[1] and pages or nil, folder = folder, bookmark = self.api.project_bookmark(folder), opened_at = self.now(),
     save_on_close = save_on_close == true, geometry = geometry and { x = geometry.x, y = geometry.y, width = geometry.width, height = geometry.height },
     workspace = { active_tab_id = active or 1, tabs = tabs }, panes = panes }
   if not Store.validate(space) then space.geometry = nil end -- a window too small to come back to
@@ -259,16 +264,23 @@ function Projects:prepare(place)
     space.opened_at = self.now()
     self.store:save(space)
   end
-  return { folder = place, lock = lock, templates = templates, active = active, geometry = space.geometry, save_on_close = space.save_on_close, note = note }
+  return { folder = place, lock = lock, templates = templates, active = active, geometry = space.geometry, pages = space.pages, save_on_close = space.save_on_close, note = note }
 end
 
 function Projects:start(plan, required)
   local first, source
-  for _, template in ipairs(plan.templates) do
+  local pages = {}
+  for _, page in ipairs(plan.pages or {}) do pages[page.tab] = page end
+  for index, template in ipairs(plan.templates) do
     local controller, reason = self.manager:start_project_window(template, plan.geometry, source, required)
     if not controller then return nil, reason end
     controller.project = plan.folder
     first, source = first or controller, controller
+    local page = pages[index]
+    if page and self.manager.preview_configuration then
+      if page.path and page.path:sub(1, 1) ~= "/" then page = setmetatable({ path = (plan.folder == "/" and "" or plan.folder) .. "/" .. page.path }, { __index = page }) end
+      self.manager:preview():restore(controller.id, page)
+    end
   end
   self.open_folders[plan.folder] = { lock = plan.lock, save_on_close = plan.save_on_close }
   if #plan.templates > 1 then self.manager:select_tab_later(source, plan.active) end

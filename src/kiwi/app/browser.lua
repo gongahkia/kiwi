@@ -24,10 +24,16 @@ end
 
 function Browser:configure(configuration)
   self.configuration = configuration
-  if configuration.browser_width ~= self.configured_width then self.configured_width, self.width = configuration.browser_width, configuration.browser_width end
+  if configuration.browser_width ~= self.configured_width then self.configured_width = configuration.browser_width; self:set_width(configuration.browser_width) end
   if not self.api then return end
   local style = Json.encode({ device = configuration.browser_page_width, reload = configuration.browser_live_reload, keep = configuration.browser_keep_data, popups = configuration.browser_popups, inspector = configuration.browser_inspector })
   if style ~= self.style then self.style = style; self.api.style(style) end
+end
+
+-- For every window; one that a project brought back keeps its own until then.
+function Browser:set_width(width)
+  self.width = math.max(Browser.minimum_width, math.min(Browser.maximum_width, width))
+  for _, page in pairs(self.pages) do page.width = nil end
 end
 
 function Browser:native()
@@ -311,7 +317,7 @@ function Browser:place(id, window, scale)
   if pixels <= 0 then return 0 end
   local points, inset = pixels / scale, window.notes_width or 0
   local free = points - inset - (self.manager.inbox and self.manager.inbox:room(points) or 0)
-  local width = math.floor(math.max(Browser.minimum_width, math.min(self.width, Browser.maximum_width, free - Browser.minimum_terminal)))
+  local width = math.floor(math.max(Browser.minimum_width, math.min(page.width or self.width, Browser.maximum_width, free - Browser.minimum_terminal)))
   local fits = free - width >= Browser.minimum_terminal
   if not fits then width = math.max(1, math.min(width, math.floor(points - inset))) end -- over the terminal when there is no room beside it
   if width ~= window.browser_width or inset ~= page.inset then
@@ -320,6 +326,43 @@ function Browser:place(id, window, scale)
   end
   if page.focus then self.api.focus(window, true); page.focus = nil end
   return fits and math.floor(width * scale + 0.5) or 0
+end
+
+-- The page of a window as a project keeps it, or nil. What was opened as private is not kept, nor what a command wrote.
+function Browser:remembered(id)
+  local page = self.pages[id]
+  if not self.configuration.browser_in_projects or not page or not page.open then return nil end
+  local facts = self:facts(id)
+  if facts.kind == "missing" and page.missing then return { path = page.missing, place = page.apart and "window" or "sidebar", device = facts.page_width or "fit", width = page.width or self.width } end
+  if not page.last or page.last.private then return nil end
+  if facts.kind ~= "web" and facts.kind ~= "file" then return nil end
+  local url = page.last.ask and page.last.url or facts.url ~= "" and facts.url or page.last.url
+  local found = { place = page.apart and "window" or "sidebar", device = facts.page_width or "fit", width = page.width or self.width }
+  if url and url:find("^[Hh][Tt][Tt][Pp][Ss]?://") then
+    url = url:gsub("^(%a+)://", function(scheme) return scheme:lower() .. "://" end):gsub("^(https?://)[^/?#]*@", "%1")
+    if not local_place(url) then url = url:gsub("[?#].*$", "") end -- a query can hold what signs somebody in
+    if #url > Browser.maximum_address then return nil end
+    found.url = url
+  else
+    found.path = url and file_url(url) or page.last.path
+    if not found.path or found.path:find("%c") or #found.path > 2048 then return nil end
+  end
+  return found
+end
+
+-- Brings such a page back. Only an address on this Mac or a file opens by itself; for another the preview has a button.
+function Browser:restore(id, saved)
+  if not self.configuration.browser or not self.configuration.browser_in_projects then return end
+  local target, reason
+  if saved.url then target = { kind = "web", url = saved.url, ask = not local_place(saved.url) or nil }
+  else target, reason = file_target(saved.path, nil, self.home) end
+  if not target then
+    target = { kind = "missing", title = saved.path:match("([^/]+)$"), path = nil }
+  end
+  target.device = saved.device
+  local done; done, reason = self:open(id, target, false, saved.place)
+  if done and target.kind == "missing" then self.pages[id].last, self.pages[id].missing = nil, saved.path end -- it stays in the project
+  if done then self.pages[id].width = saved.width else io.stderr:write("Kiwi preview: ", tostring(reason), "\n") end
 end
 
 -- An empty preview with the address field ready, or the last page again.
@@ -436,7 +479,7 @@ function Browser:pump()
       local id, on = rest:match("^(%d+) (%d)$")
       local page = self.pages[tonumber(id)]
       if page and page.last then page.last.private = on == "1" or nil end
-    elseif verb == "width" then self.width = math.max(Browser.minimum_width, math.min(Browser.maximum_width, tonumber(rest)))
+    elseif verb == "width" then self:set_width(tonumber(rest))
     elseif verb == "waiting" then
       local id, url = rest:match("^(%d+) (.*)$")
       local page = self.pages[tonumber(id)]

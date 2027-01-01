@@ -274,6 +274,7 @@ Settings.pages = {
       number("browser-width", "Width of the sidebar", "Or drag its edge.", 300, 1200, 20, { unit = "pt", top = 3000, needs = "browser" }),
       choice("browser-page-width", "Pages look like on", "Wide pages are drawn smaller to fit.", { { "fit", "As wide as the preview" }, { "phone", "A phone" }, { "tablet", "A tablet" }, { "laptop", "A laptop" }, { "desktop", "A desktop" } }, { needs = "browser" }),
       choice("browser-links", "Command-click opens here", "Other links open in your browser. Command-Shift-click always opens them here.", { { "local", "Servers on this Mac" }, { "all", "All web links" }, { "never", "Nothing" } }, { needs = "browser" }),
+      switch("browser-in-projects", "Save pages with projects", "A saved project opens its page again. Addresses elsewhere than on this Mac wait for a click.", { needs = "browser" }),
       switch("browser-live-reload", "Reload by itself", "When a file changes or a server on this Mac restarts.", { needs = "browser" }),
     } },
     { title = "Website data", items = {

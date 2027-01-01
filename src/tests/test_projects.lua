@@ -125,7 +125,7 @@ return {
       local store = Store.new(root .. "/state/projects")
       assert(store:save(space_for("/a/one"))); assert(store:save(space_for("/a/two"))); assert(store:save(space_for("/a/new")))
       write(store:path("/a/one"), "{ not json")
-      write(store:path("/a/new"), '{"version":2,"folder":"/a/new"}')
+      write(store:path("/a/new"), '{"version":3,"folder":"/a/new"}')
       local spaces, damaged = store:list()
       Assert.equal(#spaces, 1); Assert.equal(damaged, 1)
       Assert.equal(exists(store:path("/a/one")), false)
@@ -230,6 +230,34 @@ return {
     end)
   end,
 
+  project_pages_are_saved_with_their_tab_and_come_back = function()
+    scratch(function(root)
+      make(root .. "/kiwi/web/app")
+      local function page(values) values.place, values.device, values.width = values.place or "sidebar", "fit", 480; return values end
+      local function stored(pages, version) local space = space_for(root .. "/kiwi"); space.pages, space.version = pages, version or 2; return space end
+      Assert.equal(Store.validate(stored({ page({ tab = 2, url = "http://localhost:3000/" }), page({ tab = 1, path = "web/a.html" }) })), true)
+      for _, bad in ipairs({ {}, { page({ tab = 3, path = "a" }) }, { page({ tab = 1, path = "a" }), page({ tab = 1, path = "b" }) }, { page({ tab = 1 }) }, { page({ tab = 1, url = "file:///etc/hosts" }) }, { page({ tab = 1, url = "http://me:pw@a.b/" }) },
+        { page({ tab = 1, path = "../a" }) }, { page({ tab = 1, url = "http://a.b/", path = "a" }) }, { page({ tab = 1, path = "a", place = "moon" }) } }) do Assert.equal(Store.validate(stored(bad)), false) end
+      Assert.equal(Store.validate(stored({ page({ tab = 1, path = "a" }) }, 1)), false); Assert.equal(Store.validate(stored(nil, 2)), false)
+      local restored = {}
+      world(root, {
+        function(w)
+          w.manager.preview_configuration = {}
+          w.manager.browser = { restore = function(_, id, saved) restored[id] = { saved.url, saved.path, saved.width } end, remembered = function(_, id) return id == 3 and page({ path = root .. "/kiwi/web/b.html" }) or nil end,
+            timeout = function(_, value) return value end, configure = wait, pump = wait, quit = wait, close = wait }
+          assert(w.store:save(stored({ page({ tab = 2, url = "http://localhost:3000/" }), page({ tab = 1, path = "web/a.html" }) }))); w.open(root .. "/kiwi")
+        end,
+        wait,
+        function(w)
+          Assert.equal(table.concat({ restored[2][2], restored[2][3], restored[3][1] }, " "), root .. "/kiwi/web/a.html 480 http://localhost:3000/")
+          local group, selected = w.projects:group(w.manager:controller(2))
+          local space = w.projects:capture(group, selected, root .. "/kiwi", false)
+          Assert.equal(space.version, 2); Assert.equal(#space.pages, 1); Assert.equal(space.pages[1].tab, 2); Assert.equal(space.pages[1].path, "web/b.html"); Assert.equal(Store.validate(space), true)
+          w.manager.browser.remembered = wait; space = w.projects:capture(group, selected, root .. "/kiwi", false); Assert.equal(space.version, 1); Assert.equal(space.pages, nil)
+        end,
+      })
+    end)
+  end,
   project_pins_come_back_with_their_folder_and_wait = function()
     local Pin = require("kiwi.app.pin")
     local function saved(directory, automatic) return { version = 1, command = "make test", directory = directory, automatic = automatic } end

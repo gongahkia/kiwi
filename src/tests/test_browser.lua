@@ -117,6 +117,22 @@ return {
     end
     os.remove(file)
   end,
+  browser_pages_of_a_project = function()
+    local w = world(); local b = w.browser
+    Assert.equal(b:remembered(1), nil); b:open_text(1, "3000")
+    w.facts = '{"kind":"web","url":"http://me:pw@localhost:3000/a?b=1#c","page_width":"phone"}'; same(b:remembered(1), { url = "http://localhost:3000/a?b=1#c", place = "sidebar", device = "phone", width = b.width })
+    w.facts = '{"kind":"web","url":"https://shop.test/cart?session=secret#x","page_width":"fit"}'; Assert.equal(b:remembered(1).url, "https://shop.test/cart")
+    w.facts = '{"kind":"stream","url":""}'; Assert.equal(b:remembered(1), nil)
+    b:open_text(1, "README.md", here); w.facts = '{"kind":"file","url":"file://' .. here .. '/docs/a%20b.html","page_width":"fit"}'; Assert.equal(b:remembered(1).path, here .. "/docs/a b.html")
+    b:open_text(1, "https://shop.test/", nil, false, nil, true); w.facts = '{"kind":"web","url":"https://shop.test/"}'; Assert.equal(b:remembered(1), nil); w.facts = nil
+    b:restore(1, { url = "http://localhost:3000/", place = "window", device = "phone", width = 612 }); same(w.opened[#w.opened], { kind = "web", url = "http://localhost:3000/", device = "phone", window = 1 }); same(w.moved, { 1, true }); Assert.equal(w.window.focused, nil)
+    b:restore(1, { url = "https://shop.test/", place = "sidebar", device = "fit", width = 612 }); Assert.equal(w.opened[#w.opened].ask, true); w.room(); Assert.equal(w.placed[2], 612)
+    w.facts = '{"kind":"web","url":"","page_width":"fit"}'; same(b:remembered(1), { url = "https://shop.test/", place = "sidebar", device = "fit", width = 612 }) -- nobody opened it, and it stays
+    w.choices[1] = "width 500"; b:pump(); w.room(); Assert.equal(w.placed[2], 500)
+    b:restore(1, { path = here .. "/README.md", place = "sidebar", device = "fit", width = 480 }); Assert.equal(w.opened[#w.opened].path, here .. "/README.md")
+    b:restore(1, { path = here .. "/gone.html", place = "sidebar", device = "fit", width = 480 }); Assert.equal(w.opened[#w.opened].kind, "missing"); w.facts = '{"kind":"missing"}'; Assert.equal(b:remembered(1).path, here .. "/gone.html")
+    local off = world("browser-in-projects = false"); off.browser:open_text(1, "3000"); Assert.equal(off.browser:remembered(1), nil); off.browser:restore(1, { url = "http://localhost:1/", place = "sidebar", device = "fit", width = 480 }); Assert.equal(#off.opened, 1)
+  end,
   browser_takes_clicked_links_only_when_asked = function()
     falsy(world("browser-links = never").browser:takes("http://localhost:1/"))
     local own = world().browser; -- servers on this Mac, unless told otherwise

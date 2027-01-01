@@ -281,6 +281,14 @@ part("before and after", function()
   open(1, tostring(port)); equal(ask(1, "compare", "").same_address, false); browser:close(1); open(1, tostring(port)); has(ask(1, "compare", "").error, "No picture"); configure("browser-scripts = true"); browser.width = 480
 end)
 
+part("pages of a project", function()
+  browser:restore(1, { url = "https://shop.invalid/cart", place = "sidebar", device = "phone", width = 420 }); browser:place(1, browser:window(1), 2); spin(0.3)
+  has(test(1, "notice"), "shop.invalid"); equal(browser:facts(1).url:find("invalid", 1, true) ~= nil or browser:facts(1).url == "", true); equal(ask(1, "text").error ~= nil, true); equal(browser:facts(1).page_width, "phone"); equal(api.has_focus(windows[1]), false)
+  if pictures then for _, mode in ipairs({ "light", "dark" }) do local id = window(900, 560, mode == "dark"); browser:restore(id, { url = "https://shop.example/", place = "sidebar", device = "fit", width = 420 }); browser:place(id, browser:window(id), 2); spin(0.1); equal(test(id, "picture " .. pictures .. "/project-" .. mode .. ".png"), "drawn"); browser:close(id) end end
+  browser:restore(1, { url = "http://localhost:" .. port .. "/new", place = "sidebar", device = "fit", width = 420 }); title(1, "New"); local kept = browser:remembered(1); equal(kept.url, "http://localhost:" .. port .. "/new"); equal(kept.width, 420)
+  browser:restore(1, { path = work .. "/gone.html", place = "sidebar", device = "fit", width = 420 }); browser:place(1, browser:window(1), 2); has(test(1, "notice"), "gone.html"); equal(browser:remembered(1).path, work .. "/gone.html"); browser:close(1)
+end)
+
 part("windows that a page asks for", function()
   serve("bank", base + 4); until_("the other server", function() return answers(base + 4) end)
   local other = "http://127.0.0.1:" .. base + 4

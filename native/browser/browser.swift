@@ -15,7 +15,7 @@ import WebKit
 
 struct BrowserStyle: Decodable { var device = "fit", reload = true, keep = true, inspector = true, popups = true }
 /// `kind`: web, file or stream. `root`: the folder a file may load from; nil means the file alone.
-struct BrowserTarget: Decodable { var window: Int, kind: String, url: String?, path: String?, root: String?, pipe: String?, title: String?, network: Bool?, `private`: Bool? }
+struct BrowserTarget: Decodable { var window: Int, kind: String, url: String?, path: String?, root: String?, pipe: String?, title: String?, network: Bool?, `private`: Bool?, ask: Bool?, device: String? }
 
 private let streamScheme = "kiwi-stream"
 private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", "As Wide as the Preview", 0), ("phone", "Phone, 390", 390), ("tablet", "Tablet, 820", 820), ("laptop", "Laptop, 1280", 1280), ("desktop", "Desktop, 1920", 1920)]
@@ -481,6 +481,15 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     let mine = setup
     browser.forget("loaded \(target.window)") // that was the page before
     settling = true
+    if let name = target.device { setDevice(name) }
+    if target.ask == true || target.kind == "missing" { // from a project; the address loads once the user says so
+      settling = false; wanted = target.url.flatMap { URL(string: $0) }
+      if target.ask == true { notice.say("globe", wanted?.host(percentEncoded: false) ?? "A page", "This page was open when the project was saved.", button: "Open", waits: false) }
+      else { notice.say("doc", target.title ?? "The page", "This file was open when the project was saved. It is no longer there.", button: nil, waits: false) }
+      notice.isHidden = false; showing = true
+      refresh()
+      return
+    }
     notice.isHidden = true; showing = false
     refresh()
     guard let rules = Self.rules(target, offline: offline) else { load(target, rules: nil); return }
@@ -796,7 +805,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     load()
   }
   func load() {
-    guard let target else { return }
+    guard let target, target.kind != "missing" else { return }
+    if target.ask == true { if let url = target.url { browser.report("open \(target.window) \(url)") }; return }
     settling = true
     if let web, problem == nil, web.url != nil { web.reload(); return }
     if let web, let wanted { web.load(URLRequest(url: wanted)); return }

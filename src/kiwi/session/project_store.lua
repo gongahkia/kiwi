@@ -5,10 +5,15 @@
 --   { version = 1, folder = "/path", bookmark = "...", opened_at = N, save_on_close = B,
 --     geometry = { x, y, width, height },
 --     workspace = { active_tab_id, tabs = { { id, active_pane_id, root }, ... } },
---     panes = { { id, directory, profile, command, pins }, ... } }
+--     panes = { { id, directory, profile, command, pins }, ... },
+--     pages = { { tab, url or path, place, device, width }, ... } }
 -- `directory` is relative to the folder ("." for the folder itself) unless it is
 -- outside it, so a moved folder needs no rewriting. `command` is typed into the
 -- pane's shell when the project opens and only ever comes from the user.
+--
+-- `pages` are the browser previews, at most one per tab. A space that has any is
+-- version 2, so that an older Kiwi leaves it alone; all others stay version 1.
+-- `path` is relative like `directory`.
 --
 -- `pins` holds a pinned command (kiwi.app.pin), its folder relative like
 -- `directory`: up to 16 objects per pane that this file bounds but does not
@@ -19,7 +24,7 @@ local Json = require("kiwi.json")
 local Launch = require("kiwi.session.launch")
 local LayoutStore = require("kiwi.session.layout_store")
 
-local Store = { version = 1, maximum_bytes = 256 * 1024, maximum_projects = 256, maximum_command = 4096,
+local Store = { version = 2, maximum_bytes = 256 * 1024, maximum_projects = 256, maximum_command = 4096,
   maximum_pins = 16, maximum_pin_bytes = 4096, maximum_bookmark = 16384 }
 Store.__index = Store
 
@@ -74,9 +79,23 @@ end
 
 local function whole(value, minimum, maximum) return type(value) == "number" and value % 1 == 0 and value >= minimum and value <= maximum end
 
+local page_places, page_devices = { sidebar = true, window = true }, { fit = true, phone = true, tablet = true, laptop = true, desktop = true }
+local function valid_pages(pages, tabs)
+  if not list_of(pages, 64) or #pages == 0 then return false end
+  local seen = {}
+  for _, page in ipairs(pages) do
+    if not only(page, { tab = true, url = true, path = true, place = true, device = true, width = true }) or not whole(page.tab, 1, #tabs) or seen[page.tab]
+      or (page.url == nil) == (page.path == nil) or not page_places[page.place] or not page_devices[page.device] or not whole(page.width, 1, 16384) then return false end
+    if page.url ~= nil and (type(page.url) ~= "string" or #page.url > 4096 or not page.url:find("^https?://[^/@?#]") or page.url:find("[%c%s]") or page.url:find("^https?://[^/?#]*@")) then return false end
+    if page.path ~= nil and (not valid_directory(page.path) or page.path == ".") then return false end
+    seen[page.tab] = true
+  end
+  return true
+end
+
 function Store.validate(space)
-  if not only(space, { version = true, folder = true, bookmark = true, opened_at = true, save_on_close = true, geometry = true, workspace = true, panes = true })
-    or space.version ~= Store.version or not absolute(space.folder) or type(space.save_on_close) ~= "boolean"
+  if not only(space, { version = true, folder = true, bookmark = true, opened_at = true, save_on_close = true, geometry = true, workspace = true, panes = true, pages = true })
+    or space.version ~= (space.pages and 2 or 1) or not absolute(space.folder) or type(space.save_on_close) ~= "boolean"
     or not whole(space.opened_at, 0, 2 ^ 53) then return false end
   if space.bookmark ~= nil and (type(space.bookmark) ~= "string" or #space.bookmark > Store.maximum_bookmark
     or not space.bookmark:match("^[A-Za-z0-9+/=]+$")) then return false end
@@ -89,6 +108,7 @@ function Store.validate(space)
   local known = false
   for _, tab in ipairs(space.workspace.tabs) do known = known or tab.id == space.workspace.active_tab_id end
   if not known then return false end
+  if space.pages ~= nil and not valid_pages(space.pages, space.workspace.tabs) then return false end
   for _, pane in ipairs(space.panes) do
     if not only(pane, { id = true, directory = true, profile = true, command = true, pins = true })
       or not expected[pane.id] or not valid_directory(pane.directory)
