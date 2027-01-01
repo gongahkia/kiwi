@@ -128,6 +128,10 @@ Interaction.entries[#Interaction.entries + 1] = {
   description = "Show or hide the menu bar item that says what is running, failed or waiting for you.",
 }
 Interaction.entries[#Interaction.entries + 1] = {
+  id = 118, action = "show-command-stats", kind = "application", title = "Command Stats",
+  description = "The commands you use most, how long they take and how often they fail.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
   id = 105, action = "show-settings", kind = "application", title = "Settings…",
   description = "Change how Kiwi looks and what it does.",
 }

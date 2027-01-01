@@ -1,4 +1,4 @@
--- Checks the searching and the lists of native/palette.swift without opening a window.
+-- Checks the searching and the lists of native/palette.swift and native/command_stats.swift without opening a window.
 require("kiwi.runtime")
 local Assert = require("tests.assert")
 local Actions = require("kiwi.app.actions")
@@ -41,4 +41,15 @@ for _, query in ipairs({ "k", "ki", "kiwi", "script build lua", "task 59" }) do
   started = Metrics.monotonic_seconds(); Window.palette_test("type " .. query); slowest = math.max(slowest, Metrics.monotonic_seconds() - started)
 end
 Assert.truthy(filled < 0.5 and slowest < 0.25, ("filled in %.0f ms, slowest search %.0f ms"):format(filled * 1000, slowest * 1000))
-print(("Palette check passed: %d entries filled in %.0f ms, slowest search %.0f ms."):format(#entries, filled * 1000, slowest * 1000))
+
+local stats = require("kiwi.app.command_stats").new({ command_log = log }, Window, Metrics.monotonic_seconds)
+log:clear()
+for _, item in ipairs({ { "make", 30, 0 }, { "make", 50, 2 }, { "ls", 0.01, 0 } }) do log:add({ command = item[1], directory = "/work", seconds = item[2], status = item[3] }) end
+stats.open = true; stats:fill(false)
+local text = Window.stats_test("describe")
+Assert.truthy(text:find("make|2|40 s|1 (50%)|1m 20s", 1, true), text); Assert.truthy(text:find("Failed: 33%, 1 of 3", 1, true), text); Assert.truthy(text:find("Forgotten when Kiwi quits", 1, true), text)
+Window.stats_test("press Slowest"); stats:pump()
+Assert.equal(stats.query.sort, "slow"); Assert.truthy(Window.stats_test("describe"):find("make|2.*ls|1"))
+Window.stats_test("press /work"); stats:pump(); Assert.equal(stats.query.folder, "/work")
+Window.stats_test("press Keep on This Mac"); Assert.equal(Window.stats_take(), "keep saved")
+print(("Palette and Command Stats check passed: %d entries filled in %.0f ms, slowest search %.0f ms."):format(#entries, filled * 1000, slowest * 1000))

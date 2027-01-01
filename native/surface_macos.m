@@ -1566,6 +1566,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Pane Overview", KIWI_ACTION_SHOW_OVERVIEW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Command Stats", KIWI_ACTION_SHOW_COMMAND_STATS)];
   [window_menu addItem:[NSMenuItem separatorItem]];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Inbox", KIWI_ACTION_SHOW_INBOX)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Show Pane Waiting for You", KIWI_ACTION_SHOW_WAITING_PANE)];

@@ -70,6 +70,9 @@ int kiwi_cocoa_window_select_previous_tab(void* window);
 int kiwi_palette_show(void* window, const char* text, KiwiCocoaMenuCallback callback, void* userdata);
 void kiwi_palette_remove(void* window);
 const char* kiwi_palette_test(const char* request);
+int kiwi_stats_show(const char* json, int front);
+const char* kiwi_stats_take(void);
+const char* kiwi_stats_test(const char* request);
 typedef void (*KiwiCocoaOutputAction)(uint32_t action, const char* query, size_t bytes);
 int kiwi_cocoa_output_bar_place(void* window, int x, int y, int width, int height, int scrollback, KiwiCocoaOutputAction callback);
 int kiwi_cocoa_output_bar_height(void* window);
@@ -1528,6 +1531,9 @@ function Window.settings_show(listing, front) assert(native.kiwi_settings_show(l
 function Window.settings_open(path, reveal) if reveal then native.kiwi_settings_reveal(path) else native.kiwi_open_text_file(path) end end
 function Window.palette_fill(entries, heading) return native.kiwi_palette_show(nil, Window.palette_listing(entries, heading), nil, nil) ~= 0 end
 function Window.palette_test(request) return text(native.kiwi_palette_test(request)) end
+function Window.stats_show(listing, front) assert(native.kiwi_stats_show(listing, front and 1 or 0) ~= 0, "the Command Stats window rejected its listing") end
+function Window.stats_take() return text(native.kiwi_stats_take()) end
+function Window.stats_test(request) return text(native.kiwi_stats_test(request)) end
 function Window.settings_take() return text(native.kiwi_settings_take()) end
 function Window.settings_test(request) return text(native.kiwi_settings_test(request)) end
 function Window.notch_take() return text(native.kiwi_notch_take()) end

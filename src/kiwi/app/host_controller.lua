@@ -2125,6 +2125,7 @@ function Controller.run(window, host, options)
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end
         if action == "toggle-notch-panel" then return options.application:toggle_notch() end
+        if action == "show-command-stats" then return options.application:show_command_stats(options.controller_id) end
         if action == "show-settings" then return options.application:show_settings() end
         if action == "open-project" then return options.application:projects():choose(options.controller_id) end
         if action == "save-project" then return options.application:projects():request("save", options.controller_id) end

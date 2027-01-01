@@ -247,6 +247,13 @@ function Manager:configure_command_log(configuration)
   self.command_log:configure(configuration.command_history, configuration.command_history_days)
 end
 
+function Manager:show_command_stats(source)
+  if not self.window_api.stats_show or not self.command_log then return nil, "command stats are unavailable" end
+  self.clock = self.clock or require("kiwi.bench.process_metrics").monotonic_seconds
+  self.command_stats = self.command_stats or require("kiwi.app.command_stats").new(self, self.window_api, self.clock)
+  return self.command_stats:show(source)
+end
+
 function Manager:configure_settings(configuration, path)
   if not self.window_api.settings_show then return end
   self.settings_window = self.settings_window or require("kiwi.app.settings").new(self, self.window_api)
@@ -706,6 +713,7 @@ function Manager:_wait_for_controllers()
   if self.overview then timeout = self.overview:timeout(timeout) end
   if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
   if self.notch then timeout = self.notch:timeout(timeout) end
+  if self.command_stats then timeout = self.command_stats:timeout(timeout) end
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
   if self.inbox then timeout = self.inbox:timeout(timeout) end
@@ -799,6 +807,7 @@ local function run(self)
     if self.menu_bar then self.menu_bar:pump() end
     if self.notch then self.notch:pump() end
     if self.settings_window then self.settings_window:pump() end
+    if self.command_stats then self.command_stats:pump() end
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.control then self.control:drain() end
