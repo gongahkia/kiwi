@@ -230,7 +230,7 @@ function Controller.run(window, host, options)
   end
   if options.application.configure_quick_terminal then options.application:configure_quick_terminal(configuration) end
   if options.application.configure_overview then options.application:configure_overview(configuration) end
-  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+  if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
   if options.application.inbox and not options.quick_terminal then
     PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
@@ -951,7 +951,9 @@ function Controller.run(window, host, options)
     local pending_transfer, undo_transfer
     local transferred_away
     options.application.command_history = options.application.command_history or require("kiwi.terminal.command_status").new_history()
-    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history)
+    panel.command_timer = require("kiwi.app.command_timer").new(window, options.application.command_history, function(region, source)
+      if options.application.command_log then options.application.command_log:observe(region, source) end
+    end)
     panel.peek = require("kiwi.app.peek").new(window)
     -- Closed panes and tabs kept for undo-close.
     panel.closed_panes = require("kiwi.app.closed_panes").new({
@@ -1094,6 +1096,7 @@ function Controller.run(window, host, options)
       workspace = function() return workspace end,
       focus_pane = panel.focus_pane,
       bring_forward = panel.bring_forward,
+      type_command = function(text) return panel.type_command(text) end,
       looked_at = function() return panel.looked_at end,
       reload_configuration = function() configuration_reload_requested = true end,
       directory = function() return require("kiwi.app.workspace_template").directory(active_session) end,
@@ -1870,6 +1873,19 @@ function Controller.run(window, host, options)
       end
     end
 
+    -- Whether text can be put at the shell's prompt, and doing so: never runs it, and the view goes back to the prompt.
+    function panel.can_type()
+      return not panel.view and not panel.rewound and state.modes.bracketed_paste and require("kiwi.app.command_panel").prompt(state, pty:is_foreground(), true) or nil
+    end
+    function panel.type_command(text)
+      if not panel.can_type() then return nil, "the shell is not at its prompt" end
+      state:scroll_history(-math.huge)
+      local Panel = require("kiwi.app.command_panel")
+      local bytes, reason = Panel.submission({ kind = "edit" }, state, Panel.prompt(state, true), true, false, text)
+      if not bytes then return nil, reason end
+      return enqueue_input(bytes) or nil, "the input was dropped"
+    end
+
     function panel.save_workspace_template()
       local template, reason = require("kiwi.app.workspace_template").capture(workspace)
       if not template then return nil, reason end
@@ -2087,6 +2103,11 @@ function Controller.run(window, host, options)
       controller_id = options.controller_id,
       create_split = create_split,
       shortcut_labels = function() return product_actions:shortcut_labels() end,
+      palette = function(entries)
+        local Palette = require("kiwi.app.palette")
+        return Palette.items(entries, { manager = options.application, id = options.controller_id, configuration = configuration, record = recorder ~= nil,
+          directory = Palette.directory(state, require("kiwi.process.local_directory").hostname()), type = panel.can_type() and panel.type_command })
+      end,
       create_tab = create_tab,
       open_profile = host.show_command_palette and not recorder and open_profile or nil,
       explicit_configuration_path = options.config,
@@ -3100,7 +3121,7 @@ function Controller.run(window, host, options)
               if not taken then configuration_status:set_error(key_reason) end
               options.application:configure_overview(configuration)
             end
-            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path) end
+            if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration); options.application:configure_notch(configuration); options.application:configure_settings(configuration, configuration_path); options.application:configure_command_log(configuration) end
             if options.application.configure_agents then options.application:configure_agents(configuration) end
             configured_font_size = configuration.font_size
             require("kiwi.diagnostics.log").event("config", "reloaded")

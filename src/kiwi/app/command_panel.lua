@@ -143,8 +143,9 @@ function Panel:insert(text)
   return true
 end
 
-function Panel.prompt(state, foreground)
-  if state.active_screen ~= state.primary or state.history_offset ~= 0 or not foreground then return nil end
+-- The open prompt, or nil. `scrolled`: even when the view is further up.
+function Panel.prompt(state, foreground, scrolled)
+  if state.active_screen ~= state.primary or state.history_offset ~= 0 and not scrolled or not foreground then return nil end
   local region = state.command_regions.open
   -- Some shells mark the input boundary as soon as they display the prompt.
   if region and (region.state == "prompt" or (region.state == "command" and region.prompt_start)) then return region end

@@ -6,13 +6,14 @@ local Timer = { covered_seconds = 10 }
 Timer.__index = Timer
 
 -- `history` is shared by every window, so a run in one tab helps estimate the next in another.
-function Timer.new(window, history)
-  return setmetatable({ window = window, history = history, text = "" }, Timer)
+-- `finished(region, state)` hears of each command that ended.
+function Timer.new(window, history, finished)
+  return setmetatable({ window = window, history = history, finished = finished, text = "" }, Timer)
 end
 
 -- Learns from every pane, and sets `due`, the next time the text will change by itself.
 function Timer:step(panes, state, configuration, now, visible)
-  for _, pane in pairs(panes) do Status.observe(Terminal.state(pane.session.terminal), self.history) end
+  for _, pane in pairs(panes) do Status.observe(Terminal.state(pane.session.terminal), self.history, self.finished) end
   self.due = nil
   if not visible then return end
   local text, wait

@@ -57,6 +57,8 @@ local suites = {
   "tests.test_search_all",
   "tests.test_inbox",
   "tests.test_settings",
+  "tests.test_command_log",
+  "tests.test_palette",
   "tests.test_notch",
   "tests.test_agents",
   "tests.test_agent_changes",

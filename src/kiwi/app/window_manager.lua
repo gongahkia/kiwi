@@ -241,15 +241,21 @@ function Manager:configure_notch(configuration)
   self.notch:configure(wanted == true, configuration.notch_show, configuration.notch_when == "always", configuration.menu_bar_commands)
 end
 
+-- The commands that finished, for the palette and Command Stats.
+function Manager:configure_command_log(configuration)
+  self.command_log = self.command_log or require("kiwi.session.command_log").new()
+  self.command_log:configure(configuration.command_history, configuration.command_history_days)
+end
+
 function Manager:configure_settings(configuration, path)
   if not self.window_api.settings_show then return end
   self.settings_window = self.settings_window or require("kiwi.app.settings").new(self, self.window_api)
   self.settings_window:configure(configuration, path, self.options.config)
 end
 
-function Manager:show_settings()
+function Manager:show_settings(page)
   if not self.settings_window then return nil, "the Settings window is unavailable" end
-  return self.settings_window:show()
+  return self.settings_window:show(page)
 end
 
 function Manager:settings_rejected(reason) if self.settings_window then self.settings_window:rejected(reason) end end

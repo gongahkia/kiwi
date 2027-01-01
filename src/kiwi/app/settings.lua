@@ -26,7 +26,8 @@ local function choice(key, title, detail, options, more)
   item.options = options
   return item
 end
-local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, needs = "notch-panel" }) end
+local function shown(name, title, detail) return switch("notch-show", title, detail, { part = name, parts = require("kiwi.app.notch").kinds, needs = "notch-panel" }) end
+local function found(name, title, detail) return switch("palette-show", title, detail, { part = name, parts = { "tabs", "projects", "settings" } }) end
 
 local themes = {}
 for _, name in ipairs(Config.theme_names()) do
@@ -89,6 +90,19 @@ Settings.pages = {
       switch("peek", "Peek", "Look into a file, folder, image or link without opening it."),
       switch("widgets", "Widgets", "Buttons, charts and tables that programs draw."),
       switch("overview-pinch", "Pinch for the overview", "Pinch on the trackpad to see every pane."),
+    } },
+  } },
+  { id = "commands", title = "Palette & History", icon = "magnifyingglass", color = "green", groups = {
+    { title = "Command palette", items = {
+      number("palette-recent-commands", "Recent commands", "Choosing one types it at the prompt and doesn't run it.", 0, 20, 1, { zero = "None", top = 50 }),
+      found("tabs", "Open tabs"),
+      found("projects", "Saved projects"),
+      found("settings", "Settings pages"),
+    } },
+    { title = "Command history", items = {
+      choice("command-history", "Keep finished commands", "For recent commands and Command Stats. Commands typed after a space, or that look like they hold a password or key, are left out.",
+        { { "session", "Until Kiwi quits" }, { "saved", "On this Mac" }, { "off", "Never" } }),
+      number("command-history-days", "Forget after", nil, 0, 365, 30, { unit = "days", zero = "Never", top = 3650 }),
     } },
   } },
   { id = "notch", title = "Notch", icon = "macbook", color = "blue", preview = "notch", groups = {
@@ -208,8 +222,8 @@ end
 function Settings.text(item, chosen, configuration)
   if item.part then
     local names = {}
-    for _, name in ipairs(require("kiwi.app.notch").kinds) do
-      local on = configuration.notch_show[name]
+    for _, name in ipairs(item.parts) do
+      local on = Settings.value({ key = item.key, part = name }, configuration)
       if name == item.part then on = chosen == "true" end
       if on then names[#names + 1] = name end
     end
@@ -330,17 +344,19 @@ function Settings:listing(problem)
   end
   local palette = {}
   for color = 0, 15 do palette[color + 1] = hex(configuration.palette[color] or Attributes.indexed(color)) end
-  return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others),
+  return { pages = Json.array(pages), problem = problem or reason, welcome = self.welcome, path = self:file(), exists = Filesystem.kind(self:file() or "") == "file", others = Json.array(others), page = self.page,
     theme = { foreground = hex(configuration.foreground), background = hex(configuration.background), palette = Json.array(palette), font = configuration.font_path and "" or configuration.font_family,
       size = configuration.font_size, opacity = configuration.background_opacity, cursor = configuration.cursor_style } }
 end
 
 function Settings:send(front, problem) self.api.settings_show(Json.encode(self:listing(problem)), front) end
 
-function Settings:show()
+function Settings:show(page)
   if not self.configuration then return nil, "settings are not loaded" end
   self.open = true
+  self.page = page
   self:send(true)
+  self.page = nil
   return true
 end
 

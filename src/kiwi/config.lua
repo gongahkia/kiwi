@@ -53,6 +53,10 @@ Config.edit_template = [[# Kiwi configuration
 # notch-panel = false
 # notch-show = commands, results, pins, passwords
 # notch-when = away
+# palette-show = tabs, projects, settings
+# palette-recent-commands = 8
+# command-history = session
+# command-history-days = 90
 # agent-changes = true
 # keep-awake-while-working = true
 # bell = system
@@ -333,6 +337,10 @@ local function defaults()
     notch_panel = false,
     notch_show = { commands = true, results = true, pins = true, passwords = true, bells = false, agents = false },
     notch_when = "away",
+    palette_show = { tabs = true, projects = true, settings = true },
+    palette_recent_commands = 8,
+    command_history = "session",
+    command_history_days = 90,
     agent_changes = true,
     inbox = false,
     keep_awake_while_working = true,
@@ -669,6 +677,21 @@ local function apply_value(config, key, raw, line)
     local value = parse_string(raw, line)
     if value ~= "away" and value ~= "always" then error("configuration line " .. line .. " notch-when must be away or always") end
     config.notch_when = value
+  elseif key == "palette-show" then
+    local show = { tabs = false, projects = false, settings = false }
+    for name in (parse_string(raw, line) .. ","):gmatch("%s*([^,]-)%s*,") do
+      if name ~= "none" and show[name] == nil then error("configuration line " .. line .. " palette-show lists tabs, projects and settings, or none") end
+      if name ~= "none" then show[name] = true end
+    end
+    config.palette_show = show
+  elseif key == "palette-recent-commands" then
+    config.palette_recent_commands = parse_integer(raw, line, 0, 50)
+  elseif key == "command-history" then
+    local value = parse_string(raw, line)
+    if value ~= "off" and value ~= "session" and value ~= "saved" then error("configuration line " .. line .. " command-history must be off, session or saved") end
+    config.command_history = value
+  elseif key == "command-history-days" then
+    config.command_history_days = parse_integer(raw, line, 0, 3650)
   elseif key == "inbox" then
     config.inbox = parse_boolean(raw, line)
   elseif key == "agent-changes" then

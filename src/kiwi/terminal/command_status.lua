@@ -70,8 +70,8 @@ function Status.key(region)
 end
 
 -- Name new commands while their text is still on screen, and learn how long
--- finished ones took. Does nothing until a marker arrives.
-function Status.observe(state, history)
+-- finished ones took. Does nothing until a marker arrives. `finished(region, state)` hears of each one that ended.
+function Status.observe(state, history, finished)
   local regions = state.command_regions
   local running = Status.running(regions)
   if running and state.active_screen ~= state.primary then running.full_screen = true end -- an editor or pager, not work to time
@@ -89,6 +89,7 @@ function Status.observe(state, history)
       region.settled = true
       local key, seconds = Status.key(region), Status.elapsed(region)
       if outcome == "succeeded" and key and seconds and not region.full_screen then history:add(key, seconds) end
+      if finished and outcome then finished(region, state) end
     end
   end
   return true

@@ -257,6 +257,10 @@ test-core:
 	$(LUAJIT) src/kiwi/test.lua --core
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 
+.PHONY: test-palette
+test-palette: native
+	$(LUAJIT) src/kiwi/test_palette.lua
+
 .PHONY: test-compiled-code
 test-compiled-code:
 	$(LUAJIT) src/kiwi/test_compiled_code.lua
@@ -397,7 +401,7 @@ pty-wake-smoke: native
 idle-wake-smoke: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/idle-wake-smoke
 
-check: test test-compiled-code test-agent-changes test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
+check: test test-compiled-code test-palette test-agent-changes test-fuzz test-pty test-pty-watch test-child-watch test-file-watch test-tree-watch test-process-metrics test-interactive-bench test-debug test-interactive-trial test-interactive-budget test-burst-bench test-cocoa-accessibility test-cocoa-pasteboard test-cocoa-control test-control-events test-cocoa-pane-gesture test-regex-oracle terminfo
 	LUAJIT="$(LUAJIT)" ./script/test-cli
 	./script/check
 

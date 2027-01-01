@@ -13,14 +13,14 @@ private struct Item: Decodable {
 private struct Section: Decodable { var title: String?, items: [Item] }
 private struct Page: Decodable { var id: String, title: String, icon: String, color: String, preview: String?, file: Bool?, groups: [Section] }
 private struct Theme: Decodable { var foreground: String, background: String, palette: [String], font: String, size: Double, opacity: Double, cursor: String }
-private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, others: [String], theme: Theme }
+private struct Listing: Decodable { var pages: [Page], problem: String?, welcome: Bool?, path: String?, exists: Bool, page: String?, others: [String], theme: Theme }
 
 private func color(_ hex: String) -> NSColor {
   let value = Int(hex.dropFirst(), radix: 16) ?? 0
   return NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
 }
 private func tint(_ name: String) -> NSColor {
-  ["gray": .systemGray, "purple": .systemPurple, "black": NSColor(white: 0.22, alpha: 1), "blue": .systemBlue, "teal": .systemTeal, "indigo": .systemIndigo,
+  ["gray": .systemGray, "purple": .systemPurple, "black": NSColor(white: 0.22, alpha: 1), "blue": .systemBlue, "teal": .systemTeal, "indigo": .systemIndigo, "green": .systemGreen,
    "orange": .systemOrange, "red": .systemRed, "pink": .systemPink][name] ?? .systemGray
 }
 @MainActor private func words(_ string: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, _ color: NSColor = .labelColor) -> NSTextField {
@@ -462,6 +462,7 @@ private final class ThemePreview: NSView {
 @MainActor @_cdecl("kiwi_settings_show")
 public func kiwi_settings_show(_ json: UnsafePointer<CChar>, _ front: Int32) -> Int32 {
   guard let listing = try? JSONDecoder().decode(Listing.self, from: Data(String(cString: json).utf8)) else { return 0 }
+  if let page = listing.page { kiwiSettings.page = page; kiwiSettings.search.stringValue = "" }
   kiwiSettings.show(listing, front: front != 0)
   return 1
 }
