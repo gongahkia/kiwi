@@ -202,6 +202,8 @@ browser-live-reload = true
 browser-from-shell = true
 browser-stream-network = false
 browser-keep-data = false
+browser-popups = true
+browser-in-projects = true
 browser-inspector = true
 browser-scripts = false
 compare-view = side
@@ -2269,7 +2271,7 @@ very many changes, a whole stretch may count as changed. The actions are `compar
 ## Browser preview
 
 A web page beside the terminal: a server you are working on, a report, an HTML file. It is a preview and
-not a browser, so it has no bookmarks, extensions, downloads or search in the page.
+not a browser, so it has no bookmarks, extensions or downloads.
 
 | To open | Do this |
 | --- | --- |
@@ -2284,6 +2286,9 @@ not a browser, so it has no bookmarks, extensions, downloads or search in the pa
 and back, and a blue line under the bar shows when the page has it. Command+Shift+O does the same and, when
 the page already has the keyboard, closes it. In the page Command+R reloads, Command+[ and Command+] go back
 and forward, Command+L edits the address, and Command+. stops.
+
+**Find.** Command+F in the page finds words in it. Return or Command+G goes to the next match, with Shift to the
+previous one, and Escape closes the bar and leaves the match selected. It does not look into frames.
 
 **Its own window.** The button with the two windows, or Preview in Its Own Window or Back (`move-browser`),
 moves the page out of the sidebar and back. It does not load again, so its history, scroll position and login stay.
@@ -2301,9 +2306,36 @@ and other apps. Logins that a site ends with the session still end when Kiwi qui
 - **Keep none:** `browser-keep-data = false`. Each page then starts afresh.
 - Files and piped HTML never use them.
 
+**Signing in through a small window.** When you click something that opens one, it appears over the page with its
+address, which the page cannot change. It has the page's logins, and closes with the page. A page never opens one by
+itself, only one is open at a time, and a site that first waits for its server and then opens one is refused.
+`browser-popups = false` blocks them all. An ordinary link to a new window opens in the preview itself.
+
+**Errors.** A sign appears in the bar when the page reports one. Click it, or choose Errors of the Page
+(`show-page-errors`), for a list with files and lines. Below the list is the exact text to hand over, of the errors
+you chose or of all:
+
+- **At the Prompt** puts it there in quotes. A shell would not run it, even if you press Return.
+- **Give to Agent** puts it in the input of a coding agent's pane and shows that pane. You send it.
+- **Add to Notes** and the copy button do as they say.
+
+A page can write anything in an error, also orders for an agent, so read it first. Kiwi removes invisible characters
+and says that the page wrote it. For a page opened as a file, WebKit hides the details of errors that nothing caught;
+open it through a server to see them.
+
+**Before and after.** Keep a Picture of the Page (`keep-page-picture`), change something, then Compare the Page with Its
+Picture (`compare-page`). See both side by side, under a slider, or with the changes marked. The page takes the width
+and scroll position it had in the picture for a moment; parts that scroll by themselves stay where they are. The
+picture stays in memory until the preview closes. Save writes what you see to a file.
+
+**Projects.** A saved [project](#project-spaces) opens the page of each tab again, in its place and width. Files and
+servers on this Mac open by themselves. Other addresses wait for you to press Open, and are saved without what
+follows a `?`. Private pages and piped HTML are not saved. `browser-in-projects = false` turns this off.
+
 **Reloading.** A local page loads again when a web file in its folder is saved. A page from a server on this
-Mac loads again when that server stops and starts; while it is down, the preview says so and waits. A server
-that reloads its code without stopping is left to do its own refreshing. `browser-live-reload = false` turns
+Mac loads again when that server stops and starts; while it is down, the preview says so and waits. If the output
+then names a server at another port, the preview offers to open it. A server that reloads its code without stopping,
+as Vite does, is left to do its own refreshing. `browser-live-reload = false` turns
 both off.
 
 **Widths.** The button with the screens draws the page as on a phone (390), tablet (820), laptop (1280) or
@@ -2314,8 +2346,8 @@ desktop (1920), made smaller to fit. Only the width changes: the page still sees
 - A file may load what is in its own folder and below. A file directly in your home folder loads only itself.
 - HTML piped from a command has no network. When it asks for some, Allow lets that page have it;
   `kiwi browse --network` and `browser-stream-network = true` allow it from the start.
-- No camera, microphone, location, downloads, file uploads, new windows or other apps. Untrusted certificates
-  are always refused.
+- No camera, microphone, location, downloads, file uploads or other apps. Untrusted certificates are always
+  refused; for a server of your own, make one that this Mac trusts, for example with `mkcert`.
 - Output printed in the terminal cannot open a page. `kiwi browse` leaves a private one-time request, which
   also means that it works only on this Mac and not through SSH. In tmux it needs `allow-passthrough on`.
 - A page cannot read the terminal or type into it.
@@ -2330,6 +2362,8 @@ kiwi ctl NAME browser-open 1 3000 --wait 10   # wait up to 10 s
 kiwi ctl NAME browser-errors 1
 kiwi ctl NAME browser-screenshot 1 /tmp/page.png
 kiwi ctl NAME browser-move 1 window
+kiwi ctl NAME browser-keep 1                  # then change something
+kiwi ctl NAME browser-compare 1 --path /tmp/before-and-after.png
 ```
 
 **A page can be one you are signed in to.** A script with the `content` permission can read the address, text and
@@ -2400,6 +2434,9 @@ you leave them. Without it, use **Save Project…** again to update them.
 `~/Library/Application Support/io.github.gongahkia.kiwi/projects`, readable only
 by you. Kiwi never reads settings or commands from the project folder and
 writes nothing there. A file it cannot read is renamed with `damaged` in its name.
+
+**Pages** in the [browser preview](#browser-preview) are saved too. Older versions of Kiwi cannot open a project
+saved with one, and leave its file alone.
 
 **Moved folders** are usually found again. If not, Kiwi asks where the folder
 went, or forgets the project. A saved directory that is gone becomes the nearest

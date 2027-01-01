@@ -37,6 +37,19 @@ page move to a window of its own.
 - Scripts can now meet signed-in pages. Reading needs `content`, pictures `content` and `control`, and running code
   stays off. Clearing the data is not offered to scripts.
 
+## Follow-ups, 2 January 2027
+
+- **Development servers.** Checked with Vite 8.4.5, webpack-dev-server 5 and PHP's own server
+  (`script/browser-dev-servers`): hot reload keeps the page, and restarts, another port and a slow start are followed.
+  Once a second Kiwi compares the listening socket of the server's process, which shows a restart inside it.
+- **Pop-ups.** WebKit counts a script run by Kiwi, and a timer shortly after a click, as the user's doing. Kiwi decides
+  by a listener that the page cannot reach. Checked with mouse events: `window.opener`, `postMessage`, the shared
+  store, and refusals for a timer, a load, the control API, a second window and piped HTML.
+- **Errors.** Checked that `sh`, `bash` and `zsh` take the quoted text as one word. At a prompt and in an agent's pane it
+  needs bracketed paste, or its lines would be sent one by one; without it, Kiwi refuses.
+- **Before and after.** Differences of up to 24 of 255 in a colour do not count, as text is not smoothed the same twice.
+- **Projects.** A file with pages is version 2, so an older Kiwi leaves it alone. All others stay version 1.
+
 ## Found on the way
 
 - WebKit's own limit for files (`allowingReadAccessTo`) did not hold here: a page loaded a script from outside
@@ -66,14 +79,20 @@ server saw nothing.
 - **A Kiwi window.** No window was opened: not the shortcuts, menus, clicks on links, dragging the edge,
   drawing of the terminal beside it, VoiceOver, or the web inspector. `make browser-check` covers the first three, full
   screen, moving out and back, and quitting; it is written but has not been run.
-- **By hand:** a second display, the question before clearing, and logins on real sites, including those that sign in
-  through another window, which the preview refuses.
+- **By hand:** a second display, the question before clearing, dragging the slider, saving a comparison, and logins on
+  real sites, including those that sign in through another window.
+- **A certificate that this Mac trusts.** That needs a change to the keychain, so only the refusal was checked.
+- **A real coding agent** taking a page's errors; the tests stand in for its pane.
 - **The packaged app.** `Info.plist` now allows plain `http` in web content; no bundle was built or opened.
 - **The network lock against names.** The test counts requests to this Mac, and looked at no DNS traffic.
-- tmux passthrough, and real development servers such as Vite.
+- tmux passthrough.
 - Intel Macs, and macOS other than 26.5.2.
 
 ## Known limits
 
-- A server that restarts inside one process is not noticed, nor one that another user runs.
-- No search in the page, downloads or uploads. `confirm` and `prompt` in a page are answered with no.
+- A restart is not noticed when another process keeps the socket, as with some Python reloaders, nor when another
+  user runs the server.
+- Sites that open their sign-in window only after waiting for a server are refused.
+- WebKit gives no file or line for uncaught errors on pages opened as files.
+- Find does not look into frames or shadow trees. Comparing does not restore parts that scroll by themselves.
+- No downloads or uploads. `confirm` and `prompt` in a page are answered with no.

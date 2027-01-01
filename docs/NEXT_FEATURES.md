@@ -195,7 +195,7 @@ own settings, in the file and in the Settings window.
 | Command palette | Fuzzy search over every action and recent commands | Built, and searches tabs, projects and settings too. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
 | Scratchpad | A pane for notes beside the shell | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
 | Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | Built, and its window check passes ([note](evidence/2027-01-01-notes-and-compare.md)) |
-| Browser preview | A page, a file or piped HTML beside the terminal or in its own window. Keeps logins. A preview, not a browser | Built, not yet checked in a window ([note](evidence/2027-01-01-browser-preview.md)) |
+| Browser preview | A page, a file or piped HTML beside the terminal or in its own window. Keeps logins. Find, errors for the prompt or an agent, before and after, pages saved with projects. A preview, not a browser | Built, not yet checked in a window ([note](evidence/2027-01-01-browser-preview.md)) |
 | Command stats | Most used and slowest commands | Built. Kept until Kiwi quits unless turned on. Not seen in a window yet. [Evidence](evidence/2027-01-01-palette-and-stats.md) |
 | Ambient mode | The look shifts with the time of day | Built, off by default. Not yet seen in a live window ([notes](evidence/2027-01-01-ambient-and-mascot.md)) |
 | Smart paste | Builds on paste protection: says what is risky and offers a safer paste | Built; not yet tried in a live window ([note](evidence/2027-01-01-smart-paste.md)) |

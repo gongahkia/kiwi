@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise Kiwi's Cocoa desktop workflows with live PTYs and presented frames."""
+import hashlib
 import argparse
 import json
 import os
@@ -1345,6 +1346,44 @@ def exercise_browser(kiwi, work, root, port):
     kiwi.shot(1, "102-pipe")
 
     kiwi.ctl("browser-open", 1, f"http://{home}/", "--wait", 4)
+    kiwi.send(1, f"appkit-key 31 {command | option} o"); state(focused=True)
+    kiwi.send(1, f"appkit-key 3 {command} f") # Command-F belongs to the page while it has the keyboard
+    told("found", lambda t: t != "closed", "the find bar")
+    asked("find hello"); told("found", lambda t: t == "1/1", "the word on the page")
+    kiwi.shot(1, "102a-find"); asked("find-key cancelOperation:"); told("found", lambda t: t == "closed", "Escape closed it")
+    kiwi.send(1, f"appkit-key 31 {command | option} o"); state(focused=False)
+
+    kiwi.ctl("browser-open", 1, f"http://{home}/bad", "--wait", 4)
+    wait_for(lambda: kiwi.ctl("browser-state", 1)["errors"] == 2, "the page's errors")
+    kiwi.send(1, "action show-page-errors")
+    told("handover", lambda t: "no such thing" in t, "what would be handed over")
+    kiwi.shot(1, "102b-errors")
+    kiwi.send(1, "shell clear"); time.sleep(0.3)
+    assert asked("give At the Prompt") == "given"
+    kiwi.until(1, lambda v: any("Errors from the page" in line for line in v["previews"][0]), "the errors at the prompt")
+    time.sleep(0.5)
+    assert not any("not found" in line for line in kiwi.send(0, "status")["1"]["previews"][0]), "the words of a page ran"
+    kiwi.shot(1, "102c-errors-at-the-prompt")
+    kiwi.send(1, f"appkit-key 8 {1 << 18} c"); kiwi.send(1, "shell clear")
+    asked("errors 0")
+
+    kiwi.ctl("browser-open", 1, f"http://{home}/new", "--wait", 4)
+    kiwi.ctl("browser-keep", 1); run("document.body.style.background = '#1f8f4e'")
+    assert kiwi.ctl("browser-compare", 1)["changed"] > 0.5
+    kiwi.send(1, "action compare-page"); told("compare", lambda t: "changed" in t, "before and after")
+    kiwi.shot(1, "102d-compare"); kiwi.send(1, "action compare-page"); told("compare", lambda t: t == "closed", "the comparison closed")
+
+    bank = f"http://127.0.0.1:{port}" # another origin than localhost
+    kiwi.ctl("browser-open", 1, f"http://{home}/app?with={bank}", "--wait", 4)
+    run("document.getElementById('sign').click()"); time.sleep(0.5)
+    assert asked("popup") == "none", "a script opened a window"
+    assert asked("click #sign") == "clicked"
+    told("popup", lambda t: t.startswith("Pop-up from 127.0.0.1|" + bank), "the window to sign in with its address")
+    page_shot("102e-opener"); time.sleep(0.5)
+    asked("popup-click #yes"); wait_for(lambda: run("return got") == "signed in who=me", "the answer of the other site")
+    told("popup", lambda t: t == "none", "it closed itself")
+
+    kiwi.ctl("browser-open", 1, f"http://{home}/", "--wait", 4)
     run("document.body.style.height = '4000px'; window.kept = 7; scrollTo(0, 900)")
     kept = lambda: run("return [window.kept, scrollY].join()")
     assert kept() == "7,900"
@@ -1407,6 +1446,20 @@ def run_browser(root, work, report):
         with Kiwi(root, work, report.parent, "browser", control="desktop-" + uuid.uuid4().hex[:20], max_seconds=180) as kiwi:
             exercise_browser(kiwi, work, root, port)
             kiwi.quit()
+        # A project that was saved with a page. Its file is written here; `--projects-only` checks the sheet that saves one.
+        folder = work.resolve() / "shop"; folder.mkdir()
+        store_folder = work / "Library/Application Support/io.github.gongahkia.kiwi/projects"; store_folder.mkdir(parents=True, exist_ok=True)
+        space = store_folder / (hashlib.sha256(str(folder).encode()).hexdigest()[:32] + ".json")
+        page = {"tab": 1, "url": f"http://localhost:{port}/new", "place": "sidebar", "device": "phone", "width": 420}
+        space.write_text(json.dumps({"version": 2, "folder": str(folder), "opened_at": 1, "save_on_close": True, "pages": [page],
+            "workspace": {"active_tab_id": 1, "tabs": [{"id": 1, "active_pane_id": 1, "root": {"kind": "leaf", "pane_id": 1}}]}, "panes": [{"id": 1, "directory": "."}]}))
+        with Kiwi(root, work, report.parent, "browser-project", control="desktop-" + uuid.uuid4().hex[:20], project=folder) as kiwi:
+            wait_for(lambda: kiwi.ctl("list", 1, pending=True), "the control socket")
+            shown = wait_for(lambda: (lambda s: s if s.get("title") == "New" else None)(kiwi.ctl("browser-state", 1)), "the project's page")
+            assert shown["page_width"] == "phone" and not shown["focused"], shown
+            kiwi.shot(1, "104-project")
+            kiwi.quit()
+        assert json.loads(space.read_text()).get("pages") == [page], space.read_text()
     finally:
         server.terminate(); server.wait(timeout=5)
         # WebKit removes a store only in a process that never opened it.
