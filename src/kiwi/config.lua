@@ -1270,9 +1270,10 @@ function Config.load(path, environment, options)
     local canonical = Filesystem.realpath(candidate)
     if canonical and visiting[canonical] then error("configuration import cycle at " .. candidate) end
     if depth >= 8 or files >= 32 then error("configuration imports exceed 8 levels or 32 files") end
-    local handle = io.open(candidate, "rb")
+    local handle, unopened, code = io.open(candidate, "rb")
     if handle == nil then
       if required then error("could not open configuration file: " .. candidate) end
+      if code ~= 2 and code ~= 20 then error("could not open configuration file: " .. tostring(unopened)) end -- it is there, so its settings are wanted
       return base, false
     end
     local text, reason = handle:read(Config.maximum_bytes + 1)

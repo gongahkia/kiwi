@@ -75,7 +75,7 @@ menu-bar-check: native terminfo
 projects-check: native terminfo
 	LUAJIT="$(LUAJIT)" KIWI_DESKTOP_SCREENSHOTS="$(or $(KIWI_DESKTOP_SCREENSHOTS),.build/projects/screenshots)" ./script/desktop-workflow-smoke --projects-only --report .build/projects/report.json
 
-FEATURE_CHECKS := watch-check paste-check ambient-check mascot-check palette-check shaders-check settings-check scripting-check
+FEATURE_CHECKS := watch-check paste-check ambient-check mascot-check palette-check shaders-check settings-check scripting-check mistake-check
 .PHONY: feature-checks unseen-checks $(FEATURE_CHECKS)
 $(FEATURE_CHECKS): %-check: native terminfo
 	LUAJIT="$(LUAJIT)" ./script/feature-checks $*

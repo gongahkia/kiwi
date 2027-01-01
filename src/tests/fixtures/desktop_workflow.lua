@@ -742,6 +742,7 @@ function Manager:await_events(window, timeout)
 end
 
 arg = { "--no-extensions", "--config", directory .. "/kiwi.conf" }
+if os.getenv("KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG") then arg = { "--no-extensions" } end -- $XDG_CONFIG_HOME/kiwi/config
 local template = os.getenv("KIWI_DESKTOP_WORKFLOW_TEMPLATE")
 local project = os.getenv("KIWI_DESKTOP_WORKFLOW_PROJECT")
 if project then arg[#arg + 1], arg[#arg + 2] = "--project", project end

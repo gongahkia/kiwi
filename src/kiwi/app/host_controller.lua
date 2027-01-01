@@ -213,13 +213,27 @@ function Controller.run(window, host, options)
       command_line_overrides = options.configuration_overrides,
       on_dependency = function(path) configuration_source.dependencies[#configuration_source.dependencies + 1] = path end,
     })
+    options.application.good_settings = { configuration = Config.parse("", "last settings", candidate), path = path }
     if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
     return candidate, path
+  end
+  -- For a window opened while the file has a mistake: the last settings that worked, or else the defaults.
+  function configuration_source.fallback()
+    local good = options.application.good_settings
+    local candidate = good and Config.parse("", "last settings", good.configuration)
+      or Config.load("/dev/null", nil, { appearance = system_appearance, command_line_overrides = options.configuration_overrides })
+    if candidate.ambient_mode then require("kiwi.app.ambient").apply(candidate, os.time(), system_appearance) end
+    return candidate, good and good.path or configuration_source.dependencies[#configuration_source.dependencies], ProductActions.new(candidate.keybindings, glfw, host.platform)
   end
   local loaded, configuration, configuration_path, product_actions = pcall(function()
     local candidate, path = configuration_source.load()
     return candidate, path, ProductActions.new(candidate.keybindings, glfw, host.platform)
   end)
+  if not loaded and (options.application.good_settings or not options.config) then -- a file named on the command line has to be right
+    configuration_source.problem = configuration
+    io.stderr:write("Kiwi configuration skipped: ", tostring(configuration), "\n")
+    loaded, configuration, configuration_path, product_actions = pcall(configuration_source.fallback)
+  end
   if not loaded then
     window:destroy()
     error(configuration, 0)
@@ -515,6 +529,7 @@ function Controller.run(window, host, options)
     local hyperlink_pointer = HyperlinkPointer.new(hyperlink, glfw, host.platform)
     local configuration_reload_requested = false
     local configuration_status = require("kiwi.app.configuration_watch").new()
+    configuration_status:set_error(configuration_source.problem)
     local configuration_watch
     local function sync_configuration_watch()
       if not window.watch_files or #configuration_source.dependencies == 0 then return end

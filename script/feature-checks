@@ -38,15 +38,20 @@ wait_for = driver.wait_for
 class Check:
     """One Kiwi with its own home folder and settings file."""
 
-    def __init__(self, name, work, artifacts, settings="", files=(), control=False, **options):
+    def __init__(self, name, work, artifacts, settings="", files=(), control=False, mistake=None, **options):
         self.name, self.work, self.config = name, work, work / "kiwi.conf"
+        if mistake:  # only the usual file, with a mistake in it, and none named on the command line
+            self.config = work / "kiwi" / "config"
+            self.config.parent.mkdir()
+            os.environ["KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG"] = "1"
         (work / ".zshrc").write_text("unset HISTFILE\nPROMPT='Kiwi ❯ '\nRPROMPT=''\n")
         for file, text in files:
             (work / file).write_text(text)
         self.base = f"live-config-reload = false\nfont-size = 14\nconfirm-close = false\ncursor-style-blink = false\nnotes-folder = {work}/notes\n" + settings
-        self.config.write_text(self.base)
+        self.config.write_text(mistake or self.base)
         self.kiwi = driver.Kiwi(ROOT, work, artifacts, name, max_seconds=400,
                                 control="check-" + uuid.uuid4().hex[:20] if control else None, **options)
+        os.environ.pop("KIWI_DESKTOP_WORKFLOW_DEFAULT_CONFIG", None)
 
     def __enter__(self):
         self.ready(1)
@@ -662,6 +667,33 @@ def scripting(check):
     check.until(lambda v: v["tree"]["kind"] == "split", "an action from outside")
 
 
+def mistake(check):
+    """Settings with a mistake never keep Kiwi, a tab or a window from opening."""
+    def wrong(shown, what, window=1):
+        check.until(lambda v: ("Configuration error" in (v["title"] or "")) == shown, what, window=window)
+    wrong(True, "the title tells of the mistake Kiwi started with")
+    check.config.write_text(check.base.replace("live-config-reload = false\n", "") + "background = #203040\n")  # Kiwi watches the file
+    wrong(False, "the title is clear once the file is right")
+    check.until(lambda v: v["colors"]["background"] & 0xffffff == 0x203040, "the corrected settings apply")
+
+    def opened(number, what):
+        check.send("action new-tab", number - 1)
+        check.ready(number)
+        wrong(True, what + ": a new tab tells of it", number)
+        assert check.view(number)["colors"]["background"] & 0xffffff == 0x203040, what + ": a new tab has the last settings that worked"
+    right = check.config.read_text()
+    check.config.write_text(right + "font-size = banana\n")
+    wrong(True, "a mistake saved meanwhile is told")
+    opened(2, "a mistake")
+    check.config.chmod(0)
+    opened(3, "a file that cannot be read")
+    check.config.chmod(0o600)
+    check.config.write_text(right)
+    for number in (1, 2, 3):
+        check.send("action reload-config", number)  # a file that nobody may read cannot be watched either
+        wrong(False, "every tab is clear once the file is right", number)
+
+
 CHECKS = {  # in the order to run them: what it needs beside a plain Kiwi
     "watch": (watch, {"settings": "watch-interval = 1\n"}),
     "paste": (paste, {}),
@@ -671,6 +703,7 @@ CHECKS = {  # in the order to run them: what it needs beside a plain Kiwi
     "shaders": (shaders, {}),
     "settings": (settings, {}),
     "scripting": (scripting, {"settings": "script = hooks.lua\n", "files": (("hooks.lua", SCRIPT),), "control": True}),
+    "mistake": (mistake, {"mistake": "font-size = banana\n"}),
 }
 
 
