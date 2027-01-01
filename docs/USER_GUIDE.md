@@ -157,6 +157,8 @@ quick-terminal-autohide = true
 quick-terminal-animation-duration = 0
 menu-bar-item = false
 menu-bar-commands = true
+agent-changes = true
+keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
@@ -1741,6 +1743,45 @@ messages of programs out of the menu too.
 Running and failed commands need shell integration, which is on by default. The
 item is not shown for a launch with a command, directory or `--record` unless
 you toggle it. Kiwi still quits with its last window.
+
+## Coding agents
+
+These work with any program that reports its [status](#program-status-and-progress).
+Claude Code does so by itself. All are in the **Window** menu and the command palette.
+
+| | Shortcut | Action to bind |
+| --- | --- | --- |
+| Show Pane Waiting for You | Command+J | `show-waiting-pane` |
+| Agent Timeline | Command+Shift+J | `show-agent-timeline` |
+| Files Changed by Agent | Command+Shift+Option+J | `show-agent-changes` |
+
+**Show Pane Waiting for You** goes to the pane that has waited longest, in any tab or
+window: first those that need an answer, then failures, then finished work you have
+not looked at. Press it again for the next one.
+
+**Agent Timeline** shows when each agent worked, waited for you, failed or finished,
+with totals, for up to twelve hours. Click a row to go to its pane. It starts empty
+each time Kiwi opens.
+
+**Answering from elsewhere.** In the [menu bar item](#menu-bar-item), a program that
+waits has a submenu with the choices it shows, or **Reply…** for a line of text. With
+`notify-on-program-status = unfocused`, its notification has **Yes**, **No** and
+**Reply…** for a permission question, and **Reply…** for other questions and finished
+work; they need an unlocked Mac. If the question has been answered meanwhile, or Kiwi
+is not sure which choice you mean, it sends nothing and shows you the pane.
+
+**Files Changed by Agent** lists what changed in the pane's Git repository since its
+agent was last given a prompt. Return shows a file's changes, Escape goes back. Kiwi
+cannot tell who changed a file, so your own edits are in the list too, and it says so
+when another agent works in the same repository. Files that Git ignores are left out.
+To compare, Kiwi keeps a copy of changed and new files in a private temporary folder
+until it quits; the repository itself is not written to. `agent-changes = false` turns
+this off.
+
+**Staying awake.** While an agent works the Mac does not go to sleep by itself. The
+display still turns off, and closing the lid still sleeps. It ends when the agent
+finishes, asks something or prints nothing for ten minutes.
+`keep-awake-while-working = false` turns it off.
 
 ## Project spaces
 

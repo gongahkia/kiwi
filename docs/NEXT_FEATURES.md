@@ -102,17 +102,11 @@ should open with a click.
   2.1.353 was recorded asking Kiwi for OSC 7501 support, then sending `idle`,
   `working` and `done` by itself, so it needs no setup.
 
-## Suggested, not agreed
+## For coding agents, agreed 2027-01-01
 
-Ideas from 2027-01-01 for the owner to choose from:
-
-1. **Next tab that needs you.** One key jumps to the pane that has waited longest.
-2. **Agent timeline.** How long each agent worked, waited for you and sat done.
-3. **Reply from the notification or menu bar.** Answer a permission question
-   without leaving the app you are in.
-4. **Files this agent changed.** A list per pane with a diff, from the folder's git
-   state since the prompt.
-5. **Keep awake while working.** Stop the Mac sleeping only while a tab is thinking.
+All five are built; [evidence](evidence/2027-01-01-agents.md): a key to the pane that
+has waited longest, an agent timeline, answers from notifications and the menu bar,
+the files changed since a prompt, and keeping the Mac awake while an agent works.
 
 ## Order
 
