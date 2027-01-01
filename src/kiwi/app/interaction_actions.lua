@@ -155,6 +155,14 @@ Interaction.entries[#Interaction.entries + 1] = {
   id = 101, action = "show-agent-timeline", kind = "application", title = "Agent Timeline",
   description = "Show how long each agent worked and how long it waited for you.",
 }
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 102, action = "show-inbox", kind = "application", title = "Inbox",
+  description = "Show a sidebar with everything that waits for you, runs or failed, in every tab.",
+}
+Interaction.entries[#Interaction.entries + 1] = {
+  id = 103, action = "search-all-tabs", kind = "application", title = "Search All Tabs",
+  description = "Find text in the history of every pane.",
+}
 for _, entry in ipairs(Interaction.entries) do Interaction.kinds[entry.action] = entry.kind end
 
 function Interaction.font_target(action, current, configured, steps)

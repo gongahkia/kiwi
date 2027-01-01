@@ -1125,11 +1125,72 @@ def exercise_agents(kiwi, root, work):
     assert sleepless() == 0
 
 
+def exercise_inbox(kiwi, root, work):
+    """The sidebar: room beside the terminal, an answer and a typed reply, a failed command, and a search through every tab."""
+    kiwi.file("ready", "yes")
+    wide = kiwi.until(1, lambda v: v["bracketed"] == [True] and v.get("panes"), "first window ready")["panes"][0]
+    kiwi.send(1, "shell echo needle-in-the-first; seq 400")
+    kiwi.send(1, "action new-tab")
+    kiwi.until(2, lambda v: v["bracketed"] == [True] and v.get("selected"), "second tab ready")
+    kiwi.send(2, f"shell python3 '{root}/src/tests/fixtures/stand_in_agent.py' '{work}/agent.log' agent")
+    kiwi.send(2, "action new-tab")
+    kiwi.until(3, lambda v: v["bracketed"] == [True] and v.get("selected"), "third tab ready")
+    log = lambda: (work / "agent.log").read_text().splitlines()
+
+    def inbox(window, test, description, seconds=8):
+        return wait_for(lambda: (lambda t: t if test(t) else None)(kiwi.send(window, "inbox describe") and kiwi.last_reply["native_text"]), description, seconds)
+
+    kiwi.send(3, "appkit-key 34 %d i" % (1 << 20))
+    inbox(3, lambda t: t.startswith("open\n") and "Agent|Settled" in t, "Command-I opened the inbox")
+    narrow = kiwi.until(3, lambda v: v["panes"][0]["x"] > 250, "the terminal made room")["panes"][0]
+    assert narrow["columns"] < wide["columns"], (wide, narrow)
+    wait_for(lambda: kiwi.send(0, "status")["1"]["panes"][0]["columns"] == narrow["columns"] or not kiwi.send(0, "status")["1"].get("selected"), "other tabs make room too")
+    kiwi.send(2, "text p")
+    inbox(3, lambda t: "Agent|Working" in t, "the agent works")
+    kiwi.shot(3, "70-inbox-working")
+    kiwi.send(2, "text .")
+    print("inbox:", *inbox(3, lambda t: "Decline/Approve/…" in t, "it asks for approval").split("\n"), sep="\n  ", flush=True)
+    kiwi.shot(3, "71-inbox-approval")
+    kiwi.send(3, "inbox button 1 Approve")
+    inbox(3, lambda t: "Agent|Completed" in t, "the approval reached the agent")
+    assert log() == ["working", "'1'"], log()
+    kiwi.until(3, lambda v: v.get("selected"), "answering left this tab selected")
+    kiwi.send(2, "text t")
+    inbox(3, lambda t: "Reply…" in t, "it asks a question")
+    kiwi.send(3, "inbox reply 1 8080")
+    wait_for(lambda: log()[-1] == repr("\x1b[200~8080\x1b[201~\r"), "the typed reply reached the agent")
+    kiwi.send(3, "appkit-key 53 0 escape")
+    time.sleep(0.2)
+    kiwi.send(1, "shell false")
+    inbox(3, lambda t: "false|Failed" in t, "a failed command in another tab is listed")
+    kiwi.shot(3, "72-inbox-failed")
+
+    # Typing in the search field must stay out of the shell, paste included.
+    kiwi.send(3, "appkit-key 3 %d f" % ((1 << 20) | (1 << 17)))
+    kiwi.send(3, "clipboard first")
+    kiwi.send(3, "inbox type needle-in-the-")
+    kiwi.send(3, "appkit-key 9 %d v" % (1 << 20))
+    print("search:", *inbox(3, lambda t: "  needle-in-the-first" in t, "the search found the first tab").split("\n"), sep="\n  ", flush=True)
+    kiwi.shot(3, "73-inbox-search")
+    assert not any("needle" in line for line in kiwi.send(0, "status")["3"]["previews"][0]), "the search was typed into the shell"
+    kiwi.send(3, "inbox press 1")
+    found = kiwi.until(1, lambda v: v.get("selected") and v["panes"][0]["selection"] == "needle-in-the-first", "the match is shown and selected")
+    assert found["history"][0] > 0, found["history"]
+    kiwi.shot(1, "74-inbox-match")
+    kiwi.send(1, "action show-inbox")
+    kiwi.send(1, "action show-inbox")
+    kiwi.until(1, lambda v: v["panes"][0]["columns"] == wide["columns"], "the room came back")
+    kiwi.send(2, "text q")
+
+
 def run_agents(root, work, report):
     config = work / "kiwi.conf"
     config.write_text(config.read_text() + "menu-bar-item = true\nconfirm-close = false\n")
     with Kiwi(root, work, report.parent, "agents") as kiwi:
         exercise_agents(kiwi, root, work)
+        kiwi.quit()
+    with Kiwi(root, work, report.parent, "inbox") as kiwi:
+        exercise_inbox(kiwi, root, work)
         kiwi.quit()
 
 

@@ -246,7 +246,9 @@ function Manager:configure_agents(configuration)
         if self.track_changes then self.changes:prompted(track, require("kiwi.process.local_directory").path(track.directory)) end
       end })
     self.timeline = require("kiwi.app.agent_timeline").new(self.agents, api)
+    if api.inbox_set then self.inbox = require("kiwi.app.inbox").new(self, api, { clock = self.clock }) end
   end
+  if self.inbox then self.inbox:configure(configuration.inbox) end
   self.agents.keep_awake, self.track_changes = configuration.keep_awake_while_working, configuration.agent_changes
 end
 
@@ -266,6 +268,7 @@ function Manager:pump_agents()
   end
   self.changes:pump()
   self.timeline:pump()
+  if self.inbox then self.inbox:pump() end
 end
 
 function Manager:toggle_menu_bar()
@@ -664,6 +667,7 @@ function Manager:_wait_for_controllers()
   if self.menu_bar then timeout = self.menu_bar:timeout(timeout) end
   if self.project_spaces then timeout = self.project_spaces:timeout(timeout) end
   if self.agents then timeout = self.timeline:timeout(self.agents:timeout(timeout)) end
+  if self.inbox then timeout = self.inbox:timeout(timeout) end
   -- GLFW owns one process-wide event queue, so controllers yield here rather than polling independently.
   local trace = self.options.performance_trace
   local started = trace and trace.clock()
@@ -758,6 +762,7 @@ local function run(self)
     local ran, run_reason = self:_run_controllers()
     if not ran then error(run_reason) end
     if self.agents then self.agents:update(); self.timeline:update() end
+    if self.inbox then self.inbox:update() end
     if self.menu_bar and #self.controllers > 0 then self.menu_bar:update() end
     if self.control then self.control:flush() end
     if self.scripting then self.scripting:run() end

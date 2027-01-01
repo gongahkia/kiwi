@@ -42,11 +42,13 @@ local function dimensions(window, font, configuration)
   if width <= 0 or height <= 0 then
     return nil
   end
+  local aside = PaneLayout.sidebar(window, font.content_scale or 1)
+  width = width - aside
   local inset, inset_y = PaneLayout.inset(width, height, font, configuration.window_padding_x, configuration.window_padding_y)
   local gutter = PaneLayout.gutter(configuration, font.content_scale or 1,
     configuration.scrollbar == "always" and window:scrollers_stay_visible())
   return math.max(1, math.floor((width - inset - math.max(inset, gutter)) / font.cell_width)),
-    math.max(1, math.floor((height - 2 * inset_y) / font.cell_height)), inset, inset_y, gutter
+    math.max(1, math.floor((height - 2 * inset_y) / font.cell_height)), inset + aside, inset_y, gutter, aside
 end
 
 local function content_scale(window)
@@ -230,6 +232,9 @@ function Controller.run(window, host, options)
   if options.application.configure_overview then options.application:configure_overview(configuration) end
   if options.application.configure_menu_bar then options.application:configure_menu_bar(configuration) end
   if options.application.configure_agents then options.application:configure_agents(configuration) end
+  if options.application.inbox and not options.quick_terminal then
+    PaneLayout.sidebars[window] = function(scale) return options.application.inbox:place(options.controller_id, window, scale) end
+  end
   local started_at = window:time()
   if options.geometry and options.geometry.x and window.restore_position and not options.quick_terminal and not options.host_tab then
     window:set_size(options.geometry.width, options.geometry.height) -- styling the window added its title bar to the height
@@ -1499,8 +1504,9 @@ function Controller.run(window, host, options)
       if not placement then return nil, "this pane is hidden" end
       local rect, scale = placement.bounds, font.content_scale or 1
       -- At the window's edges the timeline covers the padding too.
-      local left = rect.x <= inset and 0 or rect.x
-      local right = rect.x + rect.width + inset + gutter + font.cell_width > context.width and context.width or rect.x + rect.width
+      local aside = PaneLayout.sidebar(window, scale)
+      local left = rect.x <= inset and aside or rect.x
+      local right = rect.x + rect.width + inset - aside + gutter + font.cell_width > context.width and context.width or rect.x + rect.width
       local bottom = rect.y + rect.height + inset_y + font.cell_height > context.height and context.height or rect.y + rect.height
       return panel.rewound:place({ x = left, y = rect.y, width = right - left, height = bottom - rect.y }, placement.viewport, scale,
         math.max(1, math.floor(configuration.font_size * scale + 0.5)), function(action, value)
@@ -2090,6 +2096,9 @@ function Controller.run(window, host, options)
         if action == "toggle-quick-terminal" then return options.application:toggle_quick_terminal() end
         if action == "show-overview" then return options.application:pane_overview():toggle(options.controller_id) end
         if action == "show-waiting-pane" and options.application.agents then return options.application.agents:show_waiting() end
+        local inbox = not options.quick_terminal and options.application.inbox
+        if inbox and action == "show-inbox" then return inbox:toggle(options.controller_id, window) end
+        if inbox and action == "search-all-tabs" then return inbox:open_search(options.controller_id) end
         if action == "show-agent-changes" then return panel.show_changes() end
         if action == "show-agent-timeline" and options.application.timeline then return options.application.timeline:toggle() end
         if action == "toggle-menu-bar-item" then return options.application:toggle_menu_bar() end

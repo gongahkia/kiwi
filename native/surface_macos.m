@@ -1455,6 +1455,8 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
   return toast.superview == nil ? 0 : toast.kind;
 }
 
+int kiwi_inbox_edit_action(void *window, const char *selector); // native/inbox.swift
+
 @implementation KiwiCocoaMenuDispatcher
 - (void)windowDidBecomeKey:(NSNotification *)notification {
   KiwiCocoaMenuRegistration *registration = kiwi_cocoa_menu_registration_for_window(notification.object);
@@ -1480,6 +1482,7 @@ int kiwi_cocoa_clipboard_toast_test_kind(GLFWwindow *window) {
     if (registration != nil && key_window != registration->owner &&
         kiwi_cocoa_tools_edit_action(registration->owner, edit)) return;
   }
+  if (edit != NULL && kiwi_inbox_edit_action(key_window, sel_getName(edit))) return;
   if (kiwi_cocoa_output_bar_edit_action(key_window, action)) return;
   if (registration != nil && registration->callback != NULL) {
     registration->callback(registration->userdata, action);
@@ -1838,6 +1841,7 @@ static void kiwi_cocoa_install_main_menu(void) {
   [window_menu addItem:kiwi_cocoa_menu_item(@"Pane Overview", KIWI_ACTION_SHOW_OVERVIEW)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Quick Terminal", KIWI_ACTION_TOGGLE_QUICK_TERMINAL)];
   [window_menu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:kiwi_cocoa_menu_item(@"Inbox", KIWI_ACTION_SHOW_INBOX)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Show Pane Waiting for You", KIWI_ACTION_SHOW_WAITING_PANE)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Files Changed by Agent", KIWI_ACTION_SHOW_AGENT_CHANGES)];
   [window_menu addItem:kiwi_cocoa_menu_item(@"Agent Timeline", KIWI_ACTION_SHOW_AGENT_TIMELINE)];

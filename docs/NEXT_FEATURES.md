@@ -108,6 +108,14 @@ All five are built; [evidence](evidence/2027-01-01-agents.md): a key to the pane
 has waited longest, an agent timeline, answers from notifications and the menu bar,
 the files changed since a prompt, and keeping the Mac awake while an agent works.
 
+## Inbox and search, agreed 2027-01-01
+
+Built: a sidebar in the style of T3 Code's (its MIT source was read for the labels,
+colors and sections; no code was taken) and a search through every pane.
+[Evidence](evidence/2027-01-01-inbox-and-search.md). The owner does not want Kiwi to be
+only for agents: the sidebar lists commands too, and the next features should be useful
+without any.
+
 ## Order
 
 1. Output speed and idle memory. Much better, not level with Ghostty: the

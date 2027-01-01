@@ -1,4 +1,11 @@
 local Layout = { scrollbar_width = 14, map_width = 8 } -- logical pixels
+Layout.sidebars = setmetatable({}, { __mode = "k" }) -- by window: a function of the scale
+
+-- The pixels on the left of a window that the inbox sidebar takes.
+function Layout.sidebar(window, scale)
+  local place = Layout.sidebars[window]
+  return place and place(scale) or 0
+end
 
 -- Pixels kept clear beside the text: for the command map, and for a scroll bar that stays visible.
 function Layout.gutter(configuration, scale, bar_stays_visible)

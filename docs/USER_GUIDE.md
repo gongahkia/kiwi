@@ -157,6 +157,7 @@ quick-terminal-autohide = true
 quick-terminal-animation-duration = 0
 menu-bar-item = false
 menu-bar-commands = true
+inbox = false
 agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
@@ -1743,6 +1744,32 @@ messages of programs out of the menu too.
 Running and failed commands need shell integration, which is on by default. The
 item is not shown for a launch with a command, directory or `--record` unless
 you toggle it. Kiwi still quits with its last window.
+
+## Inbox and search
+
+**Command+I** opens a sidebar on the left of every window, in the style of T3 Code. It
+has three parts, for ordinary commands as well as coding agents:
+
+- **Needs You:** programs that ask for something, commands that failed and commands of
+  ten seconds or more that finished while you were elsewhere. A permission question has
+  **Decline** and **Approve**, other questions their choices or a field for your reply.
+  The whole text of the question is shown. Answering does not switch tabs.
+- **Working:** what runs now and for how long.
+- **Settled:** failures you have seen and agents at their prompt.
+
+Click a row to go to its pane. By keyboard: the arrows select, Return goes to the pane or
+into the reply field, `A` approves, `D` declines, a digit takes that choice, `S` settles
+a finished one, `/` searches and Escape goes back to the terminal. Press Command+I
+again there to close it. Windows under 560 points wide do not show it, and neither
+does the quick terminal. `inbox = true` opens it when Kiwi starts.
+
+**Command+Shift+F** searches the history of every pane, the tab in front first. Text
+without capitals also finds capitals. Up to 20 of the latest matches are listed for each
+pane; Return opens the first, and a click goes to the line and selects it. If a
+full-screen program such as an editor is open, only its screen is searched. Accented
+letters match only in the same case.
+
+The actions are `show-inbox` and `search-all-tabs`.
 
 ## Coding agents
 

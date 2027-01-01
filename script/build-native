@@ -43,6 +43,8 @@ case "$(uname -s)-$(uname -m)" in
       "$ROOT/native/pty_watch.c" -o "$ROOT/.build/native/pty_watch.o"
     cc -std=c17 -O2 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/flood.c" -o "$ROOT/.build/native/flood.o"
+    cc -std=c17 -O2 -fPIC -Wall -Wextra -Werror -c \
+      "$ROOT/native/history_text.c" -o "$ROOT/.build/native/history_text.o"
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
       "$ROOT/native/child_watch.c" -o "$ROOT/.build/native/child_watch.o"
     cc -std=c17 -fPIC -Wall -Wextra -Werror -c \
@@ -62,7 +64,7 @@ case "$(uname -s)-$(uname -m)" in
       "$ROOT"/native/*.swift -o "$ROOT/.build/native/kiwi_swift.o"
     cc -pthread -dynamiclib -Wall -Wextra -Werror -fblocks \
       "$ROOT/.build/native/control_socket_macos.o" "$ROOT/.build/native/cocoa_pane_drag.o" "$ROOT/.build/native/kiwi_swift.o" \
-      "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/tree_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/flood.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
+      "$ROOT/.build/native/process_metrics.o" "$ROOT/.build/native/file_watch.o" "$ROOT/.build/native/tree_watch.o" "$ROOT/.build/native/pty_watch.o" "$ROOT/.build/native/child_watch.o" "$ROOT/.build/native/flood.o" "$ROOT/.build/native/history_text.o" "$ROOT/.build/native/surface.o" "$ROOT/.build/native/surface_macos.o" "$ROOT/.build/native/cocoa_command_tools.o" "$ROOT/.build/native/cocoa_workspace_chrome.o" "$ROOT/.build/native/cocoa_pasteboard.o" "$ROOT/.build/native/cocoa_drop.o" "$ROOT/.build/native/accessibility_macos.o" "$ROOT/.build/native/ime_macos.o" \
       -L"$(xcrun --show-sdk-path)/usr/lib/swift" -L"$(dirname "$swiftc")/../lib/swift/macosx" \
       -L"$WGPU/lib" -lwgpu_native $(pkg-config --libs glfw3) \
       -framework AppKit -framework Carbon -framework Accelerate -framework CoreServices -framework CoreGraphics -framework CoreText -framework QuartzCore -framework UserNotifications \

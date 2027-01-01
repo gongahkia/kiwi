@@ -328,6 +328,7 @@ local function defaults()
     menu_bar_item = false,
     menu_bar_commands = true,
     agent_changes = true,
+    inbox = false,
     keep_awake_while_working = true,
     bell = "system",
     osc9_progress = "off",
@@ -648,6 +649,8 @@ local function apply_value(config, key, raw, line)
     config.quick_terminal_animation_duration = value
   elseif key == "menu-bar-item" then
     config.menu_bar_item = parse_boolean(raw, line)
+  elseif key == "inbox" then
+    config.inbox = parse_boolean(raw, line)
   elseif key == "agent-changes" then
     config.agent_changes = parse_boolean(raw, line)
   elseif key == "keep-awake-while-working" then

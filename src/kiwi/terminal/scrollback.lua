@@ -346,6 +346,15 @@ function Scrollback:line_id(index)
   return chunk.object and chunk.object.line_id or tonumber(chunk.index[at].line_id)
 end
 
+-- visit(entry, index) for each run of rows, the newest first; `index` is its first row's.
+-- Returning false stops it.
+function Scrollback:each_entry(visit)
+  for index = self.last_entry, self.first_entry, -1 do
+    local entry = self.entries[index]
+    if entry.count > 0 and visit(entry, entry.first - self.first + 1) == false then return end
+  end
+end
+
 -- How many lines a range of rows holds: a soft-wrapped line counts once.
 function Scrollback:count_lines(first, last)
   local lines, wrapped = 0, false
