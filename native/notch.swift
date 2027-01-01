@@ -344,7 +344,7 @@ private enum Stage: String { case idle, compact, peek, open }
                 Listing(lead: nil, flash: nil, serial: 1, items: []), Listing(lead: nil, flash: nil, serial: 1, items: [])]
     panel = NotchView(frame: NSRect(origin: .zero, size: size))
     super.init(frame: NSRect(origin: .zero, size: size))
-    wantsLayer = true; layer?.cornerRadius = 10; layer?.masksToBounds = true
+    wantsLayer = true; layer?.cornerRadius = 10; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
     panel.sample = true; panel.notch = NSSize(width: 150, height: 26); panel.autoresizingMask = [.width, .height]
     addSubview(panel)
     advance(animated: false)

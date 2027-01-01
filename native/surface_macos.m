@@ -1000,6 +1000,7 @@ static KiwiCocoaOutputBar *kiwi_cocoa_output_bar(NSWindow *window) {
   self.state = NSVisualEffectStateActive;
   self.wantsLayer = YES;
   self.layer.cornerRadius = 7;
+  self.layer.cornerCurve = kCACornerCurveContinuous;
   self.layer.masksToBounds = YES;
 
   entry = [[[NSSearchField alloc] initWithFrame:NSZeroRect] autorelease];
