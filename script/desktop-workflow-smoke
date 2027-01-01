@@ -1242,9 +1242,11 @@ def run_agents(root, work, report):
     with Kiwi(root, work, report.parent, "agents") as kiwi:
         exercise_agents(kiwi, root, work)
         kiwi.quit()
+    (work / "layout.json").unlink(missing_ok=True)  # or the next one opens with these tabs
     with Kiwi(root, work, report.parent, "inbox") as kiwi:
         exercise_inbox(kiwi, root, work)
         kiwi.quit()
+    (work / "layout.json").unlink(missing_ok=True)
     with Kiwi(root, work, report.parent, "notch") as kiwi:
         exercise_settings_and_notch(kiwi, config)
         kiwi.quit()
