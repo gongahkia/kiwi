@@ -182,6 +182,8 @@ int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
 int kiwi_settings_show(const char* json, int front);
 int kiwi_paste_review(void* window, const char* json);
+char* kiwi_choose_file(void* window, const char* prompt, const char* message, const char* directory);
+void free(void* pointer);
 int kiwi_paste_review_picture(const char* json, int dark, const char* path);
 const char* kiwi_settings_take(void);
 void kiwi_settings_reveal(const char* path);
@@ -704,6 +706,15 @@ function Window.paste_review_json(question)
   local Json, choices = require("kiwi.json"), {}
   for index, choice in ipairs(question.choices) do choices[index] = { title = choice.title, note = choice.note, preview = Json.array(choice.preview) } end
   return Json.encode({ title = question.title, reasons = Json.array(question.reasons), choices = Json.array(choices), chosen = question.chosen })
+end
+
+-- Ask for a file: its path, or false when the user picks none.
+function Window:choose_file(prompt, message, directory)
+  local path = native.kiwi_choose_file(glfw.lib.glfwGetCocoaWindow(self.handle), prompt, message, directory or "")
+  if path == nil then return false end
+  local chosen = ffi.string(path)
+  ffi.C.free(path)
+  return chosen
 end
 
 -- Draws the sheet into a file without showing it.

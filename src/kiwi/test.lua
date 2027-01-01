@@ -134,6 +134,7 @@ local suites = {
   "tests.test_flood",
   "tests.test_folds",
   "tests.test_pin",
+  "tests.test_watch",
   "tests.test_command_panel",
   "tests.test_command_region_retention",
   "tests.test_compositor",

@@ -167,7 +167,7 @@ own settings, in the file and in the Settings window.
 | Command stats | Most used and slowest commands | To do |
 | Ambient mode | The look shifts with the time of day | To do |
 | Smart paste | Builds on paste protection: says what is risky and offers a safer paste | Built; not yet tried in a live window ([note](evidence/2027-01-01-smart-paste.md)) |
-| Watch | A pane that reruns a command or follows a file, and shows how it changes | To do |
+| Watch | A pane that reruns a command or follows a file, and shows how it changes | Built; not yet tried in a live window ([note](evidence/2027-01-01-watch.md)) |
 | Mascot | A small companion that reacts to builds. For fun | To do |
 
 Left out: a session recorder (rewind covers it) and snippets with blanks (aliases and history

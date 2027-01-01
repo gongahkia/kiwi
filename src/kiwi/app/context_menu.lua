@@ -31,6 +31,7 @@ function ContextMenu.items(has_selection, command)
     items[#items + 1] = "separator"
     items[#items + 1] = { action = "toggle-fold", title = command.fold == "closed" and "Open Output" or "Fold Output", enabled = true }
     items[#items + 1] = { action = "pin-command", title = "Pin Command", enabled = command.command_text ~= nil }
+    items[#items + 1] = { action = "watch-command", title = "Watch Command", enabled = command.command_text ~= nil }
   end
   return items
 end

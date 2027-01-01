@@ -944,15 +944,15 @@ local function with_pin(command, options, body)
   temporary:close()
   local work = folder .. "/work"
   assert(os.execute("mkdir -p " .. work .. "/build") == 0)
-  local pin = { folder = work, state = State.new(options.columns or 60, 16) }
+  local pin = { folder = work, state = State.new(options.columns or 60, 16, { visibility_reporting = true }) }
   local parser = Parser.new(pin.state)
   if options.prepare then options.prepare(pin) end
   local rc = assert(io.open(folder .. "/.zshrc", "wb"))
   assert(rc:write("echo NOISE from a startup file\nalias shout='echo loud'\n"))
   rc:close()
   pin.child = Pty.spawn({ arg[-1] or "luajit", "src/kiwi/app/main.lua", "pin",
-    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false }, last = options.last, restored = options.restored }) },
-    options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder })
+    Json.encode({ definition = { version = 1, command = command, directory = work, automatic = options.automatic ~= false, every = options.every, file = options.file and work .. "/" .. options.file }, last = options.last, restored = options.restored, settings = options.settings }) },
+    options.columns or 60, 16, { TERM = "xterm-kiwi", SHELL = "/bin/zsh", HOME = folder, ZDOTDIR = folder, KIWI_WIDGETS = options.widgets == false and "0" or "1" })
   function pin.write(name, text)
     local file = assert(io.open(work .. "/" .. name, "wb"))
     file:write(text or tostring(Metrics.monotonic_seconds())); file:close()
@@ -1024,6 +1024,91 @@ test("pin_reruns_in_the_users_shell_when_a_file_changes", function()
     pin.key("r"); pin.shows("second")
     pin.key("q")
     Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
+  end)
+end)
+
+-- What a watched command's pane marks in reverse video.
+local function marked(pin)
+  local parts = {}
+  for row = 0, 15 do for column = 0, pin.state.columns - 1 do
+    local cell = pin.state:get(column, row)
+    if cell.bg ~= pin.state.default_cell.bg then parts[#parts + 1] = cell.glyph end
+  end end
+  return table.concat(parts)
+end
+
+test("watch_runs_again_in_place_and_marks_what_changed", function()
+  with_pin("echo x >> ran; /usr/bin/wc -l < ran; echo steady; shout; false", { every = 1, settings = { chart = true } }, function(pin)
+    pin.shows("Every 1 s"); pin.shows("Exit 1 at")
+    Assert.equal(pin.screen():find("NOISE", 1, true), nil)
+    Assert.truthy(pin.pump(8, function() return marked(pin) == "3" end), "nothing marked:\n" .. pin.screen())
+    Assert.truthy(pin.screen():find("^%$ echo x")); pin.shows("loud"); pin.shows("last change")
+    Assert.equal(pin.state.scrollback:size(), 0) -- runs replace each other
+    Assert.equal(#pin.state.widgets.list, 1); Assert.truthy(#pin.state.widgets.list[1].values >= 2)
+    local before = pin.runs()
+    pin.pump(3.2)
+    Assert.truthy(pin.runs() - before >= 2 and pin.runs() - before <= 4, "ran " .. pin.runs() - before .. " times")
+    Assert.equal(pin.state.command_regions.regions[#pin.state.command_regions.regions].exit_status, 1)
+    Assert.equal(#pin.state.widgets.list, 1)
+    local marks = require("kiwi.terminal.command_status").marks(pin.state, 400)
+    Assert.equal(#marks, 1); Assert.equal(marks[1].count, 1) -- one command, however often it ran
+    pin.key("p"); pin.shows("Paused"); before = pin.runs(); pin.pump(1.6); Assert.equal(pin.runs(), before)
+    Assert.equal(pin.state.user_vars.kiwi_pin, "paused")
+    pin.key("+"); pin.pump(0.3); Assert.equal(pin.state.user_vars.kiwi_pin_every, "2")
+    pin.key("c"); pin.pump(3, function() return #pin.state.widgets.list == 0 end); pin.shows("c chart")
+    pin.key("p"); pin.shows("Every 2 s")
+    pin.state:resize(44, 16); pin.child:resize(44, 16); pin.pump(1.5); pin.shows("steady")
+    pin.key("q")
+    Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
+  end)
+end)
+
+test("watch_never_piles_up_and_stops_while_hidden", function()
+  with_pin("echo start >> ran; /bin/sleep 1.6; echo end >> ran; echo 7", { every = 1, widgets = false, settings = { pause_hidden = true } }, function(pin)
+    pin.shows("Done at", 8)
+    pin.pump(4)
+    local order = {}
+    for line in io.lines(pin.folder .. "/ran") do order[#order + 1] = line end
+    for index, line in ipairs(order) do Assert.equal(line, index % 2 == 1 and "start" or "end") end
+    Assert.truthy(#order <= 5, "ran too often")
+    local parser = Parser.new(pin.state)
+    local function see(visible)
+      pin.state:set_view_visibility(visible)
+      for _, response in ipairs(pin.state:pop_responses()) do pin.key(response) end
+    end
+    see(false); pin.pump(3)
+    local hidden = pin.runs(); pin.pump(3); Assert.equal(pin.runs(), hidden)
+    see(true); Assert.truthy(pin.pump(4, function() return pin.runs() > hidden end), "it did not go on")
+    pin.key("q")
+  end)
+end)
+
+test("watch_asks_before_it_repeats_something_risky_and_waits_when_restored", function()
+  with_pin("rm gone", { every = 1 }, function(pin)
+    pin.shows("Run it every 1 s?"); pin.pump(1.5); Assert.equal(pin.runs(), 0)
+    pin.key("y"); pin.shows("Exit 1 at"); pin.key("q")
+  end)
+  with_pin("echo hello", { every = 1, restored = true }, function(pin)
+    pin.shows("Paused"); pin.pump(1.5); Assert.equal(pin.runs(), 0)
+    pin.key("p"); pin.shows("Done at"); pin.key("q")
+  end)
+end)
+
+test("follow_keeps_up_with_a_log_that_is_replaced_and_emptied", function()
+  with_pin("unused", { file = "app.log", prepare = function(pin) local file = io.open(pin.folder .. "/app.log", "wb"); file:write("old one\nold two\n"); file:close() end }, function(pin)
+    local function append(text) local file = assert(io.open(pin.folder .. "/app.log", "ab")); file:write(text); file:close() end
+    pin.shows("old two"); pin.shows("Following app.log")
+    append("\27[31mred\27[2J line\nhalf"); pin.shows("red line"); pin.shows("half"); pin.shows("1 new line")
+    Assert.truthy(pin.screen():find("old one", 1, true)) -- the file cannot clear the pane
+    append(" done\n"); pin.shows("half done")
+    assert(os.rename(pin.folder .. "/app.log", pin.folder .. "/app.log.1")); append("fresh\n"); pin.shows("fresh")
+    pin.write("app.log", "x\n"); pin.shows("The file was emptied")
+    os.remove(pin.folder .. "/app.log"); pin.shows("The file is gone; waiting for it"); append("back again\n"); pin.shows("back again")
+    append(("filler line\n"):rep(600000)); pin.shows("filler line"); pin.shows("205 new lines") -- it skipped the rest
+    pin.key("p"); pin.shows("Paused: app.log"); append("unseen\n"); pin.pump(1); Assert.equal(pin.screen():find("unseen", 1, true), nil)
+    pin.key("p"); pin.shows("unseen")
+    Assert.equal(pin.runs(), 0)
+    pin.key("q"); Assert.truthy(pin.pump(5, function() return pin.child:poll_exit() end))
   end)
 end)
 

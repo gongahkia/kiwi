@@ -166,6 +166,7 @@ keep-awake-while-working = true
 macos-option-as-alt = false
 macos-auto-secure-input = true
 clipboard-paste-protection = true
+watch-interval = 2
 cursor-style = block
 cursor-style-blink = true
 minimum-contrast = 1
@@ -344,6 +345,43 @@ Pinning needs a shell that reports exactly what ran: zsh, fish or Nushell with
 [shell integration](SHELL_INTEGRATION.md), and not Bash. A saved
 [project](#project-spaces) brings its pins back, and they wait for a change or `r`.
 Saved layouts and templates reopen that pane as a shell in the same folder.
+
+**Watch Command**, beside Pin Command, runs the finished command again every
+few seconds instead. Each run replaces the one before in the same place, with
+the words that changed in reverse video. When a number in the output changes, a
+chart above it shows its last 120 values.
+
+| Key in the watch | What it does |
+| --- | --- |
+| `r` | Run now; stops a run in progress first |
+| `p` | Pause, or go on |
+| `+` `-` | Run less or more often |
+| `n` | Chart the next number that has changed |
+| `c` | Hide or show the chart |
+| `y` | Agree to repeat a command that can change or delete things |
+| `q` | Close |
+
+One run ends before the next begins, and a command slower than the interval gets
+a second of rest in between. Lines are cut to the pane's width, and output
+beyond its height is counted. Full-screen programs such as `top` update
+themselves, so give those a pane of their own.
+
+**Follow File…** in the command palette shows a file's last 200 lines and then
+each new one, such as a log. It takes the path you have selected, or asks for a
+file. It goes on when the file is replaced, emptied, or removed and made again,
+and says so. If more than 4 MB arrive at once it skips to the newest lines. Below
+them it shows how many lines came in every 2 seconds. `p` pauses and `q` closes.
+The file is only read, and codes in it that would move the cursor are left out.
+
+Both start only when you ask. In a saved [project](#project-spaces) they come
+back paused until you press `p`.
+
+```
+watch-interval = 2          # seconds between runs, for new ones
+watch-highlight = last      # changes since the last run, since the start, or off
+watch-chart = true
+watch-pause-hidden = false  # true stops them while their pane is not in view
+```
 
 Kiwi shows a short confirmation after a successful
 clipboard copy or paste. Set `clipboard-toast = false` to turn it off.

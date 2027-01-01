@@ -339,7 +339,7 @@ function Controller.run(window, host, options)
         command = command or Pty.default_command()
         if configuration.shell_integration == "none" then environment.KIWI_SHELL_INTEGRATION = false end
       end
-      local child = Pty.spawn(command, child_columns, child_rows, environment,
+      local child = Pty.spawn(require("kiwi.app.pin").with_settings(command, configuration), child_columns, child_rows, environment,
         { cwd = cwd, cell_width = font.cell_width, cell_height = font.cell_height })
       child.startup_command, child.startup_directory, child.integrated = startup_command, cwd, integrated
       require("kiwi.diagnostics.log").event("pane", "spawned", { window = options.controller_id, pid = child.pid, columns = child_columns, rows = child_rows, integrated = integrated })
@@ -568,6 +568,8 @@ function Controller.run(window, host, options)
       say = function(kind) if window.clipboard_toast then window:clipboard_toast(kind) end end,
       clock = window.clock,
       open_pin = function(...) return panel.open_pin(...) end,
+      interval = function() return configuration.watch_interval end,
+      choose_file = function(directory) return window:choose_file("Follow", "Which file should this pane follow?", directory) end,
     })
     local function sync_pointer_shape()
       if type(host.set_pointer_shape) ~= "function" then return end

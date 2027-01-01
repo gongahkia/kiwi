@@ -71,13 +71,16 @@ function Projects.pin(folder, saved)
   if type(directory) ~= "string" then return nil end
   if directory == "." then directory = folder
   elseif directory:sub(1, 1) ~= "/" then directory = (folder == "/" and "" or folder) .. "/" .. directory end
-  return (Pin.validate({ version = saved.version, command = saved.command, directory = directory, automatic = saved.automatic }))
+  local file = saved.file
+  if type(file) == "string" and file:sub(1, 1) ~= "/" then file = (folder == "/" and "" or folder) .. "/" .. file end
+  return (Pin.validate({ version = saved.version, command = saved.command, directory = directory, automatic = saved.automatic, every = saved.every, file = file }))
 end
 
 local function saved_pins(folder, session)
   if not session.pin then return session.space and session.space.pins end
   local pin = Pin.saved(session.pin, Terminal.state(session.terminal).user_vars)
   pin.directory = Projects.relative(folder, pin.directory)
+  pin.file = pin.file and Projects.relative(folder, pin.file)
   return { pin }
 end
 

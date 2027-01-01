@@ -78,6 +78,12 @@ Settings.pages = {
       switch("command-map", "Command map", "Marks beside the scroll bar for each command."),
       number("fold-long-output", "Fold long output", "Show a finished command with more lines than this as one.", 0, 2000, 50, { unit = "lines", zero = "Off", top = 1000000 }),
     } },
+    { title = "Watching", items = {
+      number("watch-interval", "Run a watched command every", "For new ones. Press + and - in the pane to change one.", 1, 60, 1, { unit = "s", top = 86400 }),
+      choice("watch-highlight", "Mark what changed", nil, { { "last", "Since the last run" }, { "start", "Since the first run" }, { "off", "Never" } }),
+      switch("watch-chart", "Chart numbers", "A number that changes, over time."),
+      switch("watch-pause-hidden", "Pause when hidden", "Watched commands and followed files wait until you look at their pane."),
+    } },
     { title = "History", items = {
       number("scrollback-limit", "Lines kept", "In each pane.", 0, 200000, 5000, { top = 1000000, zero = "None" }),
       number("rewind-memory", "Rewind memory", "In each pane, for going back in time.", 0, 64, 4, { unit = "MB", zero = "Off", scale = mib, top = 1024 }),
@@ -134,7 +140,7 @@ Settings.pages = {
       switch("clipboard-toast", "\"Copied\" message"),
     } },
     { title = "Pasting", items = {
-      choice("clipboard-paste-protection", "Ask before pasting", nil, { { "false", "Never" }, { "true", "When it could run at once, or hides something" }, { "careful", "Also for sudo, deleting and downloaded scripts" } }),
+      choice("clipboard-paste-protection", "Ask before pasting", "About text that runs at once or hides something. Careful adds sudo, deleting and downloaded scripts.", { { "false", "Never" }, { "true", "When risky" }, { "careful", "Careful" } }),
       switch("clipboard-paste-suggest", "Suggest the cleaner text", "When something in it is hidden, choose the text without it. You still decide.", { needs = "clipboard-paste-protection" }),
       number("clipboard-paste-large", "Ask about text over", nil, 0, 16, 1, { unit = "MB", zero = "Off", needs = "clipboard-paste-protection" }),
       switch("clipboard-paste-strip-prompts", "Leave out copied prompt signs", "Pastes `$ make` at a prompt as make."),
