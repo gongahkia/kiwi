@@ -90,6 +90,16 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
     }
     return browser.hand("clicked")
   case "popup": return browser.hand(view?.popup.map { [$0.title, $0.shown, $0.problem ?? ""].joined(separator: "|") } ?? "none")
+  case "popup-picture":
+    guard let popup = view?.popup, let content = popup.contentView, let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return browser.hand("none") }
+    var page: NSImage?, done = false
+    popup.web.takeSnapshot(with: nil) { shot, _ in page = shot; done = true }
+    while !done { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05)) }
+    content.cacheDisplay(in: content.bounds, to: image)
+    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image); page?.draw(in: popup.web.frame); NSGraphicsContext.restoreGraphicsState()
+    return browser.hand((try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: rest))) != nil ? "drawn" : "failed")
+  case "popup-go": if let url = URL(string: rest) { view?.popup?.web.load(URLRequest(url: url)) }
+  case "popup-address": return browser.hand(view?.popup?.place.stringValue ?? "none")
   case "popup-close": return browser.hand(view?.popup?.edit("close") == true ? "closed" : "none")
   case "errors": view?.toggleErrors(rest.isEmpty ? nil : rest == "1")
   case "error-rows": view?.drawer?.table.selectRowIndexes(IndexSet(rest.split(separator: " ").compactMap { Int($0) }), byExtendingSelection: false)
@@ -140,7 +150,7 @@ public func kiwi_browser_test(_ pointer: UnsafeMutableRawPointer?, _ request: Un
       guard let over, let part = over.bitmapImageRepForCachingDisplay(in: over.bounds) else { continue }
       over.cacheDisplay(in: over.bounds, to: part)
       NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-      window.appearance?.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); over.convert(over.bounds, to: content).fill() }
+      if over !== view.find { window.appearance?.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); over.convert(over.bounds, to: content).fill() } }
       part.draw(in: over.convert(over.bounds, to: content))
       NSGraphicsContext.restoreGraphicsState()
     }

@@ -23,7 +23,8 @@ final class BrowserClicks: NSObject, WKScriptMessageHandler {
 
 @MainActor final class BrowserPopup: NSWindow, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
   let web: WKWebView
-  private let place = NSTextField(labelWithString: ""), lock = NSImageView(), note = NSTextField(wrappingLabelWithString: ""), head = NSVisualEffectView()
+  let place = NSTextField(labelWithString: "")
+  private let lock = NSImageView(), note = NSTextField(wrappingLabelWithString: ""), head = NSVisualEffectView()
   private weak var panel: BrowserPanel?
   private var watches: [NSKeyValueObservation] = []
   /// What the window says it shows. Never an address that is only on its way, or a page could stay put under another's name.
@@ -61,7 +62,15 @@ final class BrowserClicks: NSObject, WKScriptMessageHandler {
     title = url?.host(percentEncoded: false).map { "Pop-up from " + $0 } ?? "Pop-up" // the page's own title could claim to be another's
     lock.image = NSImage(systemSymbolName: secure ? "lock.fill" : "globe", accessibilityDescription: secure ? "Secure" : "Not secure")?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
     let text = NSMutableAttributedString(string: shown.isEmpty ? "Opening…" : shown, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 12)])
-    if let host = url?.host(), let at = shown.range(of: host) { text.addAttributes([.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)], range: NSRange(at, in: shown)) }
+    let line = NSMutableParagraphStyle(); line.lineBreakMode = .byTruncatingTail
+    if let host = url?.host(), let at = shown.range(of: host) {
+      let range = NSRange(at, in: shown)
+      text.addAttributes([.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)], range: range)
+      if text.attributedSubstring(from: NSRange(location: 0, length: NSMaxRange(range))).size().width > place.bounds.width - 20 { // whose page it is stands at the end of a host's name
+        text.deleteCharacters(in: NSRange(location: NSMaxRange(range), length: text.length - NSMaxRange(range))); line.lineBreakMode = .byTruncatingHead
+      }
+    }
+    text.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: text.length))
     place.attributedStringValue = text; place.toolTip = shown
   }
   private func say(_ words: String) { note.stringValue = words; note.isHidden = false; web.isHidden = true; problem = words; show() }
@@ -92,6 +101,7 @@ final class BrowserClicks: NSObject, WKScriptMessageHandler {
   func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
   func webView(_ view: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) { completionHandler(false) }
   func webViewDidClose(_ view: WKWebView) { finish() }
+  func windowDidResize(_ note: Notification) { show() }
   func windowShouldClose(_ sender: NSWindow) -> Bool { finish(); return false }
 
   func finish() {

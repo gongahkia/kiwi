@@ -295,7 +295,10 @@ part("windows that a page asks for", function()
   local app = "http://localhost:" .. port .. "/app?with=" .. other
   local function popup(wanted) until_("the pop-up " .. wanted, function() return test(1, "popup"):find(wanted, 1, true) end) end
   local function value(script) return ask(1, "run", "return " .. script).value end
-  open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); equal(browser:facts(1).popup, true) -- the address, and not the title it claims
+  open(1, app); equal(test(1, "click #sign"), "clicked"); popup("Pop-up from 127.0.0.1|" .. other .. "/login"); if pictures then equal(test(1, "popup-picture " .. pictures .. "/popup.png"), "drawn") end
+  test(1, "popup-go http://127.0.0.1.accounts.bank.example." .. ("very-long-name."):rep(6) .. "localhost:" .. base + 4 .. "/new"); popup("very-long-name.localhost"); if pictures then test(1, "popup-picture " .. pictures .. "/popup-long.png") end
+  equal(test(1, "popup-address"):sub(-10), ".localhost"); test(1, "popup-go " .. other .. "/login?back=" .. "http%3A%2F%2Flocalhost%3A" .. port); popup(other .. "/login")
+  equal(browser:facts(1).popup, true) -- the address, and not the title it claims
   equal(test(1, "popup-click #save"), "clicked"); spin(0.4); popup("/login"); equal(test(1, "popup-click #yes"), "clicked")
   until_("the answer", function() return value("got") == "signed in who=me" end); popup("none"); equal(value("pop.closed"), true)
   ask(1, "run", "document.getElementById('sign').click()"); strip(1, "no click of yours"); equal(test(1, "popup"), "none") -- a script, here one from the control API
