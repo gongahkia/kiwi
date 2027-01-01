@@ -309,7 +309,7 @@ hint-regex = open | https://example\.org/[^ ]+]], "test")
     Assert.equal(Config.edit_template:sub(1, 1), "#")
     local config = Config.parse(Config.edit_template, "template")
     Assert.equal(config.theme, "kiwi")
-    Assert.equal(config.font_size, 20)
+    Assert.equal(config.font_size, 18)
   end,
   configuration_initialization_creates_parent_directories_and_never_replaces_a_file = function()
     local directories = {}

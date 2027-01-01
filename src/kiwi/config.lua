@@ -59,7 +59,7 @@ Config.edit_template = [[# Kiwi configuration
 # hint-regex = copy | \bKIWI-[0-9]+\b
 # profile = {"name":"fish","label":"Fish","command":["fish"],"theme":"nord"}
 # font-family = "JetBrains Mono"
-# font-size = 20
+# font-size = 18
 # background-opacity = 1.0
 # custom-shader = "effects/scanlines.wgsl"
 # custom-shader-animation = false
@@ -264,7 +264,7 @@ local function defaults()
     resolved_appearance = "dark",
     font_family = FontDefaults.family,
     font_path = nil,
-    font_size = 20,
+    font_size = 18,
     ligatures = false,
     contextual_alternates = false,
     scrollback_limit = 50000,
