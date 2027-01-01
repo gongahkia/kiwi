@@ -941,12 +941,15 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if holdsFocus, flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "g" { findAgain(-1); return true }
     guard holdsFocus, flags == .command else { return super.performKeyEquivalent(with: event) }
     switch event.charactersIgnoringModifiers?.lowercased() {
     case "r": load()
     case "[": goBack()
     case "]": goForward()
     case "l": window?.makeFirstResponder(address)
+    case "f": beginFind() // WebKit would keep these from Kiwi's menu
+    case "g": findAgain(1)
     case "w" where apart: shut() // also when Close has another shortcut in Kiwi
     case ".": web?.stopLoading()
     case "x": NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self)

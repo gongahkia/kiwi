@@ -277,9 +277,9 @@ function Projects:start(plan, required)
     controller.project = plan.folder
     first, source = first or controller, controller
     local page = pages[index]
-    if page and self.manager.preview_configuration then
+    if page then
       if page.path and page.path:sub(1, 1) ~= "/" then page = setmetatable({ path = (plan.folder == "/" and "" or plan.folder) .. "/" .. page.path }, { __index = page }) end
-      self.manager:preview():restore(controller.id, page)
+      self.manager:restore_page(controller.id, page)
     end
   end
   self.open_folders[plan.folder] = { lock = plan.lock, save_on_close = plan.save_on_close }

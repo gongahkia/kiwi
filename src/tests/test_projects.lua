@@ -258,6 +258,15 @@ return {
       })
     end)
   end,
+  a_page_waits_for_its_window_and_the_settings = function()
+    local Manager = require("kiwi.app.window_manager")
+    local restored, here = {}, { [1] = {}, [2] = {} }
+    local manager = setmetatable({ browser = { restore = function(_, id, page) restored[#restored + 1] = id .. page.url end }, controller = function(_, id) return here[id] end }, { __index = Manager })
+    for id, url in pairs({ "a", "b", "c" }) do manager:restore_page(id, { url = url }) end -- the third window has closed
+    manager:restore_pages(); here[1].window = {}; manager:restore_pages(); Assert.equal(#restored, 0)
+    manager.preview_configuration = {}; manager:restore_pages(); Assert.equal(table.concat(restored, " "), "1a")
+    here[2].window = {}; manager:restore_pages(); Assert.equal(table.concat(restored, " "), "1a 2b"); Assert.equal(manager.saved_pages, nil)
+  end,
   project_pins_come_back_with_their_folder_and_wait = function()
     local Pin = require("kiwi.app.pin")
     local function saved(directory, automatic) return { version = 1, command = "make test", directory = directory, automatic = automatic } end

@@ -99,3 +99,15 @@ server saw nothing.
 - WebKit gives no file or line for uncaught errors on pages opened as files.
 - Find does not look into frames or shadow trees. Comparing does not restore parts that scroll by themselves.
 - No downloads or uploads. `confirm` and `prompt` in a page are answered with no.
+
+## In real windows, 2 January 2027
+
+`make browser-check` ran in real windows on Apple Silicon for the first time, and found what the windowless tests
+could not. Fixed: Command-click ignored an address that was only text; a page's window came back beside its saved
+place; no window had the keyboard after the clear-data question, and sometimes after a page went back to the sidebar;
+Command-F never reached the find bar, as WebKit took it; a project's page was not restored at all, as its window did
+not exist yet. Failures with "front gave other" came from test programs of other worktrees that took the keyboard.
+
+Open: three times in about 90 runs Kiwi did not answer for 20 seconds after Command-Option-O in the page's own
+window, each time while such programs were running. It did not happen in 42 later runs, 12 of them with a program that
+tried to take the keyboard. The cause is not known. The check now leaves `*.no-answer.txt`, with every thread's stack.

@@ -93,6 +93,8 @@ notifications and sound ([notes](evidence/2026-12-30-program-status-alerts.md));
 ([notes](evidence/2026-12-30-pane-swap.md)).
 
 Deferred unless asked: a native Windows build, and Linux.
+12. **A rare stall in the browser preview.** Kiwi sometimes stops answering after Command-Option-O in a page's own
+   window; see the end of `docs/evidence/2027-01-01-browser-preview.md`. Read `*.no-answer.txt` when it happens again.
 
 ## Terminal compatibility
 

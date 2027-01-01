@@ -90,7 +90,7 @@ class Kiwi:
                                    cwd=self.root, capture_output=True, text=True, timeout=5)
         if completed.returncode == 0:
             return json.loads(completed.stdout)
-        if pending and "could not connect to the named Kiwi instance" in completed.stderr:
+        if pending and "no Kiwi is listening as" in completed.stderr:
             return None
         raise AssertionError(f"Cocoa control {args[0]} failed: {completed.stderr.strip()}{self.exit_context()}")
 
@@ -138,6 +138,9 @@ class Kiwi:
                 raise AssertionError(f"{command}: {reply['error']}")
         except (AssertionError, OSError, ValueError):
             self.record(window, command, "failed", began)
+            if not target.exists() and self.process.poll() is None: # it does not answer: what is it doing?
+                stacks = subprocess.run(["/usr/bin/sample", str(self.process.pid), "2", "-mayDie"], capture_output=True, text=True, timeout=60)
+                (self.log_path.with_suffix(".no-answer.txt")).write_text(f"{window} {command}\n{stacks.stdout}{stacks.stderr}")
             raise
         if command != "status":
             self.record(window, command, "received", began, reply["windows"].get(str(window)))

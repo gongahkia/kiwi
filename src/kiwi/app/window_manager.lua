@@ -429,6 +429,22 @@ function Manager:preview()
   return self.browser
 end
 
+-- A project's page waits until its window is there and the settings are read.
+function Manager:restore_page(id, page)
+  self.saved_pages = self.saved_pages or {}
+  self.saved_pages[id] = page
+end
+function Manager:restore_pages()
+  for id, page in pairs(self.saved_pages) do
+    local controller = self:controller(id)
+    if not controller or controller.window and self.preview_configuration then
+      self.saved_pages[id] = nil
+      if controller then self:preview():restore(id, page) end
+    end
+  end
+  if not next(self.saved_pages) then self.saved_pages = nil end
+end
+
 -- An answer from a notification or the menu bar item.
 function Manager:answer(token, text)
   local sent, reason = self.agents:answer(token, text)
@@ -943,6 +959,7 @@ local function run(self)
     if self.project_spaces then self.project_spaces:pump() end
     if self.agents then self:pump_agents() end
     if self.notes then self.notes:pump(); self.compare:pump() end
+    if self.saved_pages then self:restore_pages() end
     if self.browser then self.browser:pump() end
     if self.scripting then self:pump_script_menu() end
     if self.control then self.control:drain() end
