@@ -1282,6 +1282,89 @@ local function verify_compared_runs(shell, executable)
   Assert.equal(cleanup, 0, "failed to clean up the comparison fixture")
 end
 
+-- A paste that goes one command at a time, into the real shell.
+local function verify_paste_steps(shell, executable)
+  local Terminal, Steps = require("kiwi.session.terminal"), require("kiwi.app.paste_steps")
+  local root = assert(os.getenv("KIWI_ROOT"))
+  local temporary = assert(io.popen("mktemp -d /tmp/kiwi-pty-paste.XXXXXX"))
+  local directory = assert(temporary:read("*l"))
+  temporary:close()
+  local terminal, child
+  local ok, problem = xpcall(function()
+    local environment = require("kiwi.process.environment").terminal(root .. "/.build/terminfo")
+    for name, value in pairs({ HOME = directory, ZDOTDIR = directory, XDG_CONFIG_HOME = directory, XDG_DATA_HOME = directory, XDG_STATE_HOME = directory,
+      XDG_CACHE_HOME = directory, HISTFILE = "/dev/null", ENV = false, TMUX = false, TMUX_PANE = false, skip_global_compinit = "1", LC_ALL = "en_US.UTF-8" }) do environment[name] = value end
+    local file = assert(io.open(directory .. "/.zshrc", "wb")); file:write("unset HISTFILE\nPROMPT='ready $ '\n"); file:close()
+    local command, additions, reason = require("kiwi.process.shell_integration").prepare({ executable }, root .. "/integrations/v1", function(name) return environment[name] end)
+    assert(additions.KIWI_SHELL_INTEGRATION, reason)
+    for name, value in pairs(additions) do environment[name] = value end
+    terminal = Terminal.new({ columns = 100, rows = 24 })
+    local state = Terminal.state(terminal)
+    child = Pty.spawn(command, 100, 24, environment, { cwd = directory })
+    local session = { terminal = terminal, pty = child }
+    local function pump(seconds, predicate)
+      local deadline = Metrics.monotonic_seconds() + seconds
+      repeat
+        terminal:write(child:read_available(4096))
+        local responses = table.concat(terminal:pop_responses())
+        if responses ~= "" then child:enqueue(responses) end
+        if session.paste_steps then Steps.pump(session) end
+        child:flush()
+        if predicate and predicate() then return true end
+        ffi.C.usleep(5000)
+      until Metrics.monotonic_seconds() >= deadline
+      return false
+    end
+    local function screen()
+      local lines = {}
+      for row = 0, 23 do for column = 0, 99 do lines[#lines + 1] = state:get(column, row).glyph end; lines[#lines + 1] = "\n" end
+      return table.concat(lines)
+    end
+    local function wait(label, predicate) if not pump(8, predicate) then error(shell .. " did not reach " .. label .. ":\n" .. screen()) end end
+    local function at_prompt() local open = state.command_regions.open; return open and (open.state == "prompt" or open.state == "command") and (state.modes.bracketed_paste or shell == "bash") and child:is_foreground() end -- the Bash in macOS marks no pastes
+    local function ran(name) local handle = io.open(directory .. "/" .. name); if handle then handle:close() end; return handle ~= nil end
+    local function paste(text)
+      local configuration = { clipboard_paste_protection = "careful", clipboard_paste_large = 1, clipboard_paste_suggest = true }
+      local clipboard = require("kiwi.input.clipboard").new({ clipboard_read = function() return text end, clipboard_write = function() return true end })
+      local window = { review_paste = function(_, question) for index, choice in ipairs(question.choices) do if choice.id == "step" then return index end end end }
+      child:enqueue(assert(clipboard:paste(state, nil, function(value)
+        local answer
+        answer, session.paste_steps = Steps.confirm(value, configuration, state, child, window)
+        return answer
+      end)))
+    end
+    wait("the prompt", at_prompt)
+    paste("touch a\nrm a\ntouch c\n")
+    wait("the first command", function() return screen():find("touch a", 1, true) end)
+    pump(0.5)
+    Assert.equal(ran("a"), false) -- it waits for Return
+    child:enqueue("\r"); wait("the second command", function() return screen():find("rm a", 1, true) end)
+    Assert.truthy(ran("a")); pump(0.5); Assert.truthy(ran("a"))
+    child:enqueue("\r"); wait("the third command", function() return screen():find("touch c", 1, true) end)
+    Assert.equal(ran("a"), false); Assert.equal(session.paste_steps, nil)
+    child:enqueue("\r"); wait("the last command", function() return ran("c") and at_prompt() end)
+    pump(0.3)
+    paste("rm d\n/bin/sleep 30\ntouch never\n")
+    wait("the next paste", function() return screen():find("rm d", 1, true) end)
+    child:enqueue("\r"); wait("sleep", function() return screen():find("/bin/sleep 30", 1, true) end)
+    child:enqueue("\r"); wait("sleep running", function() return not child:is_foreground() end)
+    if shell == "nu" then Steps.typed(session, "\3") end -- it does not report the interruption
+    child:enqueue("\3"); wait("Control-C", function() return session.paste_steps == nil and at_prompt() end)
+    pump(0.5)
+    Assert.equal(screen():find("touch never", 1, true), nil)
+  end, debug.traceback)
+  if child then child:shutdown() end
+  if terminal then terminal:close() end
+  os.execute("rm -rf -- " .. shell_quote(directory))
+  assert(ok, problem)
+end
+
+for _, shell in ipairs({ "zsh", "bash", "fish", "nu" }) do
+  local path = command_path(shell)
+  if path then test("paste_steps_run_one_at_a_time_in_" .. shell, function() verify_paste_steps(shell, path) end)
+  else io.stdout:write("SKIP paste steps PTY check (", shell, " unavailable).\n") end
+end
+
 for _, shell in ipairs({ "zsh", "fish", "nu" }) do -- Bash does not report its command line
   local path = command_path(shell)
   if path then test("integrated_" .. shell .. "_compares_two_runs_by_command_line", function() verify_compared_runs(shell, path) end)

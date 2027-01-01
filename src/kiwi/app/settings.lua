@@ -134,7 +134,10 @@ Settings.pages = {
       switch("clipboard-toast", "\"Copied\" message"),
     } },
     { title = "Pasting", items = {
-      switch("clipboard-paste-protection", "Ask before risky pastes", "When pasted text could run at once."),
+      choice("clipboard-paste-protection", "Ask before pasting", nil, { { "false", "Never" }, { "true", "When it could run at once, or hides something" }, { "careful", "Also for sudo, deleting and downloaded scripts" } }),
+      switch("clipboard-paste-suggest", "Suggest the cleaner text", "When something in it is hidden, choose the text without it. You still decide.", { needs = "clipboard-paste-protection" }),
+      number("clipboard-paste-large", "Ask about text over", nil, 0, 16, 1, { unit = "MB", zero = "Off", needs = "clipboard-paste-protection" }),
+      switch("clipboard-paste-strip-prompts", "Leave out copied prompt signs", "Pastes `$ make` at a prompt as make."),
     } },
     { title = "Programs", items = {
       switch("osc52-write", "Programs may change the clipboard"),
@@ -311,7 +314,7 @@ function Settings:listing(problem)
           for number_, option in ipairs(item.options) do options[number_] = { value = option[1], title = option[2] } end
           entry.options = Json.array(options)
         end
-        entry.enabled = (not item.needs or configuration[(item.needs:gsub("-", "_"))] == true)
+        entry.enabled = (not item.needs or not not configuration[(item.needs:gsub("-", "_"))])
           and (not item.system_theme or configuration.theme_mode == "system")
         if last[item.key] then -- the file says one thing and Kiwi does another
           local ok, own = parsed(last[item.key], "file")

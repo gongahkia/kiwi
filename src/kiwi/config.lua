@@ -40,6 +40,9 @@ Config.edit_template = [[# Kiwi configuration
 # clipboard-trim-trailing-spaces = true
 # confirm-close = true
 # clipboard-paste-protection = true
+# clipboard-paste-large = 1
+# clipboard-paste-suggest = true
+# clipboard-paste-strip-prompts = false
 # activity-indicators = true
 # dock-badge = true
 # undo-close-seconds = 10
@@ -315,7 +318,10 @@ local function defaults()
     window_theme = "auto",
     clipboard_trim_trailing_spaces = true,
     confirm_close = true,
-    clipboard_paste_protection = true,
+    clipboard_paste_protection = true, -- or false, or "careful"
+    clipboard_paste_large = 1,
+    clipboard_paste_suggest = true,
+    clipboard_paste_strip_prompts = false,
     macos_option_as_alt = false,
     macos_auto_secure_input = true,
     activity_indicators = true,
@@ -630,7 +636,14 @@ local function apply_value(config, key, raw, line)
   elseif key == "clipboard-trim-trailing-spaces" then
     config.clipboard_trim_trailing_spaces = parse_boolean(raw, line)
   elseif key == "clipboard-paste-protection" then
-    config.clipboard_paste_protection = parse_boolean(raw, line)
+    if raw ~= "true" and raw ~= "false" and raw ~= "careful" then error("configuration line " .. line .. " clipboard-paste-protection must be true, false or careful") end
+    config.clipboard_paste_protection = raw == "careful" and raw or raw == "true"
+  elseif key == "clipboard-paste-large" then
+    config.clipboard_paste_large = parse_integer(raw, line, 0, 16)
+  elseif key == "clipboard-paste-suggest" then
+    config.clipboard_paste_suggest = parse_boolean(raw, line)
+  elseif key == "clipboard-paste-strip-prompts" then
+    config.clipboard_paste_strip_prompts = parse_boolean(raw, line)
   elseif key == "confirm-close" then
     config.confirm_close = parse_boolean(raw, line)
   elseif key == "macos-auto-secure-input" then

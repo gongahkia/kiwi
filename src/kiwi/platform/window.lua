@@ -181,6 +181,8 @@ void kiwi_cocoa_notch_checked(int checked);
 int kiwi_menu_bar_set(const char* json);
 int kiwi_notch_set(const char* json);
 int kiwi_settings_show(const char* json, int front);
+int kiwi_paste_review(void* window, const char* json);
+int kiwi_paste_review_picture(const char* json, int dark, const char* path);
 const char* kiwi_settings_take(void);
 void kiwi_settings_reveal(const char* path);
 const char* kiwi_settings_test(const char* request);
@@ -690,6 +692,23 @@ end
 -- Press a button of the next sheet, so an automated run can answer it.
 function Window:cocoa_confirm_answer_smoke(accept, delay)
   native.kiwi_cocoa_confirm_answer_smoke(self.handle, accept and 1 or 0, delay)
+end
+
+-- Ask about a risky paste. Returns the number of the choice, 0 for none, or nil when no sheet can be shown.
+function Window:review_paste(question)
+  local answer = native.kiwi_paste_review(glfw.lib.glfwGetCocoaWindow(self.handle), Window.paste_review_json(question))
+  return answer >= 0 and answer or nil
+end
+
+function Window.paste_review_json(question)
+  local Json, choices = require("kiwi.json"), {}
+  for index, choice in ipairs(question.choices) do choices[index] = { title = choice.title, note = choice.note, preview = Json.array(choice.preview) } end
+  return Json.encode({ title = question.title, reasons = Json.array(question.reasons), choices = Json.array(choices), chosen = question.chosen })
+end
+
+-- Draws the sheet into a file without showing it.
+function Window.paste_review_picture(question, dark, path)
+  return native.kiwi_paste_review_picture(Window.paste_review_json(question), dark and 1 or 0, path) ~= 0
 end
 
 -- Ask whether to terminate running jobs. Returns true to close, false to keep the jobs,

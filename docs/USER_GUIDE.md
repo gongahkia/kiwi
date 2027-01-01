@@ -386,19 +386,48 @@ with the latter choosing an existing window),
 
 ### Paste protection
 
-Pasted text can run commands before you have read it. Kiwi asks first, and
-shows the first lines, when you paste:
+Pasted text can run commands before you have read it, or hold something you
+cannot see. Kiwi asks first when you paste:
 
 - text with a line break into a program that does not mark pasted text
   (bracketed paste), where each line could run at once. Current versions of
-  zsh, Bash and fish mark it at their prompts, so they do not ask;
-- text that contains the sequence that ends a marked paste, which could make
-  the rest run.
+  zsh, Bash and fish mark it at their prompts, so they do not ask. The Bash
+  that comes with macOS does not;
+- a hidden code that ends a marked paste, which could make the rest run;
+- control characters, hidden text, or characters that turn the reading
+  direction;
+- at a shell prompt, invisible characters, or a word that mixes Latin letters
+  with Cyrillic or Greek ones that look the same;
+- more than 1 MB.
 
-**Paste** sends the text and **Cancel** sends nothing. Output waits while the
-question is open. Set `clipboard-paste-protection = false` to paste without
-asking. Text pasted into Find, programs that read the clipboard themselves
-(mode 5522) and `kiwi ctl ... send-text` never ask.
+The sheet says what it found and shows the text with those parts marked.
+**Paste:** offers other ways, each with a preview of what would be sent:
+
+| Choice | What it does |
+| --- | --- |
+| As it is | Nothing is changed |
+| Without hidden characters | Leaves out everything you cannot see |
+| Only the commands | For text copied with its `$ ` prompts: leaves those and the output out |
+| As one line | Joins commands with `&&`. Not offered when they cannot be joined simply, such as loops |
+| Without the last Return | Puts one command at the prompt without running it |
+| One command at a time | Puts the first at the prompt; each Return runs one and brings the next. Control-C ends it. Needs shell integration |
+| As quoted text | One quoted argument for the command you are typing |
+
+**Cancel** or Escape sends nothing, and Return does not press **Paste**. Output
+waits while the question is open. Kiwi knows only these tricks: no question does
+not mean that a text is harmless.
+
+```
+clipboard-paste-protection = true      # or false, or careful
+clipboard-paste-large = 1              # MB; 0 never asks about size
+clipboard-paste-suggest = true         # choose the text without hidden characters first
+clipboard-paste-strip-prompts = false  # at a prompt, leave out copied `$ ` without asking
+```
+
+`careful` also asks about `sudo`, commands that can delete files, downloads that
+go straight into a shell, and no-break spaces. Text pasted into Find, programs
+that read the clipboard themselves (mode 5522) and `kiwi ctl ... send-text`
+never ask.
 
 ### Undo close
 

@@ -122,6 +122,7 @@ local suites = {
   "tests.test_selection_html",
   "tests.test_selection_renderer",
   "tests.test_clipboard",
+  "tests.test_paste_protection",
   "tests.test_hyperlink",
   "tests.test_shell_integration",
   "tests.test_shell_scripts",

@@ -166,7 +166,7 @@ own settings, in the file and in the Settings window.
 | Text diff | Compare any two texts: selections, outputs, notes, the clipboard. Not tied to commands | To do |
 | Command stats | Most used and slowest commands | To do |
 | Ambient mode | The look shifts with the time of day | To do |
-| Smart paste | Builds on paste protection: says what is risky and offers a safer paste | To do |
+| Smart paste | Builds on paste protection: says what is risky and offers a safer paste | Built; not yet tried in a live window ([note](evidence/2027-01-01-smart-paste.md)) |
 | Watch | A pane that reruns a command or follows a file, and shows how it changes | To do |
 | Mascot | A small companion that reacts to builds. For fun | To do |
 
