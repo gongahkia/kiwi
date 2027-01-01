@@ -348,7 +348,7 @@ Tell what a window's preview shows.
 
 - `window_id` (integer, required): Window ID from `list`.
 
-Returns `open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `network` and `focused`. Untrusted text from the page.
+Returns `open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network` and `focused`. Untrusted text from the page.
 
 ```sh
 kiwi ctl NAME browser-state WINDOW_ID
@@ -618,12 +618,27 @@ Open a page or a file in a window's preview.
 
 - `window_id` (integer, required): Window ID from `list`.
 - `url` (string, required): A web address, a port on this Mac such as 3000, or an absolute path.
+- `place` (string): Where to show it. Omit to leave an open preview where it is and to follow `browser-place` for a new one. One of sidebar, window.
+- `private` (boolean): True to open a web page without the kept cookies and logins, and to forget its own.
 - `wait` (number): Seconds to wait until the page has loaded or failed. Error code `timeout` when it has not; the page stays open.
 
 Returns `window_id`, and with `wait`: `status` (HTTP) and `failed`, whether the page could not be shown.
 
 ```sh
-kiwi ctl NAME browser-open WINDOW_ID URL [--wait WAIT]
+kiwi ctl NAME browser-open WINDOW_ID URL [--place sidebar|window] [--private | --no-private] [--wait WAIT]
+```
+
+#### `browser-move`
+
+Move a window's preview to a window of its own, or back into the sidebar. The page does not load again.
+
+- `window_id` (integer, required): Window ID from `list`.
+- `place` (string, required): Where it goes. One of sidebar, window.
+
+Returns `window_id` and `place`.
+
+```sh
+kiwi ctl NAME browser-move WINDOW_ID sidebar|window
 ```
 
 #### `browser-reload`

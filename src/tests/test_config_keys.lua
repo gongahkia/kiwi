@@ -109,7 +109,7 @@ return {
   end,
 
   every_control_in_settings_and_every_template_line_is_a_known_setting = function()
-    Settings.each(function(item) Assert.truthy(Keys.find(item.key), item.key) end)
+    Settings.each(function(item) Assert.truthy(item.kind == "button" or Keys.find(item.key), item.key) end)
     for key in Config.edit_template:gmatch("\n# ([a-z][a-z0-9%-]*) = ") do Assert.truthy(key == "import" or Keys.find(key), key) end
     Assert.truthy(not pcall(Config.parse, "no-such-setting = 1"))
     local _, reason = pcall(Config.parse, "font-size = 12\nno-such-setting = 1")

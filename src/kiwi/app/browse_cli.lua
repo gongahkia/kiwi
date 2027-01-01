@@ -30,6 +30,8 @@ folder opens its index.html. With a pipe it shows the HTML that the command
 prints, as it is printed.
 
   --title TEXT   What the address bar says for piped HTML
+  --window       Open it in a window of its own
+  --private      Without your logins, and forget its own when it closes
   --network      Let piped HTML use the network. It may not otherwise
 ]=]
 
@@ -47,7 +49,7 @@ local function parse(arguments)
   while index <= #arguments do
     local argument = arguments[index]
     if argument == "--help" or argument == "-h" then options.help = true
-    elseif argument == "--network" then options.network = true
+    elseif argument == "--network" or argument == "--window" or argument == "--private" then options[argument:sub(3)] = true
     elseif argument == "--title" then
       index = index + 1; options.title = arguments[index]
       if not options.title then fail("--title needs a text") end
@@ -112,7 +114,7 @@ local function run(arguments)
   local base = folder .. "/" .. random_name()
   local name = base:match("[^/]+$")
   local function clean() for _, ending in ipairs({ ".json", ".new", ".pipe", ".reply", ".reply.new" }) do os.remove(base .. ending) end end
-  local request = { address = options.address, directory = Filesystem.realpath("."), pipe = options.pipe or nil, title = options.title, network = options.network }
+  local request = { address = options.address, directory = Filesystem.realpath("."), pipe = options.pipe or nil, title = options.title, network = options.network, window = options.window, private = options.private }
   local listener = options.pipe and Cli.listen(base .. ".pipe")
   if options.pipe and not listener then fail("the output could not be passed on") end
   local file = io.open(base .. ".new", "wb")

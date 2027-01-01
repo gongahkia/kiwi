@@ -82,6 +82,24 @@ local function part(name, run)
   io.stdout:write(("PASS %s (%.1f s)\n"):format(name, now() - started)); io.stdout:flush()
 end
 
+if pictures == "--again" then
+  window(900, 600)
+  local port = tonumber(read(work .. "/port"))
+  if port and (not only or ("kept logins"):find(only)) then
+    part("kept logins are there after a restart", function()
+      serve("after", port); until_("the server", function() return answers(port) end)
+      open(1, "localhost:" .. port .. "/cookie"); title(1, "seen=yes")
+    end)
+  end
+  os.exit(0)
+end
+if pictures == "--clear" then -- from Settings, before any page has opened
+  window(900, 600); equal(test(1, "clear"), ""); os.exit(0)
+end
+if pictures == "--forget" then -- in a process that never used it, as WebKit asks
+  window(900, 600); equal(test(1, "forget-store " .. os.getenv("KIWI_BROWSER_STORE")), ""); os.exit(0)
+end
+
 local port = base
 native(); window(900, 600)
 serve("web", port)
@@ -178,13 +196,60 @@ part("what a page may not do", function()
   local address = "http://localhost:" .. port
   open(1, address); ask(1, "run", "document.getElementById('a').click()"); strip(1, "no other apps")
   ask(1, "run", "document.getElementById('n').click()"); title(1, "New") -- a link for a new window stays here
-  open(1, address .. "/rights"); title(1, "no camera, no microphone, no place, no window")
+  open(1, address .. "/rights"); spin(2); equal(ask(1, "run", "return tried + got.join()").value, "4") -- no camera, microphone, place or window
   open(1, address .. "/say"); title(1, "falsenull")
   open(1, address .. "/tofile"); spin(0.4); has(ask(1, "text").text, "still here")
   open(1, address); ask(1, "run", "location.href = '/download'"); strip(1, "downloads nothing"); equal(browser:facts(1).title, "Home")
   equal(test(1, "press Open in Browser"), "pressed"); has(test(1, "outside"), address)
   equal(output("ls ~/Downloads/x.zip 2>/dev/null"), "")
-  open(1, address .. "/cookie"); equal(browser:facts(1).title, "none"); open(1, address .. "/cookie"); equal(browser:facts(1).title, "none") -- each page starts afresh
+end)
+
+part("kept logins and private pages", function()
+  local address = "http://localhost:" .. port .. "/cookie"
+  local function seen(text, private) assert(browser:open_text(1, text, work, false, nil, private)); place(1); loaded(1); until_("its title", function() return browser:facts(1).title ~= "" end); return browser:facts(1).title end
+  equal(seen(address), "none"); equal(seen(address), "seen=yes"); equal(browser:facts(1).private, false)
+  equal(seen(address, true), "none"); equal(seen(address, true), "none"); equal(browser:facts(1).private, true); equal(seen(address), "seen=yes")
+  has(test(1, "menu"), "|Private Page|Clear Website Data"); equal(test(1, "choose Private Page"), "chosen"); title(1, "none"); has(test(1, "menu"), "*Private Page"); browser:pump()
+  browser:close(1); browser:perform("show-browser", 1); place(1); title(1, "none"); equal(browser:facts(1).private, true) -- it comes back as it was
+  test(1, "open " .. address); browser:pump(); title(1, "none"); equal(browser:facts(1).private, true) -- an address typed in its bar stays private
+  test(1, "choose Private Page"); title(1, "seen=yes"); browser:pump()
+  -- A file and piped HTML never see them, also not on the pages they lead to.
+  write(work .. "/to.html", "<script>location = '" .. address .. "'</script>"); assert(browser:open_text(1, work .. "/to.html")); title(1, "none")
+  stream(1, "printf '<script>location = \"" .. address .. "\"</script>'", { network = true }); title(1, "none")
+  configure("browser-keep-data = false"); equal(seen(address), "none"); equal(seen(address), "none"); equal(test(1, "choose Private Page"), "no item"); configure("browser-scripts = true")
+  equal(seen(address), "seen=yes"); test(1, "clear"); title(1, "none"); equal(seen(address), "seen=yes")
+  write(work .. "/port", tostring(port))
+end)
+
+part("a window of its own, and back", function()
+  open(1, tostring(port)); ask(1, "run", "document.body.style.height = '4000px'; window.kept = 7; history.pushState(1, '', '/second'); scrollTo(0, 900)")
+  local function same() equal(ask(1, "run", "return [window.kept, history.length > 1, scrollY, location.pathname].join()").value, "7,true,900,/second") end
+  write(work .. "/web.log", ""); same()
+  browser:perform("move-browser", 1); equal(place(1), 0); local facts = browser:facts(1); equal(facts.place, "window"); equal(facts.focused, false); same()
+  until_("its title", function() return test(1, "title") == "Home" end); equal(test(1, "frame"), "(80.0, 120.0, 700.0, 500.0)"); same(); has(test(1, "menu"), "Move to the Sidebar")
+  browser:perform("focus-browser", 1); equal(api.has_focus(windows[1]), true); browser:perform("focus-browser", 1); equal(api.has_focus(windows[1]), false)
+  browser:perform("focus-browser", 1); equal(test(1, "choose Move to the Sidebar"), "chosen"); browser:pump(); place(1)
+  facts = browser:facts(1); equal(facts.place, "sidebar"); equal(facts.focused, true); same(); equal(read(work .. "/web.log"), "") -- it never loaded again
+  browser:move(1, "window"); open(1, "localhost:" .. port .. "/new"); equal(browser:facts(1).place, "window"); until_("its title", function() return test(1, "title") == "New" end) -- a new address stays there
+  browser:close(1); equal(browser:facts(1).open, false); equal(test(1, "live"), "0")
+  configure("browser-place = window\nbrowser-scripts = true"); open(1, tostring(port)); equal(browser:facts(1).place, "window"); browser:close(1)
+  browser:perform("show-browser", 1); equal(browser:facts(1).focused, true); browser:close(1); configure("browser-scripts = true")
+end)
+
+part("the page's window comes back where it was", function()
+  test(1, "remember 1"); open(1, tostring(port)); browser:move(1, "window"); local frame = test(1, "frame")
+  browser:move(1, "sidebar"); browser:move(1, "window"); equal(test(1, "where"), frame)
+  local id = window(800, 600); assert(browser:open_text(id, tostring(port), work, false, "window")); loaded(id)
+  equal(test(id, "where") ~= frame, true) -- a second one lies beside it
+  browser:close(1); browser:close(id); test(1, "remember 0")
+end)
+
+part("the page's window closes with its terminal window", function()
+  local id = window(800, 600)
+  assert(browser:open_text(id, tostring(port), work, false, "window")); loaded(id)
+  local process = tonumber(test(id, "process"))
+  test(id, "end"); controllers[id] = nil; browser:pump(); equal(browser.pages[id], nil); equal(test(1, "live"), "0")
+  until_("the end of its process", function() return output("ps -p " .. process .. " -o pid=") == "" end, 20)
 end)
 
 part("a certificate nobody vouches for is refused", function()
@@ -281,6 +346,12 @@ part("a closed preview frees its process", function()
 end)
 
 if pictures then
+  part("pictures of the page's own window", function()
+    for _, mode in ipairs({ "light", "dark" }) do
+      local id = window(800, 600, mode == "dark")
+      assert(browser:open_text(id, tostring(port), work, false, "window", true)); loaded(id); spin(0.3); equal(test(id, "picture " .. pictures .. "/window-" .. mode .. ".png"), "drawn"); browser:close(id)
+    end
+  end)
   part("pictures", function()
     shell("mkdir -p '" .. work .. "/shop'")
     write(work .. "/shop/index.html", [[<!doctype html><title>Kiwi Shop</title><meta name=viewport content="width=device-width"><style>:root { color-scheme: light dark } body { font: 16px -apple-system; margin: 0 } header { padding: 28px; background: #5b8c2a; color: white } main { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; padding: 24px } section { border: 1px solid #8884; border-radius: 12px; padding: 16px } </style><header><h1>Fruit, by weight</h1></header><main><section><h3>Kiwi</h3>Green, 1 kg</section><section><h3>Gold kiwi</h3>Yellow, 1 kg</section><section><h3>Papaya</h3>Ripe, each</section><section><h3>Lime</h3>Net of six</section></main><script>if (location.hash) console.error('basket is not defined')</script>]])
@@ -291,6 +362,7 @@ if pictures then
       browser.width = 560
       open(id, "shop"); shot("file")
       test(id, "device phone"); shot("phone"); test(id, "device desktop"); shot("desktop"); test(id, "device fit")
+      browser.width = 320; place(id); shot("narrow"); browser.width = 560; place(id)
       open(id, tostring(base + 9)); shot("waiting")
       open(id, "https://localhost:" .. (servers.tls or base + 1)); shot("certificate")
       stream(id, "printf '<h1>Test report</h1><p>212 passed<p><img src=http://127.0.0.1:" .. port .. "/x>'", { title = "make report" }); loaded(id); strip(id, "network is off"); shot("stream")

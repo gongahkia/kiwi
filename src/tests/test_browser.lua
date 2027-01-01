@@ -15,7 +15,7 @@ local here = io.popen("pwd"):read("*l")
 local function url(text, directory) local target, reason = Browser.resolve(text, directory or here, "/Users/somebody"); return target and (target.url or target.path), reason, target end
 local function world(settings)
   local w = { opened = {}, placed = {}, choices = {}, notices = {}, loads = 0, events = {}, asked = {} }
-  local api = { open = function(_, text) w.opened[#w.opened + 1] = Json.decode(text); return not w.refuse end, place = function(_, _, inset, width) w.placed = { inset, width } end,
+  local api = { move = function(_, id, apart) w.moved = { id, apart } end, end_window = function(id) w.ended = id end, open = function(_, text) w.opened[#w.opened + 1] = Json.decode(text); return not w.refuse end, place = function(_, _, inset, width) w.placed = { inset, width } end,
     style = function(text) w.style = Json.decode(text) end, focus = function(window, wanted) window.focused = wanted end, has_focus = function(window) return window.focused == true end,
     facts = function() return w.facts or '{"kind":"web","url":"http://localhost:1/","title":"T"}' end, say = function(_, words) w.notices[#w.notices + 1] = words end,
     take = function() return table.remove(w.choices, 1) end, ask = function(_, id, verb, argument) w.asked = { id, verb, argument }; return true end, reload = function() w.reloaded = true end }
@@ -54,7 +54,7 @@ return {
   browser_loads_nothing_before_the_first_page = function()
     local w = world(); w.browser:pump(); Assert.equal(w.room(), 0); Assert.equal(w.browser:facts(1).open, false); Assert.equal(w.loads, 0)
     w.browser:open_text(1, "3000"); Assert.equal(w.loads, 1); Assert.equal(w.room(), 480 * 2); Assert.equal(w.window.focused, nil) -- a page takes no keys
-    same(w.style, { device = "fit", reload = true, keep = false, inspector = true })
+    same(w.style, { device = "fit", reload = true, keep = true, inspector = true })
   end,
   browser_keeps_room_for_the_terminal_and_the_notes = function()
     local w = world("browser-width = 800"); w.window.notes_width = 320; w.browser:open_text(1, "3000")
@@ -70,6 +70,21 @@ return {
     w.browser:perform("preview-link", 1, { state = screen("at http://localhost:9/"), directory = here }); Assert.equal(w.opened[1].url, "http://localhost:9/")
     w.browser:perform("preview-link", 1, { state = screen("nothing"), directory = here }); Assert.equal(w.notices[1], "There is no web address in the output")
     Assert.equal(select(2, world("browser = false").browser:open_text(1, "3000")), "The preview is off: see browser in the settings")
+  end,
+  browser_page_moves_to_its_own_window_and_back = function()
+    local w = world(); falsy(w.browser:move(1))
+    w.browser:open_text(1, "3000"); Assert.equal(w.room(), 960); Assert.equal(w.moved, nil)
+    w.choices[1] = "move 1"; w.browser:pump(); same(w.moved, { 1, true }); Assert.equal(w.room(), 0)
+    w.browser:open_text(1, "4000"); same(w.moved, { 1, true }); w.browser:open_text(1, "4000", nil, false, "sidebar"); same(w.moved, { 1, false }); Assert.equal(w.room(), 960)
+    w.choices[1] = "do 1 move-browser"; w.browser:pump(); same(w.moved, { 1, true }) -- a shortcut pressed in the page's window
+    w.browser:perform("show-browser", 1); Assert.truthy(w.window.focused); w.browser:perform("show-browser", 1); Assert.equal(w.browser:facts(1).open, false)
+    w = world("browser-place = window"); w.browser:perform("show-browser", 1); same(w.moved, { 1, true }); Assert.truthy(w.window.focused)
+    w.controller = nil; w.manager.controller = function() end; w.browser:pump(); Assert.equal(w.ended, 1); Assert.equal(next(w.browser.pages), nil)
+  end,
+  browser_private_page_comes_back_private = function()
+    local w = world(); w.browser:open_text(1, "3000", nil, false, nil, true); Assert.equal(w.opened[1].private, true)
+    w.choices[1] = "private 1 0"; w.browser:pump(); w.browser:close(1); w.browser:perform("show-browser", 1); Assert.equal(w.opened[2].private, nil)
+    w.browser:open_text(1, "README.md", here, false, nil, true); Assert.equal(w.opened[3].private, nil) -- a file never has logins
   end,
   browser_takes_clicked_links_only_when_asked = function()
     falsy(world("browser-links = never").browser:takes("http://localhost:1/"))
@@ -110,7 +125,7 @@ return {
   browser_pages_are_read_only_with_the_content_permission = function()
     local function needs(name) return table.concat({ Schema.needs(Schema.by_name[name], {}) }, " ") end
     for name, wanted in pairs({ ["browser-open"] = "control", ["browser-state"] = "content", ["browser-text"] = "content", ["browser-errors"] = "content", ["browser-screenshot"] = "content control",
-      ["browser-run"] = "input content", ["browser-reload"] = "control", ["browser-close"] = "control" }) do Assert.equal(needs(name), wanted) end
+      ["browser-run"] = "input content", ["browser-move"] = "control", ["browser-reload"] = "control", ["browser-close"] = "control" }) do Assert.equal(needs(name), wanted) end
   end,
   browser_gets_its_settings_from_the_application = function()
     local Manager = require("kiwi.app.window_manager")
@@ -119,7 +134,7 @@ return {
     manager:configure_text(Config.parse("browser-width = 500", "test")); Assert.equal(manager:preview().width, 500) -- and again at a reload
   end,
   browser_settings_are_checked = function()
-    for _, line in ipairs({ "browser-width = 100", "browser-links = some", "browser-page-width = watch", "browser-scripts = maybe" }) do falsy((pcall(Config.parse, line, "test"))) end
+    for _, line in ipairs({ "browser-width = 100", "browser-links = some", "browser-page-width = watch", "browser-place = tab", "browser-scripts = maybe" }) do falsy((pcall(Config.parse, line, "test"))) end
   end,
   browser_is_offered_in_the_menu_over_a_link = function()
     Assert.equal(ContextMenu.items(false, nil, "http://a.b")[1].action, "preview-link"); Assert.truthy(ContextMenu.items(false)[1].action ~= "preview-link")

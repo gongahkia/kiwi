@@ -1,9 +1,11 @@
-// The browser preview: a web view on the right of a window, for a page, a local file or HTML that a command prints.
+// The browser preview: a web view on the right of a window or in one of its own, for a page, a local file or HTML
+// that a command prints.
 // It is a library of its own, so Kiwi loads WebKit only when the first preview opens. What to open is decided in
 // src/kiwi/app/browser.lua; this file shows it and holds the page to what it may do.
 //
-// Pages are not trusted. They get a store that is thrown away, no camera, microphone or downloads, no other apps and
-// no files but those beside the one opened. Streamed HTML has no network until somebody allows it. Nothing here sends
+// Pages are not trusted. They get no camera, microphone or downloads, no other apps and no files but those beside the
+// one opened. Web pages keep cookies and logins in a store of Kiwi's own, unless the settings or the page's menu say
+// otherwise; files and streamed HTML never see it. Streamed HTML has no network until somebody allows it. Nothing here sends
 // anything a page says to the terminal.
 import AppKit
 import Network
@@ -11,17 +13,39 @@ import WebKit
 
 @_silgen_name("glfwPostEmptyEvent") private func glfwPostEmptyEvent()
 
-struct BrowserStyle: Decodable { var device = "fit", reload = true, keep = false, inspector = true }
+struct BrowserStyle: Decodable { var device = "fit", reload = true, keep = true, inspector = true }
 /// `kind`: web, file or stream. `root`: the folder a file may load from; nil means the file alone.
-struct BrowserTarget: Decodable { var window: Int, kind: String, url: String?, path: String?, root: String?, pipe: String?, title: String?, network: Bool? }
+struct BrowserTarget: Decodable { var window: Int, kind: String, url: String?, path: String?, root: String?, pipe: String?, title: String?, network: Bool?, `private`: Bool? }
 
 private let streamScheme = "kiwi-stream"
-private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", "Fit the Sidebar", 0), ("phone", "Phone, 390", 390), ("tablet", "Tablet, 820", 820), ("laptop", "Laptop, 1280", 1280), ("desktop", "Desktop, 1920", 1920)]
+private let devices: [(name: String, title: String, width: CGFloat)] = [("fit", "As Wide as the Preview", 0), ("phone", "Phone, 390", 390), ("tablet", "Tablet, 820", 820), ("laptop", "Laptop, 1280", 1280), ("desktop", "Desktop, 1920", 1920)]
 
 @MainActor final class BrowserModel {
   var style = BrowserStyle(), choices: [String] = [], handed: UnsafeMutablePointer<CChar>?
   let panels = NSHashTable<BrowserPanel>.weakObjects()
-  var opened: (URL) -> Void = { NSWorkspace.shared.open($0) } // the checks replace it
+  // The checks replace these, as they show no window.
+  var opened: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  var isKey: (NSWindow) -> Bool = { $0.isKeyWindow }
+  var present: (NSWindow, Bool) -> Void = { window, key in if key { window.makeKeyAndOrderFront(nil) } else { window.orderFront(nil) } }
+  var remembersFrames = true
+  /// Cookies and logins, apart from those of any browser or other app. The checks name a store of their own.
+  lazy var kept = WKWebsiteDataStore(forIdentifier: ProcessInfo.processInfo.environment["KIWI_BROWSER_STORE"].flatMap(UUID.init(uuidString:)) ?? UUID(uuidString: "6B697769-0000-4000-8000-70726576696E")!)
+  /// Asks first, in a sheet on the window.
+  func askToClear(on window: NSWindow) {
+    let alert = NSAlert()
+    alert.messageText = "Clear all website data?"
+    alert.informativeText = "Removes the cookies, logins and files that pages left in Kiwi's preview. You will be signed out there. Your browser is not affected."
+    alert.addButton(withTitle: "Clear Data").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    alert.beginSheetModal(for: window) { answer in if answer == .alertFirstButtonReturn { MainActor.assumeIsolated { browser.clear() } } }
+  }
+  func clear() {
+    kept.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { MainActor.assumeIsolated {
+      for panel in browser.panels.allObjects where panel.signedIn && panel.web != nil { panel.load() }
+      browser.cleared += 1
+    } }
+  }
+  var cleared = 0
   func report(_ choice: String) { choices.append(choice); glfwPostEmptyEvent() }
   func forget(_ choice: String) { choices.removeAll { $0 == choice } }
   func hand(_ text: String) -> UnsafePointer<CChar>? { free(handed); handed = strdup(text); return UnsafePointer(handed) }
@@ -278,10 +302,32 @@ addEventListener('securitypolicyviolation',e=>send('blocked',e.blockedURI||''))}
 // Content rules do not cover peer connections.
 private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])try{Object.defineProperty(window,name,{value:undefined,configurable:false,writable:false})}catch(e){}"
 
+// MARK: - A window of its own
+
+/// The same panel, moved out of the sidebar. It belongs to the terminal window it came from, and closes with it.
+@MainActor final class BrowserWindow: NSWindow, NSWindowDelegate {
+  static let saved = ProcessInfo.processInfo.environment["KIWI_BROWSER_STORE"] == nil ? "KiwiPreview" : "KiwiPreviewCheck" // the checks leave yours alone
+  init(_ home: NSWindow) {
+    super.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+    isReleasedWhenClosed = false; isRestorable = false; tabbingMode = .disallowed
+    collectionBehavior = [.fullScreenPrimary, .managed]
+    minSize = NSSize(width: 320, height: 240)
+    appearance = home.appearance
+    delegate = self
+    center()
+    guard browser.remembersFrames else { return }
+    setFrameUsingName(Self.saved) // AppKit keeps it on a display that is there
+    guard !setFrameAutosaveName(Self.saved) else { return } // another page has the name: a little beside it
+    setFrameOrigin(NSPoint(x: frame.minX + 24, y: frame.minY - 24))
+  }
+  var panel: BrowserPanel? { contentView?.subviews.lazy.compactMap { $0 as? BrowserPanel }.first }
+  func windowShouldClose(_ sender: NSWindow) -> Bool { panel?.shut(); return panel == nil }
+}
+
 // MARK: - The sidebar
 
 @MainActor final class BrowserPanel: NSVisualEffectView, WKNavigationDelegate, WKUIDelegate, NSTextFieldDelegate {
-  private let back = NSButton(), forward = NSButton(), again = NSButton(), errorsButton = NSButton(), device = NSButton(), outside = NSButton(), close = NSButton()
+  private let back = NSButton(), forward = NSButton(), again = NSButton(), errorsButton = NSButton(), device = NSButton(), outside = NSButton(), close = NSButton(), mark = NSButton(), pop = NSButton(), more = NSButton()
   private let address = BrowserAddress(), stripText = NSTextField(wrappingLabelWithString: ""), stripButton = NSButton(title: "", target: nil, action: nil)
   private let line = NSBox(), edge = BrowserEdge(), bar = NSView(), page = NSView(), ring = NSView(), progress = NSView()
   let notice = BrowserNotice()
@@ -298,13 +344,14 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Browser preview")
     for (button, symbol, label, action) in [(back, "chevron.left", "Back (⌘[)", #selector(goBack)), (forward, "chevron.right", "Forward (⌘])", #selector(goForward)), (again, "arrow.clockwise", "Reload (⌘R)", #selector(reload)),
       (errorsButton, "exclamationmark.triangle.fill", "Errors", #selector(showErrors)), (device, "ipad.and.iphone", "Page Width", #selector(showDevices)),
-      (outside, "safari", "Open in Default Browser", #selector(openOutside)), (close, "xmark", "Close Preview", #selector(shut))] {
+      (outside, "safari", "Open in Default Browser", #selector(openOutside)), (mark, "eye.slash", "Private Page", #selector(explainPrivate)),
+      (pop, "macwindow.on.rectangle", "Move to Its Own Window", #selector(switchPlace)), (more, "ellipsis", "More", #selector(showMore)), (close, "xmark", "Close Preview", #selector(shut))] {
       button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
       button.isBordered = false; button.contentTintColor = .secondaryLabelColor; button.toolTip = label; button.setAccessibilityLabel(label)
       button.target = self; button.action = action
       addSubview(button)
     }
-    errorsButton.contentTintColor = .systemOrange; errorsButton.isHidden = true
+    errorsButton.contentTintColor = .systemOrange; errorsButton.isHidden = true; mark.isHidden = true
     address.placeholderString = "Address, port or file"; address.font = .systemFont(ofSize: 12); address.controlSize = .regular; address.bezelStyle = .roundedBezel
     address.usesSingleLineMode = true; address.cell?.isScrollable = true; address.cell?.lineBreakMode = .byTruncatingMiddle; address.delegate = self; address.setAccessibilityLabel("Address")
     stripText.font = .systemFont(ofSize: 11); stripText.textColor = .secondaryLabelColor; stripText.isSelectable = true; stripText.maximumNumberOfLines = 3
@@ -321,12 +368,14 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
   override func layout() {
     super.layout()
-    let width = bounds.width
+    let width = bounds.width, narrow = width < 440
+    line.isHidden = apart; edge.isHidden = apart; close.isHidden = apart
+    device.isHidden = narrow; outside.isHidden = narrow // both are in the menu too
     line.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
     edge.frame = NSRect(x: 0, y: 0, width: 5, height: bounds.height)
     for (index, button) in [back, forward, again].enumerated() { button.frame = NSRect(x: 8 + CGFloat(index) * 26, y: 8, width: 24, height: 22) }
     var right = width - 8
-    for button in [close, outside, device, errorsButton] where !button.isHidden { right -= 24; button.frame = NSRect(x: right, y: 8, width: 24, height: 22); right -= 2 }
+    for button in [close, more, pop, outside, device, mark, errorsButton] where !button.isHidden { right -= 24; button.frame = NSRect(x: right, y: 8, width: 24, height: 22); right -= 2 }
     address.frame = NSRect(x: 90, y: 8, width: max(40, right - 94), height: 22)
     var bottom = bounds.height
     if !stripText.isHidden {
@@ -394,6 +443,10 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     forgetErrors(); problem = nil; status = 0; wanted = nil; settling = false; committed = false
     hideStrip()
   }
+  /// Whether the page that is open has the kept cookies and logins; the settings may have changed since it opened.
+  private(set) var signedIn = false
+  /// Whether the next one will have them. A file or a stream never does, wherever its links lead.
+  var keeps: Bool { browser.style.keep && target?.kind == "web" && target?.private != true }
   private var offline: Bool { stream.map { !$0.network } ?? false }
 
   /// A new web view for the target. What it may do is fixed before it loads anything.
@@ -428,7 +481,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   }
   private func load(_ target: BrowserTarget, rules: WKContentRuleList?) {
     let setting = WKWebViewConfiguration(), controller = setting.userContentController
-    setting.websiteDataStore = browser.style.keep && target.kind == "web" ? .default() : .nonPersistent()
+    signedIn = keeps
+    setting.websiteDataStore = signedIn ? browser.kept : .nonPersistent()
     setting.preferences.javaScriptCanOpenWindowsAutomatically = false
     setting.preferences.isElementFullscreenEnabled = false
     setting.mediaTypesRequiringUserActionForPlayback = .all
@@ -650,6 +704,12 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     let busy = web?.isLoading == true && target?.kind != "stream"
     again.image = NSImage(systemSymbolName: busy ? "xmark.circle" : "arrow.clockwise", accessibilityDescription: busy ? "Stop" : "Reload")?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
     again.toolTip = busy ? "Stop (⌘.)" : "Reload (⌘R)"
+    let hidden = !(browser.style.keep && target?.kind == "web" && target?.private == true)
+    if mark.isHidden != hidden { mark.isHidden = hidden; needsLayout = true }
+    if apart {
+      let title = web?.title ?? ""
+      window?.title = !title.isEmpty && problem == nil ? title : target == nil ? "Preview" : shownAddress
+    }
     if address.currentEditor() == nil { address.stringValue = shownAddress; address.toolTip = web?.title.flatMap { $0.isEmpty ? nil : $0 } }
     showProgress()
   }
@@ -696,10 +756,38 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     return ["http", "https", "file"].contains(url.scheme) ? url : nil
   }
   @objc private func openOutside() { if let url = outsideURL { browser.opened(url) } }
-  @objc private func shut() { browser.report("close \(target?.window ?? place)") }
+  @objc private func switchPlace() { browser.report("move \(target?.window ?? place)") }
+  @objc private func explainPrivate() { say("This page sees none of your logins, and forgets its own when it closes.") }
+  @objc private func switchPrivate() {
+    guard var next = target, next.kind == "web" else { return }
+    next.private = next.private != true
+    next.url = (problem != nil ? wanted ?? web?.url : web?.url ?? wanted)?.absoluteString ?? next.url
+    browser.report("private \(next.window) \(next.private == true ? 1 : 0)")
+    _ = open(next)
+  }
+  @objc private func clearData() { if let window { browser.askToClear(on: window) } }
+  func moreMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    func add(_ title: String, _ action: Selector, enabled: Bool = true, on: Bool = false) {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; item.isEnabled = enabled; item.state = on ? .on : .off
+      menu.addItem(item)
+    }
+    add(apart ? "Move to the Sidebar" : "Move to Its Own Window", #selector(switchPlace))
+    add("Open in Default Browser", #selector(openOutside), enabled: outsideURL != nil)
+    let widths = NSMenuItem(title: "Page Width", action: nil, keyEquivalent: ""); widths.submenu = deviceMenu(); menu.addItem(widths)
+    menu.addItem(.separator())
+    let web = target?.kind == "web"
+    add("Private Page", #selector(switchPrivate), enabled: web && browser.style.keep, on: target != nil && !keeps)
+    add("Clear Website Data…", #selector(clearData))
+    return menu
+  }
+  @objc private func showMore() { moreMenu().popUp(positioning: nil, at: NSPoint(x: more.frame.minX, y: more.frame.maxY + 4), in: self) }
+  @objc func shut() { browser.report("close \(target?.window ?? place)") }
   var place = 0 // the window's number before anything is open
 
-  @objc private func showDevices() {
+  @objc private func showDevices() { deviceMenu().popUp(positioning: nil, at: NSPoint(x: device.frame.minX, y: device.frame.maxY + 4), in: self) }
+  private func deviceMenu() -> NSMenu {
     let menu = NSMenu()
     for entry in devices {
       let item = NSMenuItem(title: entry.title, action: #selector(pickDevice(_:)), keyEquivalent: ""); item.target = self; item.representedObject = entry.name
@@ -707,7 +795,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
       menu.addItem(item)
       if entry.name == "fit" { menu.addItem(.separator()) }
     }
-    menu.popUp(positioning: nil, at: NSPoint(x: device.frame.minX, y: device.frame.maxY + 4), in: self)
+    return menu
   }
   @objc private func pickDevice(_ item: NSMenuItem) { setDevice(item.representedObject as? String ?? "fit"); refresh() }
   @objc private func showErrors() {
@@ -740,13 +828,47 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
   // MARK: The keyboard
 
-  var holdsFocus: Bool { guard let view = window?.firstResponder as? NSView else { return false }; return view.isDescendant(of: self) }
+  /// Whether it is in a window of its own.
+  var apart: Bool { window is BrowserWindow }
+  private(set) weak var home: NSWindow?
+  private var own: BrowserWindow?
+  var holdsFocus: Bool { if let window, apart { return browser.isKey(window) }; guard let view = window?.firstResponder as? NSView else { return false }; return view.isDescendant(of: self) }
   /// To the page, or to the address when there is no page.
-  func focus() { if web != nil && !showing { focusPage() } else { window?.makeFirstResponder(address) } }
+  func focus() { if apart, let window { browser.present(window, true) }; if web != nil && !showing { focusPage() } else { window?.makeFirstResponder(address) } }
   private func focusPage() { window?.makeFirstResponder(web) }
-  func leave() { window?.makeFirstResponder(window?.contentView) }
+  func leave() {
+    guard apart else { window?.makeFirstResponder(window?.contentView); return }
+    guard let home else { return }
+    browser.present(home, true); home.makeFirstResponder(home.contentView)
+  }
+  /// To a window of its own, or back into the sidebar. Only the view moves, so the page does not notice.
+  func move(apart wanted: Bool, home window: NSWindow) {
+    guard wanted != apart else { return }
+    let old = own, key = holdsFocus
+    home = window
+    if wanted {
+      if key { leave() }
+      let own = BrowserWindow(window)
+      self.own = own
+      frame = own.contentView!.bounds; autoresizingMask = [.width, .height]
+      own.contentView!.addSubview(self)
+      NotificationCenter.default.addObserver(self, selector: #selector(windowCloses), name: NSWindow.willCloseNotification, object: window)
+      refresh()
+      browser.present(own, key)
+      if key { focus() }
+    } else if let content = window.contentView {
+      let width = min(480, content.bounds.width)
+      frame = NSRect(x: content.bounds.maxX - width, y: content.bounds.minY, width: width, height: content.bounds.height); autoresizingMask = [.height, .minXMargin]
+      content.addSubview(self)
+      own = nil; old?.delegate = nil; old?.close()
+      if key { browser.present(window, true); focus() }
+    }
+    pop.image = NSImage(systemSymbolName: apart ? "sidebar.right" : "macwindow.on.rectangle", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+    pop.toolTip = apart ? "Move to the Sidebar" : "Move to Its Own Window"; pop.setAccessibilityLabel(pop.toolTip)
+    needsLayout = true
+  }
   private func refreshRing() {
-    ring.isHidden = !holdsFocus
+    ring.isHidden = apart || !holdsFocus
     ring.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
   }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -757,6 +879,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     case "[": goBack()
     case "]": goForward()
     case "l": window?.makeFirstResponder(address)
+    case "w" where apart: shut() // also when Close has another shortcut in Kiwi
     case ".": web?.stopLoading()
     case "x": NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self)
     default: return super.performKeyEquivalent(with: event)
@@ -767,6 +890,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
   func edit(_ name: String) -> Bool {
     guard holdsFocus else { return false }
     if name == "close" { shut(); return true } // not the terminal beside it
+    if name.hasSuffix("-browser") { if apart { browser.report("do \(target?.window ?? place) \(name)") }; return apart } // for its own terminal window
     if name.hasPrefix("search") { if name == "search" { say("The preview cannot search in a page. Open it in your browser for that.") }; return true }
     return NSApp.sendAction(NSSelectorFromString(name + ":"), to: window?.firstResponder, from: self)
   }
@@ -775,15 +899,18 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
     NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
     responder = window?.observe(\.firstResponder) { [weak self] _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshRing(); self?.refresh() } } }
     refreshRing()
-    if let window { NotificationCenter.default.addObserver(self, selector: #selector(windowCloses), name: NSWindow.willCloseNotification, object: window) }
+    if let window, !apart { NotificationCenter.default.addObserver(self, selector: #selector(windowCloses), name: NSWindow.willCloseNotification, object: window) }
   }
-  @objc private func windowCloses() { end() }
-  /// Frees the page and its process.
+  @objc private func windowCloses() { home = nil; end() }
+  /// Frees the page and its process, and closes its window.
   func end() {
+    let old = own
     if holdsFocus { leave() }
     drop(); target = nil
     responder = nil
     removeFromSuperview()
+    NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+    own = nil; old?.delegate = nil; old?.close()
   }
   // The terminal below must not get these.
   override func mouseDown(with event: NSEvent) {}
@@ -797,7 +924,7 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
   var facts: [String: Any] {
     var all: [String: Any] = ["kind": target?.kind ?? "empty", "url": target?.kind == "stream" && web?.url?.scheme == streamScheme ? "" : (problem != nil ? wanted ?? web?.url : web?.url ?? wanted)?.absoluteString ?? "", "title": web?.title ?? "",
-      "loading": settling || web?.isLoading == true, "errors": errorCount, "page_width": deviceName, "network": !offline, "focused": holdsFocus]
+      "loading": settling || web?.isLoading == true, "errors": errorCount, "page_width": deviceName, "network": !offline, "focused": holdsFocus, "place": apart ? "window" : "sidebar", "private": !signedIn]
     if let problem { all["problem"] = problem }
     if status > 0 { all["status"] = status }
     return all
@@ -834,7 +961,8 @@ private let offlineScript = "for(const name of ['RTCPeerConnection','webkitRTCPe
 
 private var browserKey: UInt8 = 0
 @MainActor private func owner(_ pointer: UnsafeMutableRawPointer?) -> NSWindow? { pointer.flatMap { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as? NSWindow } }
-@MainActor private func panel(_ window: NSWindow?) -> BrowserPanel? { window.flatMap { objc_getAssociatedObject($0, &browserKey) as? BrowserPanel } }
+/// The panel of a terminal window, wherever it is, or of a page's own window.
+@MainActor func panel(_ window: NSWindow?) -> BrowserPanel? { window.flatMap { ($0 as? BrowserWindow)?.panel ?? objc_getAssociatedObject($0, &browserKey) as? BrowserPanel } }
 
 /// Puts the preview `inset` points from the right, `width` points wide; 0 ends it and frees its page.
 @MainActor @_cdecl("kiwi_browser_place")
@@ -848,6 +976,7 @@ public func kiwi_browser_place(_ pointer: UnsafeMutableRawPointer?, _ number: In
   }
   let view = existing ?? make(window)
   view.place = Int(number)
+  guard !view.apart else { return }
   view.frame = NSRect(x: content.bounds.maxX - inset - width, y: content.bounds.minY, width: width, height: content.bounds.height)
   view.autoresizingMask = [.height, .minXMargin]
   if view.superview == nil { content.addSubview(view) }
@@ -857,6 +986,24 @@ public func kiwi_browser_place(_ pointer: UnsafeMutableRawPointer?, _ number: In
   objc_setAssociatedObject(window, &browserKey, view, .OBJC_ASSOCIATION_RETAIN_NONATOMIC); browser.panels.add(view)
   return view
 }
+/// 1 moves the preview to a window of its own, 0 back into the sidebar.
+@MainActor @_cdecl("kiwi_browser_move")
+public func kiwi_browser_move(_ pointer: UnsafeMutableRawPointer?, _ number: Int32, _ apart: Int32) { autoreleasepool {
+  guard let window = owner(pointer) else { return }
+  let view = panel(window) ?? make(window)
+  view.place = Int(number)
+  view.move(apart: apart != 0, home: window)
+} }
+/// For a terminal window that is gone already: ends its preview.
+@MainActor @_cdecl("kiwi_browser_end")
+public func kiwi_browser_end(_ number: Int32) { autoreleasepool { for view in browser.panels.allObjects where view.place == Int(number) { view.end() } } }
+/// Asks in the window in front, which is Settings, then clears what pages kept.
+@MainActor @_cdecl("kiwi_browser_clear")
+public func kiwi_browser_clear() -> Int32 { autoreleasepool { () -> Int32 in
+  guard let window = NSApp.keyWindow else { return 0 }
+  browser.askToClear(on: window)
+  return 1
+} }
 /// Opens what the JSON says in this window; 0 when it cannot.
 @MainActor @_cdecl("kiwi_browser_open")
 public func kiwi_browser_open(_ pointer: UnsafeMutableRawPointer?, _ text: UnsafePointer<CChar>) -> Int32 { autoreleasepool { () -> Int32 in
@@ -893,7 +1040,7 @@ public func kiwi_browser_ask(_ pointer: UnsafeMutableRawPointer?, _ id: Int32, _
   view.ask(Int(id), String(cString: verb), String(cString: argument))
   return 1
 } }
-/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW" or "answer ID\nJSON", or NULL.
+/// "open WINDOW TEXT", "close WINDOW", "width POINTS", "loaded WINDOW", "move WINDOW", "private WINDOW 1", "do WINDOW ACTION" or "answer ID\nJSON", or NULL.
 @MainActor @_cdecl("kiwi_browser_take")
 public func kiwi_browser_take() -> UnsafePointer<CChar>? { autoreleasepool { () -> UnsafePointer<CChar>? in browser.choices.isEmpty ? nil : browser.hand(browser.choices.removeFirst()) } }
 /// Menu commands such as "copy"; 0 when the preview does not have the keyboard.

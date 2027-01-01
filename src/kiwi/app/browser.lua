@@ -1,8 +1,9 @@
 -- The browser preview: which page each window shows, and who may open one. The page itself is native/browser.
 --
--- It is a sidebar like the notes and not a split: a split is a cell grid with a program behind it, all through the
+-- It starts as a sidebar like the notes and not a split: a split is a cell grid with a program behind it, all through the
 -- workspace, its saved layouts, the overview and the control API. A page has neither. Each window has its own, and as
--- every tab is a window to AppKit, so has each tab.
+-- every tab is a window to AppKit, so has each tab. It can move to a window of its own and back; it stays the page of
+-- the terminal window it came from, under that window's number, and closes with it.
 --
 -- What a program prints never opens a page. `kiwi browse` leaves a request in a private folder and prints only its
 -- name; text without such a file does nothing, and each file works once.
@@ -11,7 +12,7 @@ local Json = require("kiwi.json")
 
 local Browser = { minimum_terminal = 280, minimum_width = 300, maximum_width = 3000, maximum_address = 4096, searched_lines = 500 }
 Browser.__index = Browser
-Browser.actions = { ["show-browser"] = true, ["focus-browser"] = true, ["preview-link"] = true }
+Browser.actions = { ["show-browser"] = true, ["focus-browser"] = true, ["move-browser"] = true, ["preview-link"] = true }
 local page_kinds = { html = true, htm = true, xhtml = true, svg = true, pdf = true }
 
 -- `load` gives the native half, kiwi.platform.browser; it runs when the first page opens.
@@ -164,8 +165,9 @@ local function tell(window, words) if window and window.notice then window:notic
 
 function Browser:window(id) local controller = self.manager:controller(id); return controller and controller.window, controller end
 
--- Shows a target in a window. `focus` gives it the keyboard.
-function Browser:open(id, target, focus)
+-- Shows a target in a window. `focus` gives it the keyboard. `place`: "sidebar" or "window"; otherwise where the open
+-- page is, or where the settings say.
+function Browser:open(id, target, focus, place)
   local window, controller = self:window(id)
   if not window then return nil, "unknown window" end
   if not self.configuration.browser then return nil, "The preview is off: see browser in the settings" end
@@ -175,22 +177,45 @@ function Browser:open(id, target, focus)
   if not ok then io.stderr:write("Kiwi preview: ", tostring(api), "\n"); return nil, "The preview could not start" end
   if not api.open(window, Json.encode(target)) then return nil, "The output could not be read" end
   local page = self.pages[id] or {}
+  local apart = page.apart
+  if place then apart = place == "window" elseif not page.open then apart = self.configuration.browser_place == "window" end
   page.open, page.loading, page.focus = true, true, focus or page.focus
   if target.kind ~= "stream" then page.last = target end
   self.pages[id] = page
+  self:settle(id, apart or false)
   return true
 end
 
-function Browser:open_text(id, text, directory, focus)
+-- To a window of its own or back. Its page does not load again.
+function Browser:settle(id, apart)
+  local page, window = self.pages[id], self:window(id)
+  if (page.apart or false) ~= apart then
+    page.apart, page.inset = apart, nil
+    self.api.move(window, id, apart)
+    window.browser_width = 0
+  end
+  if apart and page.focus then self.api.focus(window, true); page.focus = nil end
+end
+function Browser:move(id, place)
+  local page = self.pages[id]
+  if not page or not page.open then return nil, "There is no preview to move" end
+  local apart = not page.apart
+  if place then apart = place == "window" end
+  self:settle(id, apart)
+  return true
+end
+
+function Browser:open_text(id, text, directory, focus, place, private)
   local target, reason = Browser.resolve(text, directory, self.home)
   if not target then return nil, reason end
-  return self:open(id, target, focus)
+  if private and target.kind == "web" then target.private = true end
+  return self:open(id, target, focus, place)
 end
 
 function Browser:close(id)
   local page, window = self.pages[id], self:window(id)
   if not page or not page.open then return end
-  page.open, page.focus = false, nil
+  page.open, page.focus, page.apart = false, nil, nil
   if window then self.api.place(window, id, 0, 0); window.browser_width = 0 end
   self:publish("browser-closed", id)
 end
@@ -206,7 +231,7 @@ end
 -- Each window asks before it lays out its panes, after the notes have their place. Returns the pixels to keep clear.
 function Browser:place(id, window, scale)
   local page = self.pages[id]
-  if not page or not page.open then return 0 end
+  if not page or not page.open or page.apart then return 0 end
   local pixels = window:drawable_size()
   if pixels <= 0 then return 0 end
   local points, inset = pixels / scale, window.notes_width or 0
@@ -230,8 +255,10 @@ function Browser:show(id)
   if not self.configuration.browser then return nil, "The preview is off: see browser in the settings" end
   if controller.adapter and controller.adapter.quick then return nil, "The preview opens in a normal window" end
   self:native()
+  if not window then return nil, "unknown window" end
   self.pages[id] = { open = true, focus = true }
-  return window ~= nil
+  self:settle(id, self.configuration.browser_place == "window")
+  return true
 end
 
 -- `context`: state, directory, and the address a menu was opened over.
@@ -241,6 +268,7 @@ function Browser:perform(action, id, context)
   local done, reason
   if action == "focus-browser" and open then
     self.api.focus(window, not self.api.has_focus(window)); return true
+  elseif action == "move-browser" and open then return self:move(id)
   elseif action == "preview-link" then
     local read = not context.target and require("kiwi.app.pane_text").read(context.state, -Browser.searched_lines, nil, 4 * 1024 * 1024)
     local found = context.target or read and Browser.newest(read.text or "")
@@ -274,8 +302,8 @@ function Browser:from_shell(id, name)
   elseif not self.configuration.browser_from_shell then reason = "kiwi browse is off: see browser-from-shell in the settings"
   elseif request.pipe then
     done, reason = self:open(id, { kind = "stream", pipe = folder .. "/" .. name .. ".pipe", title = type(request.title) == "string" and request.title:sub(1, 200) or nil,
-      network = request.network == true or self.configuration.browser_stream_network })
-  elseif type(request.address) == "string" then done, reason = self:open_text(id, request.address, type(request.directory) == "string" and request.directory or nil)
+      network = request.network == true or self.configuration.browser_stream_network }, false, request.window == true and "window" or nil)
+  elseif type(request.address) == "string" then done, reason = self:open_text(id, request.address, type(request.directory) == "string" and request.directory or nil, false, request.window == true and "window" or nil, request.private == true)
   else reason = "the request names no page" end
   local path = folder .. "/" .. name .. ".reply"
   local reply = io.open(path .. ".new", "wb")
@@ -319,10 +347,17 @@ function Browser:pump()
       local window, controller = self:window(id)
       if window then
         local directory = controller.adapter and controller.adapter.directory and controller.adapter.directory()
-        local done, reason = self:open_text(id, text, directory, true)
+        local last = self.pages[id] and self.pages[id].last
+        local done, reason = self:open_text(id, text, directory, true, nil, last ~= nil and last.private == true) -- a private page stays so
         if not done then self.api.say(window, reason) end
       end
     elseif verb == "close" then self:close(tonumber(rest))
+    elseif verb == "move" then self:move(tonumber(rest))
+    elseif verb == "do" then local id, action = rest:match("^(%d+) (.*)$"); self:perform(action, tonumber(id), {})
+    elseif verb == "private" then -- so that the page comes back as it was
+      local id, on = rest:match("^(%d+) (%d)$")
+      local page = self.pages[tonumber(id)]
+      if page and page.last then page.last.private = on == "1" or nil end
     elseif verb == "width" then self.width = math.max(Browser.minimum_width, math.min(Browser.maximum_width, tonumber(rest)))
     elseif verb == "answer" then
       local id, text = rest:match("^(%d+)\n(.*)$")
@@ -339,7 +374,13 @@ function Browser:pump()
       end
     end
   end
-  for id in pairs(self.pages) do if not self.manager:controller(id) then self.pages[id] = nil end end
+  for id in pairs(self.pages) do if not self.manager:controller(id) then self.api.end_window(id); self.pages[id] = nil end end
+end
+
+-- Kiwi quits: the pages end before it does.
+function Browser:quit()
+  if not self.api then return end
+  for id, page in pairs(self.pages) do if page.open then self.api.end_window(id); page.open = false end end
 end
 
 return Browser

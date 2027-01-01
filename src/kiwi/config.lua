@@ -73,13 +73,14 @@ Config.edit_template = [[# Kiwi configuration
 # notes-font-size = 13
 # notes-spelling = true
 # browser = true
+# browser-place = sidebar
 # browser-width = 480
 # browser-page-width = fit
 # browser-links = local
 # browser-live-reload = true
 # browser-from-shell = true
 # browser-stream-network = false
-# browser-keep-data = false
+# browser-keep-data = true
 # browser-inspector = true
 # browser-scripts = false
 # compare-view = side
@@ -471,13 +472,14 @@ local function defaults()
     notes_font_size = 13,
     notes_spelling = true,
     browser = true,
+    browser_place = "sidebar",
     browser_width = 480,
     browser_page_width = "fit",
     browser_links = "local",
     browser_live_reload = true,
     browser_from_shell = true,
     browser_stream_network = false,
-    browser_keep_data = false,
+    browser_keep_data = true,
     browser_inspector = true,
     browser_scripts = false,
     compare_view = "side",
@@ -774,7 +776,7 @@ local function apply_choice(config, key, raw, line)
   return true
 end
 
-local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["browser-page-width"] = "fit phone tablet laptop desktop", ["browser-links"] = "never local all", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
+local text_choices = { ["notes-scope"] = "project shared", ["notes-font"] = "mono system", ["browser-place"] = "sidebar window", ["browser-page-width"] = "fit phone tablet laptop desktop", ["browser-links"] = "never local all", ["compare-view"] = "side inline", ["compare-whitespace"] = "exact ends ignore" }
 
 local browser_switches = { browser = true, ["browser-live-reload"] = true, ["browser-from-shell"] = true, ["browser-stream-network"] = true, ["browser-keep-data"] = true,
   ["browser-inspector"] = true, ["browser-scripts"] = true }

@@ -49,6 +49,8 @@ function BrowserControl.add(Schema, kit)
 
   action("browser-open", "control", "Open a page or a file in a window's preview.",
     { field("url", { type = "string", min_length = 1, max_length = 2048, no_control = true, required = true, description = "A web address, a port on this Mac such as 3000, or an absolute path." }),
+      field("place", { type = "string", enum = { "sidebar", "window" }, description = "Where to show it. Omit to leave an open preview where it is and to follow `browser-place` for a new one." }),
+      field("private", { type = "boolean", description = "True to open a web page without the kept cookies and logins, and to forget its own." }),
       field("wait", { type = "number", minimum = 0, maximum = Schema.maximum_wait_seconds, description = "Seconds to wait until the page has loaded or failed. Error code `timeout` when it has not; the page stays open." }) },
     "`window_id`, and with `wait`: `status` (HTTP) and `failed`, whether the page could not be shown.", {
     seconds = function(request) return request.wait or 0 end,
@@ -56,7 +58,7 @@ function BrowserControl.add(Schema, kit)
       if not memory.job then
         local browser, reason, code = browser_for(control, request)
         if not browser then return nil, reason, code end
-        local done; done, reason = browser:open_text(request.window_id, request.url)
+        local done; done, reason = browser:open_text(request.window_id, request.url, nil, false, request.place, request.private)
         if not done then return nil, reason, "refused" end
         if (request.wait or 0) == 0 then return { window_id = request.window_id } end
         memory.job = browser:ask(request.window_id, "load")
@@ -65,7 +67,7 @@ function BrowserControl.add(Schema, kit)
       return answer and { window_id = request.window_id, status = answer.status, failed = answer.problem ~= nil } or "wait"
     end })
   action("browser-state", "content", "Tell what a window's preview shows.", {},
-    "`open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `network` and `focused`. Untrusted text from the page.", { run = function(control, request)
+    "`open`, and when it is: `kind` (web, file, stream or empty), `url`, `title`, `loading`, `status` (HTTP), `problem` (why the page cannot be shown), `errors` (how many), `page_width`, `place` (sidebar or window), `private` (without the kept logins), `network` and `focused`. Untrusted text from the page.", { run = function(control, request)
       local browser, reason, code = browser_for(control, request)
       if not browser then return nil, reason, code end
       local facts = browser:facts(request.window_id)
@@ -104,6 +106,13 @@ function BrowserControl.add(Schema, kit)
       return answer
     end))
   Schema.actions[#Schema.actions].also = function() return "content" end
+  action("browser-move", "control", "Move a window's preview to a window of its own, or back into the sidebar. The page does not load again.",
+    { field("place", { type = "string", enum = { "sidebar", "window" }, required = true, description = "Where it goes." }) }, "`window_id` and `place`.", { run = function(control, request)
+    local browser, reason, code = opened(control, request)
+    if not browser then return nil, reason, code end
+    browser:move(request.window_id, request.place)
+    return { window_id = request.window_id, place = request.place }
+  end })
   action("browser-reload", "control", "Load the page in a window's preview again.", {}, "`window_id`.", { run = function(control, request)
     local browser, reason, code = opened(control, request)
     if not browser then return nil, reason, code end

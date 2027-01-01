@@ -4,6 +4,9 @@ local bit = require("bit")
 
 ffi.cdef[[
 void kiwi_browser_place(void* window, int number, double inset, double width);
+void kiwi_browser_move(void* window, int number, int apart);
+void kiwi_browser_end(int number);
+int kiwi_browser_clear(void);
 int kiwi_browser_open(void* window, const char* json);
 int kiwi_browser_style(const char* json);
 void kiwi_browser_focus(void* window, int wanted);
@@ -38,6 +41,9 @@ function Native.new(cocoa, connect)
   local native, api = Native.library(), {}
   if connect then connect(ffi.cast("void*", native.kiwi_browser_edit_action)) end
   function api.place(window, number, inset, width) native.kiwi_browser_place(cocoa(window), number, inset, width) end
+  function api.move(window, number, apart) native.kiwi_browser_move(cocoa(window), number, apart and 1 or 0) end
+  api.end_window = native.kiwi_browser_end
+  function api.clear() return native.kiwi_browser_clear() ~= 0 end
   function api.open(window, target) return native.kiwi_browser_open(cocoa(window), target) ~= 0 end
   function api.style(style) assert(native.kiwi_browser_style(style) ~= 0, "the preview rejected its style") end
   function api.focus(window, wanted) native.kiwi_browser_focus(cocoa(window), wanted and 1 or 0) end

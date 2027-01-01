@@ -916,6 +916,7 @@ function Manager:run()
   if self.menu_bar then self.menu_bar:remove() end
   if self.notch then self.notch:remove() end
   if self.notes then self.window_api.notes_finish() end
+  if self.browser then self.browser:quit() end
   if self.agents then self.window_api.keep_awake(false); self.window_api.changes_finish() end
   if self.quick then
     if self.quick.registered then self.window_api.quick_set_key(nil) end

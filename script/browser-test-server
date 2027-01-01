@@ -10,12 +10,13 @@ pages = {
     "/cookie": "<script>document.title = document.cookie || 'none'; document.cookie = 'seen=yes; max-age=9999'</script>",
     "/say": "<script>alert('hi'); document.title = String(confirm('sure?')) + String(prompt('name?'))</script>",
     "/width": "<meta name=viewport content='width=device-width'><script>document.title = String(innerWidth)</script>",
-    "/rights": """<script>(async () => { const found = [], late = () => new Promise((_, no) => setTimeout(no, 700));
-        try { await Promise.race([navigator.mediaDevices.getUserMedia({video: true}), late()]); found.push('camera') } catch (e) { found.push('no camera') }
-        try { await Promise.race([navigator.mediaDevices.getUserMedia({audio: true}), late()]); found.push('microphone') } catch (e) { found.push('no microphone') }
-        await new Promise(done => { setTimeout(() => { found.push('no place'); done() }, 1500); navigator.geolocation ? navigator.geolocation.getCurrentPosition(() => { found.push('place'); done() }, () => {}) : 0 });
-        found.push(window.open('/popup') ? 'window' : 'no window');
-        document.title = found.join(', ') })()</script>""",
+    # It keeps no time itself: WebKit slows the timers of a page that nobody can see.
+    "/rights": """<script>window.tried = 0; window.got = [];
+        const ask = (name, start) => { tried++; try { start(() => got.push(name)) } catch (e) {} };
+        ask('camera', yes => navigator.mediaDevices.getUserMedia({video: true}).then(yes, () => {}));
+        ask('microphone', yes => navigator.mediaDevices.getUserMedia({audio: true}).then(yes, () => {}));
+        ask('place', yes => navigator.geolocation.getCurrentPosition(yes, () => {}));
+        ask('window', yes => { if (window.open('/popup')) yes() })</script>""",
     "/tofile": "<p>still here</p><script>try { location = 'file:///etc/hosts' } catch (e) {}</script>",
 }
 class Handler(http.server.BaseHTTPRequestHandler):
