@@ -130,14 +130,11 @@ function Terminal:write(bytes)
   self.in_write = true
   local rewind = self.rewind
   if rewind then rewind:before(self._state, self._parser) end
-  local ok, result = xpcall(function()
-    self._parser:feed(bytes)
-    return #bytes
-  end, debug.traceback)
+  local ok, reason = xpcall(self._parser.feed, debug.traceback, self._parser, bytes) -- no new function: LuaJIT does not compile that
   self.in_write = false
-  if not ok then error(result, 0) end
+  if not ok then error(reason, 0) end
   if rewind then rewind:after(self._state, self._parser, bytes) end
-  return result
+  return #bytes
 end
 
 function Terminal:finish()

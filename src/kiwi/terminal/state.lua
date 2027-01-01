@@ -1321,6 +1321,13 @@ function State:restore_cursor()
   self:set_cursor(saved.column, saved.row)
 end
 
+-- Shared, not made for each scroll: LuaJIT does not compile code that creates a function.
+local function erased_cell(state) return state:cell_from_attributes(" ") end
+local function discard_row(state, screen, row)
+  state:release_command_regions(row)
+  state:release_kitty_placement_row(screen == state.primary and "primary" or "alternate", row)
+end
+
 function State:scroll_up(count)
   self:clear_grapheme_context()
   local screen = self.active_screen
@@ -1328,9 +1335,7 @@ function State:scroll_up(count)
   local left, right = self:horizontal_margins()
   count = clamp(count or 1, 1, bottom - top + 1)
   if left ~= 0 or right ~= self.columns - 1 then
-    screen:scroll_rect_up(top, bottom, left, right, count, function()
-      return self:cell_from_attributes(" ")
-    end)
+    screen:scroll_rect_up(top, bottom, left, right, count, erased_cell)
     for row = top, bottom do self:normalize_row(row) end
     self:mark_rectangle(top, bottom, left, right)
     self.stats.mutations = self.stats.mutations + (bottom - top + 1) * (right - left + 1)
@@ -1349,10 +1354,7 @@ function State:scroll_up(count)
       screen:recycle_top_row(used or self.columns, self.default_cell)
     end
   else
-    screen:scroll_up(top, bottom, count, function(row)
-      self:release_command_regions(row)
-      self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
-    end)
+    screen:scroll_up(top, bottom, count, discard_row)
   end
   self:mark_region(top, bottom)
   self.stats.mutations = self.stats.mutations + (bottom - top + 1) * self.columns
@@ -1388,18 +1390,13 @@ function State:scroll_down(count)
   local left, right = self:horizontal_margins()
   count = clamp(count or 1, 1, bottom - top + 1)
   if left ~= 0 or right ~= self.columns - 1 then
-    screen:scroll_rect_down(top, bottom, left, right, count, function()
-      return self:cell_from_attributes(" ")
-    end)
+    screen:scroll_rect_down(top, bottom, left, right, count, erased_cell)
     for row = top, bottom do self:normalize_row(row) end
     self:mark_rectangle(top, bottom, left, right)
     self.stats.mutations = self.stats.mutations + (bottom - top + 1) * (right - left + 1)
     return
   end
-  screen:scroll_down(top, bottom, count, function(row)
-    self:release_command_regions(row)
-    self:release_kitty_placement_row(screen == self.primary and "primary" or "alternate", row)
-  end)
+  screen:scroll_down(top, bottom, count, discard_row)
   self:mark_region(top, bottom)
   self.stats.mutations = self.stats.mutations + (bottom - top + 1) * self.columns
 end
@@ -2012,15 +2009,10 @@ function State:insert_lines(count)
   local bottom = self.active_screen.bottom_margin
   count = clamp(count or 1, 1, bottom - cursor.row + 1)
   if left == 0 and right == self.columns - 1 then
-    self.active_screen:scroll_down(cursor.row, bottom, count, function(row)
-      self:release_command_regions(row)
-      self:release_kitty_placement_row(self:selection_scope(), row)
-    end)
+    self.active_screen:scroll_down(cursor.row, bottom, count, discard_row)
     self:mark_region(cursor.row, bottom)
   else
-    self.active_screen:scroll_rect_down(cursor.row, bottom, left, right, count, function()
-      return self:cell_from_attributes(" ")
-    end)
+    self.active_screen:scroll_rect_down(cursor.row, bottom, left, right, count, erased_cell)
     for row = cursor.row, bottom do self:normalize_row(row) end
     self:mark_rectangle(cursor.row, bottom, left, right)
   end
@@ -2038,15 +2030,10 @@ function State:delete_lines(count)
   local bottom = self.active_screen.bottom_margin
   count = clamp(count or 1, 1, bottom - cursor.row + 1)
   if left == 0 and right == self.columns - 1 then
-    self.active_screen:scroll_up(cursor.row, bottom, count, function(row)
-      self:release_command_regions(row)
-      self:release_kitty_placement_row(self:selection_scope(), row)
-    end)
+    self.active_screen:scroll_up(cursor.row, bottom, count, discard_row)
     self:mark_region(cursor.row, bottom)
   else
-    self.active_screen:scroll_rect_up(cursor.row, bottom, left, right, count, function()
-      return self:cell_from_attributes(" ")
-    end)
+    self.active_screen:scroll_rect_up(cursor.row, bottom, left, right, count, erased_cell)
     for row = cursor.row, bottom do self:normalize_row(row) end
     self:mark_rectangle(cursor.row, bottom, left, right)
   end

@@ -56,7 +56,7 @@ end
 function Screen:clear_row(row, cell_factory)
   local target = self.rows[row]
   for column = 0, self.columns - 1 do
-    copy_cell(target.cells[column], cell_factory())
+    copy_cell(target.cells[column], cell_factory(self.owner))
   end
   target.wrapped = false
 end
@@ -109,7 +109,7 @@ end
 function Screen:scroll_up(top, bottom, count, discard_row)
   for _ = 1, count do
     local outgoing = self.rows[top]
-    if discard_row then discard_row(outgoing) end
+    if discard_row then discard_row(self.owner, self, outgoing) end
     for row = top, bottom - 1 do
       self.rows[row] = self.rows[row + 1]
     end
@@ -136,7 +136,7 @@ end
 function Screen:scroll_down(top, bottom, count, discard_row)
   for _ = 1, count do
     local outgoing = self.rows[bottom]
-    if discard_row then discard_row(outgoing) end
+    if discard_row then discard_row(self.owner, self, outgoing) end
     for row = bottom, top + 1, -1 do
       self.rows[row] = self.rows[row - 1]
     end
@@ -152,7 +152,7 @@ function Screen:scroll_rect_up(top, bottom, left, right, count, cell_factory)
       end
     end
     for column = left, right do
-      copy_cell(self.rows[bottom].cells[column], cell_factory())
+      copy_cell(self.rows[bottom].cells[column], cell_factory(self.owner))
     end
   end
 end
@@ -165,7 +165,7 @@ function Screen:scroll_rect_down(top, bottom, left, right, count, cell_factory)
       end
     end
     for column = left, right do
-      copy_cell(self.rows[top].cells[column], cell_factory())
+      copy_cell(self.rows[top].cells[column], cell_factory(self.owner))
     end
   end
 end

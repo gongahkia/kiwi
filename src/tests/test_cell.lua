@@ -84,7 +84,7 @@ return {
         display_text = "custom", hyperlink_id = 9 })
     end
     local discarded
-    local function release(row) discarded = row.line_id end
+    local function release(_, _, row) discarded = row.line_id end
     local function check(row)
       Assert.truthy(row.line_id > discarded)
       Assert.equal(row.wrapped, false)
