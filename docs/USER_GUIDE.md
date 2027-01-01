@@ -212,6 +212,7 @@ compare-font-size = 12
 agent-changes = true
 keep-awake-while-working = true
 macos-option-as-alt = false
+macos-applescript-access = state, control
 macos-auto-secure-input = true
 clipboard-paste-protection = careful
 watch-interval = 2
@@ -680,25 +681,19 @@ controller. It does not
 prove interactive filtering, keyboard navigation, or general product-chrome
 behavior.
 
-The macOS `Kiwi.app` bundle additionally exposes a deliberately small
-AppleScript command set: `new terminal window`, `new terminal tab`, `next
-terminal tab`, `close terminal pane`, `split terminal right`, `split terminal
-down`, `reload Kiwi configuration`, and `open Kiwi configuration`. It routes
-each request through the same product-action dispatcher as the menus, palette,
-and local key map. Set `macos-applescript = false` to unregister that bridge on
-configuration reload; its default is `true`. The feature does not expose
-terminal input, arbitrary actions, session inspection, or a general
-window/tab/terminal object model. macOS must authorize the external client
-that sends an automation request. `make cocoa-automation-smoke` validates the
-bundle definition and its bounded in-process dispatch, but does not request or
-qualify that permission.
+`Kiwi.app` can also be scripted with AppleScript and from the Shortcuts app: windows, tabs, panes
+and settings are objects, and commands run something and return its output.
+[AppleScript and Shortcuts](MACOS.md#applescript-and-shortcuts) has examples. By default scripts may
+only look at and arrange windows; `macos-applescript-access = full` allows everything, and
+`macos-applescript = false` nothing.
 
 ### Local workspace automation
 
 Start the WGPU app with `kiwi --control dev`. The named instance accepts
 workspace actions from your user account through a Unix socket in
 `/tmp/kiwi-control-<uid>` with
-mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSON.
+mode `0700`. Run `kiwi ctl` to see which Kiwis listen, `kiwi ctl dev`
+for its windows and panes, and `kiwi ctl dev list` for the same as JSON.
 
 | Command after `kiwi ctl dev` | Effect |
 | --- | --- |
@@ -714,7 +709,9 @@ mode `0700`. Run `kiwi ctl dev list` to discover windows, tabs, and panes as JSO
 | `focus-direction PANE left\|right\|up\|down` | Focus the nearest pane that way from PANE. Prints the focused `pane_id` and whether focus `moved` |
 | `swap-pane PANE left\|right\|up\|down` | Focus a pane and swap it with the nearest pane that way. Dividers stay where they are. Prints `swapped: false` when no pane lies that way or the tab is zoomed |
 | `resize-pane PANE left\|right\|up\|down [CELLS]` | Focus a pane and move its nearest divider that way by CELLS (default 2, at most 1000). Prints `resized: false` when there is no divider that way or the tab is zoomed |
-| `send-text PANE [TEXT] [--no-paste]` | Type up to 24,576 bytes into a pane, read from standard input when TEXT is omitted. By default the text arrives like a paste, so a shell waits for Enter; `--no-paste` sends it raw, so `$'\r'` runs a command |
+| `run-command PANE COMMAND [--timeout S] [--until TEXT] [--maximum BYTES]` | Run a command at a pane's prompt and wait for it. Prints its output and exit status as JSON. `--until` returns as soon as the output has TEXT, with the command still running |
+| `send-keys PANE KEY...` | Press keys by name, such as `ctrl+c`, `up` or `enter` |
+| `send-text PANE [TEXT] [--enter] [--no-paste]` | Type up to 24,576 bytes into a pane, read from standard input when TEXT is omitted. The text arrives like a paste, so a shell waits for Return, which `--enter` adds; `--no-paste` sends it raw |
 | `get-text PANE [--start-line N] [--end-line N]` | Print a pane's text. Line 0 is the top of the screen and negative lines reach into scrollback; the default is the screen. At most 128 KiB per request |
 | `events [CURSOR] [--wait S] [--kind K]...` | Get an event cursor or read the events that followed it. `--wait` (at most 60 seconds) holds the request until a matching event arrives, then answers at once; `--kind` keeps only those kinds |
 | `subscribe [--kind K]... [--from CURSOR] [--count N]` | Print events as JSON lines as they happen, until interrupted or after N events. Reports on standard error how many events aged out if it falls behind |
@@ -1015,11 +1012,12 @@ kiwi ctl dev run-action 1 fold-all
 Kiwi would not accept. Events report `settings-changed` with the names, and
 `settings-rejected` with the line when a file edited by hand is wrong.
 
-To catch a command that may end at once, take the cursor first:
-`kiwi ctl dev events`, then send the command, then `wait PANE command --after CURSOR`.
+`run-command` waits at most 60 seconds. For one that goes on longer, give `wait PANE command
+--after CURSOR` the `cursor` it returned.
 [`examples/automation`](../examples/automation) holds scripts to start from: run a command and
-get its output and exit status, a notification when anything fails, a warning in the title
-in production folders, and a key that runs the tests in a pane beside yours.
+get its output and exit status, a tab laid out with a server and its tests, a command run until
+it fails, a notification when anything fails, a warning in the title in production folders, a
+menu of your own, and a key that runs the tests in a pane beside yours.
 
 An error ends with a code that stays the same between versions, such as
 `[not-found]` or `[denied]`. The command exits with 1 for `timeout` and with 2 for the others.
@@ -1044,6 +1042,7 @@ the clipboard. Programs in a pane gain nothing through escape sequences.
 
 ### Coding agents and MCP
 
+[Let a coding agent work Kiwi](CODING_AGENTS.md) is the guide, for Claude Code and Codex.
 `kiwi ctl NAME mcp` speaks the Model Context Protocol on standard input and output, with
 one tool for each action. For an agent that only looks:
 
@@ -1085,6 +1084,7 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | `kiwi.action(NAME, fn)` | Define an action that `keybind = ctrl+shift+d = lua:NAME` and `command-palette-entry = ..., action:lua:NAME` reach. `fn(context)` gets the focused `window_id`, `tab_id` and `pane_id` |
 | `kiwi.action(NAME, { run = fn, title =, description =, key =, menu =, palette = })` | The same, with its own palette entry, key and, with `menu = true`, a line in the right-click menu. `palette = false` keeps it out of the palette |
 | `kiwi.bind(KEY, ACTION)` | Give a key to any action. A `keybind` in the configuration wins |
+| `kiwi.menu(TITLE, items)` | Put a [menu in the menu bar](#menus-of-your-own), or add items to one of Kiwi's. `nil` takes it away |
 | `kiwi.every(SECONDS, fn)` | Call `fn` every so often, from once a second to once a day. At most 16 |
 | `kiwi.status(TEXT, { name =, pane_id = })` | Put up to 80 bytes before the window's title, always or while that pane is active. `nil` takes it away. At most 8, told apart by `name` |
 | `kiwi.view(NAME, spec)` | Add a [command view](#command-views), or replace a built-in one of the same name |
@@ -1093,6 +1093,31 @@ kiwi.on("*", function(event) kiwi.log(event.kind, event.pane_id) end)
 | `kiwi.call(ACTION, params)` | The same, by action name |
 | `kiwi.log(...)`, `print(...)` | Write to Kiwi's standard error |
 | `kiwi.version`, `kiwi.platform`, `kiwi.events`, `kiwi.actions` | The protocol version, `OSX` (LuaJIT's `jit.os`), and the known event and action names |
+
+#### Menus of your own
+
+```lua
+local vpn = false
+local function show()
+  kiwi.menu("Work", {
+    { title = "Deploy to Staging", key = "cmd+shift+y", run = function(at)
+        kiwi.send_text({ pane_id = at.pane_id, text = "make deploy\r", paste = false })
+      end },
+    { title = "VPN", checked = vpn, run = function() vpn = not vpn; show() end },
+    "separator",
+    { title = "More", items = { { title = "Zoom Pane", action = "toggle-pane-zoom" } } },
+  })
+end
+show()
+```
+
+Each item has a `title` and one of `run` (a function that gets the focused `window_id`, `tab_id` and
+`pane_id`), `action` (anything a `keybind` can name, such as `new-tab` or `lua:NAME`) or `items` (a submenu,
+at most three levels). `key`, `enabled = false` and `checked = true` are optional. Calling `kiwi.menu` again
+with the same title replaces the menu, which is how a tick or a title changes. With the title `File`, `Edit`,
+`View`, `Window` or `Help` the items go into that menu of Kiwi's. A `keybind` in the configuration wins over
+`key`. There can be 8 menus and 128 items. An item whose function fails five times in a row is greyed out, a
+reload takes the old menus away, and a script with a mistake leaves them as they were.
 
 Hooks run on Kiwi's main thread between frames, so the script runs in a
 restricted environment: `string`, `table`, `math`, `bit` and `os.time`,

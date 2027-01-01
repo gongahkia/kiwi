@@ -58,6 +58,7 @@ Settings.pages = {
     { title = "Shell and scripting", items = {
       choice("shell-integration", "Shell integration", "Lets Kiwi know where commands start and end. New tabs and panes only.", { { "auto", "Automatic" }, { "none", "Off" } }),
       switch("macos-applescript", "AppleScript and Shortcuts", "Let other apps control Kiwi."),
+      choice("macos-applescript-access", "They may", "Everything includes typing, reading your text and changing settings.", { { "state,control", "Open and arrange windows" }, { "read-only", "Only look, and read text" }, { "full", "Do everything" } }, { needs = "macos-applescript", free = true }),
     } },
   } },
   { id = "appearance", title = "Appearance", icon = "paintpalette.fill", color = "purple", preview = "theme", groups = {

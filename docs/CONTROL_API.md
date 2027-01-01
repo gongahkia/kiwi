@@ -90,14 +90,16 @@ Returns `pane_id` and `records`, root first. Each has `state` (idle, working, do
 
 #### `settings-list`
 
-List every setting with its value, its default and how a change applies.
+List settings with their values, defaults and how a change applies.
 
+- `query` (string): Only settings with this word in their name or description, such as cursor or font.
 - `changed` (boolean): True for only those the settings file sets.
+- `brief` (boolean): True for only `name`, `value` and `line`. Use settings-get for the rest.
 
 Returns `path` of the settings file and `settings`: each with `name`, `value`, `default`, `applies` (now, new shells or never), and where known `line` (what the file says), `many` and `lines` for a setting with one line per entry, `title`, `detail`, `options`, `minimum` and `maximum`. `list` is true when the value is a comma-separated list of `options`.
 
 ```sh
-kiwi ctl NAME settings-list [--changed | --no-changed]
+kiwi ctl NAME settings-list [--query QUERY] [--changed | --no-changed] [--brief | --no-brief]
 ```
 
 #### `settings-get`
@@ -126,10 +128,12 @@ kiwi ctl NAME themes
 
 List what `run-action` can do: everything a key, the menus or the palette can, and the script's own actions.
 
+- `query` (string): Only actions with this word in their name, title or description.
+
 Returns `actions`: each with `name`, `permission` and, where the palette has them, `title` and `description`. `refused`: names that are not offered, each with the reason.
 
 ```sh
-kiwi ctl NAME actions
+kiwi ctl NAME actions [--query QUERY]
 ```
 
 #### `compare-texts`
@@ -183,15 +187,19 @@ kiwi ctl NAME commands PANE_ID [--limit LIMIT]
 
 #### `command-output`
 
-Read what a finished command printed.
+Read what a finished command printed, all of it, some lines, or the lines with a word.
 
 - `pane_id` (integer, required): Pane ID from `list`. IDs are stable while the pane exists, even across windows.
 - `command` (integer): Command ID from `commands`. Omit for the last one.
+- `first_line` (integer): From this line of the output; 1 is the first, -20 the 20th from the end.
+- `last_line` (integer): To this line, inclusive. -1 is the last.
+- `query` (string): Only lines with this text, each after its number. Put | between several, as in error|fail. Without capitals it also finds capitals.
+- `maximum` (integer): At most this many bytes of output: its start and its end, with a line between that says how much is missing.
 
-Returns `output`, and when known `label` and `exit_status`. At most 128 KiB.
+Returns `output`, `lines` (how many the whole output has), and when they apply `label`, `exit_status`, `matches` and `truncated`. At most 128 KiB.
 
 ```sh
-kiwi ctl NAME command-output PANE_ID [--command COMMAND]
+kiwi ctl NAME command-output PANE_ID [--command COMMAND] [--first-line FIRST_LINE] [--last-line LAST_LINE] [--query QUERY] [--maximum MAXIMUM]
 ```
 
 #### `compare-runs`
@@ -332,7 +340,7 @@ Wait until something happens in a pane: its shell is at the prompt, a command en
 
 - `pane_id` (integer, required): Pane ID from `list`. IDs are stable while the pane exists, even across windows.
 - `for` (string, required): What to wait for. One of prompt, command, text, exit.
-- `text` (string): The text, for `text`. It also counts when it is there already, or was typed.
+- `text` (string): The text, for `text`. It also counts when it is there already, or was typed; `run-command` with `until` looks at new output only.
 - `after` (integer): For `command`: an event cursor from before you started it, so that a quick command is not missed.
 - `timeout` (number): Seconds to wait (default 30).
 
@@ -669,13 +677,43 @@ kiwi ctl NAME browser-close WINDOW_ID
 
 #### `send-text`
 
-Type text into a pane, as a paste unless `paste` is false.
+Type text into a pane. To run a command use run-command, for keys send-keys.
 
 - `pane_id` (integer, required): Pane ID from `list`. IDs are stable while the pane exists, even across windows.
-- `text` (string, required): UTF-8 text. Use \r for Enter.
-- `paste` (boolean): Bracketed paste when the program asks for it (default true). False sends the bytes as typed.
+- `text` (string, required): UTF-8 text.
+- `enter` (boolean): True to press Return after it.
+- `paste` (boolean): As a paste, in which a Return only starts a new line, when the program asks for it (default true). False sends the bytes as typed.
 
 Returns `pane_id` and the number of `bytes` queued.
+
+#### `run-command`
+
+Run a command at a pane's prompt and wait for it. The best way to run something: it returns the output and the exit status.
+
+- `pane_id` (integer, required): Pane ID from `list`. IDs are stable while the pane exists, even across windows.
+- `command` (string, required): The command, as you would type it. No Return at the end. May have several lines.
+- `timeout` (number): Seconds to wait for its end (default 30). It is not stopped when they pass.
+- `until` (string): Return as soon as the new output has this text, with the command still running, as for a server.
+- `maximum` (integer): At most this many bytes of output: its start and its end, with a line between that says how much is missing.
+
+Returns `pane_id`, `command` (its ID), `finished`, `output`, `lines` (how many there are), `seconds`, and when known `exit_status`, `truncated`, and with `until` the `line` that matched. When not `finished` it is still running: use `wait` with `for` command and `after` the returned `cursor`, or `send-keys` ctrl+c.
+
+```sh
+kiwi ctl NAME run-command PANE_ID COMMAND [--timeout TIMEOUT] [--until UNTIL] [--maximum MAXIMUM]
+```
+
+#### `send-keys`
+
+Press keys in a pane, such as enter, ctrl+c or up, as its program expects them.
+
+- `pane_id` (integer, required): Pane ID from `list`. IDs are stable while the pane exists, even across windows.
+- `keys` (array, required): Keys in order: enter, tab, escape, space, backspace, delete, up, down, left, right, home, end, page_up, page_down, f1 to f12 or one character, each after ctrl+, alt+ or shift+ if wanted.
+
+Returns `pane_id` and the number of `bytes` sent.
+
+```sh
+kiwi ctl NAME send-keys PANE_ID KEY...
+```
 
 #### `answer`
 
@@ -749,13 +787,13 @@ kiwi ctl NAME browser-run WINDOW_ID SCRIPT
 
 #### `settings-set`
 
-Change a setting in the configuration file, as the Settings window does. It applies within a moment; a settings-changed or settings-rejected event follows.
+Change a setting in the configuration file, as the Settings window does. To put it back, set what settings-get gave as `line`, or use settings-reset when it gave none.
 
 - `name` (string, required): Setting name, as in the configuration file.
 - `value` (string, required): The value as it stands after the = in the file.
 - `add` (boolean): Add a line instead of changing the last one, for settings such as keybind that take many.
 
-Returns `name` and `value`. Changing `script`, `import` or `profile` also needs the `input` permission.
+Returns `name`, `value` and `applied`, true once Kiwi uses it. Changing `script`, `import`, `profile` or `macos-applescript-access` also needs the `input` permission.
 
 ```sh
 kiwi ctl NAME settings-set NAME VALUE [--add | --no-add]
@@ -767,7 +805,7 @@ Take a setting out of the configuration file, so that its default counts again.
 
 - `name` (string, required): Setting name, as in the configuration file.
 
-Returns `name`. All lines go for a setting that takes many.
+Returns `name` and `applied`. All lines go for a setting that takes many.
 
 ```sh
 kiwi ctl NAME settings-reset NAME

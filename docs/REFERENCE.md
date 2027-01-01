@@ -293,11 +293,9 @@ policy are documented in the [user guide](USER_GUIDE.md#configuration).
 The native menus route those same actions, including
 Settings/Open Configuration and the command palette, without adding menu
 keyboard equivalents; native product-chrome qualification remains partial.
-`Kiwi.app` also exposes eight fixed AppleScript window/layout/configuration
-actions through the same dispatcher. It has no terminal-input command or
-Ghostty-style scripting object model; external Automation consent and
-interactive AppleScript use remain manual qualification. See
-[MACOS.md](MACOS.md#bounded-applescript-actions).
+`Kiwi.app` also has AppleScript objects for windows, tabs, panes and settings, and
+commands that are the control API's actions; external Automation consent remains
+manual qualification. See [MACOS.md](MACOS.md#applescript-and-shortcuts).
 
 Kiwi has a bounded Cocoa preedit/commit adapter; GLFW character callbacks
 otherwise provide committed Unicode text. Candidate placement and real input
