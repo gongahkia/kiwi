@@ -30,7 +30,8 @@ local function covers(window, x, y)
     if value(entry, "kCGWindowOwnerPID") ~= ffi.C.getpid() and value(entry, "kCGWindowAlpha") > 0
       and x >= left and x < left + value(bounds, "Width") and y >= top and y < top + value(bounds, "Height") then
       local owner = send(entry, selector("objectForKey:"), text("kCGWindowOwnerName"))
-      found[#found + 1] = owner ~= nil and ffi.string(ffi.cast("const char*", send(owner, selector("UTF8String"), nil))) or "an app without a name"
+      local name = owner ~= nil and ffi.string(ffi.cast("const char*", send(owner, selector("UTF8String"), nil))) or "an app without a name"
+      if name ~= "Dock" then found[#found + 1] = name end -- its window can span the screen and let clicks through
     end
   end
   send(list, selector("release"), nil)
