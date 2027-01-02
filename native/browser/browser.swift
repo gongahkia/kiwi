@@ -210,6 +210,10 @@ final class BrowserFiles {
       }
     } }
     attempt.start(queue: .main)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak attempt] in MainActor.assumeIsolated { // one that hangs must not end the trying
+      guard let self, let attempt, self.attempt === attempt else { return }
+      attempt.cancel(); self.attempt = nil; self.poll()
+    } }
   }
   func stop() { exits.forEach { $0.cancel() }; exits = []; look?.invalidate(); look = nil; timer?.invalidate(); timer = nil; attempt?.cancel(); attempt = nil }
 
