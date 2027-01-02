@@ -507,7 +507,7 @@ local function shown_ink(window)
   for y = top, bottom - 1, step do
     for x = left, right - 1, step do
       local at = y * stride + x * 4
-      local colour = bytes[at] * 65536 + bytes[at + 1] * 256 + bytes[at + 2]
+      local colour = bytes[at + 2] * 65536 + bytes[at + 1] * 256 + bytes[at] -- macOS gives blue first
       counts[colour] = (counts[colour] or 0) + 1
       samples[#samples + 1] = colour
     end

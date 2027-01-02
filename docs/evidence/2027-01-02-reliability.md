@@ -103,3 +103,19 @@ least every 0.1 seconds, so a stall would fail and name its stage.
 On GitHub's Intel runner two checks failed once. The AppleScript check looked before `sleep 1; echo slow` had started; it
 now waits for the output. The browser check waited 15 seconds in vain for a page whose server started late; whether the
 server or Kiwi was late is not known. It now waits for the server first, so another failure would point to Kiwi.
+
+## Seen in real windows
+
+The nine feature checks had only run hidden. In real windows on this Mac they found two bugs in Kiwi and one in the checks:
+
+- **Ambient mode** changed its colors at the right time, but an idle window kept the old ones until something else drew.
+- **The command palette** could close without giving the keyboard back to its window: typing and shortcuts then did
+  nothing until a click. Kiwi now makes that window key itself.
+- The checks read the screen's red and blue the wrong way round, so the scripting check failed on a correct color.
+
+After these fixes all nine pass in real windows, as do the older window checks. Those are not proof of what a
+physical keyboard does: the keys are sent by the process to itself.
+
+GitHub's Intel runner failed the browser's server check again, this time for a server that had come back. Kiwi knocked
+on its port with no time limit, so one attempt that hung ended the trying. An attempt now ends after 3 seconds. Not
+reproduced here.
