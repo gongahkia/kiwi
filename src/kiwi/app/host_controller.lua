@@ -1803,6 +1803,7 @@ function Controller.run(window, host, options)
       end
       local dark = Config.window_appearance(configuration)
       if host.set_appearance and dark ~= panel.ambient_dark then host.set_appearance(window, dark); panel.ambient_dark = dark end
+      for _, entry in ipairs(panel.entries()) do entry.renderer:invalidate("terminal") end -- nothing else draws at rest
     end
 
     local function recreate_gpu()
