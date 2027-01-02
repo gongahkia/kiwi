@@ -294,8 +294,10 @@ private final class PaletteCell: NSTableCellView {
     panel.makeFirstResponder(search)
   }
   func close() {
+    let held = panel.isKeyWindow // not after a click in another window, which keeps the keyboard
     parent?.removeChildWindow(panel)
     panel.orderOut(nil)
+    if held { parent?.makeKey() } // macOS does not always choose the window below
     entries = []; rows = []
     table.reloadData() // or a late layout asks for rows that are gone
   }
